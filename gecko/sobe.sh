@@ -31,7 +31,7 @@ for p in $VNC $WEB $PG $PM; do
   if ss -ltn | grep -q ":$p "; then fala "porta $p ocupada (já está no ar? para.sh derruba)" "port $p is busy (already running? para.sh stops it)"; exit 1; fi
 done
 # a trava de um Xvfb que morreu (ou virou zumbi) sem apagá-la: senão o novo recusa e o Gecko fica sem tela (18/11)
-N=${TELA#:}; N=${N%%.*}; DONO=$(cat "/tmp/.X$N-lock" 2>/dev/null | tr -d ' ')
+N=${TELA#:}; N=${N%%.*}; DONO=$(tr -d ' ' < "/tmp/.X$N-lock" 2>/dev/null || true)
 if [ -n "$DONO" ] && { ! kill -0 "$DONO" 2>/dev/null || [ "$(awk '{print $3}' "/proc/$DONO/stat" 2>/dev/null)" = Z ]; }; then
   rm -f "/tmp/.X$N-lock" "/tmp/.X11-unix/X$N" 2>/dev/null || true
 fi

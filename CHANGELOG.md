@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Fixed
+- **In developer mode, Gecko did not start when there was no leftover display lock** (`gecko/sobe.sh`): the check added in 0.5.1 (#276) read `/tmp/.X<n>-lock` with `cat … | tr` under `set -euo pipefail`, so when the lock did not exist (the normal case) the script exited silently before starting Xvfb. Affected `app/scripts/maisim.sh` without `--abrir` and the test instances; the launcher (Windows, AppImage, the "MaiSim (dev)" shortcut) uses its own Python check and was not affected. Test `lancador_trava_x_offline` now runs that part of `gecko/sobe.sh` with no lock, a dead owner and a live owner.
+
 ## [0.7.1] - 2026-12-01
 
 ### Changed
