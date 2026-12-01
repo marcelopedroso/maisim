@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Changed
+- **CI: cosign-installer v4.1.4 and CodeQL v4.39.5** (#324; `.github/workflows/assina-versoes.yml`, `.github/workflows/codeql.yml`, `.github/workflows/scorecard.yml`): the patch updates Dependabot proposed in #323, each pin checked against its tag.
+
 ## [0.7.0] - 2026-11-22
 
 ### Added
