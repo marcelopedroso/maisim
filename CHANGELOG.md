@@ -6,6 +6,8 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-01
+
 ### Changed
 - **The servers check paths in the form CodeQL recognizes** (#329; `config/caminhos.py`, `scope/servidor.py`, `simu/servidor.py`, `simu/modo_script.py`): one shared check (the real path, strictly inside the allowed folders) replaces the old ones, which were sound but invisible to CodeQL (44 alerts, none exploitable). Stricter in two corners: a symlink that leads out of a served folder is refused, and so is a Windows drive-relative name such as `D:x.js` on the static routes.
 - **Fuzzing: the ClusterFuzzLite base image at its current digest** (#326; `.clusterfuzzlite/Dockerfile`): the update Dependabot proposed in #321 (`base-builder-python` `21f6fab…` → `52748f7…`, still pinned by digest). The image only builds the fuzzers; the fuzzing job built them and ran on this PR.
