@@ -11,6 +11,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 - **Vite 8.4.0 for the optional developer page server** (#325; `app/package.json`, `app/package-lock.json`): the update Dependabot proposed in #322 (8.3.8 → 8.4.0, with rolldown 1.3.3 and, on Windows only, Vite's new optional dependency `napi-windows-process-start-time`). Checked with our `vite.config.js`: the page and the menu, the proxy, `Connection: close`, the Gecko screen password, a foreign `Host` and the Gecko screen websocket guard, as in #313.
 - **CI: cosign-installer v4.1.4 and CodeQL v4.39.5** (#324; `.github/workflows/assina-versoes.yml`, `.github/workflows/codeql.yml`, `.github/workflows/scorecard.yml`): the patch updates Dependabot proposed in #323, each pin checked against its tag.
 
+### Fixed
+- **The verify badge in the README shows `main`** (#327; `.github/workflows/verify.yml`, `README.md`, `README.pt-BR.md`): it showed the last run of any branch (a Dependabot PR, or a run cancelled by a newer one, drawn as "failing") with `main` green. `verify` now also runs on `main` after each merge (dispatched by the merge job for the maintainer's PRs, by push for a collaborator's PR merged by hand), and those runs are never cancelled.
+
 ## [0.7.0] - 2026-11-22
 
 ### Added
