@@ -6,7 +6,8 @@
 # also runs when a draft becomes ready (ready_for_review). Before merging, it waits for the Codex review to finish and
 # refuses to merge with open conversations (.github/scripts/wait_for_codex.py). merge_group: also runs in GitHub's merge
 # queue, if it is ever turned on. (A merge made with the Actions token does not trigger "push" in other workflows;
-# workflow_dispatch does.)
+# workflow_dispatch does.) After each merge, the merge job dispatches this workflow on main: the quick tests on what was
+# merged, and the README badge (?branch=main) shows main, not whichever PR ran last.
 # The main protection requires one approving review and nobody can approve their own PR: for the maintainer's PR, this
 # verification is that review (Actions approves the tested commit right before merging it; the repository setting
 # "Allow GitHub Actions to create and approve pull requests" is on for this). A collaborator's PR needs the maintainer's approval.
@@ -21,7 +22,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: verify-${{ github.event.pull_request.number || github.ref }}
+  # a PR: a new push cancels the run of the previous commit. main (dispatched after each merge, see below): each run is its
+  # own group and is never cancelled, so the README badge (?branch=main) never shows a cancelled run as "failing"
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -162,3 +165,6 @@ jobs:
           # the same for the code scanning and the Scorecard on main (a merge by this token does not trigger their push)
           gh workflow run codeql.yml --repo "$GITHUB_REPOSITORY" --ref main || true
           gh workflow run scorecard.yml --repo "$GITHUB_REPOSITORY" --ref main || true
+          # and this verification on main itself: the README badge is ?branch=main (without it, it showed the last PR run of any
+          # branch, a Dependabot one or a run cancelled by a newer push)
+          gh workflow run verify.yml --repo "$GITHUB_REPOSITORY" --ref main || true
