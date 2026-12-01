@@ -21,6 +21,7 @@ import zipfile
 from pathlib import Path
 
 import lingua
+from caminhos import dentro_de
 
 AQUI = Path(__file__).resolve().parent
 API = AQUI / "script_api"                    # onde está o `maisim` que o script importa
@@ -77,8 +78,12 @@ def raiz(grupo="meus"):
 
 
 def arquivo(nome, grupo="meus"):
-    """O .py de um script; grupo "exemplos" lê dos exemplos do MaiSim."""
-    return raiz(grupo) / f"{caminho(nome)}.py"
+    """O .py de um script (o caminho real); grupo "exemplos" lê dos exemplos do MaiSim. Um link que leva para fora: não achei."""
+    nome = caminho(nome)
+    f = dentro_de(raiz(grupo) / f"{nome}.py", raiz(grupo))
+    if f is None:
+        raise ErroScript(lingua.tr("script.nao_achei", nome=nome))
+    return f
 
 
 def _arvore(base, rel=""):
@@ -229,10 +234,13 @@ def copia_exemplo(nome, destino=""):
     escolhido na página (o padrão dela: sessao_1, sessao_2…); um nome que já existe é recusado. Sem destino: <nome>_copia
     (_copia2…). Devolve o caminho do script copiado."""
     nome = caminho(nome)
-    if not (EXEMPLOS / f"{nome}.py").is_file():
+    ex = dentro_de(EXEMPLOS / f"{nome}.py", EXEMPLOS)
+    if ex is None or not ex.is_file():
         raise ErroScript(lingua.tr("script.nao_achei", nome=nome))
     topo, _, resto = nome.partition("/")
-    origem = EXEMPLOS / topo if resto else EXEMPLOS / f"{topo}.py"
+    origem = dentro_de(EXEMPLOS / topo, EXEMPLOS) if resto else ex
+    if origem is None:
+        raise ErroScript(lingua.tr("script.nao_achei", nome=nome))
     if str(destino or "").strip():
         novo = caminho(destino)
         if "/" in novo:
@@ -245,10 +253,13 @@ def copia_exemplo(nome, destino=""):
             n += 1
             novo = f"{topo}_copia{n}"
     pasta_scripts().mkdir(parents=True, exist_ok=True)
+    alvo = dentro_de(pasta_scripts() / (novo if resto else f"{novo}.py"), pasta_scripts())
+    if alvo is None:
+        raise ErroScript(lingua.tr("script.nome_invalido"))
     if resto:
-        shutil.copytree(origem, pasta_scripts() / novo, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        shutil.copytree(origem, alvo, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         return {"ok": True, "nome": f"{novo}/{resto}"}
-    shutil.copyfile(origem, pasta_scripts() / f"{novo}.py")
+    shutil.copyfile(origem, alvo)
     return {"ok": True, "nome": novo}
 
 
@@ -494,16 +505,15 @@ def aplica(nome, prop, recusados=()):
 def _relativo(arq_py):
     """("meus" | "exemplos", caminho) de um .py dentro dos seus scripts ou dos exemplos; None fora deles."""
     try:
-        p = Path(str(arq_py or "")).expanduser().resolve()
+        p = os.path.realpath(os.path.expanduser(str(arq_py or "")))
     except (OSError, ValueError):
         return None
-    if p.suffix != ".py":
+    if Path(p).suffix != ".py":
         return None
     for grupo in ("meus", "exemplos"):
-        try:
-            return grupo, p.relative_to(raiz(grupo).resolve()).with_suffix("").as_posix()
-        except ValueError:
-            continue
+        f = dentro_de(p, raiz(grupo))
+        if f is not None:
+            return grupo, f.relative_to(os.path.realpath(raiz(grupo))).with_suffix("").as_posix()
     return None
 
 
