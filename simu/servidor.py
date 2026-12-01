@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "config"))
 import ler_config  # noqa: E402
 ler_config.aplica()                          # as portas e as pastas (config/padrao.env, o perfil, o .env), antes de ler o ambiente
 import lingua  # noqa: E402                    o idioma de cada pedido (português e inglês)
+from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentro das pastas daqui
 import textos  # noqa: E402,F401               os textos do simu nos dois idiomas (registra o catálogo)
 
 from ipes import monta, SOLVERS, solver_do_texto, solver_valido, troca_solver, TRAFOS
@@ -1632,9 +1633,10 @@ def lista_modelos():
     return itens
 
 
-def modelo_ok(arq):
-    """Um .ipes que o MaiSim pode abrir: nos exemplos, nos seus circuitos, na biblioteca ou numa das pastas extras."""
-    return any(p.resolve() in arq.parents for p in (MODELOS, SALVOS, LIB, *(d for _, d in pastas_extras())))
+def modelo_em(arq):
+    """O caminho real de um arquivo que o MaiSim pode abrir: nos exemplos, nos seus circuitos, na biblioteca ou numa das
+    pastas extras; fora delas, None."""
+    return dentro_de(arq, MODELOS, SALVOS, LIB, *(d for _, d in pastas_extras()))
 
 
 def relativo(arq):
@@ -1740,8 +1742,8 @@ def compara_rodadas(a, b):
     import numpy as np
     arqs = []
     for x in (a, b):
-        f = Path(str(x)).resolve()
-        if not f.is_file() or f.suffix != ".npz" or RODADAS.resolve() not in f.parents:
+        f = dentro_de(str(x), RODADAS)
+        if f is None or not f.is_file() or f.suffix != ".npz":
             raise ErroMotor(lingua.tr("controle.compara_sem_rodada"))
         arqs.append(np.load(f))
     za, zb = arqs
@@ -2465,8 +2467,8 @@ def ipes_do_modelo(modelo):
     modelo = str(modelo or "")
     if not modelo or modelo.startswith("novo"):
         raise ErroMotor(lingua.tr("scope.padrao_salve_antes"))
-    arq = (Path(modelo) if Path(modelo).is_absolute() else RAIZ / modelo).resolve()
-    if arq.suffix != ".ipes" or not modelo_ok(arq):
+    arq = modelo_em(RAIZ / modelo)                    # absoluto: RAIZ / modelo é ele mesmo
+    if arq is None or arq.suffix != ".ipes":
         raise ErroMotor(lingua.tr("scope.padrao_fora_das_pastas"))
     return arq
 
@@ -6580,8 +6582,8 @@ MSD_CACHE = ESTADO.parent / "msd"
 
 
 def msd_circuito(rel):
-    arq = (RAIZ / str(rel or "")).resolve()
-    if not modelo_ok(arq) or arq.suffix != ".ipes" or not arq.is_file():
+    arq = modelo_em(RAIZ / str(rel or ""))
+    if arq is None or arq.suffix != ".ipes" or not arq.is_file():
         raise ErroMotor(lingua.tr("msd.so_circuitos"))
     return arq
 
@@ -6753,22 +6755,24 @@ class Manipulador(BaseHTTPRequestHandler):
         self._rota, self._caminho = None, rota
         if u.path in ("/", PREFIXO):
             self.send_response(302)
-            self.send_header("Location", PREFIXO + "/" + (("?" + u.query) if u.query else ""))
+            q = u.query.replace("\n", "").replace("\r", "")
+            self.send_header("Location", PREFIXO + "/" + (("?" + q) if q else ""))
             self.end_headers()
             return
         if u.path == PREFIXO + "/":
             return self._resposta(200, (AQUI / "static" / "index.html").read_bytes(), TIPOS[".html"])
         if rota.startswith("/static/vendor/"):         # o Monaco local (simu/vendor.sh), com as subpastas dele
-            base = (AQUI / "static" / "vendor").resolve()
-            arq = (base / rota[len("/static/vendor/"):]).resolve()
-            if base in arq.parents and arq.is_file():
+            base = AQUI / "static" / "vendor"
+            arq = dentro_de(base / rota[len("/static/vendor/"):], base)
+            if arq is not None and arq.is_file():
                 return self._resposta(200, arq.read_bytes(), TIPOS.get(arq.suffix, "application/octet-stream"))
             return self._resposta(404, {"erro": lingua.tr("servidor.nao_achei")})
         if rota.startswith("/static/"):                # arquivos soltos; e os do KaTeX (as equações do chat), na pasta deles
-            arq = AQUI / "static" / ("katex" if rota.startswith("/static/katex/") else "") / Path(rota).name
+            pasta = AQUI / "static" / ("katex" if rota.startswith("/static/katex/") else "")
+            arq = dentro_de(pasta / Path(rota).name, pasta)
             if rota in ("/static/maisim-i18n.js", "/static/maisim-dica.js"):   # as traduções e as dicas: um arquivo só, o da
                 arq = RAIZ / "app" / "public" / Path(rota).name                   # página inicial (app/public)
-            if arq.is_file():
+            if arq is not None and arq.is_file():
                 return self._resposta(200, arq.read_bytes(), TIPOS.get(arq.suffix, "application/octet-stream"))
             return self._resposta(404, {"erro": lingua.tr("servidor.nao_achei")})
         if rota == "/atualizacao":                    # a versão, o jeito de instalação, o canal e a release nova (o trilho)
@@ -6865,8 +6869,8 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._resposta(200, {"aberto": editor.get("aberto"), "fechado": bool(editor.get("fechado"))})
         if rota == "/circuito":
             rel = parse_qs(u.query).get("arq", [""])[0]
-            arq = (RAIZ / rel).resolve()
-            if not modelo_ok(arq) or arq.suffix != ".ipes" or not arq.is_file():
+            arq = modelo_em(RAIZ / rel)
+            if arq is None or arq.suffix != ".ipes" or not arq.is_file():
                 return self._resposta(400, {"erro": lingua.tr("modelos.invalido")})
             try:
                 r = monta(arq)
@@ -7109,8 +7113,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 marca_fechado(False)                   # o 1º componente: deixa de estar fechado (abrir e novo cuidam disso eles mesmos)
         if rota == "/editor/abrir":                    # modo: (nada) | descartar | manter (o mesmo modelo, com as mudanças do Gecko) | salvar
             def abrir():
-                arq = (RAIZ / str(corpo.get("arq", ""))).resolve()
-                if not modelo_ok(arq) or arq.suffix != ".ipes" or not arq.is_file():
+                arq = modelo_em(RAIZ / str(corpo.get("arq", "")))
+                if arq is None or arq.suffix != ".ipes" or not arq.is_file():
                     raise ErroMotor(lingua.tr("modelos.invalido"))
                 modo = str(corpo.get("modo") or ("descartar" if corpo.get("descartar") else ""))
                 if modo not in ("", "descartar", "manter", "salvar"):

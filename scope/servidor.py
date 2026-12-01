@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "config"))
 import ler_config  # noqa: E402
 ler_config.aplica()                          # as portas e as pastas (config/padrao.env, o perfil, o .env)
 import lingua  # noqa: E402                    o idioma de cada pedido (português e inglês)
+from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentro das pastas daqui
 import textos_scope  # noqa: E402,F401         os textos do scope nos dois idiomas (registra o catálogo)
 import figura  # noqa: E402                     as figuras para artigo (o módulo Figuras; o matplotlib só ao gerar)
 
@@ -54,9 +55,11 @@ def nome(f):
         return f.as_posix()
 
 
-def permitido(arq):
-    """Uma gravação de uma das pastas do scope (nada fora delas)."""
-    return any(b.resolve() in arq.parents for b in BUSCA)
+def gravacao(rel):
+    """Uma gravação (scope_*) de uma das pastas do scope, já resolvida (rel: relativo à raiz do projeto ou absoluto, como no
+    caminho()); nada fora delas: None."""
+    arq = dentro_de(os.path.join(RAIZ, rel), *BUSCA)
+    return arq if arq is not None and arq.name.startswith("scope_") else None
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "application/javascript", ".css": "text/css"}
 
 PREFIXO = "/maisim/scope"
@@ -303,25 +306,30 @@ class Manipulador(BaseHTTPRequestHandler):
         u, rota = self._rota()
         if u.path in ("/", "/index.html", "/maisim-scope", "/maisim-scope/", PREFIXO):
             self.send_response(302)
-            self.send_header("Location", PREFIXO + "/" + (("?" + u.query) if u.query else ""))
+            q = u.query.replace("\n", "").replace("\r", "")
+            self.send_header("Location", PREFIXO + "/" + (("?" + q) if q else ""))
             self.end_headers()
             return
         if u.path == PREFIXO + "/":
             return self._resposta(200, (AQUI / "static" / "index.html").read_bytes(), TIPOS[".html"])
         if u.path == FIGURAS:
             self.send_response(302)
-            self.send_header("Location", FIGURAS + "/" + (("?" + u.query) if u.query else ""))
+            q = u.query.replace("\n", "").replace("\r", "")
+            self.send_header("Location", FIGURAS + "/" + (("?" + q) if q else ""))
             self.end_headers()
             return
         if u.path == FIGURAS + "/":
             return self._resposta(200, (AQUI / "static" / "figuras" / "index.html").read_bytes(), TIPOS[".html"])
         if rota.startswith("/static/"):
-            arq = (AQUI / "static" / Path(rota).name)
-            if u.path.startswith(FIGURAS + "/") and (AQUI / "static" / "figuras" / Path(rota).name).is_file():
-                arq = AQUI / "static" / "figuras" / Path(rota).name                 # os do Figuras; o resto, os do scope
+            n = Path(rota).name
+            arq = dentro_de(AQUI / "static" / n, AQUI / "static")
+            if u.path.startswith(FIGURAS + "/"):                                 # os do Figuras; o resto, os do scope
+                fig = dentro_de(AQUI / "static" / "figuras" / n, AQUI / "static" / "figuras")
+                if fig is not None and fig.is_file():
+                    arq = fig
             if rota in ("/static/maisim-i18n.js", "/static/maisim-dica.js"):   # as traduções e as dicas: um arquivo só, o da
                 arq = RAIZ / "app" / "public" / Path(rota).name                   # página inicial (app/public)
-            if arq.is_file():
+            if arq is not None and arq.is_file():
                 return self._resposta(200, arq.read_bytes(), TIPOS.get(arq.suffix, "application/octet-stream"))
             return self._resposta(404, {"erro": lingua.tr("scope_srv.nao_achei")})
         if rota == "/rodadas":
@@ -343,8 +351,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 fs = {k: not f.get("precisa") for k, f in figura.FONTES.items()}
             return self._resposta(200, {"estilos": figura.ESTILOS, "fontes": fs})
         if rota == "/canais":                          # o Figuras: os sinais, a meta e o começo e o fim do tempo de uma rodada
-            arq = caminho(parse_qs(u.query).get("arq", [""])[0])
-            if not permitido(arq) or not arq.name.startswith("scope_") or not arq.is_file():
+            arq = gravacao(parse_qs(u.query).get("arq", [""])[0])
+            if arq is None or not arq.is_file():
                 return self._resposta(400, {"erro": lingua.tr("scope_srv.arquivo_invalido")})
             d = np.load(arq, allow_pickle=False)
             t = d["t"] if "t" in d.files else np.zeros(1)
@@ -356,8 +364,8 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._resposta(200, {"n": len(ps), "tamanho": sum(tamanho_pasta(d) for d in ps)})
         if rota in ("/rodada", "/rodada.bin"):
             rel = parse_qs(u.query).get("arq", [""])[0]
-            arq = caminho(rel)
-            if not permitido(arq) or not arq.name.startswith("scope_") or not arq.is_file():
+            arq = gravacao(rel)
+            if arq is None or not arq.is_file():
                 return self._resposta(400, {"erro": lingua.tr("scope_srv.arquivo_invalido")})
             if rota == "/rodada":                    # JSON (o de antes; a página usa o binário e cai neste se faltar)
                 return self._resposta(200, le_npz(arq))
@@ -458,8 +466,8 @@ class Manipulador(BaseHTTPRequestHandler):
         except ValueError:
             return self._resposta(400, {"erro": lingua.tr("scope_srv.arquivo_invalido")})
         def resolve(rel):
-            arq = caminho(str(rel or ""))
-            if not permitido(arq) or not arq.name.startswith("scope_") or not arq.is_file():
+            arq = gravacao(str(rel or ""))
+            if arq is None or not arq.is_file():
                 raise figura.ErroFigura(lingua.tr("scope_srv.arquivo_invalido"))
             return arq
         try:
@@ -482,11 +490,11 @@ class Manipulador(BaseHTTPRequestHandler):
     def _apaga(self, corpo):
         apagados, recusados, ja, viva = [], [], [], rodando_agora()
         for rel in corpo.get("arqs", []):
-            arq = caminho(rel)
-            if permitido(arq) and arq.name.startswith("scope_") and arq.suffix == ".npz" and not arq.exists():
+            arq = gravacao(rel)
+            if arq is not None and arq.suffix == ".npz" and not arq.exists():
                 ja.append(rel)                          # já tinha saído (outro pedido, outra aba): não é erro
                 continue
-            if not (permitido(arq) and arq.name.startswith("scope_") and arq.suffix == ".npz" and arq.is_file()):
+            if not (arq is not None and arq.suffix == ".npz" and arq.is_file()):
                 recusados.append({"arq": rel, "por": lingua.tr("scope_srv.nao_gravacao"), "codigo": "nao_gravacao"})
                 continue
             d = pasta_da_rodada(arq, le_meta(arq))
