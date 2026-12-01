@@ -252,10 +252,10 @@ VAZIOS = {"input", "br", "img", "hr", "meta", "link", "source", "wbr", "col", "a
 
 def textos_html(src):
     out = []
-    for bloco in re.findall(r"<script\b[^>]*>(.*?)</script>", src, re.S):
+    for bloco in re.findall(r"<script\b[^>]*>(.*?)</script[^>]*>", src, re.S | re.I):
         out += textos_js(bloco)
     src = "\n".join("" if "i18n-ok" in l else l for l in src.split("\n"))   # antes de tirar os comentários (a marca pode estar num)
-    corpo = re.sub(r"<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->", " ", src, flags=re.S)
+    corpo = re.sub(r"<script\b.*?</script[^>]*>|<style\b.*?</style[^>]*>|<!--.*?--!?>", " ", src, flags=re.S | re.I)
     corpo = re.sub(r"<(\w+)\b[^>]*\bdata-tr-html=\"[^\"]*\"[^>]*>.*?</\1>", " ", corpo, flags=re.S)   # o conteúdo é o do dicionário
     corpo = "\n".join(l for l in corpo.split("\n") if "i18n-ok" not in l)
     # cada pedaço de texto é do elemento aberto em volta dele (o texto depois de um <input> ou de um </small> é do pai); o

@@ -25,23 +25,24 @@ const URL = "http://localhost:7200/maisim/scope/?a=" + encodeURIComponent(path.r
     const abre = async () => { await pg.goto(URL); await pg.waitForFunction(() => typeof A !== "undefined" && A && A.dados && paineis().some((p) => p.u), null, { timeout: 20000 }); await pg.waitForTimeout(300); };
     const leg = () => pg.evaluate(() => [...paineis()[0].u.root.querySelectorAll(".u-legend .u-series .u-label")].slice(1).map((l) => l.innerHTML));
     const tit = () => pg.evaluate(() => { const c = paineis()[0].el.querySelector(".cab");
-      return { input: getComputedStyle(c.querySelector("input.titulo")).display, mat: getComputedStyle(c.querySelector(".titulo-mat")).display, html: c.querySelector(".titulo-mat").innerHTML }; });
+      return { input: getComputedStyle(c.querySelector("input.titulo")).display, mat: getComputedStyle(c.querySelector(".titulo-mat")).display, html: c.querySelector(".titulo-mat").innerHTML, txt: c.querySelector(".titulo-mat").textContent }; });
     await abre();
     const l1 = await leg(), t1 = await tit();
+    const lt1 = await pg.evaluate(() => [...paineis()[0].u.root.querySelectorAll(".u-legend .u-series .u-label")].slice(1).map((l) => l.textContent));   // o texto, para as mensagens
     ok(/^<span class="mat"><span class="mb">v<\/span><sub>o<\/sub><\/span>$/.test(l1[0]) && /<span class="mb">i<\/span><sub>Lf,a<\/sub>/.test(l1[1]) && l1[2] === "portadora",
       `sempre em notação, a legenda: v_o → v com "o" subscrito, i_Lf_a → i com "Lf,a"; portadora fica (${l1.join(" | ")})`);
     // um sinal da meta.media_intervalo (as perdas do FLOW, do /maisim/simu): a nota na legenda, com a dica; os outros sem
     const dicas = await pg.evaluate(() => [...paineis()[0].u.root.querySelectorAll(".u-legend .u-series .u-label")].slice(1).map((l) => l.title || ""));
     const [nota, dica] = await pg.evaluate(() => [tr("scope.media_intervalo"), tr("scope.t_media_intervalo")]);   // no idioma da página
     ok(l1[1].endsWith(`<span class="nota-media">${nota}</span>`) && /^\(.+\)$/.test(nota) && !/nota-media/.test(l1[0] + l1[2]) && dicas[1] === dica && dica.length > 40 && !dicas[0],
-      `o i_Lf_a da meta.media_intervalo: "(média do intervalo)" na legenda e a dica; v_o e portadora sem (${l1[1].replace(/<[^>]+>/g, "")} · ${dicas[1].slice(0, 40)}…)`);
+      `o i_Lf_a da meta.media_intervalo: "(média do intervalo)" na legenda e a dica; v_o e portadora sem (${lt1[1]} · ${dicas[1].slice(0, 40)}…)`);
     ok(t1.input === "none" && t1.mat !== "none" && /<sub>o<\/sub>/.test(t1.html) && /<sub>Lf,a<\/sub>/.test(t1.html) && /saida_x/.test(t1.html) && !(await pg.$("#ck-mat")),
-      `o título em notação ("saida_x", palavra longa, fica), sem caixa para desligar: ${t1.html.replace(/<[^>]+>/g, "")}`);
+      `o título em notação ("saida_x", palavra longa, fica), sem caixa para desligar: ${t1.txt}`);
     await pg.click(".cartao .titulo-mat"); await pg.waitForTimeout(150);
     const ed = await pg.evaluate(() => document.activeElement && document.activeElement.matches("input.titulo"));
     await pg.fill(".cartao input.titulo", "só v_o"); await pg.press(".cartao input.titulo", "Enter"); await pg.click("#paineis", { position: { x: 5, y: 5 } }).catch(() => {}); await pg.waitForTimeout(200);
     const t2 = await tit();
-    ok(ed && t2.mat !== "none" && /só <span class="mat">/.test(t2.html), `clicar no título abre a caixa de texto; o título novo volta em notação (${t2.html.replace(/<[^>]+>/g, "")})`);
+    ok(ed && t2.mat !== "none" && /só <span class="mat">/.test(t2.html), `clicar no título abre a caixa de texto; o título novo volta em notação (${t2.txt})`);
     // a lista do menu Sinais em notação; a busca acha por "v_o" e por "vo"; a tabela da Medição também
     await pg.click(".cartao .b-sinais"); await pg.waitForSelector(".menu");
     const lista = await pg.$$eval(".menu .item label", (ls) => ls.map((l) => l.innerHTML));

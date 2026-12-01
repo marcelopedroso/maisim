@@ -25,7 +25,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(!/class="katex/.test(h) && /\$Ra e \$Rf/.test(h) && /\$5 e \$10/.test(h) && /<code>\$Ra<\/code>/.test(h) && /<pre><code>x = '\$a\$'<\/code><\/pre>/.test(h),
        `parâmetros do Gecko, dinheiro e código não viram equação: ${h.slice(0, 160)}…`);
     h = await md("**negrito** com $x^2$ e <script>alert(1)</script>");
-    ok(/<b>negrito<\/b>/.test(h) && /class="katex"/.test(h) && !/<script>/.test(h) && /&lt;script&gt;/.test(h), "negrito, equação e o resto escapado (sem <script>)");
+    ok(/<b>negrito<\/b>/.test(h) && /class="katex"/.test(h) && !/<script\b/i.test(h) && /&lt;script&gt;/.test(h), "negrito, equação e o resto escapado (sem <script>)");
     h = await md("inválido: $\\frac{1}{$ e $\\href{javascript:alert(1)}{x}$ fim");
     ok(/katex-error|class="katex"/.test(h) && !/href="javascript/.test(h) && /fim/.test(h), `TeX inválido e \\href: sem quebrar e sem javascript: (${(h.match(/katex-error/g) || []).length} em vermelho)`);
     // os blocos do markdown (Marcelo, 20/10: a resposta vinha com "## título" e a tabela crua) — o trecho da resposta dele

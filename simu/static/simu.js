@@ -2312,7 +2312,7 @@ async function montaProps() {
       i._enviando = txt;
       try { await mudaParam(q, i, txt, fs, onde); } finally { i._enviando = null; }
     });
-  } catch (err) { v("#p-params").innerHTML = `<i>${err.message}</i>`; }
+  } catch (err) { v("#p-params").innerHTML = `<i>${escT(err.message)}</i>`; }
 }
 $("bt-editar").onclick = async () => {
   await liga(!ed.ligado);
