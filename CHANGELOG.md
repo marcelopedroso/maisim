@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **The run summary computed the phasors at 50 Hz in circuits without a control** (#PR; `simu/resumo_rodada.py`, `simu/servidor.py`, `simu/textos.py`): the phasor column of the summary the AI reads (`ULTIMA_RODADA.md`) used the control's `f_nom`, and 50 Hz without it, so a 60 Hz circuit of sources and diodes got phasors at 50 Hz. The AI noticed and said so in its answer. Each run now records the frequency of the circuit's sinusoidal sources (U and I; the lowest, the grid's), and the summary uses it when there is no `f_nom`. The summary also says where the frequency came from (the control's `f_nom`, the sinusoidal sources or the 50 Hz default). Test `resumo_fasores_offline` (new, in the quick suite).
+- **The run summary computed the phasors at 50 Hz in circuits without a control** (#335; `simu/resumo_rodada.py`, `simu/servidor.py`, `simu/textos.py`): the phasor column of the summary the AI reads (`ULTIMA_RODADA.md`) used the control's `f_nom`, and 50 Hz without it, so a 60 Hz circuit of sources and diodes got phasors at 50 Hz. The AI noticed and said so in its answer. Each run now records the frequency of the circuit's sinusoidal sources (U and I; the lowest, the grid's), and the summary uses it when there is no `f_nom`. The summary also says where the frequency came from (the control's `f_nom`, the sinusoidal sources or the 50 Hz default). Test `resumo_fasores_offline` (new, in the quick suite).
 
 ## [0.7.1] - 2026-12-01
 
