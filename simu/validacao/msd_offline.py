@@ -1,7 +1,7 @@
 """O .msd (msd.py), sem servidor: montar, ler e instalar numa pasta temporária (os arquivos batem; o meta.modelo do .npz e o
 "- modelo:" do resumo.md apontam para o caminho novo; nenhum caminho da origem no pacote); as recusas (zip com "..",
 caminho absoluto, "\\", extensão estranha, SHA trocado, lista diferente do manifest, acima do limite, versão de formato mais
-nova), e nada gravado quando recusa; o conflito de nome gera _2 (e a pasta da rodada também); o aviso do arquivo externo."""
+nova, conteúdo comprimido estragado), e nada gravado quando recusa; o conflito de nome gera _2 (e a pasta da rodada também); o aviso do arquivo externo."""
 import gzip, hashlib, io, json, os, shutil, sys, tempfile, time, zipfile
 from pathlib import Path
 import numpy as np
@@ -128,6 +128,10 @@ try:
     except ValueError:
         pass
     ok(sorted(p.name for p in SALVOS.iterdir()) == antes, "recusado: nada gravado em circuitos/")
+    estragado = bytearray(dados)                                   # o conteúdo comprimido com bytes trocados no meio
+    meio = len(estragado) // 2
+    estragado[meio:meio + 40] = bytes(40)
+    recusa(bytes(estragado), "zip com o conteúdo comprimido estragado (bytes trocados no meio)")
     lim, msd.MAX_BYTES = msd.MAX_BYTES, 1000
     recusa(dados, "acima do limite descompactado")
     msd.MAX_BYTES = lim

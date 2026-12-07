@@ -27,6 +27,8 @@ import sys
 import time
 import uuid
 import zipfile
+import zlib
+from functools import wraps
 from pathlib import Path, PurePosixPath
 
 for _p in (Path(__file__).resolve().parents[1] / "config", Path(__file__).resolve().parent):   # lingua e textos (o servidor já os põe)
@@ -47,6 +49,23 @@ SOLTOS = {".guardada"}               # sem extensão, numa rodada
 # um arquivo de fora do .ipes: no GeckoFileManager, um guardado como EXTERNAL; num bloco, useExternal true
 GESTOR = re.compile(r"<GeckoFileManager>(.*?)<\\GeckoFileManager>", re.S)
 USA_FORA = re.compile(r"(?m)^useExternal\s+true\s*$")
+
+
+# um zip com o conteúdo estragado (bytes trocados no meio do que foi comprimido) abre, mas estoura ao ler (zlib, CRC):
+# é a mesma recusa de um zip inválido, e não uma exceção solta (um erro de disco ao gravar não entra aqui)
+ERROS_ZIP = (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError)
+
+
+def _zip_estragado_e_recusa(fn):
+    @wraps(fn)
+    def f(*a, **k):
+        try:
+            return fn(*a, **k)
+        except ValueError:
+            raise
+        except ERROS_ZIP:
+            raise ValueError(lingua.tr("msd.zip_invalido"))
+    return f
 
 
 def versao_maisim():
@@ -164,6 +183,7 @@ def _caminho_ok(nome):
     return not p.is_absolute() and all(x not in ("", ".", "..") for x in p.parts)
 
 
+@_zip_estragado_e_recusa
 def le(arquivo):
     """Abre e confere um .msd (arquivo: caminho ou bytes). Confere tudo antes de qualquer gravação: zip válido, o manifest
     (formato e versão; uma versão mais nova é recusada), até MAX_ARQS arquivos e MAX_BYTES descompactados, caminhos (sem
@@ -267,6 +287,7 @@ def _pasta_livre(rodadas, pasta, reservadas):
     return f"{pasta}_{k}"
 
 
+@_zip_estragado_e_recusa
 def instala(arquivo, salvos, rodadas_dir, nome=None, rodadas=None, substituir=False, modelo_de=None):
     """Grava um .msd (já conferido por le; confere de novo). salvos: a pasta dos circuitos; rodadas_dir: a das rodadas; nome:
     o nome novo do circuito (padrão: o do pacote); rodadas: as pastas escolhidas (None: todas); substituir: por cima de um
