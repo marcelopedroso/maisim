@@ -1,0 +1,26 @@
+# How to cite MaiSim. GitHub shows it as "Cite this repository" (APA and BibTeX), and Zenodo reads it when it archives
+# a release. A version PR updates "version" and "date-released".
+cff-version: 1.2.0
+message: "If you use MaiSim in a paper, thesis or course material, please cite it as below. / Se você usar o MaiSim num artigo, numa dissertação ou num material de aula, cite-o como abaixo."
+type: software
+title: "MaiSim: open-source power electronics simulation and control platform"
+abstract: >-
+  MaiSim is an open-source platform for power electronics simulation and control that runs in the browser, on the
+  user's own machine, with GeckoCIRCUITS as its simulation engine. The user builds the circuit, writes the controller
+  in Python or C (sampled every Ts), runs and measures in the Scope, and
+  can ask an AI assistant that sees the circuit, the control code and the runs. It runs on Windows, Linux and Android.
+authors:
+  - given-names: Marcelo Dias
+    family-names: Pedroso
+repository-code: "https://github.com/marcelopedroso/maisim"
+url: "https://maisim.org"
+license: GPL-3.0-only
+version: 0.7.1
+date-released: "2026-12-01"
+keywords:
+  - power electronics
+  - circuit simulation
+  - digital control
+  - GeckoCIRCUITS
+  - engineering education
+  - open source

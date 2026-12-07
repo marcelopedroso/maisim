@@ -127,6 +127,22 @@ Everything goes in through pull requests, with the tests running on GitHub Actio
 with Playwright, on an isolated test instance). The workflow, versioning and how to run the tests locally are described
 in [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`simu/validacao/LEIA.md`](simu/validacao/LEIA.md).
 
+## Citing MaiSim
+
+If you use MaiSim in a paper, thesis or course material, please cite it. The citation data is in
+[`CITATION.cff`](CITATION.cff); on GitHub, **Cite this repository** (in the right sidebar) gives it in APA and BibTeX.
+Put the version you used (the one under the logo in the side menu, or in [`VERSION`](VERSION)):
+
+```bibtex
+@software{pedroso_maisim,
+  author  = {Pedroso, Marcelo Dias},
+  title   = {{MaiSim}: open-source power electronics simulation and control platform},
+  year    = {2026},
+  version = {0.7.1},
+  url     = {https://github.com/marcelopedroso/maisim}
+}
+```
+
 ## License
 
 [GNU GPL v3](LICENSE). Author: Marcelo Pedroso.

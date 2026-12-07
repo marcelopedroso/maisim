@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Added
+- **How to cite MaiSim** (#339; `CITATION.cff`, `README.md`, `README.pt-BR.md`): MaiSim is already cited in papers, as a GitHub repository. `CITATION.cff` gives the author, title, version and license, so GitHub shows **Cite this repository** (APA and BibTeX) and Zenodo can archive each release with its own DOI. Both READMEs get a short "Citing MaiSim" section with the BibTeX.
+
 ### Changed
 - **Fuzzing: the ClusterFuzzLite base image at its current digest** (#338; `.clusterfuzzlite/Dockerfile`): the update Dependabot proposed in #331 (`base-builder-python` `52748f7…` → `1947f32…`, still pinned by digest). The image only builds the fuzzers; the fuzzing job built them and ran on #331 and runs again on this PR.
 - **Vite 8.4.1 for the optional developer page server** (#337; `app/package.json`, `app/package-lock.json`): the update Dependabot proposed in #332 (8.4.0 → 8.4.1, with rolldown 1.3.4, postcss 8.5.34 and source-map-js 1.3.0; the WebAssembly binding's optional `@emnapi/*`, `@napi-rs/wasm-runtime`, `@tybys/wasm-util` and `tslib` leave the lockfile, and nothing new is added). Checked with our `vite.config.js`: the page and the menu, the proxy, `Connection: close`, the Gecko screen password, a foreign `Host` and the Gecko screen websocket guard, as in #313.
