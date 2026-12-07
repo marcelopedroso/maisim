@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Changed
+- **CI: setup-node v7.2.0** (#336; `.github/actions/prepare/action.yml`): the patch update Dependabot proposed in #333 for the shared prepare action. The pin `8fccf15…` is the commit of tag `v7.2.0`. The release fixes how the action resolves Node versions and calls GitHub; our workflows ask for Node 22 and are unchanged.
+
 ### Fixed
 - **The run summary computed the phasors at 50 Hz in circuits without a control** (#335; `simu/resumo_rodada.py`, `simu/servidor.py`, `simu/textos.py`, `simu/ia/regras.pt.md`, `simu/ia/regras.en.md`): the phasor column of the summary the AI reads (`ULTIMA_RODADA.md`) used the control's `f_nom`, and 50 Hz without it, so a 60 Hz circuit of sources and diodes got phasors at 50 Hz. The AI noticed and said so in its answer. Each run now records the frequency of the circuit's sinusoidal sources (U and I; the lowest, the grid's), and the summary uses it when there is no `f_nom`. The summary also says where the frequency came from (the control's `f_nom`, the sinusoidal sources or the 50 Hz default). The AI rules describe the same order. Test `resumo_fasores_offline` (new, in the quick suite).
 - **In developer mode, Gecko did not start when there was no leftover display lock** (#334; `gecko/sobe.sh`, `simu/validacao/lancador_trava_x_offline.py`): the check added in 0.5.1 (#276) read `/tmp/.X<n>-lock` with `cat … | tr` under `set -euo pipefail`, so when the lock did not exist (the normal case) the script exited silently before starting Xvfb. Affected `app/scripts/maisim.sh` without `--abrir` and the test instances; the launcher (Windows, AppImage, the "MaiSim (dev)" shortcut) uses its own Python check and was not affected. Test `lancador_trava_x_offline` now runs that part of `gecko/sobe.sh` with no lock, a dead owner and a live owner.
