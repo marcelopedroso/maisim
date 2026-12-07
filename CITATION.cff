@@ -1,7 +1,7 @@
 # How to cite MaiSim. GitHub shows it as "Cite this repository" (APA and BibTeX), and Zenodo reads it when it archives
 # a release. A version PR updates "version" and "date-released".
 cff-version: 1.2.0
-message: "If you use MaiSim in a paper, thesis or course material, please cite it as below."
+message: "If you use MaiSim in a paper, thesis or course material, please cite it as below. / Se você usar o MaiSim num artigo, numa dissertação ou num material de aula, cite-o como abaixo."
 type: software
 title: "MaiSim: open-source power electronics simulation and control platform"
 abstract: >-
