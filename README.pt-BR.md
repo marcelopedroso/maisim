@@ -4,7 +4,7 @@
 
 [English](README.md) | **Português**
 
-[![verify](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml) [![full suite](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml) [![packages: Windows · Linux · ARM · Android](https://img.shields.io/github/actions/workflow/status/marcelopedroso/maisim/pacotes.yml?branch=main&label=packages%3A%20Windows%20%C2%B7%20Linux%20%C2%B7%20ARM%20%C2%B7%20Android&logo=github)](https://github.com/marcelopedroso/maisim/actions/workflows/pacotes.yml) [![release](https://img.shields.io/github/v/release/marcelopedroso/maisim?label=release&color=7c3aed)](https://github.com/marcelopedroso/maisim/releases/latest) [![license: GPL-3.0](https://img.shields.io/github/license/marcelopedroso/maisim?color=blue)](LICENSE) [![CodeQL](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/marcelopedroso/maisim/badge)](https://scorecard.dev/viewer/?uri=github.com/marcelopedroso/maisim) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17002/badge)](https://www.bestpractices.dev/projects/17002)
+[![verify](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml) [![full suite](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml) [![packages: Windows · Linux · ARM · Android](https://img.shields.io/github/actions/workflow/status/marcelopedroso/maisim/pacotes.yml?branch=main&label=packages%3A%20Windows%20%C2%B7%20Linux%20%C2%B7%20ARM%20%C2%B7%20Android&logo=github)](https://github.com/marcelopedroso/maisim/actions/workflows/pacotes.yml) [![release](https://img.shields.io/github/v/release/marcelopedroso/maisim?label=release&color=7c3aed)](https://github.com/marcelopedroso/maisim/releases/latest) [![license: GPL-3.0](https://img.shields.io/github/license/marcelopedroso/maisim?color=blue)](LICENSE) [![CodeQL](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/marcelopedroso/maisim/badge)](https://scorecard.dev/viewer/?uri=github.com/marcelopedroso/maisim) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17002/badge)](https://www.bestpractices.dev/projects/17002) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24913880.svg)](https://doi.org/10.5281/zenodo.24913880)
 
 **Plataforma aberta de simulação e controle de eletrônica de potência, com IA.**
 
@@ -131,7 +131,9 @@ Playwright, numa instância de teste isolada). O fluxo, as versões e como rodar
 
 Se você usar o MaiSim num artigo, numa dissertação ou num material de aula, cite-o. Os dados da citação estão no
 [`CITATION.cff`](CITATION.cff); no GitHub, **Cite this repository** (na barra da direita) dá a citação em APA e BibTeX.
-Ponha a versão que você usou (a que aparece embaixo da marca, no menu lateral, ou a do [`VERSION`](VERSION)):
+Cada versão fica arquivada na [Zenodo](https://doi.org/10.5281/zenodo.24913880): o DOI abaixo, [`10.5281/zenodo.24913880`](https://doi.org/10.5281/zenodo.24913880),
+vale para todas as versões; a página da Zenodo traz também o DOI de cada versão. Ponha a versão que você usou (a que
+aparece embaixo da marca, no menu lateral, ou a do [`VERSION`](VERSION)):
 
 ```bibtex
 @software{pedroso_maisim,
@@ -139,6 +141,7 @@ Ponha a versão que você usou (a que aparece embaixo da marca, no menu lateral,
   title   = {{MaiSim}: open-source power electronics simulation and control platform},
   year    = {2026},
   version = {0.7.2},
+  doi     = {10.5281/zenodo.24913880},
   url     = {https://github.com/marcelopedroso/maisim}
 }
 ```

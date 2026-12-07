@@ -1,5 +1,7 @@
 # How to cite MaiSim. GitHub shows it as "Cite this repository" (APA and BibTeX), and Zenodo reads it when it archives
-# a release. A version PR updates "version" and "date-released".
+# a release. A version PR updates "version" and "date-released". "doi" is the concept DOI (every version; it resolves to
+# the latest). Zenodo also gives each release its own version DOI, known only after the release is published: the
+# second identifier is the latest archived one, updated by a small PR after each release.
 cff-version: 1.2.0
 message: "If you use MaiSim in a paper, thesis or course material, please cite it as below. / Se você usar o MaiSim num artigo, numa dissertação ou num material de aula, cite-o como abaixo."
 type: software
@@ -12,6 +14,14 @@ abstract: >-
 authors:
   - given-names: Marcelo Dias
     family-names: Pedroso
+doi: 10.5281/zenodo.24913880
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24913880
+    description: "Concept DOI: all versions of MaiSim (resolves to the latest)."
+  - type: doi
+    value: 10.5281/zenodo.24913881
+    description: "Version DOI: MaiSim 0.7.2."
 repository-code: "https://github.com/marcelopedroso/maisim"
 url: "https://maisim.org"
 license: GPL-3.0-only

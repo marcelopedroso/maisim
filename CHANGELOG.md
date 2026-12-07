@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Added
+- **MaiSim has a DOI** (#341; `CITATION.cff`, `README.md`, `README.pt-BR.md`): Zenodo archived version 0.7.2 ([10.5281/zenodo.24913881](https://doi.org/10.5281/zenodo.24913881)). `CITATION.cff` now gives the concept DOI, which covers every version ([10.5281/zenodo.24913880](https://doi.org/10.5281/zenodo.24913880)), and lists both DOIs, so **Cite this repository** includes it. Both READMEs get a DOI badge and the DOI in their BibTeX.
+
 ## [0.7.2] - 2026-12-07
 
 ### Added
