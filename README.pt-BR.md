@@ -127,6 +127,22 @@ Tudo entra por pull request, com os testes rodando no GitHub Actions (testes de 
 Playwright, numa instância de teste isolada). O fluxo, as versões e como rodar os testes na sua máquina estão no
 [`CONTRIBUTING.md`](CONTRIBUTING.md) (em inglês) e no [`simu/validacao/LEIA.md`](simu/validacao/LEIA.md).
 
+## Como citar o MaiSim
+
+Se você usar o MaiSim num artigo, numa dissertação ou num material de aula, cite-o. Os dados da citação estão no
+[`CITATION.cff`](CITATION.cff); no GitHub, **Cite this repository** (na barra da direita) dá a citação em APA e BibTeX.
+Ponha a versão que você usou (a que aparece embaixo da marca, no menu lateral, ou a do [`VERSION`](VERSION)):
+
+```bibtex
+@software{pedroso_maisim,
+  author  = {Pedroso, Marcelo Dias},
+  title   = {{MaiSim}: open-source power electronics simulation and control platform},
+  year    = {2026},
+  version = {0.7.1},
+  url     = {https://github.com/marcelopedroso/maisim}
+}
+```
+
 ## Licença
 
 [GNU GPL v3](LICENSE). Autor: Marcelo Pedroso.
