@@ -138,7 +138,7 @@ Ponha a versão que você usou (a que aparece embaixo da marca, no menu lateral,
   author  = {Pedroso, Marcelo Dias},
   title   = {{MaiSim}: open-source power electronics simulation and control platform},
   year    = {2026},
-  version = {0.7.1},
+  version = {0.7.2},
   url     = {https://github.com/marcelopedroso/maisim}
 }
 ```
