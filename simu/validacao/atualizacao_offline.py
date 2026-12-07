@@ -150,5 +150,26 @@ with tempfile.TemporaryDirectory() as d:
     os.environ["MAISIM_DADOS"] = str(d / "MaiSim")
     ok(not A.dados_na_pasta(app), "os dados em ~/MaiSim, fora da pasta do programa: pode atualizar")
     os.environ.pop("MAISIM_DADOS", None)
+# o MaiSim online (MAISIM_ONLINE=1, posto pela imagem da plataforma): a versão é a da plataforma; nada a procurar nem a baixar
+os.environ["MAISIM_ONLINE"] = "1"
+try:
+    ok(A.tipo_instalacao() == "online" and A.escolhe(rel, "teste", "0.3.0", "online") is None, "online: o tipo é online e nenhuma release é escolhida")
+    lidas = []
+    le, A.le_releases = A.le_releases, lambda: lidas.append(1) or rel
+    with tempfile.TemporaryDirectory() as d:
+        at = A.Atualizacao(d, d)
+        e = at.verifica()
+        ok(not lidas and e["tipo"] == "online" and e["nova"] is None and not e["sem_rede"] and e["verificado"],
+           f"online: verificar não consulta o GitHub (sem rede de saída) e fica em dia ({e['tipo']}, nova {e['nova']})")
+        try:
+            at.aplica(); ok(False, "online: atualizar devia recusar")
+        except ValueError as x:
+            ok("plataforma" in str(x), f"online: atualizar é recusado ({x})")
+        threads = A.threading.active_count(); at.start()
+        ok(A.threading.active_count() == threads, "online: sem o laço que pergunta ao GitHub")
+    A.le_releases = le
+finally:
+    os.environ.pop("MAISIM_ONLINE", None)
+ok(A.tipo_instalacao() != "online", "sem a variável: o tipo de sempre")
 print("OK" if not falhas else f"FALHA: {falhas}")
 sys.exit(1 if falhas else 0)

@@ -18,7 +18,7 @@ TELA="memoria_inicio_api memoria_tela largura_tela trafo_tela ia_lado_tela scope
   diagrama_zoom_tela envia_for_tela sem_esquema_tela renomear_tela sub_iguais_tela desativar_tela diagrama_tela escolha_tela mensagens_tela
   claude_controladores_tela arvore_tela tabelas_tela saida_tela giro_tela atalhos_tela claude_modulos_tela modulos_tela beira_tela
   scope_cursores_tela variaveis_tela parametros_tela selecao_tela fechar_tela trilho_ia_tela ia_contas_tela scope_fora_tela scope_no_painel_tela scope_padrao_tela copia_tela tag_tela rede_tela app_tela movel_tela inicio_tela inicio_circuitos_tela codigo_tela controladores_tela dica_tela dicas_tela sub_terminais_tela
-  lingua_tela sub_novo_tela claude_chat_tela escala_tela quebra_tela pontas_tela tema_tela cores_tela cabecalho_tela validador_tela ajustes_tela atualizacao_tela
+  lingua_tela sub_novo_tela claude_chat_tela escala_tela quebra_tela pontas_tela tema_tela cores_tela cabecalho_tela validador_tela ajustes_tela atualizacao_tela online_tela
   claude_tela claude_instala_tela cursor_tela pwm_tela pwm_dsp_tela controle_tela controle_c_tela controle_roda_tela cadeado_controle_tela controladores_c_tela biblioteca_tela passo2_tela revisao_tela guia_tela offline_tela scope_notacao_tela varias_saidas_tela msd_tela fecha_pagina_tela solver_tela termica_tela paleta_tela dropdown_tela motores_tela tf_tela blocos_tela conectores_tela unidades_tela scope_novo_lingua_tela"
 API="memoria_api lingua_api script_api script_ia_api lingua_ia_api claude_instala_api rodadas_api exemplos_api amostra_t0_api ia_troca_api deepseek_api cursor_api claude_renova_api contextos_api padrao_janela_api pwm_dsp_api svm_api claude_autonomo_api segue_codigo_api
   renomear_api janela_gecko_api colar_sms_api desativar_api fonte_gerador_api nomes_ocultos_api claude_controladores_api ia_circuito_api atuacoes_modulos_api biblioteca_rotulos_api modulos_api
@@ -27,7 +27,7 @@ API="memoria_api lingua_api script_api script_ia_api lingua_ia_api claude_instal
 ISOLADOS="fila_tema_tela scope_painel_tela comparar_tela scope_cores_tela scope_recolher_tela scope_apagar_tela"   # na instância isolada (sobe_fila.sh): o scope ao vivo
 RAPIDO="$OFFLINE seguranca_api script_api script_ia_api script_tela trafo_api trafo_tela amostra_t0_api assinatura_api nao_salvo_api controladores_api teste_controle controle_c_api controladores_c_api exporta_c_api biblioteca_api claude_c_api atraso_caminhos atraso_sub pwm_dsp_api
   biblioteca_rotulos_api ia_troca_api contextos_api largura_tela ia_lado_tela lingua_tela inicio_tela app_tela movel_tela scope_visoes_tela cabecalho_tela validador_tela
- controle_tela pwm_dsp_tela controle_c_tela controle_roda_tela cadeado_controle_tela controladores_c_tela biblioteca_tela lingua_api destino_api nomes_ocultos_api fonte_gerador_api varias_saidas_api termica_tela atualizacao_api atualizacao_tela"
+ controle_tela pwm_dsp_tela controle_c_tela controle_roda_tela cadeado_controle_tela controladores_c_tela biblioteca_tela lingua_api destino_api nomes_ocultos_api fonte_gerador_api varias_saidas_api termica_tela atualizacao_api atualizacao_tela online_tela"
 SO_NA_MAQUINA="claude_tela"                          # o link do login de verdade do Claude (às vezes atrasa)
 
 falhou=0

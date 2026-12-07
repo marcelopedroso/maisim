@@ -1706,7 +1706,8 @@ const SO_RODADA = new URLSearchParams(location.search).get("so") === "rodada";
 // para a aba scope de lá virar uma faixa estreita (Marcelo, 23/10). Diz se está escondido (o navegador atrasa o aviso) e se
 // está ao vivo (em Comparar, o ao vivo não aparece aqui: a aba de lá fica). O nome da janela: o "ir para lá" do simu acha esta
 let avisaSimu = () => {};
-if (window.top === window.self && typeof BroadcastChannel === "function") {
+// (a página de cima do MaiSim: dentro de outro site, como o MaiSim online, também é)
+if ((function () { try { return window.parent === window || window.parent.location.origin !== location.origin; } catch (e) { return true; } })() && typeof BroadcastChannel === "function") {
   const canalSimu = new BroadcastChannel("maisim-simu"), eu = Math.random().toString(36).slice(2);
   let saiu = false;                                    // fechando, o "escondida" (que vem depois) não a traz de volta
   avisaSimu = () => { if (!saiu) try { canalSimu.postMessage({ tipo: "scope", de: eu, oculto: document.hidden, vivo: modo !== "comparar" }); } catch (e) { /* ok */ } };
