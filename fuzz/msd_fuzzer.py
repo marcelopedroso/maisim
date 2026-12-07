@@ -37,6 +37,11 @@ def zip_de(fdp):
 def TestOneInput(data):
     fdp = atheris.FuzzedDataProvider(data)
     arquivo = zip_de(fdp) if fdp.ConsumeBool() else fdp.ConsumeBytes(fdp.remaining_bytes())
+    if arquivo and fdp.ConsumeBool():          # um zip válido com bytes trocados no meio (o conteúdo comprimido estragado)
+        b = bytearray(arquivo)
+        for _ in range(fdp.ConsumeIntInRange(1, 8)):
+            b[fdp.ConsumeIntInRange(0, len(b) - 1)] = fdp.ConsumeIntInRange(0, 255)
+        arquivo = bytes(b)
     try:
         msd.le(arquivo)
     except ValueError:                     # a recusa esperada (o arquivo não serve): a mensagem vai para a tela
