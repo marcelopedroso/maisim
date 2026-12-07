@@ -9,7 +9,10 @@
       const d = document.createElement("script"); d.src = "/maisim-dica.js"; d.onerror = () => d.remove(); (document.head || document.documentElement).appendChild(d);
     }
   } catch (e) { /* sem o documento de verdade (a leitura dos dicionários no node): sem as dicas */ }
-  if (window.maisimNav || window.top !== window.self) return;     // embutido (tela dividida): sem menu
+  // embutido no próprio MaiSim (a tela dividida: o quadro de fora é desta origem): sem menu. Dentro de OUTRO site (o MaiSim
+  // online: a plataforma mostra o MaiSim num quadro), o MaiSim é a página de cima e tem o menu. Os textos (abaixo) valem sempre:
+  // a página inicial escreve o rodapé com eles (nav.tipo_*) mesmo sem o trilho
+  const dentroDoMaiSim = !(function () { try { return window.parent === window || window.parent.location.origin !== location.origin; } catch (e) { return true; } })();
   const L = 56;
   // os textos do trilho, em português e inglês (o idioma: o botão PT/EN aqui no pé, ao lado do tema; maisim-i18n.js)
   // (o motor lido na hora: a reserva da página pode passar o lugar ao de verdade depois; sem nenhum — a página do Gecko —,
@@ -85,6 +88,9 @@
     "nav.tipo_appimage": { pt: "Linux (AppImage)", en: "Linux (AppImage)" },
     "nav.tipo_fonte": { pt: "código-fonte", en: "source code" },
     "nav.tipo_pasta": { pt: "Linux ARM (pasta)", en: "Linux ARM (folder)" },
+    "nav.tipo_online": { pt: "MaiSim online", en: "MaiSim online" },
+    "atu.online": { pt: "No MaiSim online, a versão é a da plataforma: todo mundo usa a mesma, e ela é trocada lá.",
+      en: "On MaiSim online, the version is the platform's: everyone uses the same one, and it is changed there." },
     // a versão de programador (pelo git): "0.3.5 +2" = dois commits depois da v0.3.5 (o número só muda na release)
     "nav.versao_depois": { pt: "+{n}", en: "+{n}" },
     "nav.versao_commit": { pt: "{versao} ({commit})", en: "{versao} ({commit})" },
@@ -120,6 +126,7 @@
     "atu.construindo": { pt: "Montando o Gecko da {versao} (os patches mudaram; alguns minutos)…", en: "Building the Gecko of {versao} (the patches changed; a few minutes)…" },
   };
   if (I()) I().add(TXT);
+  if (window.maisimNav || dentroDoMaiSim) return;
   const tr = (k, p) => { if (I()) return I().tr(k, p);
     let v = TXT[k] ? TXT[k].pt : k; if (typeof v === "object") v = p && p.n === 1 ? v.one : v.other;
     return p ? v.replace(/\{(\w+)\}/g, (m, x) => (x in p ? String(p[x]) : m)) : v; };
@@ -378,7 +385,7 @@
   const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const postAtu = (rota, corpo) => fetch(`/maisim/simu/atualizacao/${rota}`, { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" },
     body: JSON.stringify(corpo || {}) }).then((r) => r.json());
-  const tipoAtu = (e) => tr(`nav.tipo_${e && ["windows", "appimage", "pasta", "fonte"].includes(e.tipo) ? e.tipo : "fonte"}`);
+  const tipoAtu = (e) => tr(`nav.tipo_${e && ["windows", "appimage", "pasta", "fonte", "online"].includes(e.tipo) ? e.tipo : "fonte"}`);
   // a versão por extenso: na de programador, os commits depois da tag e o commit ("0.3.5 +2 (a7dffe1)")
   const versaoAtu = (e) => { const v = e.depois ? `${e.versao} ${tr("nav.versao_depois", { n: e.depois })}` : e.versao;
     return e.commit ? tr("nav.versao_commit", { versao: v, commit: e.commit }) : v; };
@@ -415,6 +422,7 @@
   function pintaAtualizacao() {
     const j = document.getElementById("maisim-atu"); if (!j || !ATU) return;
     const n = ATU.nova, ap = ATU.aplicando, fonte = ATU.tipo === "fonte", git = fonte && ATU.git;   // git: o Atualizar da versão de programador
+    const online = ATU.tipo === "online";              // o MaiSim online: a versão é a da plataforma (nem procurar, nem canal)
     j.querySelector("h2").textContent = !n ? tr("atu.titulo_em_dia") : git ? tr("atu.titulo_git", { n: n.commits || 1, versao: n.versao }) : tr("atu.titulo", { versao: n.versao });
     j.querySelector(".sub").textContent = tr("atu.de", { versao: versaoAtu(ATU), tipo: tipoAtu(ATU) });
     const notas = j.querySelector(".notas");
@@ -423,6 +431,7 @@
     if (ap && ap.fase === "erro") { msg = tr("atu.erro", { erro: ap.erro || "" }); erro = true; }
     else if (ap && ap.fase === "baixando") msg = tr("atu.baixando", { versao: ap.versao, pct: ap.total ? `${Math.min(100, Math.round(100 * ap.feito / ap.total))}%` : "" });
     else if (ap) msg = tr({ instalando: "atu.instalando", atualizando: "atu.atualizando", construindo: "atu.construindo" }[ap.fase] || "atu.reiniciando", { versao: ap.versao });
+    else if (online) msg = tr("atu.online");
     else if (!n) msg = ATU.sem_rede ? tr("atu.sem_rede") : ATU.verificado ? tr("atu.em_dia", { versao: ATU.versao }) : tr("atu.nunca");
     const m = j.querySelector(".situacao"); m.textContent = msg; m.classList.toggle("falha", erro);   // (não o 1º .msg: o do git pull, escondido)
     const f = j.querySelector(".fonte");
@@ -433,7 +442,8 @@
     j.querySelector(".atualizar").hidden = !n || (fonte && !git); j.querySelector(".atualizar").disabled = !!em;
     j.querySelector("option[value=teste]").textContent = tr(git ? "atu.canal_teste_git" : "atu.canal_teste");
     j.querySelector(".depois").textContent = tr(n ? "atu.depois" : "atu.fechar");
-    j.querySelector(".procurar").hidden = !!n; j.querySelector(".depois").style.marginLeft = n ? "auto" : ""; j.querySelector("select").value = ATU.canal; j.querySelector("select").disabled = !!em;
+    j.querySelector(".procurar").hidden = !!n || online; j.querySelector(".pe label").style.display = online ? "none" : "";
+    j.querySelector(".depois").style.marginLeft = n ? "auto" : ""; j.querySelector("select").value = ATU.canal; j.querySelector("select").disabled = !!em;
   }
   function fechaAtualizacao() { const j = document.getElementById("maisim-atu"); if (j) j.remove(); clearInterval(acompanha); acompanha = null; notasDe = null; }
   // durante o atualizar: a situação a cada segundo; o MaiSim cai e volta (outro processo, a versão nova): a página recarrega

@@ -68,7 +68,10 @@ def arquitetura():
 
 
 def tipo_instalacao():
-    """windows | appimage | pasta | fonte (o jeito de atualizar)."""
+    """windows | appimage | pasta | fonte | online (o jeito de atualizar). online: o MaiSim online (MAISIM_ONLINE=1, posto pela
+    imagem da plataforma); a versão é a da plataforma, igual para todos, e ela a troca: aqui não se procura nem se baixa nada."""
+    if os.environ.get("MAISIM_ONLINE") == "1":
+        return "online"
     ai = os.environ.get("APPIMAGE")
     if ai and Path(ai).is_file():
         return "appimage"
@@ -172,7 +175,10 @@ def nome_arquivo(tipo, v):
 
 
 def escolhe(releases, canal, atual, tipo):
-    """A release mais nova que a atual, no canal, com o arquivo deste jeito de instalação (e o .sha256); None se não há."""
+    """A release mais nova que a atual, no canal, com o arquivo deste jeito de instalação (e o .sha256); None se não há
+    (e sempre None no MaiSim online: a versão é a da plataforma)."""
+    if tipo == "online":
+        return None
     melhor = None
     for r in releases if isinstance(releases, list) else []:
         if not isinstance(r, dict) or r.get("draft"):
@@ -336,6 +342,10 @@ class Atualizacao:
         return self.estado()
 
     def verifica(self):
+        if tipo_instalacao() == "online":               # a versão é a da plataforma: nada a procurar (e sem rede de saída)
+            with self.trava:
+                self.nova, self.sem_rede, self.verificado = None, False, time.time()
+            return self.estado()
         if git_remoto():
             return self._verifica_git()
         try:
@@ -383,6 +393,8 @@ class Atualizacao:
             self._acorda.clear()
 
     def start(self):
+        if tipo_instalacao() == "online":               # sem o laço que pergunta ao GitHub
+            return
         lingua.thread(self._laco, nome="atualizacao").start()
 
     def aplica(self):
@@ -390,6 +402,8 @@ class Atualizacao:
         tipo = tipo_instalacao()
         with self.trava:
             nova, ocupada = self.nova, self.aplicando and self.aplicando.get("fase") not in ("erro",)
+        if tipo == "online":
+            raise ValueError(lingua.tr("atualiza.online"))
         if tipo == "fonte" and git_remoto():
             return self._aplica_git_inicio(nova, ocupada)
         if tipo == "fonte":

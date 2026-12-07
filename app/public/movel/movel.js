@@ -73,7 +73,7 @@
   // ── a versão e o Atualizar (o mesmo do trilho do PC: /maisim/simu/atualizacao; no Android, a pasta do ARM): baixa, troca o
   //    programa e o MaiSim reinicia sozinho; quando a versão nova responde, a página recarrega ──
   let ATU = null, acomp = 0;
-  const tipoNome = (t) => tr("mv.tipo_" + (["windows", "appimage", "pasta", "fonte"].includes(t) ? t : "fonte"));
+  const tipoNome = (t) => tr("mv.tipo_" + (["windows", "appimage", "pasta", "fonte", "online"].includes(t) ? t : "fonte"));
   async function carregaVersao() {
     try { ATU = await (await fetch("/maisim/simu/atualizacao", { cache: "no-store" })).json(); } catch (e) { return; }
     pintaVersao(); if (ATU.aplicando && ATU.aplicando.fase !== "erro") acompanhaAtu();
@@ -86,10 +86,13 @@
     else if (ap) s = tr("mv.atu_instalando", { versao: ap.versao });
     else if (n) { s = tr("mv.atu_nova", { versao: n.versao }) + (soGit ? " · git pull" : ""); if (!soGit) bt = tr("mv.atualizar"); }
     else s = ATU.sem_rede ? tr("mv.atu_sem_rede") : tr("mv.atu_em_dia");
+    const online = ATU.tipo === "online";              // o MaiSim online: a versão é a da plataforma (sem Atualizar nem canal)
+    if (online) s = tr("mv.atu_online");
     $("atu-v").textContent = `MaiSim ${ATU.versao}`; $("atu-s").textContent = `${tipoNome(ATU.tipo)} · ${s}`;
     const b = $("atu-bt"); b.hidden = false; b.disabled = !!(ap && ap.fase !== "erro");
     b.textContent = bt || tr("mv.verificar"); b.dataset.acao = bt ? "aplicar" : "verificar"; b.classList.toggle("pri", !!bt);
-    $("atu-canal").hidden = soGit; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
+    if (online) { b.hidden = true; document.title = "MaiSim online"; topo(); }   // (o nome no topo: "MaiSim · Online")
+    $("atu-canal").hidden = soGit || online; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
   }
   // o canal (o mesmo da janela do PC): as versões de teste (-rc) ou só as estáveis; a escolha já refaz a "há a …"
   $("atu-canal-bt").onclick = async () => {
@@ -138,7 +141,8 @@
   function topo() {
     const com = !!est.arq, t = est.tab;
     $("rodar").hidden = !com || t === "inicio"; $("mais").hidden = !com || !["circuito", "controle", "ia"].includes(t);
-    $("titulo").textContent = t === "inicio" || !com ? "MaiSim · Android" : est.nome || nomeDe(est.arq);
+    const marca = ATU && ATU.tipo === "online" ? "MaiSim · Online" : "MaiSim · Android";   // (nomes, não se traduzem)
+    $("titulo").textContent = t === "inicio" || !com ? marca : est.nome || nomeDe(est.arq);
     if (!est.vivo) $("sub").textContent = t === "inicio" || !com ? tr("mv.sub_inicio") : est.n == null ? tr("mv.sub_abrindo") : est.n === 1 ? tr("mv.sub_edit1") : est.n ? tr("mv.sub_edit", { n: est.n }) : tr("mv.sub_vazio");   // (null: abrindo; 0: a folha em branco de um novo)
   }
   function aba(t) {

@@ -11,7 +11,7 @@
 <title>MaiSim</title>
 <script>
 // o tamanho do MaiSim (+ e − no trilho, localStorage "maisim-escala"), antes de pintar; embutido no simu (iframe), não: o simu já escala
-try { const z = parseFloat(localStorage.getItem("maisim-escala")); if (window.top === window.self && [0.8, 0.9, 1.1, 1.25, 1.4].includes(z)) document.documentElement.style.zoom = z; } catch (e) { /* 100 % */ }
+try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function () { try { return window.parent === window || window.parent.location.origin !== location.origin; } catch (e) { return true; } })() && [0.8, 0.9, 1.1, 1.25, 1.4].includes(z)) document.documentElement.style.zoom = z; } catch (e) { /* 100 % */ }
 // o tema do MaiSim (o trilho escolhe e guarda em localStorage "maisim-tema": sistema, claro ou escuro), antes de pintar; também
 // embutido no simu (Marcelo, 20/10: "a aba scope não está respeitando os temas"); o scope.js acompanha as trocas
 try { const t = localStorage.getItem("maisim-tema") || "sistema";

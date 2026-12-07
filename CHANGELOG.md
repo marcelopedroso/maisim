@@ -7,6 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Added
+- **MaiSim online: the menu inside the platform's frame and an "online" install type** (#PR; `app/public/maisim-nav.js`, `app/index.html`, `app/public/movel/`, `simu/atualizacao.py`, `config/padrao.env`, the zoom line of the pages, `scope/static/scope.js`): MaiSim online shows MaiSim inside a frame of another site. The menu (and its texts) only loaded in the top window, so there it was missing and the home footer showed the raw key `nav.tipo_pasta`. MaiSim's top page is now its window or a frame of another origin; frames of MaiSim itself (the split screen) still have no menu of their own. `MAISIM_ONLINE=1`, set by the platform's image, makes the install type "online": the footer says "MaiSim online", nothing is checked on GitHub, the version window says the version is the platform's (no channel, no Check, no Update), Update is refused by the server, and the phone page says "MaiSim · Online" without the Update button. Tests `online_tela` and `atualizacao_offline` cover it (both fail without the change).
 - **MaiSim has a DOI** (#341; `CITATION.cff`, `README.md`, `README.pt-BR.md`): Zenodo archived version 0.7.2 ([10.5281/zenodo.24913881](https://doi.org/10.5281/zenodo.24913881)). `CITATION.cff` now gives the concept DOI, which covers every version ([10.5281/zenodo.24913880](https://doi.org/10.5281/zenodo.24913880)), and lists both DOIs, so **Cite this repository** includes it. Both READMEs get a DOI badge and the DOI in their BibTeX.
 
 ### Fixed
