@@ -25,7 +25,7 @@ identifiers:
 repository-code: "https://github.com/marcelopedroso/maisim"
 url: "https://maisim.org"
 license: GPL-3.0-only
-version: 0.7.2
+version: 0.7.3
 date-released: "2026-12-07"
 keywords:
   - power electronics
