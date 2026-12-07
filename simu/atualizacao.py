@@ -3,7 +3,8 @@
 A versão: o arquivo VERSION da raiz; o jeito de instalação: "windows" (o instalador: o perfil produto, com o Python ao
 lado do código), "appimage" (o AppImage do Linux, x86_64 ou aarch64: a variável APPIMAGE, que o runtime dele põe), "pasta"
 (a pasta maisim-app do .tar.gz do ARM, para onde não há FUSE, como o Ubuntu do Termux: o AppRun dela põe MAISIM_PACOTE=pasta)
-ou "fonte" (o git clone).
+"fonte" (o git clone) ou "online" (o MaiSim online: MAISIM_ONLINE=1, posto pela imagem da plataforma; a versão é a dela,
+igual para todos, e nada é procurado nem baixado aqui).
 
 A verificação: as releases do repositório (a API pública do GitHub, sem token; MAISIM_RELEASES_URL troca o endereço — um
 arquivo .json, file:// ou http: os testes), na partida e a cada 6 h, com prazo curto; sem rede, fica quieta. Os canais:
