@@ -953,10 +953,13 @@ T = {
     "resumo.solver.trapezoidal": {"pt": "trapézio (trapezoidal)", "en": "trapezoidal (trapezoidal)"},
     "resumo.solver.gear-shichman": {"pt": "Gear, BDF2 (gear-shichman)", "en": "Gear, BDF2 (gear-shichman)"},
     "resumo.sem_controle": {"pt": "— (sem controle)", "en": "— (no control)"},
-    "resumo.fasores": {"pt": "- fasores em {f} Hz, por mínimos quadrados num número inteiro de ciclos do fim da janela; fase com referência "
+    "resumo.fasores": {"pt": "- fasores em {f} Hz {origem}, por mínimos quadrados num número inteiro de ciclos do fim da janela; fase com referência "
                              "cosseno (x ≈ X·cos(ωt + φ)); \"eficaz CA\" é o desvio padrão (sem a média)",
-                       "en": "- phasors at {f} Hz, by least squares over a whole number of cycles at the end of the window; phase with cosine "
+                       "en": "- phasors at {f} Hz {origem}, by least squares over a whole number of cycles at the end of the window; phase with cosine "
                              "reference (x ≈ X·cos(ωt + φ)); \"AC RMS\" is the standard deviation (without the mean)"},
+    "resumo.fasores_origem.f_nom": {"pt": "(o f_nom do controle)", "en": "(the control's f_nom)"},
+    "resumo.fasores_origem.fontes": {"pt": "(a das fontes senoidais do circuito)", "en": "(that of the circuit's sinusoidal sources)"},
+    "resumo.fasores_origem.padrao": {"pt": "(o padrão: sem f_nom no controle e sem fonte senoidal)", "en": "(the default: no f_nom in the control and no sinusoidal source)"},
     "resumo.janelas": {"pt": "- janelas: {lista}", "en": "- windows: {lista}"},
     "resumo.regime": {"pt": "## Regime (última janela, J5)", "en": "## Steady state (last window, J5)"},
     "resumo.tabela": {"pt": "| canal | média | mín. | máx. | pico a pico | eficaz CA | fasor de {f} Hz (pico ∠ fase) |",

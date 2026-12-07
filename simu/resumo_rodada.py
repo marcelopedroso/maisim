@@ -3,7 +3,8 @@
 Marcelo, 19/10: o Claude do MaiSim não via o resultado das rodadas — implementou a Etapa 1 da estratégia de controle e
 parou pedindo "os números, que só você consegue ler". Agora, ao fim de cada rodada, o MaiSim grava ao lado do .npz:
   resumo.md          por canal: média, mín., máx., pico a pico, eficaz CA e o fasor em f_nom (o parâmetro do
-                     controle; 50 Hz sem ele; pico ∠ fase, referência cosseno: x ≈ X cos(ωt + φ)) na última janela (o
+                     controle; sem ele, a frequência das fontes senoidais do circuito; sem nenhum dos dois, 50 Hz; pico ∠
+                     fase, referência cosseno: x ≈ X cos(ωt + φ)) na última janela (o
                      regime) e a média e o pico a pico em cada janela (a evolução); o estado final, o erro e o fim da saída do controle
   serie/<canal>.csv  a série reduzida (t, valor): a média de cada bloco de amostras (≈ 500 pontos; sem aliasing do
                      chaveamento), para o Claude ler só os canais que quiser
@@ -54,6 +55,19 @@ def _fasor(t, x, f0):
     return math.hypot(a, b), math.degrees(math.atan2(-b, a))
 
 
+def frequencia_fasores(meta):
+    """A frequência dos fasores e de onde ela vem: o f_nom do controle; sem ele, a das fontes senoidais do circuito
+    (meta["f_fontes"], gravado pela rodada); sem nenhum dos dois, 50 Hz."""
+    for v, origem in (((meta.get("controle") or {}).get("parametros") or {}).get("f_nom"), "f_nom"), (meta.get("f_fontes"), "fontes"):
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(f) and f > 0:
+            return f, origem
+    return 50.0, "padrao"
+
+
 def _janelas(t0, t1):
     passo = (t1 - t0) / JANELAS
     return [(t0 + i * passo, t0 + (i + 1) * passo) for i in range(JANELAS)]
@@ -68,7 +82,7 @@ def escreve(npz, destino=None, estado=None, saida_controle=""):
     t = np.asarray(z["t"], dtype=float)
     canais = [k for k in z.files if k not in ("meta", "t")]
     ctl = meta.get("controle") or {}
-    f0 = float((ctl.get("parametros") or {}).get("f_nom", 50.0) or 50.0)
+    f0, origem = frequencia_fasores(meta)
     ok_t = np.isfinite(t)
     t0, t1 = (float(t[ok_t][0]), float(t[ok_t][-1])) if ok_t.any() else (0.0, 0.0)
     js = _janelas(t0, t1)
@@ -82,7 +96,7 @@ def escreve(npz, destino=None, estado=None, saida_controle=""):
             ts=f"{_fmt(ctl.get('Ts'))} s" if ctl else tr("resumo.sem_controle"), n=len(canais)),   # a unidade só com o número
          *([tr("resumo.solver", nome=tr(f"resumo.solver.{meta['solver']}"))] if meta.get("solver") in SOLVERS.values() else []),
          *([tr("resumo.media_intervalo", lista=", ".join(meta["media_intervalo"]))] if meta.get("media_intervalo") else []),
-         tr("resumo.fasores", f=f"{f0:g}"),
+         tr("resumo.fasores", f=f"{f0:g}", origem=tr(f"resumo.fasores_origem.{origem}")),
          tr("resumo.janelas", lista="; ".join(f"J{i + 1} = [{_fmt(a)}, {_fmt(b)}) s" for i, (a, b) in enumerate(js))), "",
          tr("resumo.regime"), "",
          tr("resumo.tabela", f=f"{f0:g}"), "|---|---|---|---|---|---|---|"]

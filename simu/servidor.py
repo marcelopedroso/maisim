@@ -3980,6 +3980,13 @@ def _rodar(c, ctl_de_fora=None):
                     for e in fl["elementos"] if e["tipo"] == "SIGNAL" and e.get("ativo", True)), default=0.0)
     if f_sinais > 0:
         meta["f_sinais"] = f_sinais
+    # a frequência das fontes senoidais do circuito (U e I; a menor, a da rede): o resumo da rodada calcula os fasores nela
+    # quando o controle não tem f_nom (antes, 50 Hz também num circuito de 60 Hz só de fontes e diodos)
+    f_fontes = min((float(e["par"].get("frequency") or 0) for fl in r["folhas"].values() for e in fl["elementos"]
+                    if e["tipo"] in ("U", "I") and e.get("ativo", True) and int(float(e["par"].get("sourceType") or 0)) == 402
+                    and float(e["par"].get("frequency") or 0) > 0), default=0.0)
+    if f_fontes > 0:
+        meta["f_fontes"] = f_fontes
     if trab:
         cada = max(1, math.ceil(math.ceil(n / nTs) / amostras))      # amostras publicadas: a cada "cada" períodos de controle
         meta.update(dt=dt * nTs * cada, Ts=dt * nTs * cada, controle=dict(Ts=nTs * dt, atuacoes=ctl["atuacoes"],
