@@ -6,6 +6,8 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-07
+
 ### Added
 - **How to cite MaiSim** (#339; `CITATION.cff`, `README.md`, `README.pt-BR.md`): MaiSim is already cited in papers, as a GitHub repository. `CITATION.cff` gives the author, title, version and license, so GitHub shows **Cite this repository** (APA and BibTeX) and Zenodo can archive each release with its own DOI. Both READMEs get a short "Citing MaiSim" section with the BibTeX.
 
