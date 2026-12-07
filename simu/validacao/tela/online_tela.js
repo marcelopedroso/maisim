@@ -27,7 +27,8 @@ const moldura = (src) => `<!doctype html><meta charset="utf-8"><title>moldura</t
     await pg.waitForFunction(() => document.getElementById("m").contentWindow && true); await pg.waitForTimeout(500);
     const f = fr(); await f.waitForSelector("#maisim-nav", { timeout: 15000 }).catch(() => {});
     ok(!!(await f.$("#maisim-nav")), "numa moldura de outro site: o trilho do MaiSim aparece");
-    const rodape = async (fx) => { await fx.click("#bt-creditos"); await fx.waitForFunction(() => /MaiSim/.test(document.getElementById("sobre-versao").textContent), null, { timeout: 8000 }).catch(() => {});
+    const rodape = async (fx) => {   // (o texto da abertura anterior fica: limpa antes, para não ler o velho)
+      await fx.evaluate(() => { document.getElementById("sobre-versao").textContent = ""; }); await fx.click("#bt-creditos"); await fx.waitForFunction(() => /MaiSim/.test(document.getElementById("sobre-versao").textContent), null, { timeout: 8000 }).catch(() => {});
       const t = await fx.textContent("#sobre-versao"); const link = await fx.$("#sobre-versao a"); await fx.click("#bt-creditos"); return { t, link: !!link }; };
     let r = await rodape(f);
     ok(/MaiSim \d/.test(r.t) && !/nav\./.test(r.t) && r.link, `o rodapé com o jeito pelo nome (nada de nav.tipo_…): "${r.t}"`);
