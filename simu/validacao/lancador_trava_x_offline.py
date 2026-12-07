@@ -4,7 +4,9 @@ temporária (nunca o /tmp de verdade):
 - o dono da trava morreu: apaga a trava e o socket velho;
 - o dono é um zumbi (morreu, o pai não recolheu — o caso de 18/11): apaga;
 - o dono está vivo: não mexe;
-- sem trava, ou ilegível: nada."""
+- sem trava, ou ilegível: nada.
+E o mesmo trecho do gecko/sobe.sh (o modo programador, as instâncias de teste), com set -euo pipefail: sem trava ele tem
+que seguir (20/11: o cat da trava que não existe derrubava o script calado, e o Gecko não subia)."""
 import os, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -37,6 +39,22 @@ with tempfile.TemporaryDirectory() as base:
     ok(not lancador.limpa_trava_x(":71", base), "sem trava: nada")
     (b / ".X71-lock").write_text("lixo")
     ok(not lancador.limpa_trava_x(":71.0", base) and (b / ".X71-lock").exists(), "trava ilegível (e a tela com .0): não mexe")
+
+# o trecho do gecko/sobe.sh, do DONO= até o fi, rodado com as opções do script e o /tmp trocado pela pasta temporária
+linhas = (R / "gecko" / "sobe.sh").read_text().splitlines()
+i = next(k for k, l in enumerate(linhas) if "DONO=" in l); j = next(k for k in range(i, len(linhas)) if linhas[k].strip() == "fi")
+def roda_sh(base):
+    sh = "set -euo pipefail\nTELA=:71\n" + "\n".join(linhas[i:j + 1]).replace("/tmp/", base + "/") + "\necho seguiu\n"
+    r = subprocess.run(["bash", "-c", sh], capture_output=True, text=True)
+    return r.returncode == 0 and "seguiu" in r.stdout
+with tempfile.TemporaryDirectory() as base:
+    b = Path(base); (b / ".X11-unix").mkdir()
+    ok(roda_sh(base), "gecko/sobe.sh sem trava: segue (não sai calado)")
+    p = subprocess.Popen(["true"]); p.wait()
+    (b / ".X71-lock").write_text(f"{p.pid:>10}\n"); (b / ".X11-unix" / "X71").write_text("")
+    ok(roda_sh(base) and not (b / ".X71-lock").exists(), "gecko/sobe.sh, o dono morreu: apaga a trava e segue")
+    (b / ".X71-lock").write_text(f"{os.getpid():>10}\n")
+    ok(roda_sh(base) and (b / ".X71-lock").exists(), "gecko/sobe.sh, o dono vivo: não mexe e segue")
 
 print(f"\nlancador_trava_x_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)
