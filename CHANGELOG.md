@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Changed
+- **The 0.7.3 DOI in `CITATION.cff`** (#PR): Zenodo archived version 0.7.3 ([10.5281/zenodo.24955026](https://doi.org/10.5281/zenodo.24955026)), so the version DOI in `CITATION.cff` moves from 0.7.2 to 0.7.3. The concept DOI (every version) is unchanged.
+
 ## [0.7.3] - 2026-12-07
 
 ### Added

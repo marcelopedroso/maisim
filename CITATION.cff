@@ -20,8 +20,8 @@ identifiers:
     value: 10.5281/zenodo.24913880
     description: "Concept DOI: all versions of MaiSim (resolves to the latest)."
   - type: doi
-    value: 10.5281/zenodo.24913881
-    description: "Version DOI: MaiSim 0.7.2."
+    value: 10.5281/zenodo.24955026
+    description: "Version DOI: MaiSim 0.7.3."
 repository-code: "https://github.com/marcelopedroso/maisim"
 url: "https://maisim.org"
 license: GPL-3.0-only
