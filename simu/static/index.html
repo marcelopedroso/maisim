@@ -215,7 +215,8 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #bt-claude.logado::after { background:#16a34a; } #bt-claude.andamento::after { background:#f59e0b; } #bt-claude.falha::after { background:#dc2626; }
   .modal.cla a.cla-link { display:inline-block; padding:6px 12px; border-radius:8px; background:#7c3aed; color:#fff; text-decoration:none; font-weight:600; }
   .modal.cla a:not([href]) { pointer-events:none; opacity:.5; } .modal.cla .cla-alt { font-size:12.5px; }
-  .modal.cla label.cla-cod { display:flex; gap:6px; } .modal.cla label.cla-cod input { flex:1; font-family:ui-monospace, monospace; }
+  /* o campo e o botão quebram para a linha de baixo numa tela estreita (celular): o botão nunca sai da janela */
+  .modal.cla label.cla-cod { display:flex; flex-wrap:wrap; align-items:center; gap:6px; } .modal.cla label.cla-cod input { flex:1 1 160px; min-width:0; font-family:ui-monospace, monospace; }
   /* as contas: uma seção por IA (hoje o Claude), cada uma com os seus botões; embaixo, fechar e pedir à IA */
   .modal.cla section.cla-ia { border:1px solid var(--borda); border-radius:10px; padding:8px 12px; margin:10px 0; }
   /* o aviso (23/10): a IA é a da pessoa e segue os termos da empresa dela */
