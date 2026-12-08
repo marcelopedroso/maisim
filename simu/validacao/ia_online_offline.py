@@ -51,6 +51,14 @@ os.environ["MAISIM_INSTALA_CLAUDE_CMD"] = "echo teste"
 ok(r["claude"].comando_instala() == ["echo", "teste"], "online: o instalador de mentira dos testes ainda vale")
 del os.environ["MAISIM_INSTALA_CLAUDE_CMD"]
 
+# ---- o link manual do login, nos dois formatos do CLI (o online só tem esse link)
+import ia.claude as ic  # noqa: E402
+antigo = "Opening browser to sign in…\nIf the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&x=1\nPaste code here if prompted > "
+novo = "Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?z-QT-abc\nPaste code here if prompted > "
+ok(ic.URL_MANUAL.search(antigo).group(1) == "https://claude.ai/oauth/authorize?code=true&x=1", "login: o link manual na mesma linha (CLI 2.1.273)")
+m = ic.URL_MANUAL.search(novo)
+ok(m and m.group(1) == "https://claude.ai/oauth/authorize?z-QT-abc", "login: o link manual na linha de baixo (CLI 2.1.332)")
+
 # ---- o desktop: como antes, e o proxy de quem usa também chega
 r = recarrega(False).registro()
 ok(not base.ONLINE and "cursor" in r, "desktop: o Cursor continua")

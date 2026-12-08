@@ -14,6 +14,9 @@ from .base import IA, instalador_unix
 
 import processos  # noqa: E402                  (o simu/ no caminho: o base.py o põe)
 
+# o link manual do `claude auth login`: na mesma linha ("…visit: https://…", CLI 2.1.273) ou na linha de baixo (CLI 2.1.332,
+# um link curto https://claude.ai/oauth/authorize?…)
+URL_MANUAL = re.compile(r"If the browser didn't open, visit:\s*(https://\S+)")
 RENOVA_LOGIN = re.compile(r"Failed to refresh OAuth token|another Claude Code process is refreshing", re.I)
 
 

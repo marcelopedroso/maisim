@@ -4755,7 +4755,7 @@ def _le_login(proc):
             break
         texto = (texto + bloco.decode(errors="replace"))[-20000:]
         limpo = ESC.sub("", texto)
-        m = re.search(r"If the browser didn't open, visit: (https://\S+)", limpo)
+        m = ias_maisim.claude.URL_MANUAL.search(limpo)
         with trava_claude:
             if m and claude_login.get("proc") is proc:
                 claude_login["url_manual"] = m.group(1)
