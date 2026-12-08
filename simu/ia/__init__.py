@@ -10,6 +10,7 @@ import shutil
 import time
 from pathlib import Path
 
+from . import base
 from .base import IA, ComChave, acha_unix  # noqa: F401
 from .claude import Claude
 from .deepseek import DeepSeek
@@ -57,8 +58,10 @@ def registro():
     # o Cursor pelo CLI oficial (`agent`); na instância de teste, o de mentira (MAISIM_CURSOR_BIN) numa casa descartável
     pasta_cursor = os.environ.get("MAISIM_CURSOR_DIR") or (
         Path(os.environ.get("MAISIM_CLAUDE_DIR") or "/tmp/maisim-teste").with_name("cursor-maisim") if teste else Path.home() / ".cursor-maisim")
-    ias["cursor"] = Cursor(acha_cursor(), pasta_cursor)
-    ias["cursor"].acha = acha_cursor
+    # no MaiSim online, só as IAs que já vêm na imagem (o Claude Code: o Claude e a DeepSeek); o Cursor fica no desktop
+    if not base.ONLINE:
+        ias["cursor"] = Cursor(acha_cursor(), pasta_cursor)
+        ias["cursor"].acha = acha_cursor
     if teste:
         ias["eco"] = Eco(bin_claude, Path(os.environ.get("MAISIM_CLAUDE_DIR") or "/tmp/maisim-teste").with_name("eco-maisim"))
     return ias

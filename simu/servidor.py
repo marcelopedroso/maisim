@@ -4724,7 +4724,7 @@ def ambiente_claude(**extra):
 def claude_estado():
     """O login do Claude do MaiSim (`claude auth status --json` na pasta do MaiSim) e o login em andamento, se houver."""
     out = {"pasta": str(CLAUDE_DIR).replace(str(Path.home()), "~", 1), "instalado": CLAUDE.instalado(), "logado": False,
-           "sistema": SISTEMA, "pode_instalar": CLAUDE.comando_instala() is not None}
+           "sistema": SISTEMA, "pode_instalar": CLAUDE.comando_instala() is not None, "online": ias_maisim.base.ONLINE}
     if out["instalado"] and pedido_rodando() and estado_cache["v"]:    # um pedido rodando: o estado guardado (sem outro `claude`)
         out.update(estado_cache["v"])
     elif out["instalado"]:
@@ -4755,7 +4755,7 @@ def _le_login(proc):
             break
         texto = (texto + bloco.decode(errors="replace"))[-20000:]
         limpo = ESC.sub("", texto)
-        m = re.search(r"If the browser didn't open, visit: (https://\S+)", limpo)
+        m = ias_maisim.claude.URL_MANUAL.search(limpo)
         with trava_claude:
             if m and claude_login.get("proc") is proc:
                 claude_login["url_manual"] = m.group(1)
@@ -4803,7 +4803,9 @@ def claude_login_inicia():
     with trava_claude:
         if CLAUDE_URL_AUTO.exists() and claude_login.get("andamento") and not claude_login.get("url_auto"):
             u = CLAUDE_URL_AUTO.read_text().strip()
-            claude_login["url_auto"] = u if u.startswith("https://") else None
+            # no MaiSim online, o retorno automático cairia no localhost do computador da pessoa, não nesta máquina: só o
+            # link manual (a página da Anthropic mostra o código, e a pessoa o cola aqui)
+            claude_login["url_auto"] = u if u.startswith("https://") and not ias_maisim.base.ONLINE else None
     return claude_estado()
 
 

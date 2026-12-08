@@ -113,6 +113,7 @@ async function procuraClaude() {                        // instalado por fora (o
 // no macOS, o comando oficial para o terminal; nos dois, "Procurar de novo"
 function htmlAusenteClaude(e) {
   const i = instDe("claude"), saida = i && i.saida ? `<pre class="cla-saida">${escT(i.saida)}</pre>` : "";
+  if (e.online) return `<p>${escT(tr("ia.ausente_online"))}</p>`;   // o MaiSim online: a ferramenta vem na imagem, nada a instalar
   if (!e.pode_instalar) return `<p>${tr("ia.ausente_html")}</p><p class="cla-alt">${tr("ia.instalar_claude_terminal_html", { cmd: "curl -fsSL https://claude.ai/install.sh | bash" })}</p>`;
   if (i && i.andamento) return `<p>${tr("ia.ausente_html")}</p><p class="cla-espera">${escT(tr("ia.instalando"))}</p>${saida}`;
   return `<p>${tr("ia.ausente_html")}</p><p class="cla-alt">${tr("ia.instalar_claude_win_html")}</p>`
@@ -181,7 +182,7 @@ function desenhaJanelaClaude() {
   }[modo];
   const algumaLogada = (e && e.logado) || outrasIAs().some((a) => a.estado.logado);
   // o aviso geral (Marcelo, 23/10): a IA é a da pessoa, no computador dela, e segue os termos de cada empresa
-  m.innerHTML = `<h3>${escT(tr("ia.titulo"))}</h3><p class="cla-termos">${tr("ia.termos_html")}</p>
+  m.innerHTML = `<h3>${escT(tr("ia.titulo"))}</h3><p class="cla-termos">${tr(cla.estado && cla.estado.online ? "ia.termos_online_html" : "ia.termos_html")}</p>
     <section class="cla-ia"><h4>Claude <small>Anthropic · ${modo === "logado" ? escT(tr("ia.conectado")) : "Claude Code"} · ${linkTermos("Claude Code", "Anthropic", TERMOS_CLAUDE)}</small></h4>${corpo}
     ${botoes ? `<div class="cla-bts">${botoes}</div>` : ""}</section>${outrasIAs().map(htmlContaIA).join("")}
     <div class="modal-botoes"><button class="m-ok${algumaLogada ? "" : " primario"}">${escT(tr("ia.fechar"))}</button>${algumaLogada ? `<button id="cla-pedir" class="primario">${escT(tr("ia.pedir"))}</button>` : ""}</div>`;
@@ -294,6 +295,7 @@ const IA_DE = {
 // o "não instalado" de outra IA: o botão Instalar (quando o servidor tem o instalador dela) ou o comando para o terminal
 function htmlAusenteIA(a, d, win) {
   const i = instDe(a.id), ferr0 = d.ferramenta || a.nome, saida = i && i.saida ? `<pre class="cla-saida">${escT(i.saida)}</pre>` : "";
+  if (cla.estado && cla.estado.online) return `<p>${escT(tr("ia.ausente_online"))}</p>`;
   const h = `${d.precisa ? `<p>${escT(d.precisa)}</p>` : ""}<p>${escT(tr("ia.outra_ausente", { ferr: ferr0 }))}`;
   if (a.pode_instalar) {
     if (i && i.andamento) return `${h}</p><p class="cla-espera">${escT(tr("ia.outra_instalando", { ferr: ferr0 }))}</p>${saida}`;

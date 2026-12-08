@@ -33,6 +33,12 @@ import textos  # noqa: E402,F401
 # mexer na pasta pessoal nem no PATH de quem usa; quem já tem a ferramenta instalada continua com a dela
 FERRAMENTAS = Path(os.environ.get("MAISIM_FERRAMENTAS") or Path.home() / ".maisim-ferramentas")
 
+# o MaiSim online (MAISIM_ONLINE=1, posto pela imagem da plataforma): as ferramentas já vêm instaladas na imagem, na versão
+# dela (nada de instalar nem de se atualizar sozinha), e a máquina só sai para a internet pelo proxy dela (HTTPS_PROXY), que
+# só deixa passar os endereços das IAs: por isso também nada de telemetria nem de busca de versão nova
+ONLINE = os.environ.get("MAISIM_ONLINE") == "1"
+AMBIENTE_ONLINE = {"DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+
 
 def instalador_unix(cmd):
     """O comando do instalador oficial (curl … | bash) rodando com HOME = FERRAMENTAS (os XDG_* de quem usa ficam de fora,
@@ -50,7 +56,9 @@ def acha_unix(nome):
     return str(FERRAMENTAS / ".local" / "bin" / nome)
 
 
-ENV_BRANCA = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR")
+ENV_BRANCA = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
+              # o proxy de quem usa (uma rede de empresa; o do MaiSim online): sem ele a ferramenta não chega à IA
+              "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")
 # no Windows, também as do sistema e da pessoa: sem SYSTEMROOT a rede e a criptografia não sobem, sem USERPROFILE/APPDATA a
 # ferramenta não acha a casa, sem TEMP não tem onde escrever (o os.environ do Windows já vem com os nomes em maiúsculas)
 if os.name == "nt":
@@ -76,6 +84,8 @@ class IA:
     # ---- o ambiente do processo filho: lista branca + a pasta de configuração do MaiSim (nenhuma chave de outra IA vaza)
     def ambiente(self, **extra):
         env = {k: os.environ[k] for k in ENV_BRANCA if k in os.environ}
+        if ONLINE:
+            env.update(AMBIENTE_ONLINE)
         if self.variavel_pasta:
             env[self.variavel_pasta] = str(self.pasta)
         env.update({"NO_COLOR": "1", "TERM": "dumb", **extra})   # extra pode trocar o TERM

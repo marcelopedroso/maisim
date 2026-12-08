@@ -9,10 +9,14 @@ import re
 import shlex
 from pathlib import Path
 
+from . import base
 from .base import IA, instalador_unix
 
 import processos  # noqa: E402                  (o simu/ no caminho: o base.py o põe)
 
+# o link manual do `claude auth login`: na mesma linha ("…visit: https://…", CLI 2.1.273) ou na linha de baixo (CLI 2.1.332,
+# um link curto https://claude.ai/oauth/authorize?…)
+URL_MANUAL = re.compile(r"If the browser didn't open, visit:\s*(https://\S+)")
 RENOVA_LOGIN = re.compile(r"Failed to refresh OAuth token|another Claude Code process is refreshing", re.I)
 
 
@@ -43,12 +47,16 @@ class Claude(IA):
                 "--max-turns", "30", *(["--model", modelo] if modelo else []), *(["--effort", esforco] if esforco else [])]
 
     def comando_instala(self):
-        """No Windows, o instalador oficial da Anthropic (PowerShell: `irm https://claude.ai/install.ps1 | iex`, sem
-        administrador); fora dele, None (a tela mostra o comando do terminal). MAISIM_INSTALA_CLAUDE_CMD (testes) troca o
-        instalador por outro comando, em qualquer sistema. Vale também para a IA que roda pelo Claude Code (a mesma ferramenta)."""
+        """O instalador oficial da Anthropic: no Windows, o do PowerShell (`irm https://claude.ai/install.ps1 | iex`, sem
+        administrador); no Linux e no macOS, o `curl … | bash`, com a casa na pasta do MaiSim; no MaiSim online, None (o
+        Claude Code vem na imagem, e a máquina não sai para a internet a não ser para as IAs). MAISIM_INSTALA_CLAUDE_CMD
+        (testes) troca o instalador por outro comando, em qualquer sistema. Vale também para a IA que roda pelo Claude Code
+        (a mesma ferramenta)."""
         teste = os.environ.get("MAISIM_INSTALA_CLAUDE_CMD")
         if teste:
             return shlex.split(teste)
+        if base.ONLINE:
+            return None
         if not processos.WIN:                         # Linux/macOS: o instalador oficial, com a casa na pasta do MaiSim
             return instalador_unix("curl -fsSL https://claude.ai/install.sh | bash")
         ps = Path(os.environ.get("SYSTEMROOT") or r"C:\Windows") / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
