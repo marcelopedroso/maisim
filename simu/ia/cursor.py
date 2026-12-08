@@ -187,8 +187,8 @@ class Cursor(ComChave, IA):
 
     def comando_instala(self):
         """O instalador oficial do Cursor CLI (o botão Instalar da janela das contas): no Windows, o do PowerShell (sem
-        administrador, em %LOCALAPPDATA%\\cursor-agent); fora dele, None (a tela mostra o comando para o terminal,
-        `curl https://cursor.com/install -fsS | bash`). MAISIM_INSTALA_CURSOR_CMD (testes) troca por outro comando."""
+        administrador, em %LOCALAPPDATA%\\cursor-agent); no Linux e no macOS, o `curl https://cursor.com/install -fsS | bash`,
+        com a casa na pasta do MaiSim. MAISIM_INSTALA_CURSOR_CMD (testes) troca por outro comando."""
         teste = os.environ.get("MAISIM_INSTALA_CURSOR_CMD")
         if teste:
             return shlex.split(teste)

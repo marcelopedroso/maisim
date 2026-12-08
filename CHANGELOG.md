@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Added
+- **MaiSim online: the AI with each person's own account** (#PR; `simu/ia/base.py`, `simu/ia/claude.py`, `simu/ia/__init__.py`, `simu/servidor.py`, `simu/static/claude.js`, `simu/static/textos_claude.js`): with `MAISIM_ONLINE=1` the platform's image brings Claude Code already installed and lets the machine reach only the AIs' addresses through its proxy. So online there is no Install button, Claude Code does not update itself or send telemetry (`DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), the sign-in shows only the manual link (the automatic return would land on the person's own computer, not on this machine), the accounts window explains that sign-ins and keys stay on the person's MaiSim disk, and Cursor stays desktop-only. `HTTPS_PROXY`/`NO_PROXY` now reach the AI tools on every system, so a company proxy works on the desktop too. The DeepSeek text now says it uses the Claude Code program as its engine with the DeepSeek key, no Anthropic account needed. Test `ia_online_offline` covers it (it fails without the change).
+
 ### Changed
 - **The 0.7.3 DOI in `CITATION.cff`** (#345): Zenodo archived version 0.7.3 ([10.5281/zenodo.24955026](https://doi.org/10.5281/zenodo.24955026)), so the version DOI in `CITATION.cff` moves from 0.7.2 to 0.7.3. The concept DOI (every version) is unchanged.
 
