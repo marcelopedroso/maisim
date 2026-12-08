@@ -3,7 +3,8 @@
 // rodapé do início diz o jeito de instalação pelo nome, nunca a chave crua "nav.tipo_…"; numa moldura do próprio MaiSim (a
 // tela dividida) o trilho continua escondido; com o tipo online, o rodapé diz "MaiSim online", sem o link "atualizações…",
 // e a janela da versão explica que a versão é a da plataforma, sem canal, sem Procurar e sem Atualizar; no celular, o
-// mesmo ("MaiSim · Online" no topo, sem o botão Atualizar e sem a chave do canal); e em inglês.
+// mesmo ("MaiSim · Online" no topo, sem o botão Atualizar e sem a chave do canal; "Contas de IA" sem o Cursor e com o ícone
+// da IA do MaiSim); e em inglês.
 const { chromium } = require("playwright");
 const http = require("http");
 let falhas = 0;
@@ -64,6 +65,8 @@ const moldura = (src) => `<!doctype html><meta charset="utf-8"><title>moldura</t
     const tit = await pc.locator("#titulo").textContent();
     ok(/MaiSim online/.test(s) && /plataforma/.test(s) && !(await pc.locator("#atu-bt").isVisible()) && !(await pc.locator("#atu-canal").isVisible()) && tit === "MaiSim · Online",
        `no celular, online: "${tit}" · "${s}", sem o botão Atualizar e sem a chave do canal`);
+    const contas = await pc.locator("#contas-d").textContent(), icone = await pc.locator("#contas .ic svg").innerHTML();
+    ok(contas === "Claude · DeepSeek" && icone.includes("M13.6 8V14.4"), `no celular, online: "Contas de IA" sem o Cursor ("${contas}") e com o ícone da IA do MaiSim (o diodo no balão)`);
     await cel.close();
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message.split("\n")[0]}`); }
