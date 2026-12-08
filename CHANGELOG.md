@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Fixed
+- **AI accounts window on a phone** (`simu/static/index.html`, `simu/static/textos_claude.js`): on a narrow screen the key field and its Save key button now wrap to the next line instead of pushing the button out of the window, and the texts that also show on MaiSim online no longer say "this computer" (the key note, the DeepSeek intro, the sign-in notes, the "connect an AI account" hint and the Test button tip); they now say "your MaiSim" or just Claude Code. Test `ia_online_offline` covers it (it fails without the change).
+
 ## [0.7.4] - 2026-12-08
 
 ### Added

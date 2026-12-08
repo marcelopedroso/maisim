@@ -68,5 +68,14 @@ ok(amb.get("HTTPS_PROXY") == "http://127.0.0.1:3128", "desktop: o proxy de quem 
 if os.name != "nt":
     ok(r["claude"].comando_instala() is not None and r["cursor"].comando_instala() is not None, "desktop: o instalador oficial continua")
 
+# ---- os textos que aparecem também no online (no celular) não falam "deste computador", e a linha da chave quebra
+import re as _re
+js = (P / "static" / "textos_claude.js").read_text(encoding="utf-8")
+for k in ("ia.chave_nota", "ia.deepseek_intro", "ia.deslogado_html", "ia.outra_deslogado_html", "cc.sem_conta", "cc.t_testar"):
+    m = _re.search(r'"' + _re.escape(k) + r'":\s*\{(.*?)\},\n', js, _re.S)
+    ok(m and not _re.search(r"computador|this computer", m.group(1), _re.I), f"texto neutro (vale no online): {k}")
+html = (P / "static" / "index.html").read_text(encoding="utf-8")
+ok(_re.search(r"label\.cla-cod\s*\{[^}]*flex-wrap:\s*wrap", html) is not None, "a linha da chave quebra numa tela estreita (o botão não sai da janela)")
+
 print(f"\n{'TUDO OK' if not falhas else f'{falhas} FALHA(S)'}")
 sys.exit(1 if falhas else 0)
