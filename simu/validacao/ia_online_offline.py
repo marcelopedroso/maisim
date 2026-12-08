@@ -45,7 +45,7 @@ ok(amb.get("HTTPS_PROXY") == "http://127.0.0.1:3128" and amb.get("NO_PROXY") == 
 ok(amb.get("CLAUDE_CONFIG_DIR") == str(Path(T / "claude").resolve()) and "ANTHROPIC_API_KEY" not in amb,
    "online: a pasta de configuração do MaiSim e nenhuma chave de fora")
 ad = r["deepseek"].ambiente()
-ok(ad.get("ANTHROPIC_BASE_URL", "").startswith("https://api.deepseek.com") and ad.get("HTTPS_PROXY") and ad.get("DISABLE_AUTOUPDATER") == "1",
+ok(ad.get("ANTHROPIC_BASE_URL") == sys.modules["ia.deepseek"].URL_BASE and ad.get("HTTPS_PROXY") and ad.get("DISABLE_AUTOUPDATER") == "1",
    "online: a DeepSeek pela API dela, pelo proxy, sem atualização")
 os.environ["MAISIM_INSTALA_CLAUDE_CMD"] = "echo teste"
 ok(r["claude"].comando_instala() == ["echo", "teste"], "online: o instalador de mentira dos testes ainda vale")
