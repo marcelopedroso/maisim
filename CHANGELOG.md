@@ -6,6 +6,8 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-08
+
 ### Added
 - **MaiSim online: the AI with each person's own account** (#346; `simu/ia/base.py`, `simu/ia/claude.py`, `simu/ia/__init__.py`, `simu/servidor.py`, `simu/static/claude.js`, `simu/static/textos_claude.js`): with `MAISIM_ONLINE=1` the platform's image brings Claude Code already installed and lets the machine reach only the AIs' addresses through its proxy. So online there is no Install button, Claude Code does not update itself or send telemetry (`DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), the sign-in shows only the manual link (the automatic return would land on the person's own computer, not on this machine), the accounts window explains that sign-ins and keys stay on the person's MaiSim disk, and Cursor stays desktop-only. `HTTPS_PROXY`/`NO_PROXY` now reach the AI tools on every system, so a company proxy works on the desktop too. The DeepSeek text now says it uses the Claude Code program as its engine with the DeepSeek key, no Anthropic account needed. Newer Claude Code (2.1.332) prints the manual sign-in link on the line below "If the browser didn't open, visit:", which MaiSim did not find, so the window had no manual link; both formats are read now. Test `ia_online_offline` covers it (it fails without the change).
 
