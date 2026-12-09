@@ -325,7 +325,14 @@ class Nuvem:
         self.arq_estado.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.arq_estado.with_name(self.arq_estado.name + ".tmp")
         tmp.write_text(json.dumps(estado, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.arq_estado)               # inteiro ou nada
+        for i in range(20):                            # inteiro ou nada; no Windows, um leitor no mesmo instante (o
+            try:                                       # antivírus, outra thread) faz o replace falhar: tenta de novo
+                os.replace(tmp, self.arq_estado)
+                break
+            except PermissionError:
+                if os.name != "nt" or i == 19:
+                    raise
+                time.sleep(0.05)
 
     # ------------------------------------------------------------ a API
     def _lista(self, lixeira=False):

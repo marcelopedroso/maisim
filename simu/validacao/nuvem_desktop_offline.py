@@ -282,7 +282,8 @@ F.outro_aparelho(id_de("buck2"), {".ipes": b"<ipes> b2 la"})
 s = sit()
 ok("Buck2" in s and "buck2" not in s and s["Buck2"]["estado"] == "mudou_la", "Buck2 aqui e buck2 na nuvem: uma linha só, com a grafia deste PC")
 D.faz("baixar", "Buck2")
-ok((salvos / "Buck2.ipes").read_bytes() == b"<ipes> b2 la" and not (salvos / "buck2.ipes").exists() and sit()["Buck2"]["estado"] == "igual",
+ok((salvos / "Buck2.ipes").read_bytes() == b"<ipes> b2 la" and [f.name for f in salvos.iterdir() if f.name.lower() == "buck2.ipes"] == ["Buck2.ipes"]
+   and sit()["Buck2"]["estado"] == "igual",
    "Baixar troca o mesmo arquivo (não cria um segundo com outra grafia)")
 
 # um arquivo que sumiu do disco não é apagar
