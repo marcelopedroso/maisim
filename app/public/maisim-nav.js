@@ -327,7 +327,11 @@
       a.dataset.rotulo = r; a.setAttribute("aria-label", r);
     } catch (err) { /* sem o simu no ar: fica como estava */ }
   }
-  window.addEventListener("storage", (e) => { if (e.key === "maisim-conta") situacaoConta(); });   // entrou ou saiu noutra aba
+  // entrou ou saiu noutra aba: com esta escondida, a consulta fica para quando ela voltar (e a cada 2 min, como a IA)
+  let contaMudou = false;
+  window.addEventListener("storage", (e) => { if (e.key === "maisim-conta") { if (document.hidden) contaMudou = true; else situacaoConta(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && contaMudou) { contaMudou = false; situacaoConta(); } });
+  setInterval(situacaoConta, 120000);
   // um login que mudou com esta aba escondida: a consulta fica para quando ela voltar (sem esperar os 20 s entre consultas)
   let loginMudou = false;
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { situacaoIA(loginMudou); loginMudou = false; } });
