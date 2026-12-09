@@ -84,11 +84,13 @@ class Conta:
         if d and atualiza and time.time() - self.visto > 3:
             d = self._eu(d) or self._le()
         p = self.pedido
+        if d and p and not d.get("email"):          # a chave acabou de chegar e o /eu ainda responde: segue "esperando"
+            d = None
         out = {"disponivel": True, "conectada": bool(d), "endereco": self.endereco, "aparelho": self.nome, "erro": self.erro}
         if d:
             out.update({k: d.get(k) for k in ("email", "plano", "usado", "limite", "so_leitura")})
             out["aparelho"] = d.get("aparelho") or self.nome
-        if p and not d:
+        if p and not (d and d.get("email")):
             out["andamento"] = {"codigo": p["codigo"], "url": p["url"], "endereco": p["endereco"],
                                 "expira_em": max(0, int(p["expira"] - time.time()))}
         return out
@@ -118,6 +120,9 @@ class Conta:
             self.erro = ""
             try:
                 r = self._pede("POST", "/aparelho/codigo", {"nome": self.nome})
+            except ErroConta as e:                     # muitos pedidos, nuvem desligada…: o aviso na janela
+                self.erro = e.codigo
+                return self.estado()
             except OSError:
                 self.erro = "sem_rede"
                 return self.estado()
@@ -158,8 +163,8 @@ class Conta:
             if r.get("estado") == "pronto" and CHAVE.match(str(r.get("chave") or "")):
                 d = {"chave": r["chave"], "aparelho": r.get("aparelho") or self.nome, "endereco": self.endereco, "desde": time.time()}
                 self._grava(d)
+                self._eu(d)                            # o e-mail e o espaço antes de a janela sair do "esperando"
                 self.pedido, self.erro = None, ""
-                self._eu(d)
                 return
 
     def cancela(self):

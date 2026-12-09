@@ -34,7 +34,7 @@ def ok(c, t):
 class Falso:
     """O lado do maisim.io: os pedidos de aparelho e as chaves."""
     def __init__(self):
-        self.pedidos, self.chaves, self.n, self.link = {}, {}, 0, None
+        self.pedidos, self.chaves, self.n, self.link, self.erro_codigo = {}, {}, 0, None, None
 
     def aprova(self, codigo, aprova=True):
         for p in self.pedidos.values():
@@ -43,6 +43,8 @@ class Falso:
 
     def responde(self, metodo, caminho, corpo, chave):
         if caminho == "/api/v1/aparelho/codigo" and metodo == "POST":
+            if self.erro_codigo:
+                return 429, {"erro": self.erro_codigo}
             self.n += 1
             seg, cod = f"msd_segredo{self.n:04d}", ["BCDF-GHJK", "LMNP-QRST", "VWXZ-BCDF", "GHJK-LMNP", "QRST-VWXZ"][self.n % 5]
             self.pedidos[seg] = {"codigo": cod, "nome": corpo.get("nome"), "decisao": None, "saiu": False}
@@ -169,6 +171,10 @@ F.link = "https://evil.example/dispositivo"
 e = C.entra()
 ok(e["andamento"]["url"].startswith(BASE + "/dispositivo?codigo="), "um link de outro site vira o de maisim.io/dispositivo")
 C.cancela()
+F.erro_codigo = "muitos_pedidos"
+e = C.entra()
+ok(e["erro"] == "muitos_pedidos" and "andamento" not in e and not e["conectada"], "o maisim.io responde um erro (muitos pedidos): o aviso na janela, nada quebra")
+F.erro_codigo = None
 S = conta.Conta(DADOS, endereco="http://127.0.0.1:9", nome="x")
 e = S.entra()
 ok(e["erro"] == "sem_rede" and not e["conectada"] and "andamento" not in e, "sem rede: o aviso, nada quebra")
