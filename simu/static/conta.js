@@ -60,7 +60,8 @@ function desenhaJanelaConta() {
   } else if (modo === "andamento") {
     const min = Math.max(1, Math.ceil((a.expira_em || 0) / 60)), end = String(a.endereco || "").replace(/^https?:\/\//, "");
     corpo = `<p>${escT(tr("conta.passo1"))}</p>
-      <p><a class="cla-link conta-link" id="conta-link" target="_blank" rel="noopener noreferrer">${escT(tr("conta.abrir", { endereco: end }))} ↗</a></p>
+      <p><a class="cla-link conta-link" id="conta-link" target="_blank" rel="noopener noreferrer">${escT(tr("conta.abrir"))} ↗</a></p>
+      <p class="cla-espera" id="conta-outro">${trHtml("conta.outro_aparelho_html", {}, { endereco: `<b>${escT(end)}</b>` })}</p>
       <p>${escT(tr("conta.passo2"))}</p>
       <p class="conta-codigo"><b id="conta-codigo">${escT(a.codigo)}</b><button id="conta-copiar" class="cla-mini">${escT(conta.copiado ? tr("conta.copiado") : tr("conta.copiar"))}</button></p>
       <p class="cla-espera">${escT(tr("conta.esperando", { min }))}</p>

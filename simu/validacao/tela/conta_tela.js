@@ -58,7 +58,7 @@ const aprova = () => { for (const p of Object.values(falso.pedidos)) p.ok = true
 
     await pg.click("#conta-entrar"); await pg.waitForSelector("#conta-codigo");
     const j1 = await pg.evaluate(() => ({ cod: $("conta-codigo").textContent, href: $("conta-link").href, link: $("conta-link").textContent, alvo: $("conta-link").target, txt: conta.janela.innerText }));
-    ok(j1.cod === "BKJS-JVXF" && j1.href === "http://127.0.0.1:7207/dispositivo?codigo=BKJS-JVXF" && j1.alvo === "_blank" && /127\.0\.0\.1:7207\/dispositivo/.test(j1.link),
+    ok(j1.cod === "BKJS-JVXF" && j1.href === "http://127.0.0.1:7207/dispositivo?codigo=BKJS-JVXF" && j1.alvo === "_blank" && j1.link === "Abrir a página para aprovar ↗" && /Prefere aprovar pelo celular\? Abra 127\.0\.0\.1:7207\/dispositivo/.test(j1.txt),
       `Entrar: o código e o link da página de aprovar (${j1.cod}, ${j1.href})`);
     ok(/Esperando a aprovação/.test(j1.txt) && /aparece como/.test(j1.txt) && falso.pedidos.msd_segredo1.nome.length > 3, "esperando, com o nome deste computador (o mesmo que o maisim.io recebeu)");
     ok((await bt()).andamento, "o botão: a bolinha laranja enquanto espera");
