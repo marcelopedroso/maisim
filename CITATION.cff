@@ -25,8 +25,8 @@ identifiers:
 repository-code: "https://github.com/marcelopedroso/maisim"
 url: "https://maisim.org"
 license: GPL-3.0-only
-version: 0.7.5
-date-released: "2026-12-08"
+version: 0.7.6
+date-released: "2026-12-09"
 keywords:
   - power electronics
   - circuit simulation
