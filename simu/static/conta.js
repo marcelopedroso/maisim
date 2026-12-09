@@ -36,8 +36,15 @@ function acompanhaConta() {
   if (contaAndando() && !conta.timer) conta.timer = setInterval(() => atualizaConta(), 2000);
   else if (!contaAndando() && conta.timer) { clearInterval(conta.timer); conta.timer = null; }
 }
+let contaAntes = null;
 function botaoConta() {
   const b = $("bt-conta"), e = conta.estado; if (!b) return;
+  const k = e ? `${!!e.conectada}:${e.email || ""}` : null;   // entrou ou saiu: a nuvem do trilho (aqui e nas outras abas) na hora
+  if (k !== null && contaAntes !== null && k !== contaAntes) {
+    try { localStorage.setItem("maisim-conta", `${k}:${Date.now()}`); } catch (err) { /* ok */ }
+    if (window.maisimNav && window.maisimNav.situacaoConta) window.maisimNav.situacaoConta();
+  }
+  if (k !== null) contaAntes = k;
   b.hidden = !e || !e.disponivel;                        // o MaiSim online: a conta é a do maisim.io
   b.classList.toggle("logado", !!(e && e.conectada)); b.classList.toggle("andamento", contaAndando());
   b.title = e && e.conectada ? tr("conta.bt_conectada", { email: e.email || "?" }) : contaAndando() ? tr("conta.bt_andamento") : tr("conta.bt");

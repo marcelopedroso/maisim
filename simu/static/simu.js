@@ -3375,6 +3375,10 @@ $("sel-modelo").onchange = async (e) => {
     const q = new URLSearchParams(location.search); q.delete("contas"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof abreJanelaClaude === "function") abreJanelaClaude();
   }
+  if (!VISTA_CODIGO && new URLSearchParams(location.search).has("conta")) {    // a nuvem do trilho, de outra página: a conta aberta
+    const q = new URLSearchParams(location.search); q.delete("conta"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+    if (typeof abreJanelaConta === "function") abreJanelaConta();
+  }
   if (pedeNovo) {                                       // "+ Novo circuito" na página inicial (Marcelo, 22/10)
     const q = new URLSearchParams(location.search); q.delete("novo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     await ACOES.novo();

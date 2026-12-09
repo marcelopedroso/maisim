@@ -29,6 +29,8 @@
     "nav.ia_conectadas": { pt: { one: "IA: {nomes} conectado (clique: as contas)", other: "IAs conectadas: {nomes} (clique: as contas)" },
       en: { one: "AI: {nomes} connected (click: the accounts)", other: "AIs connected: {nomes} (click: the accounts)" } },
     "nav.ia_nenhuma": { pt: "IA: nenhuma conectada (clique: conectar)", en: "AI: none connected (click: connect)" },
+    "nav.conta": { pt: "Conta MaiSim e nuvem (clique: entrar)", en: "MaiSim account and cloud (click: sign in)" },
+    "nav.conta_conectada": { pt: "Conta MaiSim: {email} (clique: a nuvem)", en: "MaiSim account: {email} (click: the cloud)" },
     "nav.tema_sistema": { pt: "Tema: como o sistema (clique: claro)", en: "Theme: like the system (click: light)" },
     "nav.tema_claro": { pt: "Tema: claro (clique: escuro)", en: "Theme: light (click: dark)" },
     "nav.tema_escuro": { pt: "Tema: escuro (clique: como o sistema)", en: "Theme: dark (click: like the system)" },
@@ -210,6 +212,9 @@
   #maisim-nav .item:hover::after { opacity:1; }
   body.com-maisim-nav { padding-left:${L}px !important; box-sizing:border-box; }
   #maisim-nav .item.ia { margin-top:auto; }
+  #maisim-nav .item.conta[hidden] { display:none; } #maisim-nav .item.conta svg { width:24px; }
+  #maisim-nav .item.conta .ponto { position:absolute; right:5px; top:6px; width:8px; height:8px; border-radius:50%; background:#22c55e;
+             box-shadow:0 0 0 2px #15181d; display:none; } #maisim-nav .item.conta.conectada .ponto { display:block; }
   #maisim-nav .item.ia .ponto { position:absolute; right:6px; top:6px; width:8px; height:8px; border-radius:50%; background:#22c55e;
              box-shadow:0 0 0 2px #15181d; display:none; } #maisim-nav .item.ia.conectada .ponto { display:block; }
   #maisim-nav .escala { display:flex; flex-direction:column; align-items:center; gap:1px; }
@@ -225,7 +230,7 @@
   #maisim-nav.claro .item { color:#5b6470; }
   #maisim-nav.claro .item:hover { background:#eef0f3; color:#1b1f24; }
   #maisim-nav.claro .item.ativo { background:#ede9fe; color:#6d28d9; }
-  #maisim-nav.claro .item.ia .ponto { box-shadow:0 0 0 2px #ffffff; }
+  #maisim-nav.claro .item.ia .ponto, #maisim-nav.claro .item.conta .ponto { box-shadow:0 0 0 2px #ffffff; }
   #maisim-nav.claro .escala .item:disabled:hover { color:#5b6470; }
   #maisim-nav.claro .escala .pct { color:#5b6470; }`;
   // tema do MaiSim inteiro: sistema (segue o Windows), claro ou escuro. Guardado no navegador (localStorage "maisim-tema", o mesmo
@@ -303,6 +308,30 @@
     } catch (err) { /* sem o simu no ar: fica como estava */ }
   }
   setInterval(situacaoIA, 120000);
+  // a conta MaiSim (desktop) logo abaixo da IA: a nuvem, com a bolinha verde quando conectada; o clique abre a janela da conta
+  // (no simu, na hora; nas outras páginas, o simu com ela aberta: ?conta=1). No MaiSim online ela não aparece (a conta já é
+  // a do maisim.io). O simu avisa quando entra ou sai (maisim-conta), aqui e nas outras abas
+  const ICONE_CONTA = `<svg viewBox="0 0 32 24" width="24" height="18" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+    <path d="M8.5 21.5H24a5.5 5.5 0 0 0 .6-10.97A8 8 0 0 0 9.3 8.6 6.5 6.5 0 0 0 8.5 21.5Z" stroke-width="1.9"/><path d="M7.5 15.5H11M20.6 15.5H24.5" stroke-width="1.7"/>
+    <path d="M11 11.3L19 15.5L11 19.7Z" fill="currentColor" fill-opacity=".18" stroke-width="1.7"/><path d="M20.6 11.3V19.7" stroke-width="2"/></svg>`;
+  let ultimaConta = null;
+  async function situacaoConta() {
+    const a = document.querySelector("#maisim-nav .item.conta");
+    if (!a || soJanela() || document.hidden) return;
+    try {
+      const e = await fetch("/maisim/simu/conta/estado").then((r) => r.json());
+      ultimaConta = e;
+      a.hidden = !e || !e.disponivel;
+      a.classList.toggle("conectada", !!(e && e.conectada));
+      const r = e && e.conectada ? tr("nav.conta_conectada", { email: e.email || "?" }) : tr("nav.conta");
+      a.dataset.rotulo = r; a.setAttribute("aria-label", r);
+    } catch (err) { /* sem o simu no ar: fica como estava */ }
+  }
+  // entrou ou saiu noutra aba: com esta escondida, a consulta fica para quando ela voltar (e a cada 2 min, como a IA)
+  let contaMudou = false;
+  window.addEventListener("storage", (e) => { if (e.key === "maisim-conta") { if (document.hidden) contaMudou = true; else situacaoConta(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && contaMudou) { contaMudou = false; situacaoConta(); } });
+  setInterval(situacaoConta, 120000);
   // um login que mudou com esta aba escondida: a consulta fica para quando ela voltar (sem esperar os 20 s entre consultas)
   let loginMudou = false;
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { situacaoIA(loginMudou); loginMudou = false; } });
@@ -326,6 +355,7 @@
       e.preventDefault(); const url = a.href + (a.href.includes("?") ? "&" : "?") + "janela=1";   // janela=1: a janela vem sem o trilho
       const w = window.open(url, a.dataset.janela, "popup,width=1200,height=900"); if (w) w.focus(); else location.href = url; }));
     nav.insertAdjacentHTML("beforeend", `<a class="item ia" href="/maisim/simu/?contas=1" data-rotulo="${tr("nav.ia")}" aria-label="${tr("nav.ia")}">${ICONE_IA}<span class="ponto"></span></a>`
+      + `<a class="item conta" href="/maisim/simu/?conta=1" hidden data-rotulo="${tr("nav.conta")}" aria-label="${tr("nav.conta")}">${ICONE_CONTA}<span class="ponto"></span></a>`
       + (comEscala() ? `<div class="escala"><button class="item mais" type="button" aria-label="${tr("nav.maior")}">+</button>
       <span class="pct"></span><button class="item menos" type="button" aria-label="${tr("nav.menor")}">−</button></div>` : "")
       + `<button class="item lingua" type="button" hidden></button><button class="item tema" type="button"></button>`
@@ -336,6 +366,9 @@
     nav.querySelector(".item.ia").addEventListener("click", (e) => {   // no simu: a janela das contas na hora
       if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || typeof window.abreJanelaClaude !== "function") return;
       e.preventDefault(); window.abreJanelaClaude(); });
+    nav.querySelector(".item.conta").addEventListener("click", (e) => {   // no simu: a janela da conta na hora
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || typeof window.abreJanelaConta !== "function") return;
+      e.preventDefault(); window.abreJanelaConta(); });
     nav.querySelector(".versao").addEventListener("click", abreAtualizacao);
     nav.querySelector(".atalhos").addEventListener("click", abreAtalhos);
     nav.querySelector(".tema").addEventListener("click", () => {
@@ -350,7 +383,7 @@
     if (soJanela()) nav.style.display = "none";
     aplicaTema(); aplicaEscala();
     if (soJanela()) return;
-    situacaoIA(); situacaoVersao();
+    situacaoIA(); situacaoVersao(); situacaoConta();
     document.body.classList.add("com-maisim-nav");
     document.documentElement.style.setProperty("--maisim-nav-w", `${L}px`);
     window.dispatchEvent(new Event("resize"));            // páginas com gráficos se reajustam à largura nova
@@ -371,6 +404,8 @@
       if (it) { a.dataset.rotulo = tr(it.chave); a.setAttribute("aria-label", tr(it.chave)); } });
     const ia = nav.querySelector(".item.ia");
     if (ia) { const r = ultimasIAs ? rotuloIA(ultimasIAs) : tr("nav.ia"); ia.dataset.rotulo = r; ia.setAttribute("aria-label", r); }
+    const ct = nav.querySelector(".item.conta");
+    if (ct) { const r = ultimaConta && ultimaConta.conectada ? tr("nav.conta_conectada", { email: ultimaConta.email || "?" }) : tr("nav.conta"); ct.dataset.rotulo = r; ct.setAttribute("aria-label", r); }
     rotulaVersao();
     const at = nav.querySelector(".item.atalhos"); if (at) { at.dataset.rotulo = tr("nav.atalhos"); at.setAttribute("aria-label", tr("nav.atalhos")); }
     const m = nav.querySelector(".mais"), n = nav.querySelector(".menos");
@@ -513,7 +548,7 @@
   document.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest("a[href]");
     if (a && !e.defaultPrevented && e.button === 0 && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)
         && a.origin === location.origin && (!a.target || a.target === "_self")) window.maisimNavegando = Date.now(); });
-  window.maisimNav = { montar, desmontar, aplicaTema, aplicaEscala, situacaoIA, situacaoVersao, abreAtualizacao };
+  window.maisimNav = { montar, desmontar, aplicaTema, aplicaEscala, situacaoIA, situacaoVersao, situacaoConta, abreAtualizacao };
   const eu = document.currentScript;
   if (!(eu && eu.dataset.manual)) { if (document.body) montar(); else document.addEventListener("DOMContentLoaded", montar); }
 })();

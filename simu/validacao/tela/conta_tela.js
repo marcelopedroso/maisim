@@ -75,6 +75,16 @@ const aprova = () => { for (const p of Object.values(falso.pedidos)) p.ok = true
     ok(fs.existsSync(ARQ) && JSON.parse(fs.readFileSync(ARQ, "utf8")).chave === CHAVE, "a chave fica no servidor deste computador (.nuvem/conta.json)");
     await (await pg.$(".modal.conta")).screenshot({ path: "conta_conectada.png" });
 
+    // a nuvem no trilho (a página inicial, com o trilho): a bolinha verde e o e-mail; o clique abre o simu com a janela da conta
+    const H = await ctx.newPage(); await H.goto("http://localhost:7200/");
+    await H.waitForFunction(() => { const x = document.querySelector("#maisim-nav .item.conta"); return x && !x.hidden && x.classList.contains("conectada"); }, null, { timeout: 15000 }).catch(() => {});
+    const tri = await H.evaluate(() => { const x = document.querySelector("#maisim-nav .item.conta"); return x && { vis: !x.hidden, ok: x.classList.contains("conectada"), rot: x.dataset.rotulo, href: x.getAttribute("href") }; });
+    ok(tri && tri.vis && tri.ok && /Conta MaiSim: ana@exemplo\.com/.test(tri.rot) && tri.href === "/maisim/simu/?conta=1", `a nuvem no trilho: a bolinha verde e o e-mail (${tri && tri.rot})`);
+    await H.click("#maisim-nav .item.conta"); await H.waitForSelector(".modal.conta #conta-quem", { timeout: 30000 }).catch(() => {});
+    ok(!!(await H.$(".modal.conta #conta-quem")), "o clique na nuvem do trilho abre o simu com a janela da conta");
+    await H.screenshot({ path: "conta_trilho.png", clip: { x: 0, y: 0, width: 520, height: 950 } });
+    await H.close();
+
     // em inglês
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300);
     const en = await pg.evaluate(() => conta.janela.innerText);
