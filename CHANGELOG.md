@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Fixed
+- **Phone home: the AI accounts row** (`app/public/movel.html`, `app/public/movel/movel.js`, `app/public/movel/textos_movel.js`): the row now shows the MaiSim AI icon (the diode in a speech bubble, as on the desktop) instead of a star, and on MaiSim online it lists only Claude · DeepSeek, since Cursor is desktop-only. Test `online_tela` covers it (it fails without the change).
+
 ## [0.7.5] - 2026-12-08
 
 ### Fixed

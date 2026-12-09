@@ -92,6 +92,7 @@
     const b = $("atu-bt"); b.hidden = false; b.disabled = !!(ap && ap.fase !== "erro");
     b.textContent = bt || tr("mv.verificar"); b.dataset.acao = bt ? "aplicar" : "verificar"; b.classList.toggle("pri", !!bt);
     if (online) { b.hidden = true; document.title = "MaiSim online"; topo(); }   // (o nome no topo: "MaiSim · Online")
+    const cd = $("contas-d"); cd.dataset.tr = online ? "mv.d_contas_online" : "mv.d_contas"; cd.textContent = tr(cd.dataset.tr);   // (o Cursor não existe no online)
     $("atu-canal").hidden = soGit || online; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
   }
   // o canal (o mesmo da janela do PC): as versões de teste (-rc) ou só as estáveis; a escolha já refaz a "há a …"
