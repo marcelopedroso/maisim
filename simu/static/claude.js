@@ -154,7 +154,7 @@ function desenhaJanelaClaude() {
   const modo = !e ? "falha" : !e.instalado ? "ausente" : e.logado ? "logado" : l.andamento ? "andamento" : "deslogado";
   const chave = JSON.stringify([modo, e && e.email, e && e.plano, e && e.erro, l.url_auto, l.url_manual, l.erro, cla.aviso, cla.falha, cla.enviando, cla.uso,
     e && e.pode_instalar, cla.inst, cla.instalando, cla.procurando,
-    outrasIAs().map((a) => a.estado), cla.iaAviso, cla.iaEnviando, cla.aberta, cla.iaUso, cla.trocaChave, cla.usaChave]);
+    outrasIAs().map((a) => a.estado), cla.iaAviso, cla.iaEnviando, cla.aberta, cla.iaUso, cla.trocaChave, cla.usaChave, e && e.online]);
   if (chave === cla.desenhado) return;
   cla.desenhado = chave;
   // o que se digita nos campos de código (o do Claude e os das outras IAs) sobrevive ao redesenho, com o foco
