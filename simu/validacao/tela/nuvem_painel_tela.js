@@ -87,6 +87,30 @@ const pedidos = [];
     ok(/apagado_la: o espaço da nuvem está cheio/.test(await pg.textContent("#nuvem-aviso")), "um erro: o aviso com o nome do circuito");
     falha = null;
 
+    // o Apagar da página inicial: "Apagar da nuvem também" só para um circuito já sincronizado; marcado, vai no pedido
+    const H = await ctx.newPage(); const apagou = [];
+    H.on("pageerror", (e) => erros.push(e.message)); H.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
+    const M = (nome) => ({ nome: nome + ".ipes", arq: `circuitos/${nome}.ipes`, grupo: "Meus circuitos", id_grupo: "meus", apagavel: true, alterado: 1765300000 });
+    await H.route("**/maisim/simu/modelos", (r) => json(r, [M("buck"), M("boost")]));
+    await H.route("**/maisim/simu/editor/aberto", (r) => json(r, { aberto: null }));
+    await H.route("**/conta/nuvem/tem*", (r) => json(r, /buck/.test(decodeURIComponent(r.request().url())) ? { tem: true, id: "c-buck" } : { tem: false, id: null }));
+    await H.route("**/editor/apagar_arquivo", (r) => { const c = JSON.parse(r.request().postData()); apagou.push(c);
+      json(r, { apagado: c.arq, lixeira: null, biblioteca: [], ...(c.da_nuvem ? { nuvem: "apagado" } : {}) }); });
+    await H.goto("http://localhost:7200/"); await H.waitForSelector('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]', { timeout: 20000 });
+    await H.click('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]'); await H.waitForSelector(".modal-fundo .m-ok");
+    ok(!(await H.$(".modal-fundo #ap-nuvem")), "Apagar um circuito que nunca foi para a nuvem: sem a pergunta da nuvem");
+    await H.click(".modal-fundo .m-ok"); await H.waitForTimeout(300);
+    ok(apagou.at(-1) && apagou.at(-1).arq === "circuitos/boost.ipes" && apagou.at(-1).da_nuvem === false, "e o pedido vai sem da_nuvem");
+    await H.click('#lista-circ button.apagar[data-arq="circuitos/buck.ipes"]'); await H.waitForSelector(".modal-fundo #ap-nuvem");
+    const txt = await H.evaluate(() => document.querySelector(".modal-fundo .modal").innerText);
+    ok(/Apagar da nuvem também/.test(txt) && /lixeira do maisim\.cloud, 30 dias/.test(txt) && !(await H.isChecked(".modal-fundo #ap-nuvem")),
+       "já sincronizado: \"Apagar da nuvem também\" (lixeira de 30 dias), desmarcado");
+    await H.check(".modal-fundo #ap-nuvem");
+    await (await H.$(".modal-fundo .modal")).screenshot({ path: "nuvem_apagar_tambem.png" });
+    await H.click(".modal-fundo .m-ok"); await H.waitForTimeout(300);
+    ok(apagou.at(-1) && apagou.at(-1).arq === "circuitos/buck.ipes" && apagou.at(-1).da_nuvem === "c-buck", "marcado: o pedido vai com o id que a pergunta viu (não o nome)");
+    await H.close();
+
     // em inglês
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300);
     const en = await pg.evaluate(() => document.querySelector(".nuvem-painel").innerText);

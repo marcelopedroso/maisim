@@ -112,6 +112,7 @@
         .modal { width:min(440px, calc(100vw - 32px)); background:var(--cartao); color:var(--texto); border:1px solid var(--borda); border-radius:12px; padding:18px 20px; box-shadow:0 10px 30px rgba(0,0,0,.2); }
         .modal h3 { margin:0 0 8px; font-size:16px; } .modal p { margin:0 0 6px; font-size:14px; line-height:1.45; color:var(--sutil); }
         .modal .botoes { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+        .modal label.m-check { display:flex; align-items:center; gap:7px; margin-top:10px; font-size:13.5px; cursor:pointer; }
         .modal button { font:inherit; font-size:14px; padding:6px 14px; border-radius:8px; border:1px solid var(--borda); background:none; color:inherit; cursor:pointer; }
         .modal button.perigo { background:#c0392b; border-color:#c0392b; color:#fff; }
         .sub-ult { margin:-6px 0 10px; color:var(--sutil); font-size:12.5px; } .sub-ult[hidden] { display:none; }
@@ -312,17 +313,23 @@
                 const ex = ev.target.closest("button.exportar"); if (ex) { const m = todos.find((x) => x.arq === ex.dataset.arq); if (m) exporta(m); return; }
                 const bt = ev.target.closest("button.apagar"); if (!bt) return;
                 const m = mods.find((x) => x.arq === bt.dataset.arq); if (!m) return;
+                // na nuvem também? (desktop, a conta conectada e o circuito já sincronizado: a resposta vem sem rede)
+                let naNuvem = null;                          // o id na nuvem (o pedido apaga por ele, não pelo nome)
+                try { const t = await (await fetch(`/maisim/simu/conta/nuvem/tem?arq=${encodeURIComponent(m.arq)}`)).json(); naNuvem = t.tem ? t.id : null; } catch (e) { /* sem a conta */ }
                 const f = document.createElement("div"); f.className = "modal-fundo";
                 f.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><h3>${esc(tr("inicio.circ_apagar_q", { nome: nome(m) }))}</h3><p>${esc(tr("inicio.circ_apagar_txt"))}</p>` +
+                    (naNuvem ? `<label class="m-check"><input type="checkbox" id="ap-nuvem"> ${esc(tr("inicio.circ_apagar_nuvem"))}</label>` : "") +
                     `<div class="botoes"><button type="button" class="m-nao">${esc(tr("inicio.cancelar"))}</button><button type="button" class="m-ok perigo">${esc(tr("inicio.apagar"))}</button></div></div>`;
                 const sim = await new Promise((res) => { const fim = (v) => { f.remove(); document.removeEventListener("keydown", k); res(v); };
                     const k = (e) => { if (e.key === "Escape") fim(false); };
                     f.onclick = (e) => { if (e.target === f || e.target.closest(".m-nao")) fim(false); else if (e.target.closest(".m-ok")) fim(true); };
                     document.addEventListener("keydown", k); document.body.appendChild(f); f.querySelector(".m-nao").focus(); });
                 if (!sim) return;
+                const daNuvem = (f.querySelector("#ap-nuvem") || {}).checked && naNuvem ? naNuvem : false;
                 try {
-                    const r = await fetch("/maisim/simu/editor/apagar_arquivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arq: m.arq, de_vez: true }) });
+                    const r = await fetch("/maisim/simu/editor/apagar_arquivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arq: m.arq, de_vez: true, da_nuvem: daNuvem }) });
                     const j = await r.json(); if (!r.ok || j.erro) throw new Error(j.erro || r.status);
+                    if (j.nuvem && j.nuvem !== "apagado") alert(tr("inicio.circ_apagar_nuvem_erro", { erro: j.nuvem }));   // i18n-ok (o texto vem do dicionário)
                     mods.splice(mods.indexOf(m), 1); const k = todos.indexOf(m); if (k >= 0) todos.splice(k, 1); desenha();
                 } catch (e) { alert(tr("inicio.circ_apagar_erro", { erro: e.message })); }   // i18n-ok (o texto vem do dicionário)
             };

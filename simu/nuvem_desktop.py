@@ -4,7 +4,8 @@ docs/PLANO_MAISIM_CLOUD.md, seções 10.6 a 10.8).
 No online (nuvem.py) a nuvem é a verdade e tudo é automático. No desktop, no começo, nada sobe nem desce sozinho:
 - o painel mostra o estado de cada circuito (igual, mudou aqui, mudou na nuvem, os dois mudaram, só aqui, só na nuvem);
 - "Enviar", "Baixar" e "Apagar da nuvem" valem para um circuito; "Sincronizar tudo" faz o que não precisa de decisão;
-- salvar não envia, e o "Apagar" do MaiSim não apaga da nuvem (este objeto não fica ligado aos avisos do servidor).
+- salvar não envia; o "Apagar" do MaiSim pergunta "Apagar da nuvem também?" só para um circuito já sincronizado
+  (id_sincronizado) e, com o sim, apaga_id() — pelo id que a pergunta viu — depois de tirar o arquivo do disco.
 
 As regras que protegem o que é da pessoa:
 - **Um arquivo que sumiu do disco não é um pedido de apagar.** Um circuito que já esteve neste PC e não está mais aparece
@@ -71,6 +72,27 @@ class NuvemDesktop(nuvem.Nuvem):
         if mudou_aqui and mudou_la:
             return "conflito"
         return "mudou_aqui" if mudou_aqui else "mudou_la"
+
+    def id_sincronizado(self, nome):
+        """O id na nuvem deste circuito, se já foi enviado ou baixado por este PC (o estado o guarda): sem rede, na hora.
+        É quando o "Apagar" do MaiSim pergunta se apaga da nuvem também; a resposta volta com este id (apaga_id)."""
+        for k, v in self._estado().items():
+            if k.lower() == str(nome).lower() and (v or {}).get("id"):
+                return str(v["id"])
+        return None
+
+    def apaga_id(self, nome, cid):
+        """"Apagar da nuvem também": pelo id que a pergunta viu, e só se o estado ainda o tem para este nome. Nunca procura
+        pelo nome na conta de agora (outra conta, trocada no meio, pode ter um circuito com o mesmo nome); um id de outra
+        conta a nuvem não acha (nao_achado) e nada é apagado."""
+        with self.trava:
+            estado = self._estado()
+            k = next((k for k, v in estado.items() if k.lower() == str(nome).lower() and str((v or {}).get("id")) == str(cid)), None)
+            if not cid or k is None:
+                raise ErroNuvem("nao_achado")
+            self._pede("DELETE", f"/circuitos/{cid}")
+            estado.pop(k, None)
+            self._grava_estado(estado)
 
     # ------------------------------------------------------------ as ações
     def faz(self, acao, nome, conflito=False):
