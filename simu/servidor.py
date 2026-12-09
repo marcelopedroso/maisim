@@ -43,6 +43,7 @@ import ia as ias_maisim
 import janelas_gecko
 import atualizacao
 import msd
+import nuvem
 import processos  # noqa: E402                as IAs e o login: num grupo próprio (Linux e Windows)
 import resumo_rodada
 import sinais_c
@@ -259,6 +260,7 @@ def salva_aberto():
     salva_aparencia_junto(dest)
     estado()
     marca_base()
+    nuvem_salvou(dest)
 
 
 def nome_aberto():
@@ -1573,6 +1575,8 @@ def apaga_arquivo(rel, de_vez=False):
         arq.rename(dest)
         for f in ao_lado:                                # os de ao lado vão junto (senão um circuito novo com o mesmo nome
             f.rename(dest.with_name(dest.stem + f.name[len(arq.stem):]))   # os herdaria)
+    if arq.parent == SALVOS.resolve():                   # no online, sai da nuvem também (para a lixeira dela, 30 dias)
+        NUVEM.apaga(arq.stem)
     try:                                                 # e sai dos Recentes da tela inicial
         r = json.loads(RECENTES.read_text()) if RECENTES.is_file() else {}
         if r.pop(relativo(arq), None) is not None:
@@ -1624,7 +1628,8 @@ def lista_modelos():
                 alterado = None
             itens.append(dict(arq=relativo(f), nome=f.relative_to(pasta).as_posix(), grupo=grupo, id_grupo=id_grupo, apagavel=bool(gravacao), pasta=gravacao,
                               alterado=alterado, aberto_em=recentes.get(relativo(f)),
-                              **({"controlador": tem_controlador(f)} if id_grupo == "exemplos" else {})))   # só os exemplos (a etiqueta da página inicial)
+                              **({"controlador": tem_controlador(f)} if id_grupo == "exemplos" else {}),   # só os exemplos (a etiqueta da página inicial)
+                              **({"nuvem": NUVEM.marca(f.stem)} if id_grupo == "circuitos" and NUVEM.ligada else {})))   # o ✓ da nuvem (online)
     poe(lingua.tr("modelos.grupo_exemplos"), MODELOS, MODELOS.glob("*.ipes"), id_grupo="exemplos")
     poe(lingua.tr("modelos.grupo_meus"), SALVOS, SALVOS.glob("*.ipes"), "circuitos", "circuitos")
     poe(lingua.tr("modelos.grupo_biblioteca"), LIB, LIB.glob("*.ipes"), "subcircuitos", "subcircuitos")
@@ -2529,6 +2534,7 @@ def scope_padrao_grava(modelo, layout, rodada=""):
         raise ErroMotor(lingua.tr("scope.padrao_so_leitura"))
     f = arquivo_scope(arq)
     f.write_text(json.dumps(limpa_layout(layout), ensure_ascii=False, indent=1) + "\n")
+    nuvem_salvou(arq)
     return {"ok": True, "arquivo": relativo(f)}
 
 
@@ -6683,6 +6689,7 @@ def msd_importa(corpo):
     f.unlink(missing_ok=True)
     rel = relativo(r["ipes"])
     anota_recente(rel)
+    nuvem_salvou(r["ipes"])
     return {"arq": rel, "nome": r["nome"], "rodadas": r["rodadas"]}
 
 
@@ -6731,6 +6738,43 @@ def pedido_local(h, post):
 # os pedidos de mudança já atendidos (a etiqueta X-MaiSim-Pedido → a resposta), para a página repetir sem fazer duas vezes
 pedidos_feitos = OrderedDict()
 trava_pedidos = threading.Lock()
+
+
+def nuvem_aberto():
+    """O nome do circuito aberto no editor, se for um dos seus (a nuvem não troca um circuito aberto)."""
+    try:
+        a = (RAIZ / str(editor.get("aberto") or "")).resolve()
+        return a.stem if editor.get("aberto") and a.parent == SALVOS.resolve() else None
+    except (OSError, ValueError):
+        return None
+
+
+NUVEM = nuvem.Nuvem(SALVOS, RODADAS, DADOS, aberto=nuvem_aberto, modelo_de=relativo,
+                    apaga_local=lambda nome: apaga_arquivo(relativo(SALVOS / f"{nome}.ipes")))
+
+
+def nuvem_salvou(arq):
+    """Um arquivo dos seus circuitos foi gravado: no online, vai para a nuvem em segundo plano."""
+    try:
+        arq = Path(arq).resolve()
+        if arq.parent == SALVOS.resolve():
+            NUVEM.agenda(arq.stem)
+    except (OSError, ValueError):
+        pass
+
+
+def nuvem_rota(rota, corpo):
+    """As rotas da nuvem. /nuvem/ligar: só o gateway chega nela (o maisim.io a fecha para o navegador)."""
+    if os.environ.get("MAISIM_ONLINE") != "1":
+        return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
+    if rota == "/nuvem/ligar":
+        api, chave = str(corpo.get("api") or ""), str(corpo.get("chave") or "")
+        if not re.match(r"^https?://[^\s]+/api/v1$", api) or not re.match(r"^msk_[A-Za-z0-9_-]{20,}$", chave):
+            return 400, {"erro": lingua.tr("nuvem.ligar_invalido")}
+        return 200, {"ligada": True, "resumo": NUVEM.liga(api, chave)}
+    if rota == "/nuvem/sincronizar":
+        return 200, NUVEM.sincroniza()
+    return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
 
 
 class Manipulador(BaseHTTPRequestHandler):
@@ -6849,6 +6893,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._resposta(409, {"erro": str(e)})
         if rota == "/modelos":
             return self._resposta(200, lista_modelos())
+        if rota == "/nuvem/estado":
+            return self._resposta(200, {"ligada": NUVEM.ligada, "ultima": NUVEM.ultima})
         if rota in ("/msd/info", "/msd/exportar"):      # o .msd: o que vai junto; e o arquivo (?arq=…&rodadas=pasta,pasta)
             if not pedido_local(self, False):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
@@ -7017,6 +7063,8 @@ class Manipulador(BaseHTTPRequestHandler):
             corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         except ValueError:
             return self._resposta(400, {"erro": lingua.tr("servidor.json_invalido")})
+        if rota.startswith("/nuvem/"):                 # a nuvem (online): o gateway liga e pede para sincronizar
+            return self._resposta(*nuvem_rota(rota, corpo))
         if rota.startswith("/scripts/ia/"):              # a IA do script: pedir, nova conversa, aplicar, descartar
             if not pedido_local(self, True):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})
@@ -7546,6 +7594,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 r = estado()
                 marca_base()
                 r["salvo"] = editor["aberto"]
+                nuvem_salvou(dest)
                 return r
             return self._editor(salvar)
         return self._resposta(404, {"erro": lingua.tr("servidor.rota_desconhecida")})
