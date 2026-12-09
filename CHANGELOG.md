@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Added
+- **Desktop MaiSim: sign in with the MaiSim account** (#354; `simu/conta.py`, `simu/servidor.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/index.html`, `config/padrao.env`, `config/teste.env`): a cloud button in the header opens the MaiSim account window. Sign-in works like on a TV: MaiSim asks maisim.io for a short code and shows it with a link to maisim.io/dispositivo; you sign in there with Google, check the code and approve this computer, and MaiSim receives a device key a few seconds later. MaiSim never sees the Google account. The key stays only on this computer (`MAISIM_DADOS/.nuvem/conta.json`, 0600) and never reaches the page. Connected, the window shows the e-mail, the plan and the maisim.cloud space, with links to maisim.cloud and My account. Sign out turns the key off at maisim.io. A computer disconnected in My account is noticed when the window opens. Syncing circuits from the desktop comes in the next PR (the Cloud panel). MaiSim online is unchanged: there the account is already maisim.io's, and the button does not appear. `MAISIM_CONTA_URL` sets the address (maisim.io by default). Tests `conta_offline` (with a stand-in of maisim.io's device-code API) and `conta_tela` cover it (they fail without the change).
+
 ### Changed
 - **MaiSim online: the AI accounts window says why Cursor is not there** (#353; `simu/static/claude.js`, `simu/static/textos_claude.js`, `simu/static/index.html`): on MaiSim online, the window ends with a line saying that Cursor is available in desktop MaiSim, and that Cursor's terms do not yet cover running it on an online MaiSim machine. The same window opens on the phone. Desktop MaiSim is unchanged. Test `ia_contas_tela` covers it (it fails without the change).
 

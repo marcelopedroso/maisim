@@ -44,6 +44,7 @@ import janelas_gecko
 import atualizacao
 import msd
 import nuvem
+import conta
 import processos  # noqa: E402                as IAs e o login: num grupo próprio (Linux e Windows)
 import resumo_rodada
 import sinais_c
@@ -6756,6 +6757,9 @@ NUVEM = nuvem.Nuvem(SALVOS, RODADAS, DADOS, aberto=nuvem_aberto, modelo_de=relat
                     apaga_local=lambda nome: apaga_arquivo(relativo(SALVOS / f"{nome}.ipes")))
 
 
+CONTA = conta.Conta(DADOS, online=os.environ.get("MAISIM_ONLINE") == "1")   # a conta MaiSim no desktop (o código do aparelho)
+
+
 def nuvem_salvou(arq):
     """Um arquivo dos seus circuitos foi gravado: no online, vai para a nuvem em segundo plano."""
     try:
@@ -6831,6 +6835,10 @@ class Manipulador(BaseHTTPRequestHandler):
             if arq is not None and arq.is_file():
                 return self._resposta(200, arq.read_bytes(), TIPOS.get(arq.suffix, "application/octet-stream"))
             return self._resposta(404, {"erro": lingua.tr("servidor.nao_achei")})
+        if rota == "/conta/estado":                   # a conta MaiSim (desktop): conectada, o código em andamento, o espaço
+            if not pedido_local(self, False):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
+            return self._resposta(200, CONTA.estado(atualiza="atualiza" in parse_qs(u.query)))
         if rota == "/atualizacao":                    # a versão, o jeito de instalação, o canal e a release nova (o trilho)
             if not pedido_local(self, False):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
@@ -7066,6 +7074,12 @@ class Manipulador(BaseHTTPRequestHandler):
             corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         except ValueError:
             return self._resposta(400, {"erro": lingua.tr("servidor.json_invalido")})
+        if rota in ("/conta/entrar", "/conta/cancelar", "/conta/sair"):   # entrar pelo código do aparelho, desistir, sair
+            if not pedido_local(self, True):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})
+            if CONTA.online:
+                return self._resposta(404, {"erro": lingua.tr("servidor.rota_desconhecida")})
+            return self._resposta(200, {"/conta/entrar": CONTA.entra, "/conta/cancelar": CONTA.cancela, "/conta/sair": CONTA.sai}[rota]())
         if rota.startswith("/nuvem/"):                 # a nuvem (online): o gateway liga e pede para sincronizar
             return self._resposta(*nuvem_rota(rota, corpo))
         if rota.startswith("/scripts/ia/"):              # a IA do script: pedir, nova conversa, aplicar, descartar
