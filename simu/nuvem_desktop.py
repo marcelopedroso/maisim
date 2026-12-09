@@ -40,13 +40,20 @@ class NuvemDesktop(nuvem.Nuvem):
             lixo = {c["id"]: c for c in self._lista(lixeira=True)}
             estado = self._estado()
             itens = []
-            for nome in sorted({*self._locais(), *(c["nome"] for c in nuvem_.values())}, key=str.lower):
+            for nome in self._nomes(nuvem_):
                 c = nuvem_.get(nome.lower())
                 st = self._estado_de(nome, c, lixo, estado)
                 itens.append({"nome": nome, "estado": st, "acoes": ACOES[st], "aberto": self.aberto() == nome,
                               "versao": c["versao"] if c else None, "data": c.get("data") if c else None,
                               "tamanho": c.get("tamanho") if c else None, "erro": self.marcas.get(nome)})
             return {"circuitos": itens, "usado": lista.get("usado"), "limite": lista.get("limite"), "ultima": self.ultima}
+
+    def _nomes(self, nuvem_):
+        """Um nome por circuito, sem diferenciar maiúsculas (como a nuvem): a grafia deste PC vale; a da nuvem, se só lá."""
+        nomes = {n.lower(): n for n in self._locais()}
+        for c in nuvem_.values():
+            nomes.setdefault(c["nome"].lower(), c["nome"])
+        return sorted(nomes.values(), key=str.lower)
 
     def _estado_de(self, nome, c, lixo, estado):
         e = estado.get(nome)
@@ -66,19 +73,21 @@ class NuvemDesktop(nuvem.Nuvem):
         return "mudou_aqui" if mudou_aqui else "mudou_la"
 
     # ------------------------------------------------------------ as ações
-    def faz(self, acao, nome):
-        """Enviar, baixar ou apagar da nuvem um circuito. Devolve o resumo (o que foi feito) ou ErroNuvem."""
+    def faz(self, acao, nome, conflito=False):
+        """Enviar, baixar ou apagar da nuvem um circuito. Devolve o resumo (o que foi feito) ou ErroNuvem. conflito: a pessoa
+        escolheu "Baixar a da nuvem" num circuito que mudou aqui (a daqui vai para a lixeira do MaiSim); sem ele, um Baixar
+        que encontra mudanças daqui (salvas depois de o painel olhar) é recusado com "conflito"."""
         with self.trava:
             estado = self._estado()
             resumo = {"enviados": [], "baixados": [], "apagados": [], "falhas": [], "conflitos": []}
             try:
-                self._faz_um(acao, nome, estado, resumo)
+                self._faz_um(acao, nome, estado, resumo, conflito)
                 self.marcas.pop(nome, None)
             finally:
                 self._grava_estado(estado)
             return resumo
 
-    def _faz_um(self, acao, nome, estado, resumo):
+    def _faz_um(self, acao, nome, estado, resumo, conflito=False):
         nuvem_ = {c["nome"].lower(): c for c in self._lista()}
         c = nuvem_.get(nome.lower())
         e = estado.get(nome)
@@ -110,11 +119,11 @@ class NuvemDesktop(nuvem.Nuvem):
             arqs = self._local(nome)
             if arqs is not None and sha_conjunto(arqs) != c["sha"]:
                 mesmo = bool(e) and e.get("id") == c["id"]
-                if not mesmo or sha_conjunto(arqs) != e.get("sha"):   # mudou aqui: a daqui vai para a lixeira do MaiSim antes
-                    if not self.apaga_local:
+                if not mesmo or sha_conjunto(arqs) != e.get("sha"):   # mudou aqui: só com a escolha (a daqui vai para a lixeira)
+                    if not conflito or not self.apaga_local:
                         raise ErroNuvem("conflito")
                     self.apaga_local(nome)
-            self._baixa(c, estado, resumo)
+            self._baixa({**c, "nome": nome}, estado, resumo)   # com a grafia deste PC (Buck aqui, buck lá: um arquivo só)
             if self.marcas.get(nome) == "aberto":
                 raise ErroNuvem("aberto")
             return
@@ -150,6 +159,9 @@ class NuvemDesktop(nuvem.Nuvem):
                 except ErroNuvem as x:
                     if x.codigo in ("chave_invalida", "rede"):
                         raise
+                    if x.codigo in ("conflito", "aberto"):     # mudou aqui (ou abriu) desde a olhada: fica para a pessoa
+                        resumo["decidir"].append(it["nome"])
+                        continue
                     self.marcas[it["nome"]] = "espaco" if x.codigo == "espaco_cheio" else "erro"
                     resumo["falhas"].append({"nome": it["nome"], "erro": x.codigo})
             self._grava_estado(estado)

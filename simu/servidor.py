@@ -6762,6 +6762,7 @@ CONTA = conta.Conta(DADOS, online=os.environ.get("MAISIM_ONLINE") == "1")   # a 
 # a nuvem do desktop: manual (o painel Nuvem). Não fica ligada ao salvar nem ao Apagar do MaiSim (isso é o NUVEM, do online)
 NUVEM_DESKTOP = nuvem_desktop.NuvemDesktop(SALVOS, RODADAS, DADOS, aberto=nuvem_aberto, modelo_de=relativo,
                                            apaga_local=lambda nome: apaga_arquivo(relativo(SALVOS / f"{nome}.ipes")))
+NUVEM_DESKTOP.disco = NUVEM.disco          # a mesma trava do disco: baixar e o Apagar do MaiSim (apaga_arquivo) não se cruzam
 
 
 def nuvem_desktop_rota(acao, corpo=None):
@@ -6781,7 +6782,7 @@ def nuvem_desktop_rota(acao, corpo=None):
         nome = str((corpo or {}).get("nome") or "")
         if acao not in ("enviar", "baixar", "apagar") or not msd.NOME.match(nome):
             return 400, {"erro": "acao_invalida"}
-        return 200, NUVEM_DESKTOP.faz(acao, nome)
+        return 200, NUVEM_DESKTOP.faz(acao, nome, conflito=(corpo or {}).get("conflito") is True)
     except nuvem.ErroNuvem as e:
         if e.codigo == "chave_invalida":
             CONTA.perdeu()

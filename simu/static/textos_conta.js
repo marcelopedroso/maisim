@@ -68,6 +68,7 @@ maisimI18n.add({
   "nuvem.r_falhas": { pt: { one: "1 não foi", other: "{n} não foram" }, en: { one: "1 failed", other: "{n} failed" } },
   "nuvem.r_nada": { pt: "Nada mudou.", en: "Nothing changed." },
   "nuvem.falhou_em": { pt: "{nome}: {erro}", en: "{nome}: {erro}" },
+  "nuvem.erro_conflito": { pt: "mudou neste PC desde a última olhada: confira a linha de novo antes de baixar.", en: "it changed on this PC since the last look: check the row again before downloading." },
   "nuvem.erro_aberto": { pt: "o circuito está aberto no editor: feche-o e baixe de novo.", en: "the circuit is open in the editor: close it and download again." },
   "nuvem.erro_espaco_cheio": { pt: "o espaço da nuvem está cheio: o circuito continua neste PC.", en: "the cloud space is full: the circuit stays on this PC." },
   "nuvem.erro_rede": { pt: "não deu para falar com o maisim.cloud: confira a internet.", en: "could not reach maisim.cloud: check the internet." },

@@ -182,6 +182,7 @@ sit = lambda: {c["nome"]: c for c in D.situacao()["circuitos"]}  # noqa: E731
 
 escreve("buck", b"<ipes> buck 1", b'{"py": "a"}')
 escreve("boost", b"<ipes> boost 1")
+escreve("ponte", b"<ipes> ponte 1")
 s = sit()
 ok(s["buck"]["estado"] == "so_aqui" and s["buck"]["acoes"] == ["enviar"] and not F.circ, "só neste PC: Enviar, e nada subiu sozinho")
 r = D.faz("enviar", "buck")
@@ -195,7 +196,7 @@ s = sit()
 ok(s["novo_la"]["estado"] == "so_la" and s["novo_la"]["acoes"] == ["baixar"], "um circuito novo na nuvem: Baixar")
 r = D.tudo()
 s = sit()
-ok(r["enviados"] == ["boost"] and r["baixados"] == ["novo_la"] and not r["decidir"] and all(c["estado"] == "igual" for c in s.values())
+ok(r["enviados"] == ["boost", "ponte"] and r["baixados"] == ["novo_la"] and not r["decidir"] and all(c["estado"] == "igual" for c in s.values())
    and (salvos / "novo_la.ipes").read_bytes() == b"<ipes> novo", "Sincronizar tudo: sobe o que só está aqui e desce o novo de lá")
 
 # mudou aqui / versão nova na nuvem
@@ -237,9 +238,40 @@ ok(c["versao"] == v_antes + 1 and c["versoes"][c["versao"]][".ipes"] == b"<ipes>
    "Enviar a daqui: vira a versão nova, e a da nuvem fica no histórico")
 escreve("boost", b"<ipes> boost aqui")
 F.outro_aparelho(id_de("boost"), {".ipes": b"<ipes> boost la"})
-D.faz("baixar", "boost")
+try:
+    D.faz("baixar", "boost")
+    ok(False, "Baixar num conflito sem a escolha: recusado")
+except nuvem.ErroNuvem as x:
+    ok(x.codigo == "conflito" and (salvos / "boost.ipes").read_bytes() == b"<ipes> boost aqui", "Baixar num conflito sem a escolha: recusado, nada muda")
+D.faz("baixar", "boost", conflito=True)
 ok((salvos / "boost.ipes").read_bytes() == b"<ipes> boost la" and (salvos / ".lixeira" / "boost.ipes").read_bytes() == b"<ipes> boost aqui",
    "Baixar a da nuvem: a daqui vai para a lixeira do MaiSim antes de trocar")
+
+# a lista ficou velha: versão nova na nuvem, e salvo aqui depois de o painel olhar
+F.outro_aparelho(id_de("ponte"), {".ipes": b"<ipes> ponte la"})
+ok(sit()["ponte"]["estado"] == "mudou_la", "(o painel mostra versão nova na nuvem)")
+escreve("ponte", b"<ipes> ponte salva depois")
+try:
+    D.faz("baixar", "ponte")
+    ok(False, "Baixar com a lista velha: recusado")
+except nuvem.ErroNuvem as x:
+    ok(x.codigo == "conflito" and (salvos / "ponte.ipes").read_bytes() == b"<ipes> ponte salva depois" and not (salvos / ".lixeira" / "ponte.ipes").exists(),
+       "salvo aqui depois de o painel olhar: Baixar recusa (conflito) e não mexe no que foi salvo")
+F.outro_aparelho(id_de("ponte"), {".ipes": b"<ipes> ponte la 2"})
+r = D.tudo()
+ok("ponte" in r["decidir"] and (salvos / "ponte.ipes").read_bytes() == b"<ipes> ponte salva depois", "Sincronizar tudo também deixa para você")
+
+# maiúsculas: Buck2 aqui e buck2 na nuvem são o mesmo circuito (uma linha, um arquivo)
+escreve("Buck2", b"<ipes> b2")
+D.faz("enviar", "Buck2")
+c2 = F.circ[id_de("Buck2")]
+c2["nome"] = "buck2"
+F.outro_aparelho(id_de("buck2"), {".ipes": b"<ipes> b2 la"})
+s = sit()
+ok("Buck2" in s and "buck2" not in s and s["Buck2"]["estado"] == "mudou_la", "Buck2 aqui e buck2 na nuvem: uma linha só, com a grafia deste PC")
+D.faz("baixar", "Buck2")
+ok((salvos / "Buck2.ipes").read_bytes() == b"<ipes> b2 la" and not (salvos / "buck2.ipes").exists() and sit()["Buck2"]["estado"] == "igual",
+   "Baixar troca o mesmo arquivo (não cria um segundo com outra grafia)")
 
 # um arquivo que sumiu do disco não é apagar
 (salvos / "novo_la.ipes").unlink()
