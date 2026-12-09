@@ -89,7 +89,9 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .modal.abrir .busca-abrir { width:100%; margin:4px 0 8px; } .lista-abrir { max-height:50vh; overflow:auto; margin:0 -4px; padding:0 4px; }
   .lista-abrir .grupo { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--sutil); margin:8px 4px 2px; }
   .lista-abrir .op { padding:6px 10px; border-radius:7px; cursor:pointer; font-size:13px; } .lista-abrir .op:hover, .lista-abrir .op.atual { background:var(--suave); }
-  .lista-abrir .op small { color:var(--sutil); margin-left:6px; } .lista-abrir .vazio { color:var(--sutil); padding:8px; }
+  .lista-abrir .op small { color:var(--sutil); margin-left:6px; }
+  .lista-abrir .nuvem { color:var(--sutil); font-size:12px; } .lista-abrir .nuvem-ok { color:var(--ok); }
+  .lista-abrir .nuvem-espaco, .lista-abrir .nuvem-erro { color:var(--erro); } .lista-abrir .vazio { color:var(--sutil); padding:8px; }
   #bt-salvar { position:relative; display:inline-flex; align-items:center; padding:3px 7px; } #bt-salvar svg { width:16px; height:16px; }
   #bt-salvar.sujo::after { content:""; position:absolute; top:2px; right:2px; width:7px; height:7px; border-radius:50%; background:#e8a33d; }
   #itens .item.lib small { margin-left:auto; } .lista-abrir .op { display:flex; align-items:center; gap:6px; }

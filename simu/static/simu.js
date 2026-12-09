@@ -3261,10 +3261,20 @@ function mostraModelo() {
   const o = $("sel-modelo").selectedOptions[0];
   $("bt-modelo").querySelector("span").textContent = o ? o.textContent : tr("simu.nenhum_aberto");
 }
+// a nuvem (online): a marca ao lado de cada circuito seu na lista do Abrir (o servidor manda "nuvem" só quando ela está ligada)
+function marcaNuvem(m) {
+  const x = { ok: ["✓", () => tr("simu.nuvem_ok")], enviando: ["↑", () => tr("simu.nuvem_enviando")],
+              pendente: ["•", () => tr("simu.nuvem_pendente")], espaco: ["!", () => tr("simu.nuvem_espaco")],
+              erro: ["!", () => tr("simu.nuvem_erro")], aberto: ["↓", () => tr("simu.nuvem_aberto")] }[m];
+  if (!x) return "";
+  const t = escT(x[1]());
+  return ` <span class="nuvem nuvem-${escT(m)}" title="${t}" aria-label="${t}">${x[0]}</span>`;
+}
+
 async function abrirModelo() {
   let lst; try { lst = await api("modelos"); } catch (e) { msg(tr("simu.nao_listou", { erro: e.message }), "erro"); return; }
   const itens = (ed.novo ? [{ v: NOVO, t: tr("simu.op_novo", { nome: ed.novo }), g: tr("simu.grupo_novo") }] : []).concat(
-    lst.map((o) => ({ v: o.arq, t: o.nome, apagavel: o.apagavel, g: o.grupo, bib: o.pasta === "subcircuitos" })));
+    lst.map((o) => ({ v: o.arq, t: o.nome, apagavel: o.apagavel, g: o.grupo, bib: o.pasta === "subcircuitos", nuvem: o.nuvem })));
   const atual = $("sel-modelo").value;
   const fundo = document.createElement("div"); fundo.className = "modal-fundo";
   fundo.innerHTML = `<div class="modal largo abrir" role="dialog" aria-modal="true"><h3>${escT(tr("simu.m_abrir"))}</h3>
@@ -3280,7 +3290,7 @@ async function abrirModelo() {
     i = Math.max(0, Math.min(i, vis.length - 1));
     let g = null;
     caixa.innerHTML = vis.map((o, k) => (!q && o.g !== g ? `<div class="grupo">${(g = o.g)}</div>` : "") +
-      `<div class="op${k === i ? " atual" : ""}${o.v === atual ? " aberto" : ""}" data-k="${k}">${escT(o.t)}${o.v === atual ? ` <small>${escT(tr("simu.aberto_marca"))}</small>` : ""}` +
+      `<div class="op${k === i ? " atual" : ""}${o.v === atual ? " aberto" : ""}" data-k="${k}">${escT(o.t)}${marcaNuvem(o.nuvem)}${o.v === atual ? ` <small>${escT(tr("simu.aberto_marca"))}</small>` : ""}` +
       (o.apagavel ? `<button class="apaga-arq" data-k="${k}" title="${escT(tr("simu.t_apagar_arq"))}">🗑</button>` : "") + `</div>`).join("") ||
       `<div class="vazio">${escT(tr("simu.nada_com", { q }))}</div>`;
     const a = caixa.querySelector(".op.atual"); if (a) a.scrollIntoView({ block: "nearest" });

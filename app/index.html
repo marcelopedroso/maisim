@@ -79,6 +79,9 @@
         .rodada:first-child { border-top:0; }
         .rodada .info { flex:1; min-width:0; } .rodada b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .rodada .det { color:var(--sutil); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .rodada .nuvem { color:var(--sutil); font-size:12px; margin-left:4px; cursor:default; }
+        .rodada .nuvem-ok { color:#1b7f2a; } :root[data-tema="escuro"] .rodada .nuvem-ok { color:#4ade80; }
+        .rodada .nuvem-espaco, .rodada .nuvem-erro { color:#b42318; } :root[data-tema="escuro"] .rodada .nuvem-espaco, :root[data-tema="escuro"] .rodada .nuvem-erro { color:#f87171; }
         .rodada a { flex:none; color:var(--acento); text-decoration:none; font-size:13px; font-weight:600; padding:5px 10px;
                     border:1px solid var(--borda); border-radius:8px; } .rodada a:hover { border-color:var(--acento); }
         /* todas as simulações (Marcelo, 22/10: "além das últimas, selecionar a simulação"): a lista inteira, com filtro;
@@ -276,7 +279,13 @@
             // que a pessoa nem acha: WSL, Linux, Windows)
             let aberto = null; try { aberto = (await (await fetch("/maisim/simu/editor/aberto")).json()).aberto; } catch (e) { /* sem saber: todos com lixeira */ }
             const LIXO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
-            const linha = (m, det) => `<div class="rodada"><div class="info"><b title="${esc(m.arq)}">${esc(nome(m))}</b><div class="det">${esc(det)}</div></div>` +
+            // a nuvem (online): uma marca ao lado de cada circuito seu (o servidor manda m.nuvem só quando ela está ligada)
+            const NUVEM = { ok: ["✓", () => tr("inicio.nuvem_ok")], enviando: ["↑", () => tr("inicio.nuvem_enviando")],
+                            pendente: ["•", () => tr("inicio.nuvem_pendente")], espaco: ["!", () => tr("inicio.nuvem_espaco")],
+                            erro: ["!", () => tr("inicio.nuvem_erro")], aberto: ["↓", () => tr("inicio.nuvem_aberto")] };
+            const marcaNuvem = (m) => { const x = NUVEM[m.nuvem]; if (!x) return ""; const t = x[1]();
+                return ` <span class="nuvem nuvem-${esc(m.nuvem)}" title="${esc(t)}" aria-label="${esc(t)}">${x[0]}</span>`; };
+            const linha = (m, det) => `<div class="rodada"><div class="info"><b title="${esc(m.arq)}">${esc(nome(m))}</b>${marcaNuvem(m)}<div class="det">${esc(det)}</div></div>` +
                 `<a href="/maisim/simu/?modelo=${encodeURIComponent(m.arq)}">${esc(tr("inicio.circ_abrir"))}</a>` +
                 `<button class="exportar" type="button" data-arq="${esc(m.arq)}" title="${esc(tr("inicio.msd_exportar_title"))}" aria-label="${esc(tr("inicio.msd_exportar_aria", { nome: nome(m) }))}">${esc(tr("inicio.msd_exportar"))}</button>` +
                 (m.apagavel && m.arq !== aberto ? `<button class="apagar" type="button" data-arq="${esc(m.arq)}" title="${esc(tr("inicio.circ_apagar_title"))}" aria-label="${esc(tr("inicio.circ_apagar_aria", { nome: nome(m) }))}">${LIXO}</button>` : "") + `</div>`;

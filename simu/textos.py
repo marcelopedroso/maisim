@@ -704,6 +704,7 @@ T = {
     "contextos.sem_meta": {"pt": "o .maisimctx não tem meta.json e contexto.md", "en": "the .maisimctx is missing meta.json or contexto.md"},
     "contextos.meta_invalido": {"pt": "meta.json inválido no .maisimctx", "en": "invalid meta.json in the .maisimctx"},
     # levar um circuito para outro MaiSim (msd.py): o .msd
+    "nuvem.ligar_invalido": {"pt": "endereço ou chave da nuvem inválidos", "en": "invalid cloud address or key"},
     "msd.nome_invalido": {"pt": "nome de circuito inválido: {nome} (letras, números, _ e -, até 60)", "en": "invalid circuit name: {nome} (letters, digits, _ and -, up to 60)"},
     "msd.aviso_externo": {"pt": "o circuito aponta para um arquivo fora do .ipes (GeckoFileManager EXTERNAL ou useExternal): esse arquivo não vai junto",
                           "en": "the circuit points to a file outside the .ipes (GeckoFileManager EXTERNAL or useExternal): that file is not included"},
