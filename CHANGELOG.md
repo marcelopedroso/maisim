@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Added
-- **Desktop MaiSim: the Cloud panel** (#PR; `simu/nuvem_desktop.py`, `simu/servidor.py`, `simu/conta.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/index.html`): once signed in with the MaiSim account, the account window lists your circuits from this PC and from maisim.cloud. Each row shows a state, and the buttons that fit it:
+- **Desktop MaiSim: the Cloud panel** (#355; `simu/nuvem_desktop.py`, `simu/servidor.py`, `simu/conta.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/index.html`): once signed in with the MaiSim account, the account window lists your circuits from this PC and from maisim.cloud. Each row shows a state, and the buttons that fit it:
   - the same here and in the cloud: no button;
   - only on this PC, or changed here: Upload;
   - new in the cloud, or a newer version there: Download;
