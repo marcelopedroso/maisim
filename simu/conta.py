@@ -167,6 +167,11 @@ class Conta:
                 self.pedido, self.erro = None, ""
                 return
 
+    def perdeu(self):
+        """A nuvem respondeu chave_invalida (desconectado em Minha conta): apaga a chave e avisa na janela."""
+        self._apaga()
+        self.erro = "desconectado"
+
     def cancela(self):
         self.geracao += 1
         self.pedido, self.erro = None, ""

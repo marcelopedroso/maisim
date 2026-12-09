@@ -45,6 +45,7 @@ import atualizacao
 import msd
 import nuvem
 import conta
+import nuvem_desktop
 import processos  # noqa: E402                as IAs e o login: num grupo próprio (Linux e Windows)
 import resumo_rodada
 import sinais_c
@@ -6758,6 +6759,34 @@ NUVEM = nuvem.Nuvem(SALVOS, RODADAS, DADOS, aberto=nuvem_aberto, modelo_de=relat
 
 
 CONTA = conta.Conta(DADOS, online=os.environ.get("MAISIM_ONLINE") == "1")   # a conta MaiSim no desktop (o código do aparelho)
+# a nuvem do desktop: manual (o painel Nuvem). Não fica ligada ao salvar nem ao Apagar do MaiSim (isso é o NUVEM, do online)
+NUVEM_DESKTOP = nuvem_desktop.NuvemDesktop(SALVOS, RODADAS, DADOS, aberto=nuvem_aberto, modelo_de=relativo,
+                                           apaga_local=lambda nome: apaga_arquivo(relativo(SALVOS / f"{nome}.ipes")))
+
+
+def nuvem_desktop_rota(acao, corpo=None):
+    """O painel Nuvem (desktop): a situação de cada circuito e as ações. Sem a conta, 409 sem_conta; a chave desligada no
+    maisim.io → a conta percebe e pede para entrar de novo."""
+    if CONTA.online:
+        return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
+    chave = CONTA.chave()
+    if not chave:
+        return 409, {"erro": "sem_conta"}
+    NUVEM_DESKTOP.usa(CONTA.api(), chave)
+    try:
+        if acao == "situacao":
+            return 200, NUVEM_DESKTOP.situacao()
+        if acao == "tudo":
+            return 200, NUVEM_DESKTOP.tudo()
+        nome = str((corpo or {}).get("nome") or "")
+        if acao not in ("enviar", "baixar", "apagar") or not msd.NOME.match(nome):
+            return 400, {"erro": "acao_invalida"}
+        return 200, NUVEM_DESKTOP.faz(acao, nome)
+    except nuvem.ErroNuvem as e:
+        if e.codigo == "chave_invalida":
+            CONTA.perdeu()
+        return (409 if e.codigo in ("conflito", "aberto", "nome_existe", "espaco_cheio", "na_lixeira") else 502), \
+            {"erro": e.codigo, "extra": {k: v for k, v in e.extra.items() if k in ("atual", "nome", "limite")}}
 
 
 def nuvem_salvou(arq):
@@ -6835,6 +6864,10 @@ class Manipulador(BaseHTTPRequestHandler):
             if arq is not None and arq.is_file():
                 return self._resposta(200, arq.read_bytes(), TIPOS.get(arq.suffix, "application/octet-stream"))
             return self._resposta(404, {"erro": lingua.tr("servidor.nao_achei")})
+        if rota == "/conta/nuvem":                    # o painel Nuvem (desktop): cada circuito, daqui e da nuvem
+            if not pedido_local(self, False):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
+            return self._resposta(*nuvem_desktop_rota("situacao"))
         if rota == "/conta/estado":                   # a conta MaiSim (desktop): conectada, o código em andamento, o espaço
             if not pedido_local(self, False):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
@@ -7074,6 +7107,10 @@ class Manipulador(BaseHTTPRequestHandler):
             corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         except ValueError:
             return self._resposta(400, {"erro": lingua.tr("servidor.json_invalido")})
+        if rota in ("/conta/nuvem/enviar", "/conta/nuvem/baixar", "/conta/nuvem/apagar", "/conta/nuvem/tudo"):   # o painel Nuvem
+            if not pedido_local(self, True):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})
+            return self._resposta(*nuvem_desktop_rota(rota.rsplit("/", 1)[1], corpo))
         if rota in ("/conta/entrar", "/conta/cancelar", "/conta/sair"):   # entrar pelo código do aparelho, desistir, sair
             if not pedido_local(self, True):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})

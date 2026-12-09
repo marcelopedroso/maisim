@@ -1,0 +1,157 @@
+"""A nuvem no MaiSim desktop: manual, pelo painel Nuvem da janela da conta (o plano no repositório maisim-cloud,
+docs/PLANO_MAISIM_CLOUD.md, seções 10.6 a 10.8).
+
+No online (nuvem.py) a nuvem é a verdade e tudo é automático. No desktop, no começo, nada sobe nem desce sozinho:
+- o painel mostra o estado de cada circuito (igual, mudou aqui, mudou na nuvem, os dois mudaram, só aqui, só na nuvem);
+- "Enviar", "Baixar" e "Apagar da nuvem" valem para um circuito; "Sincronizar tudo" faz o que não precisa de decisão;
+- salvar não envia, e o "Apagar" do MaiSim não apaga da nuvem (este objeto não fica ligado aos avisos do servidor).
+
+As regras que protegem o que é da pessoa:
+- **Um arquivo que sumiu do disco não é um pedido de apagar.** Um circuito que já esteve neste PC e não está mais aparece
+  como "está na nuvem e não neste PC", com Baixar ou Apagar da nuvem; "Sincronizar tudo" não o baixa de volta.
+- **Os dois mudaram:** nada acontece sozinho. "Enviar a daqui" faz dela a versão nova (a da nuvem segue no histórico do
+  maisim.cloud); "Baixar a da nuvem" põe a daqui na lixeira do MaiSim antes de trocar.
+- **O circuito aberto no editor** não é trocado: o painel pede para fechá-lo antes de baixar.
+- **Apagar da nuvem** vai para a lixeira de lá (30 dias, dá para restaurar no maisim.cloud).
+
+O estado de cada circuito fica no mesmo MAISIM_DADOS/.nuvem/estado.json do online ({nome: {"id", "base", "sha"}})."""
+import time
+
+import nuvem
+from nuvem import ErroNuvem, sha_conjunto
+
+# o estado → as ações do painel (a tela mostra os botões nesta ordem)
+ACOES = {"igual": [], "so_aqui": ["enviar"], "mudou_aqui": ["enviar"], "mudou_la": ["baixar"], "so_la": ["baixar"],
+         "conflito": ["enviar", "baixar"], "sumiu_aqui": ["baixar", "apagar"], "na_lixeira_la": ["enviar"]}
+AUTOMATICO = {"so_aqui": "enviar", "mudou_aqui": "enviar", "mudou_la": "baixar", "so_la": "baixar"}   # Sincronizar tudo
+
+
+class NuvemDesktop(nuvem.Nuvem):
+    def usa(self, api, chave):
+        """A chave da conta (conta.py) para os pedidos; sem a sincronização automática do online."""
+        self.api, self.chave = (str(api).rstrip("/") if api else None), (str(chave) if chave else None)
+
+    # ------------------------------------------------------------ o painel
+    def situacao(self):
+        """Cada circuito, daqui e da nuvem, com o estado e as ações; o espaço; a última sincronização."""
+        with self.trava:
+            lista = self._pede("GET", "/circuitos")
+            nuvem_ = {c["nome"].lower(): c for c in lista.get("circuitos", [])}
+            lixo = {c["id"]: c for c in self._lista(lixeira=True)}
+            estado = self._estado()
+            itens = []
+            for nome in sorted({*self._locais(), *(c["nome"] for c in nuvem_.values())}, key=str.lower):
+                c = nuvem_.get(nome.lower())
+                st = self._estado_de(nome, c, lixo, estado)
+                itens.append({"nome": nome, "estado": st, "acoes": ACOES[st], "aberto": self.aberto() == nome,
+                              "versao": c["versao"] if c else None, "data": c.get("data") if c else None,
+                              "tamanho": c.get("tamanho") if c else None, "erro": self.marcas.get(nome)})
+            return {"circuitos": itens, "usado": lista.get("usado"), "limite": lista.get("limite"), "ultima": self.ultima}
+
+    def _estado_de(self, nome, c, lixo, estado):
+        e = estado.get(nome)
+        arqs = self._local(nome)
+        if arqs is None:
+            return "sumiu_aqui" if e and c and e.get("id") == c["id"] else "so_la"
+        sha = sha_conjunto(arqs)
+        if c is None:
+            return "na_lixeira_la" if e and e.get("id") in lixo else "so_aqui"
+        if c["sha"] == sha:
+            return "igual"
+        mesmo = bool(e) and e.get("id") == c["id"]
+        mudou_aqui = not mesmo or sha != e.get("sha")
+        mudou_la = not mesmo or c["versao"] != e.get("base")
+        if mudou_aqui and mudou_la:
+            return "conflito"
+        return "mudou_aqui" if mudou_aqui else "mudou_la"
+
+    # ------------------------------------------------------------ as ações
+    def faz(self, acao, nome):
+        """Enviar, baixar ou apagar da nuvem um circuito. Devolve o resumo (o que foi feito) ou ErroNuvem."""
+        with self.trava:
+            estado = self._estado()
+            resumo = {"enviados": [], "baixados": [], "apagados": [], "falhas": [], "conflitos": []}
+            try:
+                self._faz_um(acao, nome, estado, resumo)
+                self.marcas.pop(nome, None)
+            finally:
+                self._grava_estado(estado)
+            return resumo
+
+    def _faz_um(self, acao, nome, estado, resumo):
+        nuvem_ = {c["nome"].lower(): c for c in self._lista()}
+        c = nuvem_.get(nome.lower())
+        e = estado.get(nome)
+        if acao == "enviar":
+            arqs = self._local(nome)
+            if arqs is None:
+                raise ErroNuvem("nao_neste_pc")
+            if c:                                        # vira a versão nova; a da nuvem segue no histórico
+                self._envia(nome, arqs, c["id"], c["versao"], estado, resumo)
+            elif e:                                      # talvez na lixeira de lá: volta e recebe esta
+                try:
+                    cur = self._pede("GET", f"/circuitos/{e['id']}")
+                    if cur.get("apagado_em"):
+                        self._pede("POST", f"/circuitos/{e['id']}/restaurar")
+                    self._envia(nome, arqs, e["id"], cur["versao"], estado, resumo)
+                except ErroNuvem as x:
+                    if x.codigo != "nao_achado":
+                        raise
+                    estado.pop(nome, None)
+                    self._cria(nome, arqs, estado, resumo)
+            else:
+                self._cria(nome, arqs, estado, resumo)
+            return
+        if acao == "baixar":
+            if not c:
+                raise ErroNuvem("nao_achado")
+            if self.aberto() == nome:
+                raise ErroNuvem("aberto")
+            arqs = self._local(nome)
+            if arqs is not None and sha_conjunto(arqs) != c["sha"]:
+                mesmo = bool(e) and e.get("id") == c["id"]
+                if not mesmo or sha_conjunto(arqs) != e.get("sha"):   # mudou aqui: a daqui vai para a lixeira do MaiSim antes
+                    if not self.apaga_local:
+                        raise ErroNuvem("conflito")
+                    self.apaga_local(nome)
+            self._baixa(c, estado, resumo)
+            if self.marcas.get(nome) == "aberto":
+                raise ErroNuvem("aberto")
+            return
+        if acao == "apagar":                             # vai para a lixeira da nuvem (30 dias)
+            cid = (c or {}).get("id") or (e or {}).get("id")
+            if not cid:
+                raise ErroNuvem("nao_achado")
+            self._pede("DELETE", f"/circuitos/{cid}")
+            estado.pop(nome, None)
+            resumo["apagados"].append(nome)
+            return
+        raise ErroNuvem("acao_invalida")
+
+    def tudo(self):
+        """Sincronizar tudo: envia o que só mudou aqui, baixa o que só mudou na nuvem (ou é novo lá). O que precisa de uma
+        decisão (os dois mudaram, sumiu daqui, na lixeira de lá) fica para a pessoa, no painel."""
+        with self.trava:
+            sit = self.situacao()
+            resumo = {"enviados": [], "baixados": [], "apagados": [], "falhas": [], "conflitos": [], "decidir": []}
+            estado = self._estado()
+            for it in sit["circuitos"]:
+                acao = AUTOMATICO.get(it["estado"])
+                if not acao:
+                    if it["estado"] != "igual":
+                        resumo["decidir"].append(it["nome"])
+                    continue
+                if acao == "baixar" and it["aberto"]:
+                    resumo["decidir"].append(it["nome"])
+                    continue
+                try:
+                    self._faz_um(acao, it["nome"], estado, resumo)
+                    self.marcas.pop(it["nome"], None)
+                except ErroNuvem as x:
+                    if x.codigo in ("chave_invalida", "rede"):
+                        raise
+                    self.marcas[it["nome"]] = "espaco" if x.codigo == "espaco_cheio" else "erro"
+                    resumo["falhas"].append({"nome": it["nome"], "erro": x.codigo})
+            self._grava_estado(estado)
+            self.ultima = time.time()
+            return resumo

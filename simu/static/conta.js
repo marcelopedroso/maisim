@@ -3,7 +3,8 @@
 // de maisim.io/dispositivo, a pessoa aprova no navegador (com o Google, lá) e o servidor recebe a chave do aparelho. A chave
 // fica só no servidor deste computador; a página nunca a recebe. No MaiSim online o botão não aparece (a conta já é a do
 // maisim.io).
-const conta = { estado: null, falha: "", janela: null, desenhado: "", timer: null, pedindo: false, copiado: false };
+const conta = { estado: null, falha: "", janela: null, desenhado: "", timer: null, pedindo: false, copiado: false,
+  nuvem: null, nuvemLendo: false, nuvemFalha: "", fazendo: null, aviso: "", resumo: null };   // o painel Nuvem (desktop, manual)
 
 async function apiConta(rota, corpo) {                  // o cabeçalho X-MaiSim: só a página do MaiSim pode pedir (ver pedido_local)
   const r = await fetch(`conta/${rota}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
@@ -46,7 +47,7 @@ function desenhaJanelaConta() {
   const m = conta.janela && conta.janela.querySelector(".modal"); if (!m) return;
   const e = conta.estado, a = (e && e.andamento) || null;
   const modo = !e ? "falha" : e.conectada ? "conectada" : a ? "andamento" : "deslogada";
-  const chave = JSON.stringify([modo, e, conta.falha, conta.pedindo, conta.copiado]);
+  const chave = JSON.stringify([modo, e, conta.falha, conta.pedindo, conta.copiado, conta.nuvem, conta.nuvemLendo, conta.nuvemFalha, conta.fazendo, conta.aviso, conta.resumo]);
   if (chave === conta.desenhado) return;
   conta.desenhado = chave;
   const site = (e && e.endereco) || "https://maisim.io", nuvemUrl = site.replace("://maisim.io", "://maisim.cloud");
@@ -75,13 +76,14 @@ function desenhaJanelaConta() {
       <p class="cla-alt">${escT([plano, esp].filter(Boolean).join(" · "))}</p>
       ${e.limite ? `<div class="cla-uso"><div class="cla-uso-l"><span class="barra"><i class="${pct >= 90 ? "alto" : pct >= 70 ? "medio" : ""}" style="width:${pct}%"></i></span></div></div>` : ""}
       ${e.so_leitura ? `<p class="cla-erro">${escT(tr("conta.so_leitura"))}</p>` : ""}
-      <p class="cla-espera">${escT(tr("conta.aparelho", { nome: e.aparelho || "?" }))}</p>
-      <p class="cla-nota">${escT(tr("conta.sync_breve"))}</p>`;
+      <p class="cla-espera">${escT(tr("conta.aparelho", { nome: e.aparelho || "?" }))}</p>`;
     botoes = `<a class="botao-link" id="conta-nuvem" target="_blank" rel="noopener noreferrer">${escT(tr("conta.abrir_nuvem"))} ↗</a>
       <a class="botao-link" id="conta-minha" target="_blank" rel="noopener noreferrer">${escT(tr("conta.minha_conta"))} ↗</a>
       <button id="conta-sair" class="perigo">${escT(tr("conta.sair"))}</button>`;
   }
+  m.classList.toggle("largo", modo === "conectada");
   m.innerHTML = `<h3>${escT(tr("conta.titulo"))}</h3><section class="cla-ia">${corpo}${botoes ? `<div class="cla-bts">${botoes}</div>` : ""}</section>
+    ${modo === "conectada" ? htmlPainelNuvem() : ""}
     <div class="modal-botoes"><button class="m-ok">${escT(tr("conta.fechar"))}</button></div>`;
   // os links: pela propriedade href (nada de HTML), e só o endereço do próprio maisim.io (ou o maisim.cloud dele)
   const liga = (id, u) => { const x = m.querySelector(`#${id}`); if (x && /^https?:\/\/[^\s"<>]+$/.test(u || "")) x.href = u; else if (x) x.removeAttribute("href"); };
@@ -98,6 +100,10 @@ function desenhaJanelaConta() {
   on("conta-copiar", async () => {
     try { await navigator.clipboard.writeText(a.codigo); conta.copiado = true; desenhaJanelaConta(); setTimeout(() => { conta.copiado = false; desenhaJanelaConta(); }, 1500); } catch (err) { /* sem área de transferência: o código está na tela */ }
   });
+  m.querySelectorAll("[data-nuvem]").forEach((x) => { x.onclick = () => acaoNuvem(x.dataset.nuvem, x.dataset.nome); });
+  on("nuvem-tudo", () => acaoNuvem("tudo"));
+  on("nuvem-ler", () => leNuvem());
+  if (modo === "conectada" && !conta.nuvem && !conta.nuvemLendo && !conta.nuvemFalha) leNuvem();
   on("conta-sair", async () => {
     if (!(await confirma(tr("conta.sair_titulo"), tr("conta.sair_texto"), tr("conta.sair"), true))) return;
     try { conta.estado = await apiConta("sair", {}); } catch (err) { conta.falha = err.message; }
@@ -105,9 +111,68 @@ function desenhaJanelaConta() {
   });
 }
 
+// ------------------------------------------------------------ o painel Nuvem (manual: nada sobe nem desce sem um clique)
+const NUVEM_ICONE = { igual: "✓", so_aqui: "↑", mudou_aqui: "↑", mudou_la: "↓", so_la: "↓", conflito: "⇅", sumiu_aqui: "?", na_lixeira_la: "🗑" };
+async function leNuvem() {
+  conta.nuvemLendo = true; desenhaJanelaConta();
+  try { conta.nuvem = await apiConta("nuvem"); conta.nuvemFalha = ""; }
+  catch (err) { conta.nuvemFalha = err.message; }
+  conta.nuvemLendo = false;
+  if (conta.nuvemFalha === "chave_invalida" || conta.nuvemFalha === "sem_conta") return atualizaConta();   // desconectado em Minha conta
+  desenhaJanelaConta();
+}
+function nuvemErro(c) {
+  const k = `nuvem.erro_${c}`;
+  return maisimI18n.tem(k) ? tr(k) : tr("nuvem.erro_geral", { erro: c });
+}
+function htmlPainelNuvem() {
+  const n = conta.nuvem, ocupado = !!conta.fazendo || conta.nuvemLendo;
+  let corpo;
+  if (!n) corpo = conta.nuvemFalha ? `<p class="cla-erro">${escT(nuvemErro(conta.nuvemFalha))}</p><div class="cla-bts"><button id="nuvem-ler">${escT(tr("nuvem.tentar"))}</button></div>`
+    : `<p class="cla-espera">${escT(tr("nuvem.lendo"))}</p>`;
+  else if (!n.circuitos.length) corpo = `<p class="cla-alt">${escT(tr("nuvem.vazio"))}</p>`;
+  else {
+    const rotulo = (a, st) => tr(st === "conflito" ? `nuvem.${a}_conflito` : st === "na_lixeira_la" && a === "enviar" ? "nuvem.enviar_lixeira" : `nuvem.${a}`);
+    corpo = `<div class="nuvem-lista" role="list">${n.circuitos.map((c) => {
+      const fazendo = conta.fazendo && conta.fazendo.nome === c.nome;
+      const bts = c.acoes.map((a) => `<button class="cla-mini${a === "apagar" ? " perigo" : ""}" data-nuvem="${a}" data-nome="${escT(c.nome)}"${ocupado ? " disabled" : ""}>${escT(rotulo(a, c.estado))}</button>`).join("");
+      const det = [tr(`nuvem.st_${c.estado}`), c.erro === "espaco" ? tr("nuvem.nao_coube") : "", c.aberto && c.acoes.includes("baixar") ? tr("nuvem.aberto_nota") : ""].filter(Boolean).join(" · ");
+      return `<div class="nuvem-item st-${escT(c.estado)}" role="listitem"><span class="nuvem-ic" aria-hidden="true">${NUVEM_ICONE[c.estado] || ""}</span>
+        <span class="nuvem-nome"><b>${escT(c.nome)}</b><small>${escT(fazendo ? tr("nuvem.fazendo") : det)}</small></span><span class="nuvem-bts">${bts}</span></div>`; }).join("")}</div>`;
+  }
+  const pend = n ? n.circuitos.filter((c) => c.estado !== "igual").length : 0;
+  const resumo = conta.resumo ? `<p class="cla-alt" id="nuvem-resumo">${escT(resumoNuvem(conta.resumo))}</p>` : "";
+  return `<section class="cla-ia nuvem-painel"><h4>${escT(tr("nuvem.titulo"))} <small>${escT(n ? (pend ? tr("nuvem.pendentes", { n: pend }) : tr("nuvem.em_dia")) : "")}</small></h4>
+    <p class="cla-espera">${escT(tr("nuvem.manual"))}</p>${corpo}${resumo}
+    ${conta.aviso ? `<p class="cla-erro" id="nuvem-aviso">${escT(conta.aviso)}</p>` : ""}
+    ${n ? `<div class="cla-bts"><button id="nuvem-ler"${ocupado ? " disabled" : ""}>${escT(tr("nuvem.atualizar"))}</button><button id="nuvem-tudo" class="primario"${ocupado || !pend ? " disabled" : ""}>${escT(conta.fazendo && conta.fazendo.acao === "tudo" ? tr("nuvem.sincronizando") : tr("nuvem.tudo"))}</button></div>` : ""}</section>`;
+}
+function resumoNuvem(r) {
+  const p = [];
+  if (r.enviados.length) p.push(tr("nuvem.r_enviados", { n: r.enviados.length }));
+  if (r.baixados.length) p.push(tr("nuvem.r_baixados", { n: r.baixados.length }));
+  if (r.apagados.length) p.push(tr("nuvem.r_apagados", { n: r.apagados.length }));
+  if (r.decidir && r.decidir.length) p.push(tr("nuvem.r_decidir", { n: r.decidir.length }));
+  if (r.falhas.length) p.push(tr("nuvem.r_falhas", { n: r.falhas.length }));
+  return p.length ? p.join(" · ") : tr("nuvem.r_nada");
+}
+async function acaoNuvem(acao, nome) {
+  const c = conta.nuvem && conta.nuvem.circuitos.find((x) => x.nome === nome);
+  if (acao === "apagar" && !(await confirma(tr("nuvem.apagar_titulo", { nome }), tr("nuvem.apagar_texto"), tr("nuvem.apagar"), true))) return;
+  if (acao === "baixar" && c && c.estado === "conflito"
+      && !(await confirma(tr("nuvem.baixar_conflito_titulo", { nome }), tr("nuvem.baixar_conflito_texto", { nome }), tr("nuvem.baixar_conflito"), true))) return;
+  conta.fazendo = { acao, nome }; conta.aviso = ""; conta.resumo = null; desenhaJanelaConta();
+  try { conta.resumo = await apiConta(`nuvem/${acao}`, nome ? { nome } : {}); }
+  catch (err) { conta.aviso = nome ? tr("nuvem.falhou_em", { nome, erro: nuvemErro(err.message) }) : nuvemErro(err.message); }
+  conta.fazendo = null;
+  if (conta.aviso === nuvemErro("chave_invalida")) { conta.nuvem = null; return atualizaConta(); }
+  await leNuvem();
+  atualizaConta(true);                                    // o espaço usado mudou
+}
+
 function fechaJanelaConta() {
   if (conta.janela) { conta.janela.remove(); conta.janela = null; }
-  conta.desenhado = "";
+  conta.desenhado = ""; conta.nuvem = null; conta.nuvemFalha = ""; conta.aviso = ""; conta.resumo = null;
   removeEventListener("keydown", teclaJanelaConta, true);
 }
 function teclaJanelaConta(ev) {
