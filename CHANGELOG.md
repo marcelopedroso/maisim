@@ -7,6 +7,15 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Added
+- **Desktop MaiSim: the Cloud panel** (#355; `simu/nuvem_desktop.py`, `simu/servidor.py`, `simu/conta.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/index.html`): once signed in with the MaiSim account, the account window lists your circuits from this PC and from maisim.cloud. Each row shows a state, and the buttons that fit it:
+  - the same here and in the cloud: no button;
+  - only on this PC, or changed here: Upload;
+  - new in the cloud, or a newer version there: Download;
+  - changed here and in the cloud: Upload this one (the cloud's stays in its history) or Download the cloud's (this PC's goes to MaiSim's trash first);
+  - in the cloud and not on this PC: Download or Delete from the cloud (into its 30-day trash);
+  - in the cloud's trash: Restore and upload.
+
+  **Sync all** does only what needs no decision and says what is left for you. Nothing goes up or down by itself: saving does not upload, and MaiSim's Delete does not touch the cloud. A file that vanished from the disk is never taken as a delete. The circuit open in the editor is not replaced. A full cloud space or no internet loses nothing. MaiSim online keeps its automatic sync. Tests: `nuvem_desktop_offline` uses the same stand-in cloud as `nuvem_offline`; `nuvem_painel_tela` covers the screen. Both fail without the change.
 - **Desktop MaiSim: sign in with the MaiSim account** (#354; `simu/conta.py`, `simu/servidor.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/index.html`, `config/padrao.env`, `config/teste.env`): a cloud button in the header opens the MaiSim account window. Sign-in works like on a TV: MaiSim asks maisim.io for a short code and shows it with a link to maisim.io/dispositivo; you sign in there with Google, check the code and approve this computer, and MaiSim receives a device key a few seconds later. MaiSim never sees the Google account. The key stays only on this computer (`MAISIM_DADOS/.nuvem/conta.json`, 0600) and never reaches the page. Connected, the window shows the e-mail, the plan and the maisim.cloud space, with links to maisim.cloud and My account. Sign out turns the key off at maisim.io. A computer disconnected in My account is noticed when the window opens. Syncing circuits from the desktop comes in the next PR (the Cloud panel). MaiSim online is unchanged: there the account is already maisim.io's, and the button does not appear. `MAISIM_CONTA_URL` sets the address (maisim.io by default). Tests `conta_offline` (with a stand-in of maisim.io's device-code API) and `conta_tela` cover it (they fail without the change).
 
 ### Changed
