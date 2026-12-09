@@ -98,6 +98,8 @@ def marca_aberto(rel):
         pass
     if rel:
         anota_recente(rel)
+    if globals().get("NUVEM") is not None:            # no online: o que esperava este circuito fechar desce agora
+        NUVEM.solta()
 
 
 RECENTES_N = 20
@@ -1564,19 +1566,20 @@ def apaga_arquivo(rel, de_vez=False):
     if de_vez and editor.get("aberto") and (RAIZ / str(editor["aberto"])).resolve() == arq:
         raise ErroMotor(lingua.tr("modelos.apagar_aberto"))   # o aberto no editor não se apaga de vez (outra aba pode tê-lo aberto)
     ao_lado = [f for f in (arquivo_controle(arq), arquivo_aparencia(arq), arquivo_cores(arq), arquivo_scope(arq)) if f.exists()]
-    if de_vez:
-        for f in [arq, *ao_lado]:
-            f.unlink()
-        dest = None
-    lixo = arq.parent / ".lixeira"
-    if not de_vez:
-        lixo.mkdir(exist_ok=True)
-        dest = lixo / f"{arq.stem}_{time.strftime('%Y%m%d-%H%M%S')}.ipes"
-        arq.rename(dest)
-        for f in ao_lado:                                # os de ao lado vão junto (senão um circuito novo com o mesmo nome
-            f.rename(dest.with_name(dest.stem + f.name[len(arq.stem):]))   # os herdaria)
-    if arq.parent == SALVOS.resolve():                   # no online, sai da nuvem também (para a lixeira dela, 30 dias)
-        NUVEM.apaga(arq.stem)
+    with NUVEM.disco:                                    # no online, a nuvem não baixa este circuito de volta no meio
+        if arq.parent == SALVOS.resolve():               # e ele sai da nuvem também (para a lixeira dela, 30 dias)
+            NUVEM.apaga(arq.stem)
+        if de_vez:
+            for f in [arq, *ao_lado]:
+                f.unlink()
+            dest = None
+        lixo = arq.parent / ".lixeira"
+        if not de_vez:
+            lixo.mkdir(exist_ok=True)
+            dest = lixo / f"{arq.stem}_{time.strftime('%Y%m%d-%H%M%S')}.ipes"
+            arq.rename(dest)
+            for f in ao_lado:                            # os de ao lado vão junto (senão um circuito novo com o mesmo nome
+                f.rename(dest.with_name(dest.stem + f.name[len(arq.stem):]))   # os herdaria)
     try:                                                 # e sai dos Recentes da tela inicial
         r = json.loads(RECENTES.read_text()) if RECENTES.is_file() else {}
         if r.pop(relativo(arq), None) is not None:

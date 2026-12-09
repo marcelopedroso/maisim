@@ -176,7 +176,7 @@ def escreve(nome, ipes, controle=None):
 
 def espera_fila(n, prazo=10):
     fim = time.time() + prazo
-    while time.time() < fim and (n.fila or n.enviando or n.acorda.is_set()):
+    while time.time() < fim and (n.fila or n.enviando or n.baixar or n.apagar or n.acorda.is_set()):
         time.sleep(0.1)
     time.sleep(0.2)
 
@@ -288,8 +288,10 @@ N.sincroniza()
 ok((salvos / "buck.ipes").read_bytes() == b"<ipes> buck 6 sem rede" and N.marca("buck") == "aberto",
    "chegou versão nova do circuito aberto: não troca, marca ↓")
 aberto[0] = None
-N.sincroniza()
-ok((salvos / "buck.ipes").read_bytes() == b"<ipes> buck 8 do desktop" and N.marca("buck") == "ok", "fechado: troca")
+N.solta()                                             # o servidor chama ao fechar (marca_aberto); nenhuma sincronização inteira
+espera_fila(N)
+ok((salvos / "buck.ipes").read_bytes() == b"<ipes> buck 8 do desktop" and N.marca("buck") == "ok",
+   "fechou: a versão que esperava desce sozinha, sem esperar a próxima sincronização")
 
 # salvo enquanto baixava: o download não passa por cima do que acabou de ser salvo
 F.outro_aparelho(id_de("buck"), {".ipes": b"<ipes> buck 9 do desktop"})
@@ -307,6 +309,26 @@ r = N.sincroniza()
 c = F.circ[id_de("buck")]
 ok(c["versoes"][c["versao"]][".ipes"] == b"<ipes> buck salvo no meio" and c["versoes"][c["versao"] - 1][".ipes"] == b"<ipes> buck 9 do desktop",
    "e a próxima envia o salvo (a da nuvem segue no histórico)")
+
+# apagado no meio de uma sincronização: não desce de volta
+escreve("sepic", b"<ipes> sepic 1")
+N.sincroniza()
+real = N._pede
+def pede_e_apaga(metodo, caminho, *a, **k):
+    r = real(metodo, caminho, *a, **k)
+    if metodo == "GET" and caminho == "/circuitos" and (salvos / "sepic.ipes").exists():
+        with N.disco:                                 # como o apaga_arquivo do servidor: avisa a nuvem e tira do disco
+            N.apaga("sepic")
+            apaga_local("sepic")
+    return r
+N._pede = pede_e_apaga
+N.sincroniza()
+N._pede = real
+espera_fila(N)
+ok(not (salvos / "sepic.ipes").exists() and F.circ[id_de("sepic")]["apagado"],
+   "apagado no meio de uma sincronização: não desce de volta, e vai para a lixeira da nuvem")
+r = N.sincroniza()
+ok(not (salvos / "sepic.ipes").exists() and F.circ[id_de("sepic")]["apagado"], "e não volta depois")
 
 ok(all(p[1].startswith("/api/v1/") for p in F.pedidos), "todos os pedidos foram à API v1")
 srv.shutdown()

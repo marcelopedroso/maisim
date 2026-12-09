@@ -52,7 +52,9 @@ class Nuvem:
         self.aberto, self.apaga_local, self.modelo_de = aberto, apaga_local, modelo_de
         self.api = self.chave = None
         self.trava = threading.RLock()            # uma sincronização de cada vez
+        self.disco = threading.RLock()            # instalar um baixado e o Apagar do MaiSim não se cruzam (o servidor a usa)
         self.fila, self.apagar, self.enviando = set(), set(), set()
+        self.baixar = set()                       # esperavam o circuito aberto fechar (a marca ↓): descem agora
         self.marcas = {}                          # nome → "erro" | "espaco" | "aberto" (o que deu errado da última vez)
         self.acorda = threading.Event()
         self.ultima, self.trabalhador = None, None
@@ -95,10 +97,24 @@ class Nuvem:
             self.acorda.set()
 
     def apaga(self, nome):
-        """O "Apagar" do MaiSim: na nuvem, vai para a lixeira (30 dias)."""
+        """O "Apagar" do MaiSim: na nuvem, vai para a lixeira (30 dias). O servidor chama antes de tirar o arquivo do disco,
+        com a trava do disco: uma sincronização no meio não o baixa de volta."""
         if self.ligada and msd.NOME.match(nome or ""):
-            self.fila.discard(nome)
-            self.apagar.add(nome)
+            with self.disco:
+                self.fila.discard(nome)
+                self.baixar.discard(nome)
+                self.apagar.add(nome)
+            self.acorda.set()
+
+    def solta(self):
+        """O circuito aberto no editor mudou (fechou, abriu outro): o que esperava por ele (a marca ↓) desce agora."""
+        if not self.ligada:
+            return
+        agora = self.aberto()
+        for nome, m in list(self.marcas.items()):
+            if m == "aberto" and nome != agora:
+                self.baixar.add(nome)
+        if self.baixar:
             self.acorda.set()
 
     def _laco(self):
@@ -116,6 +132,8 @@ class Nuvem:
                             self._sincroniza_um(nome)
                         finally:
                             self.enviando.discard(nome)
+                    while self.baixar:
+                        self._sincroniza_um(self.baixar.pop(), so_envia=False)
             except Exception as e:  # noqa: BLE001 — a nuvem nunca derruba o MaiSim; tenta de novo no próximo salvar
                 print(f"nuvem: {e}", flush=True)
 
@@ -128,6 +146,7 @@ class Nuvem:
             resumo = {"enviados": [], "baixados": [], "apagados": [], "falhas": [], "conflitos": []}
             estado = self._estado()
             self.fila.clear()
+            self.baixar.clear()
             resumo["apagados"] += self._apaga_pendentes(estado)
             nuvem = {c["nome"].lower(): c for c in self._lista()}
             lixo = {c["id"]: c for c in self._lista(lixeira=True)}
@@ -144,13 +163,14 @@ class Nuvem:
             self.ultima = time.time()
             return resumo
 
-    def _sincroniza_um(self, nome):
-        """Depois de salvar: só este circuito (a lista da nuvem, um pedido, e o envio)."""
+    def _sincroniza_um(self, nome, so_envia=True):
+        """Depois de salvar: só este circuito (a lista da nuvem, um pedido, e o envio). so_envia=False: também desce (o
+        circuito aberto que fechou)."""
         estado = self._estado()
         resumo = {"enviados": [], "baixados": [], "apagados": [], "falhas": [], "conflitos": []}
         try:
             nuvem = {c["nome"].lower(): c for c in self._lista()}
-            self._um(nome, nuvem.get(nome.lower()), None, estado, resumo, so_envia=True)
+            self._um(nome, nuvem.get(nome.lower()), None, estado, resumo, so_envia=so_envia)
             self.marcas.pop(nome, None)
         except ErroNuvem as e:
             self.marcas[nome] = "espaco" if e.codigo == "espaco_cheio" else "erro"
@@ -158,6 +178,8 @@ class Nuvem:
         return resumo
 
     def _um(self, nome, c, lixo, estado, resumo, so_envia=False):
+        if nome in self.apagar:                       # apagado aqui e ainda não na nuvem: nem desce nem sobe
+            return
         e = estado.get(nome)
         arqs = self._local(nome)
         if arqs is None:                              # não está no disco: desce (no online, sumir não é apagar)
@@ -257,15 +279,18 @@ class Nuvem:
             return
         antes = self._local(nome)                     # o que está no disco agora (o que a decisão de baixar viu)
         dados = self._pede("GET", f"/circuitos/{c['id']}/versoes/{c['versao']}.msd", bruto=True)
-        agora = self._local(nome)
-        if (antes is None) != (agora is None) or (agora is not None and sha_conjunto(agora) != sha_conjunto(antes)) \
-                or self.aberto() == nome:
-            self.marcas[nome] = "aberto" if self.aberto() == nome else self.marcas.get(nome, "pendente")
-            return                                    # salvo (ou aberto) enquanto baixava: não troca; a próxima resolve
-        try:
-            msd.instala(dados, self.salvos, self.rodadas, nome=nome, rodadas=[], substituir=True, modelo_de=self.modelo_de)
-        except ValueError as x:
-            raise ErroNuvem("msd_invalido", str(x))
+        with self.disco:                              # conferido e instalado sem um Apagar no meio
+            if nome in self.apagar:
+                return                                # apagado enquanto baixava: não volta
+            agora = self._local(nome)
+            if (antes is None) != (agora is None) or (agora is not None and sha_conjunto(agora) != sha_conjunto(antes)) \
+                    or self.aberto() == nome:
+                self.marcas[nome] = "aberto" if self.aberto() == nome else self.marcas.get(nome, "pendente")
+                return                                # salvo (ou aberto) enquanto baixava: não troca; a próxima resolve
+            try:
+                msd.instala(dados, self.salvos, self.rodadas, nome=nome, rodadas=[], substituir=True, modelo_de=self.modelo_de)
+            except ValueError as x:
+                raise ErroNuvem("msd_invalido", str(x))
         arqs = self._local(nome) or {}
         estado[nome] = {"id": c["id"], "base": c["versao"], "sha": sha_conjunto(arqs)}
         self.marcas.pop(nome, None)
