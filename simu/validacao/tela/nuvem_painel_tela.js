@@ -96,7 +96,7 @@ const pedidos = [];
     await H.route("**/conta/nuvem/tem*", (r) => json(r, { tem: /buck/.test(decodeURIComponent(r.request().url())) }));
     await H.route("**/editor/apagar_arquivo", (r) => { const c = JSON.parse(r.request().postData()); apagou.push(c);
       json(r, { apagado: c.arq, lixeira: null, biblioteca: [], ...(c.da_nuvem ? { nuvem: "apagado" } : {}) }); });
-    await H.goto("http://localhost:7201/"); await H.waitForSelector('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]', { timeout: 20000 });
+    await H.goto("http://localhost:7200/"); await H.waitForSelector('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]', { timeout: 20000 });
     await H.click('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]'); await H.waitForSelector(".modal-fundo .m-ok");
     ok(!(await H.$(".modal-fundo #ap-nuvem")), "Apagar um circuito que nunca foi para a nuvem: sem a pergunta da nuvem");
     await H.click(".modal-fundo .m-ok"); await H.waitForTimeout(300);
