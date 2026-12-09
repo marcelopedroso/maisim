@@ -90,7 +90,7 @@ const pedidos = [];
     // em inglês
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300);
     const en = await pg.evaluate(() => document.querySelector(".nuvem-painel").innerText);
-    ok(/Your circuits in the cloud/.test(en) && /Sync all/.test(en) && /changed here and in the cloud/.test(en) && /Upload this one/.test(en), "em inglês: Sync all, Upload this one…");
+    ok(/Your circuits in the cloud/.test(en) && /Sync all/.test(en) && /newer version in the cloud/.test(en) && /Restore and upload/.test(en), "em inglês: Sync all, newer version in the cloud, Restore and upload…");
     await pg.evaluate(() => maisimI18n.muda("pt"));
     ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message.split("\n")[0]}`); }
