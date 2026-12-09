@@ -291,6 +291,23 @@ aberto[0] = None
 N.sincroniza()
 ok((salvos / "buck.ipes").read_bytes() == b"<ipes> buck 8 do desktop" and N.marca("buck") == "ok", "fechado: troca")
 
+# salvo enquanto baixava: o download não passa por cima do que acabou de ser salvo
+F.outro_aparelho(id_de("buck"), {".ipes": b"<ipes> buck 9 do desktop"})
+real = N._pede
+def pede_e_salva(metodo, caminho, *a, **k):
+    r = real(metodo, caminho, *a, **k)
+    if caminho.endswith(".msd"):                     # no meio do download, a pessoa salva o buck
+        escreve("buck", b"<ipes> buck salvo no meio", b'{"py": "b"}')
+    return r
+N._pede = pede_e_salva
+N.sincroniza()
+N._pede = real
+ok((salvos / "buck.ipes").read_bytes() == b"<ipes> buck salvo no meio", "salvo enquanto baixava: o download não troca o que acabou de ser salvo")
+r = N.sincroniza()
+c = F.circ[id_de("buck")]
+ok(c["versoes"][c["versao"]][".ipes"] == b"<ipes> buck salvo no meio" and c["versoes"][c["versao"] - 1][".ipes"] == b"<ipes> buck 9 do desktop",
+   "e a próxima envia o salvo (a da nuvem segue no histórico)")
+
 ok(all(p[1].startswith("/api/v1/") for p in F.pedidos), "todos os pedidos foram à API v1")
 srv.shutdown()
 shutil.rmtree(tmp, ignore_errors=True)

@@ -255,7 +255,13 @@ class Nuvem:
         if self.aberto() == nome:                     # aberto no editor: troca quando fechar (a próxima sincronização)
             self.marcas[nome] = "aberto"
             return
+        antes = self._local(nome)                     # o que está no disco agora (o que a decisão de baixar viu)
         dados = self._pede("GET", f"/circuitos/{c['id']}/versoes/{c['versao']}.msd", bruto=True)
+        agora = self._local(nome)
+        if (antes is None) != (agora is None) or (agora is not None and sha_conjunto(agora) != sha_conjunto(antes)) \
+                or self.aberto() == nome:
+            self.marcas[nome] = "aberto" if self.aberto() == nome else self.marcas.get(nome, "pendente")
+            return                                    # salvo (ou aberto) enquanto baixava: não troca; a próxima resolve
         try:
             msd.instala(dados, self.salvos, self.rodadas, nome=nome, rodadas=[], substituir=True, modelo_de=self.modelo_de)
         except ValueError as x:
