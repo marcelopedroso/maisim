@@ -185,6 +185,7 @@ function desenhaJanelaClaude() {
   m.innerHTML = `<h3>${escT(tr("ia.titulo"))}</h3><p class="cla-termos">${tr(cla.estado && cla.estado.online ? "ia.termos_online_html" : "ia.termos_html")}</p>
     <section class="cla-ia"><h4>Claude <small>Anthropic · ${modo === "logado" ? escT(tr("ia.conectado")) : "Claude Code"} · ${linkTermos("Claude Code", "Anthropic", TERMOS_CLAUDE)}</small></h4>${corpo}
     ${botoes ? `<div class="cla-bts">${botoes}</div>` : ""}</section>${outrasIAs().map(htmlContaIA).join("")}
+    ${cla.estado && cla.estado.online ? `<p class="cla-nota" id="cla-so-desktop">${escT(tr("ia.cursor_so_desktop"))}</p>` : ""}
     <div class="modal-botoes"><button class="m-ok${algumaLogada ? "" : " primario"}">${escT(tr("ia.fechar"))}</button>${algumaLogada ? `<button id="cla-pedir" class="primario">${escT(tr("ia.pedir"))}</button>` : ""}</div>`;
   // os links vêm do CLI; entram pela propriedade href (nada de HTML), e só https
   for (const [id, u] of [["cla-auto", l.url_auto || l.url_manual], ["cla-manual", l.url_manual]]) {

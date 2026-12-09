@@ -65,6 +65,12 @@ const semChave = (pg) => pg.evaluate((k) => !document.documentElement.outerHTML.
     ok(/com a sua conta \(ou a sua chave\)/.test(topo.t) && /não é afiliado a nenhuma delas/.test(topo.t) && !/Anthropic/.test(topo.t) && topo.links === 0
       && topo.href === "https://code.claude.com/docs/en/legal-and-compliance" && topo.alvo === "_blank" && topo.txt === "termos ↗" && /Claude Code \(Anthropic\)/.test(topo.dica),
       `o topo genérico ("${topo.t.slice(0, 60)}…"), e os termos do Claude Code na seção do Claude`);
+    // no MaiSim online (estado.online, vindo do servidor) a janela explica por que o Cursor não está; no desktop, nada
+    const nota = await pg.evaluate(() => { const antes = !!document.getElementById("cla-so-desktop");
+      cla.estado.online = true; desenhaJanelaClaude(); const x = document.getElementById("cla-so-desktop"), t = x && x.textContent;
+      cla.estado.online = false; desenhaJanelaClaude(); return { antes, t, depois: !!document.getElementById("cla-so-desktop") }; });
+    ok(!nota.antes && !nota.depois && /Cursor está disponível no MaiSim desktop/.test(nota.t || "") && /termos do Cursor/.test(nota.t || ""),
+      `online: a linha que explica o Cursor só no desktop ("${(nota.t || "").slice(0, 50)}…"); no desktop ela não aparece`);
     await pg.click("#iac-chave-eco"); await pg.keyboard.type("abc"); await pg.keyboard.press("Enter");
     await pg.waitForSelector("#iac-eco .iac-erro", { timeout: 10000 });
     ok(/começa com “sk-”/.test(await pg.textContent("#iac-eco .iac-erro")) && await pg.inputValue("#iac-chave-eco") === "abc", "chave mal formada (Enter): o motivo, e o que se colou fica para corrigir");
