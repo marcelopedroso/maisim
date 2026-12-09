@@ -93,7 +93,7 @@ const pedidos = [];
     const M = (nome) => ({ nome: nome + ".ipes", arq: `circuitos/${nome}.ipes`, grupo: "Meus circuitos", id_grupo: "meus", apagavel: true, alterado: 1765300000 });
     await H.route("**/maisim/simu/modelos", (r) => json(r, [M("buck"), M("boost")]));
     await H.route("**/maisim/simu/editor/aberto", (r) => json(r, { aberto: null }));
-    await H.route("**/conta/nuvem/tem*", (r) => json(r, { tem: /buck/.test(decodeURIComponent(r.request().url())) }));
+    await H.route("**/conta/nuvem/tem*", (r) => json(r, /buck/.test(decodeURIComponent(r.request().url())) ? { tem: true, id: "c-buck" } : { tem: false, id: null }));
     await H.route("**/editor/apagar_arquivo", (r) => { const c = JSON.parse(r.request().postData()); apagou.push(c);
       json(r, { apagado: c.arq, lixeira: null, biblioteca: [], ...(c.da_nuvem ? { nuvem: "apagado" } : {}) }); });
     await H.goto("http://localhost:7200/"); await H.waitForSelector('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]', { timeout: 20000 });
@@ -108,7 +108,7 @@ const pedidos = [];
     await H.check(".modal-fundo #ap-nuvem");
     await (await H.$(".modal-fundo .modal")).screenshot({ path: "nuvem_apagar_tambem.png" });
     await H.click(".modal-fundo .m-ok"); await H.waitForTimeout(300);
-    ok(apagou.at(-1) && apagou.at(-1).arq === "circuitos/buck.ipes" && apagou.at(-1).da_nuvem === true, "marcado: o pedido vai com da_nuvem");
+    ok(apagou.at(-1) && apagou.at(-1).arq === "circuitos/buck.ipes" && apagou.at(-1).da_nuvem === "c-buck", "marcado: o pedido vai com o id que a pergunta viu (não o nome)");
     await H.close();
 
     // em inglês

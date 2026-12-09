@@ -193,8 +193,18 @@ ok(r["enviados"] == ["buck"] and s["buck"]["estado"] == "igual" and s["buck"]["a
 # Sincronizar tudo: o que não precisa de decisão
 F.circ[uuid.uuid4().hex] = {"nome": "novo_la", "versao": 1, "versoes": {1: {".ipes": b"<ipes> novo"}}, "apagado": False}
 s = sit()
-ok(D.ja_sincronizado("buck") and D.ja_sincronizado("BUCK") and not D.ja_sincronizado("boost") and not D.ja_sincronizado("novo_la"),
-   "já sincronizado (sem rede): buck sim, sem diferenciar maiúsculas; boost (só aqui) e novo_la (só lá) não")
+ok(D.id_sincronizado("buck") == id_de("buck") and D.id_sincronizado("BUCK") == id_de("buck") and D.id_sincronizado("boost") is None
+   and D.id_sincronizado("novo_la") is None, "já sincronizado (sem rede): o id de buck, sem diferenciar maiúsculas; boost (só aqui) e novo_la (só lá) não")
+# "Apagar da nuvem também": só pelo id que a pergunta viu (outra conta trocada no meio não perde um circuito de mesmo nome)
+escreve("tmp_ap", b"<ipes> tmp"); D.faz("enviar", "tmp_ap"); cid = D.id_sincronizado("tmp_ap")
+try:
+    D.apaga_id("tmp_ap", "outro-id")
+    ok(False, "apaga_id com um id que não é o deste circuito: recusado")
+except nuvem.ErroNuvem as x:
+    ok(x.codigo == "nao_achado" and not F.circ[cid]["apagado"], "apaga_id com um id que não é o deste circuito: recusado, nada apagado na nuvem")
+D.apaga_id("tmp_ap", cid)
+ok(F.circ[cid]["apagado"] and D.id_sincronizado("tmp_ap") is None, "apaga_id com o id certo: na lixeira da nuvem, e sai do estado")
+(salvos / "tmp_ap.ipes").unlink()
 ok(s["novo_la"]["estado"] == "so_la" and s["novo_la"]["acoes"] == ["baixar"], "um circuito novo na nuvem: Baixar")
 r = D.tudo()
 s = sit()

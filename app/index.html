@@ -314,8 +314,8 @@
                 const bt = ev.target.closest("button.apagar"); if (!bt) return;
                 const m = mods.find((x) => x.arq === bt.dataset.arq); if (!m) return;
                 // na nuvem também? (desktop, a conta conectada e o circuito já sincronizado: a resposta vem sem rede)
-                let naNuvem = false;
-                try { naNuvem = !!(await fetch(`/maisim/simu/conta/nuvem/tem?arq=${encodeURIComponent(m.arq)}`).then((r) => r.json())).tem; } catch (e) { /* sem a conta */ }
+                let naNuvem = null;                          // o id na nuvem (o pedido apaga por ele, não pelo nome)
+                try { const t = await (await fetch(`/maisim/simu/conta/nuvem/tem?arq=${encodeURIComponent(m.arq)}`)).json(); naNuvem = t.tem ? t.id : null; } catch (e) { /* sem a conta */ }
                 const f = document.createElement("div"); f.className = "modal-fundo";
                 f.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><h3>${esc(tr("inicio.circ_apagar_q", { nome: nome(m) }))}</h3><p>${esc(tr("inicio.circ_apagar_txt"))}</p>` +
                     (naNuvem ? `<label class="m-check"><input type="checkbox" id="ap-nuvem"> ${esc(tr("inicio.circ_apagar_nuvem"))}</label>` : "") +
@@ -325,7 +325,7 @@
                     f.onclick = (e) => { if (e.target === f || e.target.closest(".m-nao")) fim(false); else if (e.target.closest(".m-ok")) fim(true); };
                     document.addEventListener("keydown", k); document.body.appendChild(f); f.querySelector(".m-nao").focus(); });
                 if (!sim) return;
-                const daNuvem = !!(f.querySelector("#ap-nuvem") || {}).checked;
+                const daNuvem = (f.querySelector("#ap-nuvem") || {}).checked && naNuvem ? naNuvem : false;
                 try {
                     const r = await fetch("/maisim/simu/editor/apagar_arquivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arq: m.arq, de_vez: true, da_nuvem: daNuvem }) });
                     const j = await r.json(); if (!r.ok || j.erro) throw new Error(j.erro || r.status);

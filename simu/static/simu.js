@@ -3313,14 +3313,14 @@ async function abrirModelo() {
       e.stopPropagation(); const o = vis[+ap.dataset.k];
       removeEventListener("keydown", tecla, true);
       // na nuvem também? (desktop, a conta conectada e o circuito já sincronizado: a resposta vem sem rede)
-      let naNuvem = false, daNuvem = false;
-      try { naNuvem = !!(await fetch(`conta/nuvem/tem?arq=${encodeURIComponent(o.v)}`).then((r) => r.json())).tem; } catch (er) { /* sem a conta */ }
+      let naNuvem = null, daNuvem = false;                 // naNuvem: o id na nuvem (o pedido apaga por ele, não pelo nome)
+      try { const t = await fetch(`conta/nuvem/tem?arq=${encodeURIComponent(o.v)}`).then((r) => r.json()); naNuvem = t.tem ? t.id : null; } catch (er) { /* sem a conta */ }
       const sim = await modal({ titulo: escT(tr("simu.m_apagar_arq")), texto: tr("simu.m_apagar_arq_html", { nome: o.t }), ok: escT(tr("simu.apagar")), perigo: true,
         html: naNuvem ? `<label class="m-check"><input type="checkbox" id="ap-nuvem"> ${escT(tr("simu.apagar_da_nuvem"))}</label>` : "",
         monta: (f) => { const c = f.querySelector("#ap-nuvem"); if (c) c.onchange = () => { daNuvem = c.checked; }; } });
       addEventListener("keydown", tecla, true);
       if (!sim) return;
-      try { const j = await api("editor/apagar_arquivo", { arq: o.v, da_nuvem: daNuvem }); itens.splice(itens.indexOf(o), 1); desenhaLista();
+      try { const j = await api("editor/apagar_arquivo", { arq: o.v, da_nuvem: daNuvem && naNuvem ? naNuvem : false }); itens.splice(itens.indexOf(o), 1); desenhaLista();
         msg(tr("simu.arq_apagado", { arq: j.apagado, lixeira: j.lixeira }) + (j.nuvem ? " · " + tr(j.nuvem === "apagado" ? "simu.nuvem_apagado" : "simu.nuvem_nao_apagou", { erro: j.nuvem }) : ""),
           j.nuvem && j.nuvem !== "apagado" ? "erro" : "ok"); if (o.bib) carregaBiblioteca(); recarregaModelos($("sel-modelo").value); }
       catch (er) { msg(er.message, "erro"); }
