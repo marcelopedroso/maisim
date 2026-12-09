@@ -1557,7 +1557,7 @@ def apaga_grupo(nomes, fios, folha):
     return estado()
 
 
-def apaga_arquivo(rel, de_vez=False):
+def apaga_arquivo(rel, de_vez=False, da_nuvem=False):
     """Circuito salvo pelo MaiSim ou subcircuito da biblioteca: vai para a .lixeira da pasta dele (não some); de_vez (a tela
     inicial, depois de confirmar; Marcelo, 24/10: a .lixeira fica numa pasta que a pessoa nem acha): apagado de verdade,
     com os arquivos de ao lado."""
@@ -1588,7 +1588,10 @@ def apaga_arquivo(rel, de_vez=False):
             RECENTES.write_text(json.dumps(r))
     except (OSError, ValueError):
         pass
-    return dict(apagado=relativo(arq), lixeira=relativo(dest) if dest else None, biblioteca=lista_biblioteca())
+    r = dict(apagado=relativo(arq), lixeira=relativo(dest) if dest else None, biblioteca=lista_biblioteca())
+    if da_nuvem and arq.parent == SALVOS.resolve():      # desktop: "Apagar da nuvem também" (depois do disco, fora da trava)
+        r["nuvem"] = nuvem_desktop_apaga(arq.stem)
+    return r
 
 
 def pastas_extras():
@@ -6790,6 +6793,24 @@ def nuvem_desktop_rota(acao, corpo=None):
             {"erro": e.codigo, "extra": {k: v for k, v in e.extra.items() if k in ("atual", "nome", "limite")}}
 
 
+def nuvem_desktop_tem(rel):
+    """O "Apagar" do MaiSim (desktop) pergunta "Apagar da nuvem também?": a conta conectada e o circuito já sincronizado."""
+    if CONTA.online or not CONTA.chave():
+        return False
+    try:
+        arq = (RAIZ / str(rel)).resolve()
+    except (OSError, ValueError):
+        return False
+    return arq.suffix == ".ipes" and arq.parent == SALVOS.resolve() and NUVEM_DESKTOP.ja_sincronizado(arq.stem)
+
+
+def nuvem_desktop_apaga(nome):
+    """Apaga da nuvem (vai para a lixeira de lá, 30 dias) um circuito que acabou de sair do disco. Devolve "apagado" ou o
+    código do erro: o arquivo daqui já saiu, e o painel Nuvem mostra o circuito com "Apagar da nuvem" para tentar de novo."""
+    st, r = nuvem_desktop_rota("apagar", {"nome": nome})
+    return "apagado" if st == 200 else str(r.get("erro") or "erro")
+
+
 def nuvem_salvou(arq):
     """Um arquivo dos seus circuitos foi gravado: no online, vai para a nuvem em segundo plano."""
     try:
@@ -6869,6 +6890,10 @@ class Manipulador(BaseHTTPRequestHandler):
             if not pedido_local(self, False):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
             return self._resposta(*nuvem_desktop_rota("situacao"))
+        if rota == "/conta/nuvem/tem":                # o Apagar pergunta "da nuvem também?" (sem rede: o que este PC já sincronizou)
+            if not pedido_local(self, False):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
+            return self._resposta(200, {"tem": nuvem_desktop_tem((parse_qs(u.query).get("arq") or [""])[0])})
         if rota == "/conta/estado":                   # a conta MaiSim (desktop): conectada, o código em andamento, o espaço
             if not pedido_local(self, False):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
@@ -7405,7 +7430,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 return fonte_sinal(nome, str(corpo.get("sinal", "")).strip(), corpo.get("folhas"))
             return self._editor(com_desfazer(fonte, corpo.get("descr") or lingua.tr("editor.desfazer_fonte_sinal"), manter_se_falhar=True))
         if rota == "/editor/apagar_arquivo":
-            return self._editor(lambda: apaga_arquivo(corpo.get("arq", ""), de_vez=corpo.get("de_vez") is True))
+            return self._editor(lambda: apaga_arquivo(corpo.get("arq", ""), de_vez=corpo.get("de_vez") is True,
+                                                      da_nuvem=corpo.get("da_nuvem") is True))
         if rota == "/editor/desfazer":
             def desfazer():
                 if not pilha:

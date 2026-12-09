@@ -32,6 +32,8 @@ maisimI18n.add({
   "inicio.circ_apagar_title": { pt: "apagar este circuito de vez", en: "delete this circuit for good" },
   "inicio.circ_apagar_aria": { pt: "apagar o circuito {nome}", en: "delete the circuit {nome}" },
   "inicio.circ_apagar_q": { pt: "Apagar o circuito {nome}?", en: "Delete the circuit {nome}?" },
+  "inicio.circ_apagar_nuvem": { pt: "Apagar da nuvem também (vai para a lixeira do maisim.cloud, 30 dias)", en: "Delete from the cloud too (it goes to the maisim.cloud trash, 30 days)" },
+  "inicio.circ_apagar_nuvem_erro": { pt: "Apagado deste PC, mas a nuvem não apagou ({erro}). Tente pelo painel Nuvem da conta.", en: "Deleted from this PC, but the cloud did not delete it ({erro}). Try from the account's Cloud panel." },
   "inicio.circ_apagar_txt": { pt: "Apaga de vez o circuito, com o controle e as cores dele. Não dá para desfazer.", en: "Deletes the circuit for good, with its control code and colours. This cannot be undone." },
   "inicio.circ_apagar_erro": { pt: "não deu para apagar: {erro}", en: "could not delete: {erro}" },
   "inicio.circ_vazio": { pt: "nenhum circuito ainda: comece um novo ou importe um .msd", en: "no circuits yet: start a new one or import a .msd" },

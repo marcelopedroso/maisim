@@ -193,6 +193,8 @@ ok(r["enviados"] == ["buck"] and s["buck"]["estado"] == "igual" and s["buck"]["a
 # Sincronizar tudo: o que não precisa de decisão
 F.circ[uuid.uuid4().hex] = {"nome": "novo_la", "versao": 1, "versoes": {1: {".ipes": b"<ipes> novo"}}, "apagado": False}
 s = sit()
+ok(D.ja_sincronizado("buck") and D.ja_sincronizado("BUCK") and not D.ja_sincronizado("boost") and not D.ja_sincronizado("novo_la"),
+   "já sincronizado (sem rede): buck sim, sem diferenciar maiúsculas; boost (só aqui) e novo_la (só lá) não")
 ok(s["novo_la"]["estado"] == "so_la" and s["novo_la"]["acoes"] == ["baixar"], "um circuito novo na nuvem: Baixar")
 r = D.tudo()
 s = sit()

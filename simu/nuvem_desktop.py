@@ -4,7 +4,8 @@ docs/PLANO_MAISIM_CLOUD.md, seções 10.6 a 10.8).
 No online (nuvem.py) a nuvem é a verdade e tudo é automático. No desktop, no começo, nada sobe nem desce sozinho:
 - o painel mostra o estado de cada circuito (igual, mudou aqui, mudou na nuvem, os dois mudaram, só aqui, só na nuvem);
 - "Enviar", "Baixar" e "Apagar da nuvem" valem para um circuito; "Sincronizar tudo" faz o que não precisa de decisão;
-- salvar não envia, e o "Apagar" do MaiSim não apaga da nuvem (este objeto não fica ligado aos avisos do servidor).
+- salvar não envia; o "Apagar" do MaiSim pergunta "Apagar da nuvem também?" só para um circuito já sincronizado
+  (ja_sincronizado) e, com o sim, chama faz("apagar") depois de tirar o arquivo do disco.
 
 As regras que protegem o que é da pessoa:
 - **Um arquivo que sumiu do disco não é um pedido de apagar.** Um circuito que já esteve neste PC e não está mais aparece
@@ -71,6 +72,12 @@ class NuvemDesktop(nuvem.Nuvem):
         if mudou_aqui and mudou_la:
             return "conflito"
         return "mudou_aqui" if mudou_aqui else "mudou_la"
+
+    def ja_sincronizado(self, nome):
+        """Este circuito já foi enviado ou baixado por este PC (o estado tem o id dele na nuvem): sem rede, na hora. É
+        quando o "Apagar" do MaiSim pergunta se apaga da nuvem também."""
+        estado = self._estado()
+        return any(k.lower() == str(nome).lower() and (v or {}).get("id") for k, v in estado.items())
 
     # ------------------------------------------------------------ as ações
     def faz(self, acao, nome, conflito=False):

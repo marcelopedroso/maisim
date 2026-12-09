@@ -610,6 +610,9 @@ maisimI18n.add({
   "simu.t_apagar_arq": { pt: "apagar (vai para a .lixeira da pasta)", en: "delete (goes to the folder's .lixeira)" },
   "simu.m_apagar_arq": { pt: "Apagar arquivo", en: "Delete file" },
   "simu.m_apagar_arq_html": { pt: "Apagar <b>{nome}</b>? Ele vai para a .lixeira da pasta (dá para recuperar).", en: "Delete <b>{nome}</b>? It goes to the folder's .lixeira (it can be recovered)." },
+  "simu.apagar_da_nuvem": { pt: "Apagar da nuvem também (vai para a lixeira do maisim.cloud, 30 dias)", en: "Delete from the cloud too (it goes to the maisim.cloud trash, 30 days)" },
+  "simu.nuvem_apagado": { pt: "e da nuvem (na lixeira de lá, 30 dias)", en: "and from the cloud (in its trash, 30 days)" },
+  "simu.nuvem_nao_apagou": { pt: "a nuvem não apagou ({erro}): tente pelo painel Nuvem da conta", en: "the cloud did not delete it ({erro}): try from the account's Cloud panel" },
   "simu.arq_apagado": { pt: "apagado: {arq} (na lixeira: {lixeira})", en: "deleted: {arq} (in the trash: {lixeira})" },
   "simu.abrir_descarta_html": { pt: "O circuito <b>{nome}</b> não foi salvo. Abrir outro modelo o descarta.", en: "The circuit <b>{nome}</b> was not saved. Opening another one discards it." },
   // a janela do código
