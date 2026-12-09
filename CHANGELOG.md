@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Added
-- **The MaiSim account in the side rail** (#PR; `app/public/maisim-nav.js`, `simu/static/conta.js`, `simu/static/simu.js`): the rail now has a cloud below the AI item. It shows a green dot when the account is connected, and its tooltip gives the e-mail. A click opens the MaiSim account window: right away in the circuit editor, and from other pages by opening the editor with it (`?conta=1`). When the account connects or disconnects, the rail updates in every open tab. MaiSim online does not show it. Test `conta_tela` covers it (it fails without the change).
+- **The MaiSim account in the side rail** (#357; `app/public/maisim-nav.js`, `simu/static/conta.js`, `simu/static/simu.js`): the rail now has a cloud below the AI item. It shows a green dot when the account is connected, and its tooltip gives the e-mail. A click opens the MaiSim account window: right away in the circuit editor, and from other pages by opening the editor with it (`?conta=1`). When the account connects or disconnects, the rail updates in every open tab. MaiSim online does not show it. Test `conta_tela` covers it (it fails without the change).
 - **Desktop MaiSim: the Cloud panel** (#355; `simu/nuvem_desktop.py`, `simu/servidor.py`, `simu/conta.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/index.html`): once signed in with the MaiSim account, the account window lists your circuits from this PC and from maisim.cloud. Each row shows a state, and the buttons that fit it:
   - the same here and in the cloud: no button;
   - only on this PC, or changed here: Upload;
