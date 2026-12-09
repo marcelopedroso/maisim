@@ -67,7 +67,7 @@ const aprova = () => { for (const p of Object.values(falso.pedidos)) p.ok = true
     aprova();
     await pg.waitForSelector("#conta-quem", { timeout: 15000 });
     const j2 = await pg.evaluate(() => ({ txt: conta.janela.innerText, nuvem: $("conta-nuvem").href, minha: $("conta-minha").href }));
-    ok(/Conectado como ana@exemplo\.com/.test(j2.txt) && /Plano Estudante/.test(j2.txt) && /2[.,]4 GB de 10 GB/.test(j2.txt),
+    ok(/Conectado como ana@exemplo\.com/.test(j2.txt) && /Plano Estudante/.test(j2.txt) && /2,4 GB de 10 GB/.test(j2.txt),
       `aprovado: conectado sozinho, com o plano e o espaço (${j2.txt.split("\n").slice(1, 3).join(" | ")})`);
     ok(j2.minha === "http://127.0.0.1:7207/conta", "Minha conta leva ao maisim.io");
     const b2 = await bt();
@@ -78,7 +78,7 @@ const aprova = () => { for (const p of Object.values(falso.pedidos)) p.ok = true
     // em inglês
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300);
     const en = await pg.evaluate(() => conta.janela.innerText);
-    ok(/Connected as ana@exemplo\.com/.test(en) && /Estudante plan/.test(en) && /Sign out/.test(en), "em inglês: Connected as…, Sign out");
+    ok(/Connected as ana@exemplo\.com/.test(en) && /Estudante plan/.test(en) && /2\.4 GB of 10 GB/.test(en) && /Sign out/.test(en), "em inglês: Connected as…, 2.4 GB (o ponto do inglês), Sign out");
     await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
 
     // Sair, com a confirmação

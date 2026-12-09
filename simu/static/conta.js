@@ -17,7 +17,7 @@ const contaAndando = () => !!(conta.estado && conta.estado.andamento);
 function contaTamanho(n) {
   n = Number(n) || 0; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${(i && n < 10 ? n.toFixed(1) : Math.round(n)).toLocaleString(maisimI18n.local())} ${u[i]}`;
+  return `${(i && n < 10 ? Number(n.toFixed(1)) : Math.round(n)).toLocaleString(maisimI18n.local())} ${u[i]}`;   // pt "2,4 GB" · en "2.4 GB"
 }
 function contaErro(c) {
   if (!c) return "";
