@@ -35,12 +35,27 @@ def nome_do_aparelho():
     return f"{pc} ({sistema})" if pc else f"MaiSim ({sistema})"
 
 
+def troca(tmp, arq, vezes=20):
+    """os.replace (inteiro ou nada), com novas tentativas no Windows: lá, um arquivo aberto por um instante (outro processo
+    do MaiSim, o antivírus, a indexação) faz o replace falhar com "Access is denied"."""
+    for i in range(vezes):
+        try:
+            os.replace(tmp, arq)
+            return
+        except PermissionError:
+            if os.name != "nt" or i == vezes - 1:
+                raise
+            time.sleep(0.05)
+
+
 class Conta:
     def __init__(self, dados, endereco=None, online=False, nome=None):
         self.arq = Path(dados) / ".nuvem" / "conta.json"
         self.endereco = (endereco or os.environ.get("MAISIM_CONTA_URL") or ENDERECO).rstrip("/")
         self.online, self.nome = online, nome or nome_do_aparelho()
         self.trava = threading.Lock()
+        self.trava_arq = threading.Lock()   # ler e gravar o conta.json, um de cada vez (no Windows, trocar um arquivo aberto
+                                            # por outra thread dá "Access is denied")
         self.pedido = None              # o login em andamento: {codigo, url, expira, segredo, intervalo, erro}
         self.erro = ""                  # o código do último problema (a tela traduz: conta.erro_<código>)
         self.visto = 0                  # quando o /eu respondeu pela última vez
@@ -49,7 +64,8 @@ class Conta:
     # ------------------------------------------------------------ o arquivo (só neste computador)
     def _le(self):
         try:
-            d = json.loads(self.arq.read_text(encoding="utf-8"))
+            with self.trava_arq:
+                d = json.loads(self.arq.read_text(encoding="utf-8"))
             return d if isinstance(d, dict) and CHAVE.match(str(d.get("chave") or "")) else None
         except (OSError, ValueError):
             return None
@@ -64,7 +80,8 @@ class Conta:
             os.chmod(tmp, 0o600)
         except OSError:
             pass
-        os.replace(tmp, self.arq)
+        with self.trava_arq:
+            troca(tmp, self.arq)
 
     def chave(self):
         """A chave do aparelho (a sincronização a usa), ou None se não está conectado."""
