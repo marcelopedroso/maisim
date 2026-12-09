@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Changed
+- **MaiSim online: the AI accounts window says why Cursor is not there** (#353; `simu/static/claude.js`, `simu/static/textos_claude.js`, `simu/static/index.html`): on MaiSim online, the window ends with a line saying that Cursor is available in desktop MaiSim, and that Cursor's terms do not yet cover running it on an online MaiSim machine. The same window opens on the phone. Desktop MaiSim is unchanged. Test `ia_contas_tela` covers it (it fails without the change).
+
 ## [0.7.6] - 2026-12-09
 
 ### Added
