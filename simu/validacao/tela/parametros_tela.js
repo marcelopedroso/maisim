@@ -183,20 +183,23 @@ const abre = () => fetch("http://localhost:7201/maisim/simu/editor/abrir", { met
     } else ok(true, `(o circuito já tem variáveis: ${g0.join(", ")}; a dica de "nenhuma" fica para outra vez)`);
     // duas variáveis, pela API de sempre (o $x)
     await pg.evaluate(async () => { for (const [nome, valor] of [["$Vtela_a", 12], ["$Vtela_b", 3]]) novoEstado(await api("editor/variavel", { acao: "nova", nome, valor, descr: nome })); });
+    // num Windows lento o estado novo (com as duas variáveis) pode chegar depois: espera por ele antes de abrir o painel
+    await espera(() => ["$Vtela_a", "$Vtela_b"].every((k) => dados.globais && k in dados.globais) && !!dados.folhas["0"].elementos.find((x) => x.nome === "SIGNAL.1"));
     await escolhe("SIGNAL.1");
     await pg.click(F); await pg.keyboard.press("Control+a"); await pg.keyboard.type("$");
     let c = await CX(F);
     ok(c && c.aberta && c.itens.includes("$Vtela_a= 12") && c.itens.includes("$Vtela_b= 3"), `"$": a lista abre com as variáveis e o valor (${c && c.itens.join(" · ")})`);
     await pg.keyboard.press("Escape"); c = await CX(F);
     ok(c && !c.aberta && (await pg.inputValue(F)) === "$", "Esc fecha a lista (o campo fica com o $)");
-    await pg.keyboard.type("Vtela_b"); c = await CX(F);
+    await pg.keyboard.type("Vtela_b"); await espera(([sel, n]) => { const c = document.querySelector(sel); const v = c && c.closest("label").querySelector(".sug-vars"); return !!v && v.style.display !== "none" && v.querySelectorAll(".sug").length === n; }, [F, 1], 5000); c = await CX(F);
     ok(c && c.aberta && c.itens.join() === "$Vtela_b= 3", `"$Vtela_b": filtra (${c && c.itens.join(" · ")})`);
-    await pg.keyboard.press("Backspace"); await pg.keyboard.press("ArrowDown"); await pg.keyboard.press("ArrowDown"); c = await CX(F);
+    await pg.keyboard.press("Backspace"); await espera(([sel, n]) => { const c = document.querySelector(sel); const v = c && c.closest("label").querySelector(".sug-vars"); return !!v && v.style.display !== "none" && v.querySelectorAll(".sug").length === n; }, [F, 2], 5000); await pg.keyboard.press("ArrowDown"); await pg.keyboard.press("ArrowDown"); c = await CX(F);
     ok(c && c.itens.length === 2 && c.atual === "$Vtela_b= 3", `"$Vtela_": as duas; ↓↓ marca "${c && c.atual}"`);
     await pg.keyboard.press("Enter");
     await pg.waitForSelector('#p-params .com-var input.var[data-p="f"]', { timeout: 30000 }).catch(() => {});
+    await espera(() => !!dados.folhas["0"].elementos.find((y) => y.nome === "SIGNAL.1"));
     let e = await pg.evaluate(() => { const x = dados.folhas["0"].elementos.find((y) => y.nome === "SIGNAL.1"), i = document.querySelector('#p-params input[data-p="f"]');
-      return { var: x.par.frequenz_var, campo: i && i.value, mostra: (i && i.parentElement.querySelector("small") || {}).textContent || "" }; });
+      return { var: x && x.par.frequenz_var, campo: i && i.value, mostra: (i && i.parentElement.querySelector("small") || {}).textContent || "" }; });
     ok(e.var === "$Vtela_b" && e.campo === "$Vtela_b" && /^= 3/.test(e.mostra), `Enter: f ← $Vtela_b (o campo "${e.campo}", ${e.mostra})`);
     // o clique escolhe (amplMAX ← $Vtela_a)
     await pg.click(A); await pg.keyboard.press("Control+a"); await pg.keyboard.type("$Vt");
