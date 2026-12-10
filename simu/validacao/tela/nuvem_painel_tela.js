@@ -23,8 +23,10 @@ const pedidos = [];
     let falha = null;
     await pg.route("**/conta/estado*", (r) => json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io" }));
     await pg.route("**/conta/nuvem", (r) => json(r, sit));
-    await pg.route("**/conta/nuvem/*", (r) => {
+    let atraso = 0;                                     // ms: um envio que demora, para ver o "Enviando 1 de 2" e o Parar
+    await pg.route("**/conta/nuvem/*", async (r) => {
       const acao = r.request().url().split("/").pop(), corpo = JSON.parse(r.request().postData() || "{}"); pedidos.push([acao, corpo.nome || ""]);
+      if (atraso) await new Promise((ok_) => setTimeout(ok_, atraso));
       if (falha) return json(r, { erro: falha }, 409);
       const res = { enviados: [], baixados: [], apagados: [], falhas: [], conflitos: [] };
       if (acao === "tudo") {
@@ -75,11 +77,32 @@ const pedidos = [];
     await pg.click(".modal-fundo:last-child .m-ok"); await pg.waitForFunction(() => !conta.fazendo && !conta.nuvemLendo); await pronto();
     ok(pedidos.at(-1).join() === "baixar,inversor", "confirmado: baixa a da nuvem");
 
-    // Sincronizar tudo: o resumo
-    await pg.click("#nuvem-tudo"); await pg.waitForFunction(() => /2 enviados/.test((document.querySelector("#nuvem-resumo") || {}).textContent || ""));
+    // Sincronizar tudo, um circuito por vez: "Enviando 1 de 2: ponte_h", a linha da vez marcada, Parar no lugar de Atualizar;
+    // o aberto no editor e os que pedem decisão ficam; no fim, o resumo
+    const n0t = pedidos.length; atraso = 700;
+    await pg.click("#nuvem-tudo"); await pg.waitForSelector("#nuvem-progresso");
+    const prog = await pg.evaluate(() => ({ p: document.querySelector("#nuvem-progresso").textContent, bt: document.querySelector("#nuvem-tudo").textContent,
+      parar: !!document.querySelector("#nuvem-parar"), vez: [...document.querySelectorAll(".nuvem-item.vez b")].map((b) => b.textContent),
+      det: (document.querySelector(".nuvem-item.vez small") || {}).textContent }));
+    ok(/Enviando 1 de 2: ponte_h/.test(prog.p) && /Sincronizando 1 de 2/.test(prog.bt) && prog.parar && prog.vez.join() === "ponte_h" && /enviando/.test(prog.det),
+       `o progresso: ${prog.p} · ${prog.bt} · a linha da vez (${prog.vez}: ${prog.det}) · Parar`);
+    await pg.screenshot({ path: "nuvem_enviando.png", clip: await (await pg.$(".modal.conta")).boundingBox() });
+    await pg.waitForFunction(() => /Baixando 2 de 2: novo_la/.test((document.querySelector("#nuvem-progresso") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
+    ok(/Baixando 2 de 2: novo_la/.test(await pg.textContent("#nuvem-progresso").catch(() => "")) && (await linhas()).ponte_h.ic === "✓", "o segundo: Baixando 2 de 2, e ponte_h já com ✓");
+    await pg.waitForSelector("#nuvem-resumo", { timeout: 10000 }); atraso = 0;
     const res = await pg.textContent("#nuvem-resumo");
-    ok(pedidos.at(-1)[0] === "tudo" && /2 enviados/.test(res) && /1 baixado/.test(res) && /4 esperam a sua escolha/.test(res), `Sincronizar tudo: o resumo (${res})`);
+    ok(pedidos.slice(n0t).map((x) => x.join()).join(";") === "enviar,ponte_h;baixar,novo_la" && /1 enviado/.test(res) && /1 baixado/.test(res) && /2 esperam a sua escolha/.test(res),
+       `Sincronizar tudo: um pedido por circuito, nada do aberto (retificador) nem dos que pedem decisão; o resumo (${res})`);
     await (await pg.$(".modal.conta")).screenshot({ path: "nuvem_painel_depois.png" });
+
+    // Parar: termina o da vez e não começa o próximo
+    sit = { ...sit, circuitos: [...sit.circuitos, C("p1", "so_aqui", ["enviar"]), C("p2", "so_aqui", ["enviar"]), C("p3", "so_aqui", ["enviar"])] };
+    await pg.click("#nuvem-ler"); await pg.waitForSelector('[data-nome="p3"]');
+    const n0p = pedidos.length; atraso = 700;
+    await pg.click("#nuvem-tudo"); await pg.waitForSelector("#nuvem-parar"); await pg.click("#nuvem-parar");
+    await pg.waitForSelector("#nuvem-resumo", { timeout: 10000 }); atraso = 0;
+    const rp = await pg.textContent("#nuvem-resumo");
+    ok(pedidos.slice(n0p).map((x) => x.join()).join(";") === "enviar,p1" && /1 enviado/.test(rp), `Parar: só o da vez foi (${pedidos.slice(n0p).map((x) => x[1])}; ${rp})`);
 
     // um erro (espaço cheio) aparece com o nome do circuito
     falha = "espaco_cheio";

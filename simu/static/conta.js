@@ -57,6 +57,7 @@ function desenhaJanelaConta() {
   const chave = JSON.stringify([modo, e, conta.falha, conta.pedindo, conta.copiado, conta.nuvem, conta.nuvemLendo, conta.nuvemFalha, conta.fazendo, conta.aviso, conta.resumo]);
   if (chave === conta.desenhado) return;
   conta.desenhado = chave;
+  const rolagem = (m.querySelector(".nuvem-lista") || {}).scrollTop || 0;   // o redesenho não volta a lista para o topo
   const site = (e && e.endereco) || "https://maisim.io", nuvemUrl = site.replace("://maisim.io", "://maisim.cloud");
   const erro = e && e.erro ? `<p class="cla-erro" id="conta-erro">${escT(contaErro(e.erro))}</p>` : "";
   let corpo = "", botoes = "";
@@ -110,6 +111,9 @@ function desenhaJanelaConta() {
   m.querySelectorAll("[data-nuvem]").forEach((x) => { x.onclick = () => acaoNuvem(x.dataset.nuvem, x.dataset.nome); });
   on("nuvem-tudo", () => acaoNuvem("tudo"));
   on("nuvem-ler", () => leNuvem());
+  on("nuvem-parar", () => { conta.parar = true; const b = m.querySelector("#nuvem-parar"); if (b) { b.disabled = true; b.textContent = tr("nuvem.parando"); } });
+  const lst = m.querySelector(".nuvem-lista");
+  if (lst) { lst.scrollTop = rolagem; const v = lst.querySelector(".nuvem-item.vez"); if (v) v.scrollIntoView({ block: "nearest" }); }
   if (modo === "conectada" && !conta.nuvem && !conta.nuvemLendo && !conta.nuvemFalha) leNuvem();
   on("conta-sair", async () => {
     if (!(await confirma(tr("conta.sair_titulo"), tr("conta.sair_texto"), tr("conta.sair"), true))) return;
@@ -141,27 +145,60 @@ function htmlPainelNuvem() {
   else {
     const rotulo = (a, st) => tr(st === "conflito" ? `nuvem.${a}_conflito` : st === "na_lixeira_la" && a === "enviar" ? "nuvem.enviar_lixeira" : `nuvem.${a}`);
     corpo = `<div class="nuvem-lista" role="list">${n.circuitos.map((c) => {
-      const fazendo = conta.fazendo && conta.fazendo.nome === c.nome;
+      const fazendo = conta.fazendo && conta.fazendo.nome === c.nome, sub = fazendo && conta.fazendo.sub;   // sub: no Sincronizar tudo
       const bts = c.acoes.map((a) => `<button class="cla-mini${a === "apagar" ? " perigo" : ""}" data-nuvem="${a}" data-nome="${escT(c.nome)}"${ocupado ? " disabled" : ""}>${escT(rotulo(a, c.estado))}</button>`).join("");
       const det = [tr(`nuvem.st_${c.estado}`), c.erro === "espaco" ? tr("nuvem.nao_coube") : "", c.aberto && c.acoes.includes("baixar") ? tr("nuvem.aberto_nota") : ""].filter(Boolean).join(" · ");
-      return `<div class="nuvem-item st-${escT(c.estado)}" role="listitem"><span class="nuvem-ic" aria-hidden="true">${NUVEM_ICONE[c.estado] || ""}</span>
-        <span class="nuvem-nome"><b>${escT(c.nome)}</b><small>${escT(fazendo ? tr("nuvem.fazendo") : det)}</small></span><span class="nuvem-bts">${bts}</span></div>`; }).join("")}</div>`;
+      const ic = fazendo ? (sub === "baixar" ? "↓" : "↑") : NUVEM_ICONE[c.estado] || "";
+      const txt = fazendo ? tr(sub === "baixar" ? "nuvem.baixando" : sub === "enviar" ? "nuvem.enviando" : "nuvem.fazendo") : det;
+      return `<div class="nuvem-item st-${escT(c.estado)}${fazendo ? " vez" : ""}" role="listitem"><span class="nuvem-ic" aria-hidden="true">${ic}</span>
+        <span class="nuvem-nome"><b>${escT(c.nome)}</b><small>${escT(txt)}</small></span><span class="nuvem-bts">${bts}</span></div>`; }).join("")}</div>`;
   }
   const pend = n ? n.circuitos.filter((c) => c.estado !== "igual").length : 0;
-  const resumo = conta.resumo ? `<p class="cla-alt" id="nuvem-resumo">${escT(resumoNuvem(conta.resumo))}</p>` : "";
+  const f = conta.fazendo, emLote = f && f.acao === "tudo" && f.n;
+  // no Sincronizar tudo: "Enviando 3 de 24 · nome" e o que já foi; depois, o resumo
+  const progresso = emLote ? `<p class="cla-alt" id="nuvem-progresso" aria-live="polite">${escT(tr(f.sub === "baixar" ? "nuvem.p_baixando" : "nuvem.p_enviando", { i: f.i, n: f.n, nome: f.nome }))}${f.parcial && resumoNuvem(f.parcial, true) ? ` · ${escT(resumoNuvem(f.parcial, true))}` : ""}</p>` : "";
+  const resumo = conta.resumo ? `<p class="cla-alt" id="nuvem-resumo">${escT(resumoNuvem(conta.resumo))}</p>` : progresso;
   return `<section class="cla-ia nuvem-painel"><h4>${escT(tr("nuvem.titulo"))} <small>${escT(n ? (pend ? tr("nuvem.pendentes", { n: pend }) : tr("nuvem.em_dia")) : "")}</small></h4>
     <p class="cla-espera">${escT(tr("nuvem.manual"))}</p>${corpo}${resumo}
     ${conta.aviso ? `<p class="cla-erro" id="nuvem-aviso">${escT(conta.aviso)}</p>` : ""}
-    ${n ? `<div class="cla-bts"><button id="nuvem-ler"${ocupado ? " disabled" : ""}>${escT(tr("nuvem.atualizar"))}</button><button id="nuvem-tudo" class="primario"${ocupado || !pend ? " disabled" : ""}>${escT(conta.fazendo && conta.fazendo.acao === "tudo" ? tr("nuvem.sincronizando") : tr("nuvem.tudo"))}</button></div>` : ""}</section>`;
+    ${n ? `<div class="cla-bts">${emLote ? `<button id="nuvem-parar"${conta.parar ? " disabled" : ""}>${escT(tr(conta.parar ? "nuvem.parando" : "nuvem.parar"))}</button>` : `<button id="nuvem-ler"${ocupado ? " disabled" : ""}>${escT(tr("nuvem.atualizar"))}</button>`}<button id="nuvem-tudo" class="primario"${ocupado || !pend ? " disabled" : ""}>${escT(emLote ? tr("nuvem.sincronizando_n", { i: f.i, n: f.n }) : f && f.acao === "tudo" ? tr("nuvem.sincronizando") : tr("nuvem.tudo"))}</button></div>` : ""}</section>`;
 }
-function resumoNuvem(r) {
+function resumoNuvem(r, parcial = false) {
   const p = [];
   if (r.enviados.length) p.push(tr("nuvem.r_enviados", { n: r.enviados.length }));
   if (r.baixados.length) p.push(tr("nuvem.r_baixados", { n: r.baixados.length }));
   if (r.apagados.length) p.push(tr("nuvem.r_apagados", { n: r.apagados.length }));
   if (r.decidir && r.decidir.length) p.push(tr("nuvem.r_decidir", { n: r.decidir.length }));
   if (r.falhas.length) p.push(tr("nuvem.r_falhas", { n: r.falhas.length }));
-  return p.length ? p.join(" · ") : tr("nuvem.r_nada");
+  return p.length ? p.join(" · ") : parcial ? "" : tr("nuvem.r_nada");
+}
+// Sincronizar tudo, um circuito por vez (para a tela mostrar "Enviando 3 de 24" e a linha virar ✓ na hora): envia o que só
+// mudou aqui, baixa o que só mudou na nuvem (ou é novo lá). O que pede uma decisão (os dois mudaram, sumiu daqui, na lixeira
+// de lá, o aberto no editor) fica para você. Cada pedido é o mesmo de um clique na linha: um Baixar que encontra mudanças
+// daqui feitas depois da olhada é recusado (conflito) e fica para você. Parar termina o da vez e para
+const NUVEM_AUTO = { so_aqui: "enviar", mudou_aqui: "enviar", mudou_la: "baixar", so_la: "baixar" };
+async function sincronizaTudo() {
+  const r = { enviados: [], baixados: [], apagados: [], falhas: [], conflitos: [], decidir: [] };
+  const fila = [];
+  for (const c of conta.nuvem.circuitos) {
+    const a = NUVEM_AUTO[c.estado];
+    if (a && !(a === "baixar" && c.aberto)) fila.push([a, c]); else if (c.estado !== "igual") r.decidir.push(c.nome);
+  }
+  conta.aviso = ""; conta.resumo = null; conta.parar = false;
+  for (let i = 0; i < fila.length && !conta.parar; i++) {
+    const [a, c] = fila[i];
+    conta.fazendo = { acao: "tudo", nome: c.nome, sub: a, i: i + 1, n: fila.length, parcial: { ...r } }; desenhaJanelaConta();
+    try {
+      await apiConta(`nuvem/${a}`, { nome: c.nome });
+      (a === "enviar" ? r.enviados : r.baixados).push(c.nome);
+      c.estado = "igual"; c.acoes = []; c.erro = null;   // a linha vira ✓ já (a lista inteira é lida de novo no fim)
+    } catch (err) {
+      const x = err.message;
+      if (x === "chave_invalida" || x === "rede" || x === "muitos_pedidos") { conta.aviso = tr("nuvem.falhou_em", { nome: c.nome, erro: nuvemErro(x) }); break; }
+      if (x === "conflito" || x === "aberto") r.decidir.push(c.nome); else r.falhas.push({ nome: c.nome, erro: x });
+    }
+  }
+  return r;
 }
 async function acaoNuvem(acao, nome) {
   const c = conta.nuvem && conta.nuvem.circuitos.find((x) => x.nome === nome);
@@ -169,9 +206,9 @@ async function acaoNuvem(acao, nome) {
   if (acao === "baixar" && c && c.estado === "conflito"
       && !(await confirma(tr("nuvem.baixar_conflito_titulo", { nome }), tr("nuvem.baixar_conflito_texto", { nome }), tr("nuvem.baixar_conflito"), true))) return;
   conta.fazendo = { acao, nome }; conta.aviso = ""; conta.resumo = null; desenhaJanelaConta();
-  try { conta.resumo = await apiConta(`nuvem/${acao}`, nome ? { nome, conflito: acao === "baixar" && !!c && c.estado === "conflito" } : {}); }
+  try { conta.resumo = acao === "tudo" ? await sincronizaTudo() : await apiConta(`nuvem/${acao}`, nome ? { nome, conflito: acao === "baixar" && !!c && c.estado === "conflito" } : {}); }
   catch (err) { conta.aviso = nome ? tr("nuvem.falhou_em", { nome, erro: nuvemErro(err.message) }) : nuvemErro(err.message); }
-  conta.fazendo = null;
+  conta.fazendo = null; conta.parar = false;
   if (conta.aviso === nuvemErro("chave_invalida")) { conta.nuvem = null; return atualizaConta(); }
   await leNuvem();
   atualizaConta(true);                                    // o espaço usado mudou
