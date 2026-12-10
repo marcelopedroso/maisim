@@ -63,6 +63,7 @@ const pedidos = [];
     await pg.click('[data-nuvem="apagar"][data-nome="antigo"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
     const conf = await pg.evaluate(() => document.querySelector(".modal-fundo:last-child").innerText);
     ok(/Apagar antigo da nuvem\?/.test(conf) && /lixeira do maisim\.cloud por 30 dias/.test(conf), "Apagar da nuvem: a confirmação explica a lixeira de 30 dias");
+    ok(!!(await pg.$(".modal-fundo:last-child .m-ok.perigo")), "e o botão Apagar da nuvem é vermelho");
     await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
     ok(pedidos.length === n0, "cancelar a confirmação: nada é pedido");
     await pg.click('[data-nuvem="apagar"][data-nome="antigo"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
@@ -72,6 +73,8 @@ const pedidos = [];
     await pg.click('[data-nuvem="baixar"][data-nome="inversor"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
     const conf2 = await pg.evaluate(() => document.querySelector(".modal-fundo:last-child").innerText);
     ok(/inversor mudou aqui e na nuvem/.test(conf2) && /lixeira do MaiSim/.test(conf2), "Baixar a da nuvem num conflito: a confirmação diz que a daqui vai para a lixeira do MaiSim");
+    ok(!!(await pg.$(".modal-fundo:last-child .m-ok.primario")) && !(await pg.$(".modal-fundo:last-child .m-ok.perigo")),
+       "e o botão Baixar a da nuvem não é vermelho (o vermelho é só para apagar e sair)");
     await pg.click(".modal-fundo:last-child .m-ok"); await pg.waitForFunction(() => !conta.fazendo && !conta.nuvemLendo); await pronto();
     ok(pedidos.at(-1).join() === "baixar,inversor", "confirmado: baixa a da nuvem");
 

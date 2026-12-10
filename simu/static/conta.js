@@ -167,7 +167,7 @@ async function acaoNuvem(acao, nome) {
   const c = conta.nuvem && conta.nuvem.circuitos.find((x) => x.nome === nome);
   if (acao === "apagar" && !(await confirma(tr("nuvem.apagar_titulo", { nome }), tr("nuvem.apagar_texto"), tr("nuvem.apagar"), true))) return;
   if (acao === "baixar" && c && c.estado === "conflito"
-      && !(await confirma(tr("nuvem.baixar_conflito_titulo", { nome }), tr("nuvem.baixar_conflito_texto", { nome }), tr("nuvem.baixar_conflito"), true))) return;
+      && !(await confirma(tr("nuvem.baixar_conflito_titulo", { nome }), tr("nuvem.baixar_conflito_texto", { nome }), tr("nuvem.baixar_conflito")))) return;   // não é apagar: a daqui vai para a lixeira do MaiSim (o vermelho é só para apagar e sair)
   conta.fazendo = { acao, nome }; conta.aviso = ""; conta.resumo = null; desenhaJanelaConta();
   try { conta.resumo = await apiConta(`nuvem/${acao}`, nome ? { nome, conflito: acao === "baixar" && !!c && c.estado === "conflito" } : {}); }
   catch (err) { conta.aviso = nome ? tr("nuvem.falhou_em", { nome, erro: nuvemErro(err.message) }) : nuvemErro(err.message); }
