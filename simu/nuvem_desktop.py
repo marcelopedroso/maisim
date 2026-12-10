@@ -42,15 +42,32 @@ class NuvemDesktop(nuvem.Nuvem):
             nuvem_ = {c["nome"].lower(): c for c in lista.get("circuitos", [])}
             lixo = {c["id"]: c for c in self._lista(lixeira=True)}
             estado = self._estado()
-            itens = []
+            itens, anotou = [], False
             for nome in self._nomes(nuvem_):
                 c = nuvem_.get(nome.lower())
                 st = self._estado_de(nome, c, lixo, estado)
+                if st == "igual":
+                    anotou |= self._anota_igual(nome, c, estado)
                 itens.append({"nome": nome, "estado": st, "acoes": ACOES[st], "aberto": self.aberto() == nome,
                               "versao": c["versao"] if c else None, "data": c.get("data") if c else None,
                               "tamanho": c.get("tamanho") if c else None, "data_local": self._data_local(nome),
                               "erro": self.marcas.get(nome)})
+            if anotou:
+                self._grava_estado(estado)
             return {"circuitos": itens, "usado": lista.get("usado"), "limite": lista.get("limite"), "ultima": self.ultima}
+
+    def _anota_igual(self, nome, c, estado):
+        """Igual aqui e na nuvem, mas sem o registro deste aparelho (enviado por outro aparelho com o mesmo conteúdo — o
+        mesmo circuito copiado para o PC do Windows e para o do Linux — ou o registro de uma versão anterior): anota como
+        sincronizado nesta versão, como o online faz (nuvem.py, "igual dos dois lados: só anota"). Sem isso, o aviso no ícone
+        da nuvem (pendentes_aqui) contava o circuito para sempre, sem botão para resolver (Marcelo, 10/12), e uma versão nova
+        que viesse depois da nuvem apareceria como conflito, em vez de "para baixar". Devolve se mudou o estado."""
+        novo = {"id": c["id"], "base": c["versao"], "sha": c["sha"]}
+        e = estado.get(nome) or {}
+        if all(e.get(k) == v for k, v in novo.items()):
+            return False
+        estado[nome] = novo
+        return True
 
     def _data_local(self, nome):
         """Quando o circuito mudou neste aparelho (o arquivo mais novo dele: .ipes, controle, scope…), em ISO UTC; None se
