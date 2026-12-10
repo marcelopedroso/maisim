@@ -3612,7 +3612,8 @@ if (MOVEL) (() => {
       // fechar: o mesmo do PC (com algo sem salvar, a pergunta: salvar, salvar como ou descartar); fechado, a casca volta ao Início
       fechar: async () => { await fechaCircuito(); if (!$("sel-modelo").value && dados && dados.fechado) casca({ tipo: "fechado" }); },
       parametros: () => parametrosSim(), globais: () => variaveisGlobais(), salvar: () => { esperaSalvo = Date.now(); $("bt-salvar").click(); }, salvar_como: () => { esperaSalvo = Date.now(); $("bt-salvar-como").click(); },
-      desfazer: () => desfazer(), ajustar: () => ajusta(), camada: () => { const b = $(m.id); if (b) b.click(); }, contas: () => typeof abreJanelaClaude === "function" && abreJanelaClaude() };
+      desfazer: () => desfazer(), ajustar: () => ajusta(), camada: () => { const b = $(m.id); if (b) b.click(); }, contas: () => typeof abreJanelaClaude === "function" && abreJanelaClaude(),
+      conta: () => typeof abreJanelaConta === "function" && abreJanelaConta() };   // a conta MaiSim e a nuvem (o painel Nuvem)
     if (pedidos[m.cmd]) pedidos[m.cmd]();
   });
   // aberto: liga a edição (no celular não há o cadeado no cabeçalho) e conta à casca o circuito

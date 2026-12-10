@@ -92,6 +92,7 @@
     const b = $("atu-bt"); b.hidden = false; b.disabled = !!(ap && ap.fase !== "erro");
     b.textContent = bt || tr("mv.verificar"); b.dataset.acao = bt ? "aplicar" : "verificar"; b.classList.toggle("pri", !!bt);
     if (online) { b.hidden = true; document.title = "MaiSim online"; topo(); }   // (o nome no topo: "MaiSim · Online")
+    $("conta-bt").hidden = online;                      // no online a conta é a do maisim.io
     const cd = $("contas-d"); cd.dataset.tr = online ? "mv.d_contas_online" : "mv.d_contas"; cd.textContent = tr(cd.dataset.tr);   // (o Cursor não existe no online)
     $("atu-canal").hidden = soGit || online; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
   }
@@ -173,6 +174,8 @@
           if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || r.status); } catch (e) { aviso(String(e.message || e)); $("aviso").classList.add("erro"); return; }
         abre(null); })));
   };
+  // a conta MaiSim e o painel Nuvem: a mesma janela do PC, aberta dentro do editor (no online a conta é a do maisim.io: sem o botão)
+  $("conta-bt").onclick = () => { if (!fSimu.getAttribute("src")) fSimu.src = "/maisim/simu/?movel=1"; est.querConta = true; aba("circuito"); pedeSimu({ cmd: "conta" }); };
   $("contas").onclick = () => { if (!fSimu.getAttribute("src")) fSimu.src = "/maisim/simu/?movel=1"; est.querContas = true; aba("circuito"); pedeSimu({ cmd: "contas" }); };
 
   // a aba Scope: a rodada do circuito aberto; aberto e sem nenhuma, só o aviso (o scope sem rodada se liga à rodada ao vivo do
@@ -210,7 +213,7 @@
     if (m.tipo === "scope") {                                   // a rodada ao vivo ou a que terminou agora
       est.scope = m.url + (m.url.includes("?") ? "&" : "?") + "movel=1"; mostraScope(); }
     if (m.tipo === "aberto" && !est.scope) ultimaDoCircuito(m.arq || est.arq);   // aberto: a última rodada DESTE circuito (o editor conta a do servidor, de qualquer um)
-    if (m.tipo === "aberto") { est.n = m.elementos; est.camadas = m.camadas || []; if (m.arq) est.arq = m.arq; est.nome = m.nome || ""; if (est.querContas) { est.querContas = false; pedeSimu({ cmd: "contas" }); } topo(); }
+    if (m.tipo === "aberto") { est.n = m.elementos; est.camadas = m.camadas || []; if (m.arq) est.arq = m.arq; est.nome = m.nome || ""; if (est.querContas) { est.querContas = false; pedeSimu({ cmd: "contas" }); } if (est.querConta) { est.querConta = false; pedeSimu({ cmd: "conta" }); } topo(); }
     if (m.tipo === "rodada") {
       const vivo = ["preparando", "rodando", "pausada"].includes(m.estado), era = est.vivo; est.vivo = vivo;
       $("prog").hidden = !vivo; $("rodar").classList.toggle("ativo", vivo); $("rodar").setAttribute("aria-label", tr(vivo ? "mv.a_parar" : "mv.a_rodar"));

@@ -54,10 +54,11 @@ function desenhaJanelaConta() {
   const m = conta.janela && conta.janela.querySelector(".modal"); if (!m) return;
   const e = conta.estado, a = (e && e.andamento) || null;
   const modo = !e ? "falha" : e.conectada ? "conectada" : a ? "andamento" : "deslogada";
-  const chave = JSON.stringify([modo, e, conta.falha, conta.pedindo, conta.copiado, conta.nuvem, conta.nuvemLendo, conta.nuvemFalha, conta.fazendo, conta.aviso, conta.resumo]);
+  const chave = JSON.stringify([modo, e, conta.falha, conta.pedindo, conta.copiado, conta.nuvem, conta.nuvemLendo, conta.nuvemFalha, conta.fazendo, conta.aviso, conta.resumo, conta.nuvemFiltro, nuvemOrdem()]);
   if (chave === conta.desenhado) return;
   conta.desenhado = chave;
   const rolagem = (m.querySelector(".nuvem-lista") || {}).scrollTop || 0;   // o redesenho não volta a lista para o topo
+  const naBusca = !!document.activeElement && document.activeElement.id === "nuvem-busca";   // nem tira o cursor da busca
   const site = (e && e.endereco) || "https://maisim.io", nuvemUrl = site.replace("://maisim.io", "://maisim.cloud");
   const erro = e && e.erro ? `<p class="cla-erro" id="conta-erro">${escT(contaErro(e.erro))}</p>` : "";
   let corpo = "", botoes = "";
@@ -112,6 +113,15 @@ function desenhaJanelaConta() {
   on("nuvem-tudo", () => acaoNuvem("tudo"));
   on("nuvem-ler", () => leNuvem());
   on("nuvem-parar", () => { conta.parar = true; const b = m.querySelector("#nuvem-parar"); if (b) { b.disabled = true; b.textContent = tr("nuvem.parando"); } });
+  m.querySelectorAll("[data-filtro]").forEach((x) => { x.onclick = () => { conta.nuvemFiltro = x.dataset.filtro; desenhaJanelaConta(); }; });
+  const ordem = m.querySelector("#nuvem-ordem");
+  if (ordem) ordem.onchange = () => { try { localStorage.setItem("maisim-nuvem-ordem", ordem.value); } catch (e) { /* sem localStorage: vale só agora */ } desenhaJanelaConta(); };
+  const busca = m.querySelector("#nuvem-busca");
+  if (busca) {
+    busca.oninput = () => { conta.nuvemBusca = busca.value; filtraBuscaNuvem(m); };
+    if (naBusca) { busca.focus(); busca.setSelectionRange(busca.value.length, busca.value.length); }
+  }
+  filtraBuscaNuvem(m);
   const lst = m.querySelector(".nuvem-lista");
   if (lst) { lst.scrollTop = rolagem; const v = lst.querySelector(".nuvem-item.vez"); if (v) v.scrollIntoView({ block: "nearest" }); }
   if (modo === "conectada" && !conta.nuvem && !conta.nuvemLendo && !conta.nuvemFalha) leNuvem();
@@ -136,6 +146,36 @@ function nuvemErro(c) {
   const k = `nuvem.erro_${c}`;
   return maisimI18n.tem(k) ? tr(k) : tr("nuvem.erro_geral", { erro: c });
 }
+// os filtros do painel (Marcelo, 10/12): todos; o que falta sincronizar; os conflitos; o que está só na nuvem
+const NUVEM_FILTRO = { todos: () => true, pend: (c) => c.estado !== "igual", conflito: (c) => c.estado === "conflito", la: (c) => c.estado === "so_la" || c.estado === "sumiu_aqui" };
+function nuvemOrdem() { try { return localStorage.getItem("maisim-nuvem-ordem") === "nome" ? "nome" : "recentes"; } catch (e) { return "recentes"; } }
+// quando o circuito mudou por último: o mais novo entre a versão da nuvem e o arquivo deste aparelho (ms; 0 sem data)
+const quandoNuvem = (c) => Math.max(Date.parse(c.data || "") || 0, Date.parse(c.data_local || "") || 0);
+function dataNuvem(ms) {                                 // "hoje 08:01", "ontem 20:33", "05/12 14:10"
+  const d = new Date(ms), h = maisimI18n.data(ms, { hour: "2-digit", minute: "2-digit" }), dia = (x) => new Date(x).toDateString();
+  if (dia(ms) === dia(Date.now())) return tr("nuvem.hoje", { h });
+  if (dia(ms) === dia(Date.now() - 864e5)) return tr("nuvem.ontem", { h });
+  return maisimI18n.data(ms, { day: "2-digit", month: "2-digit", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) + " " + h;
+}
+function ultimaNuvem(t) {                                // a última sincronização deste aparelho (segundos, do servidor)
+  if (!t) return "";
+  const ms = t * 1000, h = maisimI18n.data(ms, { hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toDateString() === new Date().toDateString() ? tr("nuvem.ultima", { h }) : tr("nuvem.ultima_dia", { d: maisimI18n.data(ms, { day: "2-digit", month: "2-digit" }) + " " + h });
+}
+function filtraBuscaNuvem(m) {                           // a busca esconde as linhas na hora (sem redesenhar: o cursor fica no campo)
+  const q = (conta.nuvemBusca || "").trim().toLowerCase(), lst = m.querySelector(".nuvem-lista");
+  if (!lst) return;
+  let algum = false, grupo = null, noGrupo = false;
+  const fecha = () => { if (grupo) grupo.hidden = !noGrupo; };
+  for (const x of lst.children) {
+    if (x.classList.contains("nuvem-grupo")) { fecha(); grupo = x; noGrupo = false; continue; }
+    if (!x.classList.contains("nuvem-item")) continue;
+    x.hidden = !!q && !x.dataset.busca.includes(q);
+    if (!x.hidden) { algum = true; noGrupo = true; }
+  }
+  fecha();
+  const nada = lst.querySelector(".nuvem-nenhum"); if (nada) nada.hidden = algum;
+}
 function htmlPainelNuvem() {
   const n = conta.nuvem, ocupado = !!conta.fazendo || conta.nuvemLendo;
   let corpo;
@@ -144,21 +184,35 @@ function htmlPainelNuvem() {
   else if (!n.circuitos.length) corpo = `<p class="cla-alt">${escT(tr("nuvem.vazio"))}</p>`;
   else {
     const rotulo = (a, st) => tr(st === "conflito" ? `nuvem.${a}_conflito` : st === "na_lixeira_la" && a === "enviar" ? "nuvem.enviar_lixeira" : `nuvem.${a}`);
-    corpo = `<div class="nuvem-lista" role="list">${n.circuitos.map((c) => {
-      const fazendo = conta.fazendo && conta.fazendo.nome === c.nome, sub = fazendo && conta.fazendo.sub;   // sub: no Sincronizar tudo
+    const linha = (c) => {
+      const fazendo = conta.fazendo && conta.fazendo.nome === c.nome, sub = fazendo && (conta.fazendo.sub || conta.fazendo.acao);   // sub: no Sincronizar tudo
       const bts = c.acoes.map((a) => `<button class="cla-mini${a === "apagar" ? " perigo" : ""}" data-nuvem="${a}" data-nome="${escT(c.nome)}"${ocupado ? " disabled" : ""}>${escT(rotulo(a, c.estado))}</button>`).join("");
-      const det = [tr(`nuvem.st_${c.estado}`), c.erro === "espaco" ? tr("nuvem.nao_coube") : "", c.aberto && c.acoes.includes("baixar") ? tr("nuvem.aberto_nota") : ""].filter(Boolean).join(" · ");
-      const ic = fazendo ? (sub === "baixar" ? "↓" : "↑") : NUVEM_ICONE[c.estado] || "";
-      const txt = fazendo ? tr(sub === "baixar" ? "nuvem.baixando" : sub === "enviar" ? "nuvem.enviando" : "nuvem.fazendo") : det;
-      return `<div class="nuvem-item st-${escT(c.estado)}${fazendo ? " vez" : ""}" role="listitem"><span class="nuvem-ic" aria-hidden="true">${ic}</span>
-        <span class="nuvem-nome"><b>${escT(c.nome)}</b><small>${escT(txt)}</small></span><span class="nuvem-bts">${bts}</span></div>`; }).join("")}</div>`;
+      const q = quandoNuvem(c);
+      const det = [tr(`nuvem.st_${c.estado}`), q ? tr("nuvem.mudou", { quando: dataNuvem(q) }) : "", c.erro === "espaco" ? tr("nuvem.nao_coube") : "", c.aberto && c.acoes.includes("baixar") ? tr("nuvem.aberto_nota") : ""].filter(Boolean).join(" · ");
+      const ic = fazendo ? (sub === "baixar" ? "↓" : sub === "enviar" ? "↑" : "…") : NUVEM_ICONE[c.estado] || "";
+      const txt = fazendo ? tr(sub === "baixar" ? "nuvem.baixando" : sub === "enviar" ? "nuvem.enviando" : sub === "apagar" ? "nuvem.apagando" : "nuvem.fazendo") : det;
+      return `<div class="nuvem-item st-${escT(c.estado)}${fazendo ? " vez" : ""}" role="listitem" data-busca="${escT(c.nome.toLowerCase())}"><span class="nuvem-ic" aria-hidden="true">${ic}</span>
+        <span class="nuvem-nome"><b>${escT(c.nome)}</b><small>${escT(txt)}</small></span><span class="nuvem-bts">${bts}</span></div>`; };
+    // os filtros (só os que têm algum circuito), a ordem e os dois grupos: o que falta sincronizar sempre em cima
+    const conta_ = (f) => n.circuitos.filter(NUVEM_FILTRO[f]).length;
+    const filtro = NUVEM_FILTRO[conta.nuvemFiltro] && conta_(conta.nuvemFiltro) ? conta.nuvemFiltro : "todos";
+    const chips = ["todos", "pend", "conflito", "la"].filter((f) => f === "todos" || conta_(f)).map((f) =>
+      `<button class="nuvem-chip${f === filtro ? " on" : ""}" data-filtro="${f}" aria-pressed="${f === filtro}">${escT(f === "todos" ? tr("nuvem.f_todos") : tr(`nuvem.f_${f}`, { n: conta_(f) }))}</button>`).join("");
+    const ordem = nuvemOrdem(), vis = n.circuitos.filter(NUVEM_FILTRO[filtro]);
+    const ord = (l) => l.slice().sort(ordem === "nome" ? (x, y) => x.nome.localeCompare(y.nome, undefined, { sensitivity: "base" })
+      : (x, y) => quandoNuvem(y) - quandoNuvem(x) || x.nome.localeCompare(y.nome, undefined, { sensitivity: "base" }));
+    const pendL = ord(vis.filter((c) => c.estado !== "igual")), okL = ord(vis.filter((c) => c.estado === "igual"));
+    const grupo = (k, l) => l.length ? `<div class="nuvem-grupo" role="presentation">${escT(tr(k, { n: l.length }))}</div>${l.map(linha).join("")}` : "";
+    corpo = `<div class="nuvem-filtros"><input type="search" id="nuvem-busca" placeholder="${escT(tr("nuvem.busca"))}" aria-label="${escT(tr("nuvem.busca"))}" value="${escT(conta.nuvemBusca || "")}" autocomplete="off">
+      <span class="nuvem-chips" role="group">${chips}</span><select id="nuvem-ordem" aria-label="${escT(tr("nuvem.ordem"))}"><option value="recentes"${ordem === "recentes" ? " selected" : ""}>${escT(tr("nuvem.o_recentes"))}</option><option value="nome"${ordem === "nome" ? " selected" : ""}>${escT(tr("nuvem.o_nome"))}</option></select></div>
+      <div class="nuvem-lista" role="list">${grupo("nuvem.g_pend", pendL)}${grupo("nuvem.g_ok", okL)}<p class="cla-alt nuvem-nenhum" hidden>${escT(tr("nuvem.nenhum"))}</p></div>`;
   }
   const pend = n ? n.circuitos.filter((c) => c.estado !== "igual").length : 0;
   const f = conta.fazendo, emLote = f && f.acao === "tudo" && f.n;
   // no Sincronizar tudo: "Enviando 3 de 24 · nome" e o que já foi; depois, o resumo
   const progresso = emLote ? `<p class="cla-alt" id="nuvem-progresso" aria-live="polite">${escT(tr(f.sub === "baixar" ? "nuvem.p_baixando" : "nuvem.p_enviando", { i: f.i, n: f.n, nome: f.nome }))}${f.parcial && resumoNuvem(f.parcial, true) ? ` · ${escT(resumoNuvem(f.parcial, true))}` : ""}</p>` : "";
   const resumo = conta.resumo ? `<p class="cla-alt" id="nuvem-resumo">${escT(resumoNuvem(conta.resumo))}</p>` : progresso;
-  return `<section class="cla-ia nuvem-painel"><h4>${escT(tr("nuvem.titulo"))} <small>${escT(n ? (pend ? tr("nuvem.pendentes", { n: pend }) : tr("nuvem.em_dia")) : "")}</small></h4>
+  return `<section class="cla-ia nuvem-painel"><h4>${escT(tr("nuvem.titulo"))} <small>${escT(n ? [pend ? tr("nuvem.pendentes", { n: pend }) : tr("nuvem.em_dia"), ultimaNuvem(n.ultima)].filter(Boolean).join(" · ") : "")}</small></h4>
     <p class="cla-espera">${escT(tr("nuvem.manual"))}</p>${corpo}${resumo}
     ${conta.aviso ? `<p class="cla-erro" id="nuvem-aviso">${escT(conta.aviso)}</p>` : ""}
     ${n ? `<div class="cla-bts">${emLote ? `<button id="nuvem-parar"${conta.parar ? " disabled" : ""}>${escT(tr(conta.parar ? "nuvem.parando" : "nuvem.parar"))}</button>` : `<button id="nuvem-ler"${ocupado ? " disabled" : ""}>${escT(tr("nuvem.atualizar"))}</button>`}<button id="nuvem-tudo" class="primario"${ocupado || !pend ? " disabled" : ""}>${escT(emLote ? tr("nuvem.sincronizando_n", { i: f.i, n: f.n }) : f && f.acao === "tudo" ? tr("nuvem.sincronizando") : tr("nuvem.tudo"))}</button></div>` : ""}</section>`;

@@ -18,6 +18,8 @@ As regras que protegem o que é da pessoa:
 O estado de cada circuito fica no mesmo MAISIM_DADOS/.nuvem/estado.json do online ({nome: {"id", "base", "sha"}})."""
 import time
 
+import msd
+
 import nuvem
 from nuvem import ErroNuvem, sha_conjunto
 
@@ -46,8 +48,21 @@ class NuvemDesktop(nuvem.Nuvem):
                 st = self._estado_de(nome, c, lixo, estado)
                 itens.append({"nome": nome, "estado": st, "acoes": ACOES[st], "aberto": self.aberto() == nome,
                               "versao": c["versao"] if c else None, "data": c.get("data") if c else None,
-                              "tamanho": c.get("tamanho") if c else None, "erro": self.marcas.get(nome)})
+                              "tamanho": c.get("tamanho") if c else None, "data_local": self._data_local(nome),
+                              "erro": self.marcas.get(nome)})
             return {"circuitos": itens, "usado": lista.get("usado"), "limite": lista.get("limite"), "ultima": self.ultima}
+
+    def _data_local(self, nome):
+        """Quando o circuito mudou neste aparelho (o arquivo mais novo dele: .ipes, controle, scope…), em ISO UTC; None se
+        não está aqui. Serve só para a ordem "mais recentes" e o "mudou …" do painel."""
+        t = None
+        for s in (".ipes", *msd.IRMAOS):
+            try:
+                m = (self.salvos / f"{nome}{s}").stat().st_mtime
+            except OSError:
+                continue
+            t = m if t is None else max(t, m)
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)) if t is not None else None
 
     def _nomes(self, nuvem_):
         """Um nome por circuito, sem diferenciar maiúsculas (como a nuvem): a grafia deste PC vale; a da nuvem, se só lá."""
