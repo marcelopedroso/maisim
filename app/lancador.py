@@ -607,10 +607,13 @@ class Lancador:
             pass
         gecko = ("gecko", "motor", "xvfb", "x11vnc", "websockify")
         fica = pendente is not False and any(n in self.subiu for n in gecko)   # na dúvida (o simulador fora), o Gecko fica
+        saindo = []
         for nome in ["pagina", "simu", "scope"] + ([] if fica else ["motor", "gecko", "websockify", "x11vnc", "xvfb"]):
             p = self.subiu.pop(nome, None)
             if p and p.poll() is None:
                 termina(p.pid)
+                saindo.append(p)
+        espera_sair(saindo)
         if fica and pendente:
             fala("o Gecko FICOU NO AR: há circuito sem salvar (salve no MaiSim e rode --parar; ou --parar --forcar)",
                  "Gecko was LEFT RUNNING: there is an unsaved circuit (save it in MaiSim and run --parar; or --parar --forcar)")
@@ -704,6 +707,31 @@ def termina(pid):
         pass
 
 
+ESPERA_SAIR = 15                                         # segundos para cada um sair sozinho; depois, SIGKILL
+
+
+def espera_sair(procs, segundos=None):
+    """Espera os processos derrubados saírem de fato; quem passou do prazo leva SIGKILL (no Windows o taskkill /F já é à
+    força). O SIGTERM não é na hora, e o lançador que sobe logo depois (o Atualizar: --parar e já sobe de novo) achava o
+    simu velho ainda na porta e o adotava ("já estava no ar"), a página nova dava "Address already in use" e o Xvfb novo
+    "Server is already active" (a trava do velho, ainda vivo): a janela abria com erro e o Gecko não subia (10/12, 0.7.7-rc4).
+    O poll() de um Popen também recolhe o filho (um zumbi pareceria vivo para sempre)."""
+    procs = list(procs)
+    todos_sairam = lambda: all(p.poll() is not None for p in procs)   # noqa: E731
+    if espera(todos_sairam, ESPERA_SAIR if segundos is None else segundos) or WIN:
+        return todos_sairam()
+    for p in procs:
+        if p.poll() is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (OSError, ProcessLookupError):
+                try:
+                    os.kill(p.pid, signal.SIGKILL)
+                except (OSError, ProcessLookupError):
+                    pass
+    return espera(todos_sairam, 5)
+
+
 def apaga_pedido(pedido):
     """Apaga o pedido de parar (lancador.parar). No Windows, quem o escreveu (ou o antivírus, que abre todo arquivo novo)
     pode ainda estar com ele aberto, e apagar dá "em uso por outro processo": o lançador caía aqui, antes de desligar os
@@ -754,6 +782,7 @@ def main():
         if a.forcar:
             for p in lc.subiu.values():
                 termina(p.pid)
+            espera_sair(lc.subiu.values())
             lc.subiu = {}
             if vivo(e.get("lancador")):                  # e o próprio lançador (só ele: os filhos já foram)
                 if WIN:
