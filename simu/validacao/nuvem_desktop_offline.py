@@ -9,6 +9,7 @@ vai para a lixeira de lá; Restaurar e enviar; o circuito aberto não é trocado
 import hashlib
 import io
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -192,7 +193,12 @@ ok(r["enviados"] == ["buck"] and s["buck"]["estado"] == "igual" and s["buck"]["a
 
 # Sincronizar tudo: o que não precisa de decisão
 F.circ[uuid.uuid4().hex] = {"nome": "novo_la", "versao": 1, "versoes": {1: {".ipes": b"<ipes> novo"}}, "apagado": False}
+# a data daqui (para a ordem "mais recentes" do painel): o arquivo mais novo do circuito, em ISO UTC; só na nuvem, nenhuma
+os.utime(salvos / "boost.ipes", (1765000000, 1765000000))
+os.utime(salvos / "buck.ipes", (1765000000, 1765000000)); os.utime(salvos / "buck.controle.json", (1765003600, 1765003600))
 s = sit()
+ok(s["boost"]["data_local"] == "2025-12-06T05:46:40Z" and s["buck"]["data_local"] == "2025-12-06T06:46:40Z" and s["novo_la"]["data_local"] is None,
+   f"data daqui: o arquivo mais novo do circuito (o controle de buck vale), nada para o só na nuvem ({s['buck']['data_local']})")
 ok(D.id_sincronizado("buck") == id_de("buck") and D.id_sincronizado("BUCK") == id_de("buck") and D.id_sincronizado("boost") is None
    and D.id_sincronizado("novo_la") is None, "já sincronizado (sem rede): o id de buck, sem diferenciar maiúsculas; boost (só aqui) e novo_la (só lá) não")
 # "Apagar da nuvem também": só pelo id que a pergunta viu (outra conta trocada no meio não perde um circuito de mesmo nome)

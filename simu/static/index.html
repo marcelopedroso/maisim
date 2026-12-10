@@ -233,6 +233,16 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .modal.conta .st-igual .nuvem-ic { color:var(--ok); } .modal.conta .st-conflito .nuvem-ic, .modal.conta .st-sumiu_aqui .nuvem-ic { color:#d97706; }
   .modal.conta .nuvem-nome { flex:1; min-width:0; display:flex; flex-direction:column; } .modal.conta .nuvem-nome b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .modal.conta .nuvem-nome small { color:var(--sutil); font-size:11.5px; } .modal.conta .nuvem-bts { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
+  /* a busca, os filtros e a ordem em cima da lista; os grupos "Para sincronizar" e "Sincronizados" */
+  .modal.conta .nuvem-filtros { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:8px 0 2px; }
+  .modal.conta #nuvem-busca { flex:1 1 140px; min-width:110px; padding:4px 8px; } .modal.conta #nuvem-ordem { padding:3px 6px; }
+  .modal.conta .nuvem-chips { display:flex; gap:4px; flex-wrap:wrap; }
+  .modal.conta .nuvem-chip { font-size:12px; padding:3px 9px; border:1px solid var(--borda); border-radius:999px; background:transparent; color:var(--sutil); cursor:pointer; }
+  .modal.conta .nuvem-chip.on { background:var(--acento, #7c3aed); border-color:var(--acento, #7c3aed); color:#fff; }
+  .modal.conta .nuvem-grupo { font-size:11.5px; font-weight:600; color:var(--sutil); padding:8px 2px 3px; border-bottom:1px solid var(--borda); position:sticky; top:0; background:var(--cartao, #fff); }
+  .modal.conta .nuvem-item[hidden], .modal.conta .nuvem-grupo[hidden] { display:none; }
+  body.movel .modal.conta { width:calc(100vw - 20px); } body.movel .modal.conta .nuvem-lista { max-height:none; }
+  body.movel .modal.conta .nuvem-item { padding:9px 2px; } body.movel .modal.conta .cla-mini { padding:6px 10px; font-size:14px; } body.movel .modal.conta .nuvem-chip { padding:5px 11px; font-size:13px; }
   #bt-claude.logado::after { background:#16a34a; } #bt-claude.andamento::after { background:#f59e0b; } #bt-claude.falha::after { background:#dc2626; }
   .modal.cla a.cla-link { display:inline-block; padding:6px 12px; border-radius:8px; background:#7c3aed; color:#fff; text-decoration:none; font-weight:600; }
   .modal.cla a:not([href]) { pointer-events:none; opacity:.5; } .modal.cla .cla-alt { font-size:12.5px; }

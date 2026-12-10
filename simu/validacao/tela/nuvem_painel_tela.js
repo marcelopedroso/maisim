@@ -7,9 +7,9 @@
 const { chromium } = require("playwright");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const C = (nome, estado, acoes, extra = {}) => ({ nome, estado, acoes, aberto: false, versao: 3, data: "2026-12-09T15:00:00Z", tamanho: 4200, erro: null, ...extra });
+const C = (nome, estado, acoes, extra = {}) => ({ nome, estado, acoes, aberto: false, versao: 3, data: "2026-12-09T15:00:00Z", data_local: "2026-12-08T10:00:00Z", tamanho: 4200, erro: null, ...extra });
 let sit = { usado: 143000, limite: 2 ** 30, ultima: null, circuitos: [
-  C("buck", "igual", []), C("boost", "so_aqui", ["enviar"]), C("ponte_h", "mudou_aqui", ["enviar"]), C("retificador", "mudou_la", ["baixar"], { aberto: true }),
+  C("buck", "igual", []), C("boost", "so_aqui", ["enviar"], { data: null }), C("ponte_h", "mudou_aqui", ["enviar"], { data_local: "2026-12-10T10:00:00Z" }), C("retificador", "mudou_la", ["baixar"], { aberto: true }),
   C("novo_la", "so_la", ["baixar"]), C("inversor", "conflito", ["enviar", "baixar"]), C("antigo", "sumiu_aqui", ["baixar", "apagar"]),
   C("apagado_la", "na_lixeira_la", ["enviar"]) ] };
 const pedidos = [];
@@ -45,17 +45,42 @@ const pedidos = [];
       { ic: x.querySelector(".nuvem-ic").textContent, det: x.querySelector("small").textContent, bts: [...x.querySelectorAll("button")].map((y) => y.textContent) }])));
     const pronto = (n) => pg.waitForFunction((k) => !conta.fazendo && !conta.nuvemLendo && conta.nuvem && conta.resumo, n);   // a ação terminou e a lista voltou
     const L = await linhas();
-    ok(L.buck.ic === "✓" && /igual aqui e na nuvem/.test(L.buck.det) && !L.buck.bts.length, "igual: ✓, sem botão");
-    ok(L.boost.bts.join() === "Enviar" && /só neste PC/.test(L.boost.det) && L.ponte_h.bts.join() === "Enviar" && /mudou aqui/.test(L.ponte_h.det), "só aqui e mudou aqui: Enviar");
-    ok(L.novo_la.bts.join() === "Baixar" && /novo na nuvem/.test(L.novo_la.det) && L.retificador.bts.join() === "Baixar" && /versão nova na nuvem/.test(L.retificador.det),
+    ok(L.buck.ic === "✓" && /^sincronizado · mudou /.test(L.buck.det) && !L.buck.bts.length, `igual: ✓ sincronizado, a data, sem botão (${L.buck.det})`);
+    ok(L.boost.bts.join() === "Enviar" && /para enviar · só neste aparelho/.test(L.boost.det) && L.ponte_h.bts.join() === "Enviar" && /para enviar · mudou neste aparelho/.test(L.ponte_h.det), "só aqui e mudou aqui: Enviar");
+    ok(L.novo_la.bts.join() === "Baixar" && /para baixar · só na nuvem/.test(L.novo_la.det) && L.retificador.bts.join() === "Baixar" && /para baixar · versão nova na nuvem/.test(L.retificador.det),
       "novo e versão nova na nuvem: Baixar");
     ok(/aberto no editor: feche para baixar/.test(L.retificador.det), "o circuito aberto: o aviso para fechar antes de baixar");
-    ok(L.inversor.bts.join() === "Enviar a daqui,Baixar a da nuvem" && /mudou aqui e na nuvem/.test(L.inversor.det), "os dois mudaram: Enviar a daqui / Baixar a da nuvem");
-    ok(L.antigo.bts.join() === "Baixar,Apagar da nuvem" && /está na nuvem e não neste PC/.test(L.antigo.det), "sumiu daqui: Baixar / Apagar da nuvem");
+    ok(L.inversor.bts.join() === "Enviar a daqui,Baixar a da nuvem" && /conflito · mudou aqui e na nuvem/.test(L.inversor.det), "os dois mudaram: Enviar a daqui / Baixar a da nuvem");
+    ok(L.antigo.bts.join() === "Baixar,Apagar da nuvem" && /na nuvem · não está mais neste aparelho/.test(L.antigo.det), "sumiu daqui: Baixar / Apagar da nuvem");
     ok(L.apagado_la.bts.join() === "Restaurar e enviar" && /na lixeira da nuvem/.test(L.apagado_la.det), "na lixeira de lá: Restaurar e enviar");
     const cab = await pg.evaluate(() => document.querySelector(".nuvem-painel h4").textContent);
     ok(/7 para sincronizar/.test(cab) && /nada sobe nem desce sozinho/.test(await pg.evaluate(() => document.querySelector(".nuvem-painel").innerText)), `o título conta o que falta (${cab}) e explica que é manual`);
     await (await pg.$(".modal.conta")).screenshot({ path: "nuvem_painel.png" });
+
+    // os grupos (Marcelo, 10/12): o que falta sincronizar sempre em cima; dentro, os mais recentes primeiro (ponte_h mudou aqui
+    // hoje); a ordem por nome; os filtros; a busca
+    const ordemTela = () => pg.evaluate(() => [...document.querySelectorAll(".nuvem-lista > *")].filter((x) => !x.hidden && !x.classList.contains("nuvem-nenhum"))
+      .map((x) => x.classList.contains("nuvem-grupo") ? "#" + x.textContent : x.querySelector("b").textContent));
+    let o = await ordemTela();
+    ok(o[0] === "#Para sincronizar · 7" && o[1] === "ponte_h" && o.indexOf("#Sincronizados · 1") === 8 && o[9] === "buck",
+       `os pendentes em cima, o mais recente primeiro; depois os sincronizados (${o.join(" ")})`);
+    await pg.selectOption("#nuvem-ordem", "nome"); o = await ordemTela();
+    ok(o.slice(1, 8).join() === "antigo,apagado_la,boost,inversor,novo_la,ponte_h,retificador" && await pg.evaluate(() => localStorage.getItem("maisim-nuvem-ordem")) === "nome",
+       "Nome: em ordem alfabética dentro de cada grupo, e a escolha fica guardada");
+    await pg.selectOption("#nuvem-ordem", "recentes");
+    const chips = await pg.evaluate(() => [...document.querySelectorAll(".nuvem-chip")].map((x) => x.textContent));
+    ok(chips.join("|") === "Todos|Para sincronizar · 7|Conflitos · 1|Só na nuvem · 2", `os filtros, com quantos há (${chips.join(" | ")})`);
+    await pg.click('[data-filtro="conflito"]'); o = await ordemTela();
+    ok(o.join() === "#Para sincronizar · 1,inversor", `Conflitos: só o inversor (${o})`);
+    await pg.click('[data-filtro="la"]'); o = await ordemTela();
+    ok(o.slice(1).sort().join() === "antigo,novo_la", `Só na nuvem: o novo de lá e o que sumiu daqui (${o})`);
+    await pg.click('[data-filtro="todos"]');
+    await pg.fill("#nuvem-busca", "bo"); o = await ordemTela();
+    ok(o.join() === "#Para sincronizar · 7,boost" && await pg.evaluate(() => document.activeElement.id) === "nuvem-busca", `a busca: só boost, o grupo vazio some e o cursor fica no campo (${o})`);
+    await pg.fill("#nuvem-busca", "zzz");
+    ok(await pg.isVisible(".nuvem-nenhum"), "nada com a busca: o aviso");
+    await pg.fill("#nuvem-busca", "");
+    ok((await ordemTela()).length === 10, "busca vazia: todos de volta");
 
     // Enviar um
     await pg.click('[data-nuvem="enviar"][data-nome="boost"]'); await pronto(); await pg.waitForSelector("#nuvem-resumo");
@@ -136,6 +161,19 @@ const pedidos = [];
     await H.click(".modal-fundo .m-ok"); await H.waitForTimeout(300);
     ok(apagou.at(-1) && apagou.at(-1).arq === "circuitos/buck.ipes" && apagou.at(-1).da_nuvem === "c-buck", "marcado: o pedido vai com o id que a pergunta viu (não o nome)");
     await H.close();
+
+    // no celular: a casca pede a conta ao editor ({cmd: "conta"}) e abre a mesma janela, em tela cheia
+    const P = await ctx.newPage(); await P.setViewportSize({ width: 390, height: 844 });
+    P.on("pageerror", (e) => erros.push(e.message)); P.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
+    await P.route("**/conta/estado*", (r) => json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "celular (Android)", erro: "", endereco: "https://maisim.io" }));
+    await P.route("**/conta/nuvem", (r) => json(r, sit));
+    await P.goto("http://localhost:7201/maisim/simu/?movel=1");
+    await P.waitForFunction(() => typeof abreJanelaConta === "function" && typeof conta !== "undefined" && conta.estado, null, { timeout: 30000 });
+    for (let i = 0; i < 30 && !(await P.$(".modal.conta .nuvem-item")); i++) {   // (o editor do celular liga o ouvido depois de abrir)
+      await P.evaluate(() => postMessage({ cmd: "conta" }, location.origin)); await P.waitForTimeout(500); }
+    ok(!!(await P.waitForSelector(".modal.conta .nuvem-item", { timeout: 5000 }).catch(() => null)), "celular: o pedido da casca abre a conta com o painel Nuvem");
+    await P.screenshot({ path: "nuvem_painel_celular.png" });
+    await P.close();
 
     // em inglês
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300);
