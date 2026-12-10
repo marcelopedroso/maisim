@@ -29,6 +29,7 @@ SO_LINUX = {
     "atualizacao_git_api": "clona o repositório para testar o Atualizar da versão de desenvolvimento (a pasta instalada não é um clone git)",
     "religa_gecko_api": "derruba o Gecko e o motor com SIGKILL, um sinal do Linux, para conferir a vigia do lançador",
     "lancador_trava_x_offline": "a trava da tela virtual (Xvfb, /tmp/.X<n>-lock) só existe no Linux; o lançador nem a procura no Windows",
+    "lancador_espera_sair_offline": "confere a espera com SIGTERM e SIGKILL, sinais do Linux; no Windows o taskkill /F já derruba à força",
 }
 
 
