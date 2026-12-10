@@ -23,6 +23,7 @@ maisimI18n.add({
   "mv.tipo_windows": { pt: "Windows", en: "Windows" }, "mv.tipo_appimage": { pt: "Linux (AppImage)", en: "Linux (AppImage)" },
   "mv.tipo_pasta": { pt: "Android / Linux ARM", en: "Android / Linux ARM" }, "mv.tipo_fonte": { pt: "código-fonte", en: "source code" },
   "mv.tipo_online": { pt: "MaiSim online", en: "MaiSim online" }, "mv.atu_online": { pt: "a versão é a da plataforma", en: "the version is the platform's" },
+  "mv.atu_conferindo": { pt: "conferindo se há versão nova…", en: "checking for a new version…" },
   "mv.atu_em_dia": { pt: "é a mais nova", en: "it is the latest" }, "mv.atu_sem_rede": { pt: "sem internet para conferir", en: "no internet to check" },
   "mv.atu_nova": { pt: "há a {versao}", en: "{versao} is available" }, "mv.atu_baixando": { pt: "baixando a {versao}… {pct}", en: "downloading {versao}… {pct}" },
   "mv.atu_instalando": { pt: "instalando a {versao}; o MaiSim reinicia sozinho", en: "installing {versao}; MaiSim restarts on its own" },
