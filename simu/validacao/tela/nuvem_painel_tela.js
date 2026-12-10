@@ -50,7 +50,7 @@ let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simula
     ok(L.boost.bts.join() === "Enviar" && /para enviar · só neste aparelho/.test(L.boost.det) && L.ponte_h.bts.join() === "Enviar" && /para enviar · mudou neste aparelho/.test(L.ponte_h.det), "só aqui e mudou aqui: Enviar");
     ok(L.novo_la.bts.join() === "Baixar" && /para baixar · só na nuvem/.test(L.novo_la.det) && L.retificador.bts.join() === "Baixar" && /para baixar · versão nova na nuvem/.test(L.retificador.det),
       "novo e versão nova na nuvem: Baixar");
-    ok(/aberto no editor: feche para baixar/.test(L.retificador.det), "o circuito aberto: o aviso para fechar antes de baixar");
+    ok(/aberto no editor: Baixar fecha, baixa e abre de novo/.test(L.retificador.det), "o circuito aberto: a linha diz que o Baixar fecha, baixa e abre de novo");
     ok(L.inversor.bts.join() === "Enviar a daqui,Baixar a da nuvem" && /conflito · mudou aqui e na nuvem/.test(L.inversor.det), "os dois mudaram: Enviar a daqui / Baixar a da nuvem");
     ok(L.antigo.bts.join() === "Baixar,Apagar da nuvem" && /na nuvem · não está mais neste aparelho/.test(L.antigo.det), "sumiu daqui: Baixar / Apagar da nuvem");
     ok(L.apagado_la.bts.join() === "Restaurar e enviar" && /na lixeira da nuvem/.test(L.apagado_la.det), "na lixeira de lá: Restaurar e enviar");
@@ -91,7 +91,7 @@ let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simula
     await pg.click('[data-nuvem="apagar"][data-nome="antigo"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
     const conf = await pg.evaluate(() => document.querySelector(".modal-fundo:last-child").innerText);
     ok(/Apagar antigo da nuvem\?/.test(conf) && /lixeira do maisim\.cloud por 30 dias/.test(conf), "Apagar da nuvem: a confirmação explica a lixeira de 30 dias");
-    ok(!!(await pg.$(".modal-fundo:last-child .m-ok.perigo")), "e o botão Apagar da nuvem é vermelho");
+    ok(!!(await pg.waitForSelector(".modal-fundo:last-child .m-ok.perigo", { timeout: 3000 }).catch(() => null)), "e o botão Apagar da nuvem é vermelho");
     await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
     ok(pedidos.length === n0, "cancelar a confirmação: nada é pedido");
     await pg.click('[data-nuvem="apagar"][data-nome="antigo"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
@@ -138,6 +138,37 @@ let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simula
     await pg.click('[data-nuvem="enviar"][data-nome="apagado_la"]'); await pg.waitForSelector("#nuvem-aviso");
     ok(/apagado_la: o espaço da nuvem está cheio/.test(await pg.textContent("#nuvem-aviso")), "um erro: o aviso com o nome do circuito");
     falha = null;
+
+    // Baixar o circuito aberto no editor (Marcelo, 10/12: mudou no celular e o PC recusava "feche e baixe de novo"): a
+    // pergunta, e com o sim o fechar do editor, o pedido e o circuito aberto de novo, no mesmo modo; cancelado o fechar (as
+    // mudanças não salvas), nada é baixado. O fechar, a lista e o abrir do editor são anotados aqui (o Gecko de teste tem outro)
+    await pg.evaluate(() => { window._ed = []; ed.abertoSel = "circuitos/retificador.ipes"; ed.ligado = true;
+      const o = document.createElement("option"); o.value = "circuitos/retificador.ipes"; o.textContent = "retificador"; $("sel-modelo").appendChild(o); $("sel-modelo").value = o.value;
+      window.fechaCircuito = async () => { _ed.push("fechar"); if (!window._cancelaFechar) ed.abertoSel = null; };
+      window.recarregaModelos = async (v) => { _ed.push("lista:" + v); };
+      window.liga = async (on) => { _ed.push("liga:" + on + ":" + $("sel-modelo").value); };
+      window.carrega = async (a) => { _ed.push("carrega:" + a); }; });
+    const nb = pedidos.length;
+    await pg.click('[data-nuvem="baixar"][data-nome="retificador"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
+    const conf3 = await pg.evaluate(() => document.querySelector(".modal-fundo:last-child").innerText);
+    ok(/retificador está aberto no editor/.test(conf3) && /fecha o circuito, baixa e abre de novo/.test(conf3) && /Fechar, baixar e abrir/.test(conf3)
+       && !(await pg.$(".modal-fundo:last-child .m-ok.perigo")), "Baixar o aberto: a pergunta (Fechar, baixar e abrir), sem vermelho");
+    await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
+    ok(pedidos.length === nb && !(await pg.evaluate(() => _ed.length)), "cancelar a pergunta: nada é fechado nem baixado");
+    await pg.evaluate(() => { window._cancelaFechar = true; });
+    await pg.click('[data-nuvem="baixar"][data-nome="retificador"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
+    await pg.click(".modal-fundo:last-child .m-ok"); await pg.waitForSelector("#nuvem-aviso");
+    ok(pedidos.length === nb && /retificador continua aberto no editor: nada foi baixado/.test(await pg.textContent("#nuvem-aviso")),
+       "o fechar cancelado (mudanças não salvas): nada é baixado, e o aviso diz que continua aberto");
+    await pg.evaluate(() => { window._cancelaFechar = false; window._ed = []; ed.abertoSel = "circuitos/retificador.ipes"; });
+    await pg.click('[data-nuvem="baixar"][data-nome="retificador"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
+    await pg.click(".modal-fundo:last-child .m-ok"); await pg.waitForFunction(() => !conta.fazendo && !conta.nuvemLendo); await pronto();
+    await pg.waitForFunction(() => _ed.length >= 3, null, { timeout: 5000 }).catch(() => null);
+    const passos = await pg.evaluate(() => _ed.join(" → "));
+    ok(pedidos.at(-1).join() === "baixar,retificador" && passos === "fechar → lista:circuitos/retificador.ipes → liga:true:circuitos/retificador.ipes",
+       `com o sim: fecha, baixa e abre de novo, editando como estava (${passos})`);
+    sit = { ...sit, circuitos: sit.circuitos.map((c) => (c.nome === "retificador" ? { ...c, estado: "mudou_la", acoes: ["baixar"] } : c)) };   // (o inglês, no fim, procura a versão nova na nuvem)
+    await pg.click("#nuvem-ler"); await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.some((c) => c.nome === "retificador" && c.estado === "mudou_la"));
 
     // o Apagar da página inicial: "Apagar da nuvem também" só para um circuito já sincronizado; marcado, vai no pedido
     const H = await ctx.newPage(); const apagou = [];

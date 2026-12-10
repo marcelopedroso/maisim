@@ -12,7 +12,8 @@ As regras que protegem o que é da pessoa:
   como "está na nuvem e não neste PC", com Baixar ou Apagar da nuvem; "Sincronizar tudo" não o baixa de volta.
 - **Os dois mudaram:** nada acontece sozinho. "Enviar a daqui" faz dela a versão nova (a da nuvem segue no histórico do
   maisim.cloud); "Baixar a da nuvem" põe a daqui na lixeira do MaiSim antes de trocar.
-- **O circuito aberto no editor** não é trocado: o painel pede para fechá-lo antes de baixar.
+- **O circuito aberto no editor** não é trocado aqui (o pedido é recusado com "aberto"): o painel pergunta, fecha-o pelo
+  editor (que pergunta pelas mudanças não salvas), baixa e o abre de novo.
 - **Apagar da nuvem** vai para a lixeira de lá (30 dias, dá para restaurar no maisim.cloud).
 
 O estado de cada circuito fica no mesmo MAISIM_DADOS/.nuvem/estado.json do online ({nome: {"id", "base", "sha"}})."""
