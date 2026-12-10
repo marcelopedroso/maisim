@@ -6803,6 +6803,17 @@ def nuvem_desktop_tem(rel):
     return NUVEM_DESKTOP.id_sincronizado(nome) if msd.NOME.match(nome) else None
 
 
+def nuvem_desktop_pendentes():
+    """Quantos circuitos deste aparelho têm o que enviar (sem rede: comparados com a última sincronização); 0 no online,
+    onde salvar já envia."""
+    if CONTA.online:
+        return 0
+    try:
+        return NUVEM_DESKTOP.pendentes_aqui()
+    except (OSError, ValueError):
+        return 0
+
+
 def nuvem_desktop_apaga(nome, cid):
     """Apaga da nuvem (vai para a lixeira de lá, 30 dias) um circuito que acabou de sair do disco, pelo id que a pergunta
     viu. Devolve "apagado" ou o código do erro: o arquivo daqui já saiu, e o painel Nuvem mostra o circuito com "Apagar da
@@ -6907,7 +6918,10 @@ class Manipulador(BaseHTTPRequestHandler):
         if rota == "/conta/estado":                   # a conta MaiSim (desktop): conectada, o código em andamento, o espaço
             if not pedido_local(self, False):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
-            return self._resposta(200, CONTA.estado(atualiza="atualiza" in parse_qs(u.query)))
+            est = CONTA.estado(atualiza="atualiza" in parse_qs(u.query))
+            if est.get("conectada"):                  # o aviso no ícone da nuvem: quantos circuitos daqui têm o que enviar
+                est["pendentes"] = nuvem_desktop_pendentes()
+            return self._resposta(200, est)
         if rota == "/atualizacao":                    # a versão, o jeito de instalação, o canal e a release nova (o trilho)
             if not pedido_local(self, False):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})

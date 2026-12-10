@@ -31,6 +31,8 @@
     "nav.ia_nenhuma": { pt: "IA: nenhuma conectada (clique: conectar)", en: "AI: none connected (click: connect)" },
     "nav.conta": { pt: "Conta MaiSim e nuvem (clique: entrar)", en: "MaiSim account and cloud (click: sign in)" },
     "nav.conta_conectada": { pt: "Conta MaiSim: {email} (clique: a nuvem)", en: "MaiSim account: {email} (click: the cloud)" },
+    "nav.conta_pendente": { pt: { one: "Conta MaiSim: {email} · {n} circuito para enviar (clique: a nuvem)", other: "Conta MaiSim: {email} · {n} circuitos para enviar (clique: a nuvem)" },
+      en: { one: "MaiSim account: {email} · {n} circuit to upload (click: the cloud)", other: "MaiSim account: {email} · {n} circuits to upload (click: the cloud)" } },
     "nav.tema_sistema": { pt: "Tema: como o sistema (clique: claro)", en: "Theme: like the system (click: light)" },
     "nav.tema_claro": { pt: "Tema: claro (clique: escuro)", en: "Theme: light (click: dark)" },
     "nav.tema_escuro": { pt: "Tema: escuro (clique: como o sistema)", en: "Theme: dark (click: like the system)" },
@@ -215,6 +217,8 @@
   #maisim-nav .item.conta[hidden] { display:none; } #maisim-nav .item.conta svg { width:24px; }
   #maisim-nav .item.conta .ponto { position:absolute; right:5px; top:6px; width:8px; height:8px; border-radius:50%; background:#22c55e;
              box-shadow:0 0 0 2px #15181d; display:none; } #maisim-nav .item.conta.conectada .ponto { display:block; }
+  #maisim-nav .item.conta.conectada.pendente .ponto { right:2px; top:3px; width:13px; height:13px; }
+  #maisim-nav .item.conta.conectada.pendente .ponto::after { content:"↑"; display:block; color:#fff; font:700 10px/13px system-ui, sans-serif; text-align:center; }
   #maisim-nav .item.ia .ponto { position:absolute; right:6px; top:6px; width:8px; height:8px; border-radius:50%; background:#22c55e;
              box-shadow:0 0 0 2px #15181d; display:none; } #maisim-nav .item.ia.conectada .ponto { display:block; }
   #maisim-nav .escala { display:flex; flex-direction:column; align-items:center; gap:1px; }
@@ -315,6 +319,9 @@
     <path d="M8.5 21.5H24a5.5 5.5 0 0 0 .6-10.97A8 8 0 0 0 9.3 8.6 6.5 6.5 0 0 0 8.5 21.5Z" stroke-width="1.9"/><path d="M7.5 15.5H11M20.6 15.5H24.5" stroke-width="1.7"/>
     <path d="M11 11.3L19 15.5L11 19.7Z" fill="currentColor" fill-opacity=".18" stroke-width="1.7"/><path d="M20.6 11.3V19.7" stroke-width="2"/></svg>`;
   let ultimaConta = null;
+  // conectada e com circuitos daqui para enviar (o simu conta, sem rede): a bolinha verde leva a seta ↑ e o rótulo diz quantos
+  const pendentesConta = (e) => (e && e.conectada ? Number(e.pendentes) || 0 : 0);
+  const rotuloConta = (e) => (e && e.conectada ? tr(pendentesConta(e) ? "nav.conta_pendente" : "nav.conta_conectada", { email: e.email || "?", n: pendentesConta(e) }) : tr("nav.conta"));
   async function situacaoConta() {
     const a = document.querySelector("#maisim-nav .item.conta");
     if (!a || soJanela() || document.hidden) return;
@@ -322,8 +329,8 @@
       const e = await fetch("/maisim/simu/conta/estado").then((r) => r.json());
       ultimaConta = e;
       a.hidden = !e || !e.disponivel;
-      a.classList.toggle("conectada", !!(e && e.conectada));
-      const r = e && e.conectada ? tr("nav.conta_conectada", { email: e.email || "?" }) : tr("nav.conta");
+      a.classList.toggle("conectada", !!(e && e.conectada)); a.classList.toggle("pendente", pendentesConta(e) > 0);
+      const r = rotuloConta(e);
       a.dataset.rotulo = r; a.setAttribute("aria-label", r);
     } catch (err) { /* sem o simu no ar: fica como estava */ }
   }
@@ -405,7 +412,7 @@
     const ia = nav.querySelector(".item.ia");
     if (ia) { const r = ultimasIAs ? rotuloIA(ultimasIAs) : tr("nav.ia"); ia.dataset.rotulo = r; ia.setAttribute("aria-label", r); }
     const ct = nav.querySelector(".item.conta");
-    if (ct) { const r = ultimaConta && ultimaConta.conectada ? tr("nav.conta_conectada", { email: ultimaConta.email || "?" }) : tr("nav.conta"); ct.dataset.rotulo = r; ct.setAttribute("aria-label", r); }
+    if (ct) { const r = rotuloConta(ultimaConta); ct.dataset.rotulo = r; ct.setAttribute("aria-label", r); }
     rotulaVersao();
     const at = nav.querySelector(".item.atalhos"); if (at) { at.dataset.rotulo = tr("nav.atalhos"); at.setAttribute("aria-label", tr("nav.atalhos")); }
     const m = nav.querySelector(".mais"), n = nav.querySelector(".menos");

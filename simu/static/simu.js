@@ -2511,9 +2511,12 @@ async function salvar() {
   if (ed.novo || !m) return salvarComo();
   msg(tr("simu.salvando"));
   try { const j = await api("editor/salvar", { nome: m[2], pasta: m[1], sobrescrever: true }); novoEstado(j); marcaSujo(false); msg(tr("simu.salvo", { arq: j.salvo }), "ok");
-    if (m[1] === "subcircuitos") carregaBiblioteca(); }
+    if (m[1] === "subcircuitos") carregaBiblioteca();
+    contaSalvou(); }
   catch (e) { msg(e.message, "erro"); }
 }
+// salvou: o aviso de "circuitos para enviar" no ícone da nuvem (o botão do topo e o trilho) na hora, sem esperar os 2 min
+function contaSalvou() { if (typeof atualizaConta === "function") atualizaConta(); }
 async function salvarComo() {
   if (dados && dados.fechado) { msg(tr("simu.nada_salvar"), "erro"); return false; }
   // o nome sugerido (circuito, _copia) é nome de arquivo: fica como está
@@ -2525,7 +2528,7 @@ async function salvarComo() {
     try { j = await api("editor/salvar", { nome }); }
     catch (e) { if (!pedeConfirmar(e) || !(await confirma(escT(tr("simu.sobrescrever_t")), perguntaDe(e), escT(tr("simu.sobrescrever")), true))) throw e;
       j = await api("editor/salvar", { nome, sobrescrever: true }); }
-    novoEstado(j); marcaSujo(false); msg(tr("simu.salvo_em", { arq: j.salvo }), "ok"); levaLayout(layoutAntes, circuitoDoLayout());
+    novoEstado(j); marcaSujo(false); msg(tr("simu.salvo_em", { arq: j.salvo }), "ok"); levaLayout(layoutAntes, circuitoDoLayout()); contaSalvou();
     const lst = await api("modelos");                   // leitura: repete uma vez se a conexão cair
     ed.novo = null; ed.abertoSel = j.salvo; preencheModelos(lst, j.salvo);
     const q = new URLSearchParams(location.search); q.set("modelo", j.salvo); history.replaceState(null, "", "?" + q.toString());

@@ -219,6 +219,8 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #bt-conta { position:relative; } #bt-conta[hidden] { display:none; } #bt-conta svg { display:block; }
   #bt-conta.logado::after, #bt-conta.andamento::after { content:""; position:absolute; right:2px; top:3px; width:6px; height:6px; border-radius:50%; background:#16a34a; }
   #bt-conta.andamento::after { background:#f59e0b; }
+  /* conectada, com circuitos daqui para enviar: a bolinha verde cresce e leva a seta */
+  #bt-conta.logado.pendente::after { content:"↑"; right:0; top:1px; width:12px; height:12px; box-shadow:0 0 0 1.5px var(--cartao, #fff); color:#fff; font:700 9px/12px system-ui, sans-serif; text-align:center; }
   .modal.conta { max-width:460px; } .modal.conta .conta-codigo { display:flex; align-items:center; gap:10px; margin:4px 0 8px; }
   .modal.conta .conta-codigo b { font:700 24px ui-monospace, monospace; letter-spacing:3px; padding:6px 12px; border:1px dashed var(--borda); border-radius:8px; }
   .modal.conta a.botao-link { display:inline-flex; align-items:center; padding:5px 10px; border:1px solid var(--borda); border-radius:8px; color:var(--texto); text-decoration:none; font-size:13px; }

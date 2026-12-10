@@ -184,12 +184,16 @@ sit = lambda: {c["nome"]: c for c in D.situacao()["circuitos"]}  # noqa: E731
 escreve("buck", b"<ipes> buck 1", b'{"py": "a"}')
 escreve("boost", b"<ipes> boost 1")
 escreve("ponte", b"<ipes> ponte 1")
+# o aviso no ícone da nuvem (pendentes_aqui): quantos daqui têm o que enviar, sem nenhum pedido à nuvem
+antes_pend = len(F.pedidos)
+ok(D.pendentes_aqui() == 3 and len(F.pedidos) == antes_pend, "aviso da nuvem: 3 nunca enviados daqui, e sem pedir nada à nuvem")
 s = sit()
 ok(s["buck"]["estado"] == "so_aqui" and s["buck"]["acoes"] == ["enviar"] and not F.circ, "só neste PC: Enviar, e nada subiu sozinho")
 r = D.faz("enviar", "buck")
 s = sit()
 ok(r["enviados"] == ["buck"] and s["buck"]["estado"] == "igual" and s["buck"]["acoes"] == [] and s["boost"]["estado"] == "so_aqui",
    "Enviar um: só ele sobe, e fica igual")
+ok(D.pendentes_aqui() == 2, f"aviso da nuvem: enviado o buck, faltam 2 ({D.pendentes_aqui()})")
 
 # Sincronizar tudo: o que não precisa de decisão
 F.circ[uuid.uuid4().hex] = {"nome": "novo_la", "versao": 1, "versoes": {1: {".ipes": b"<ipes> novo"}}, "apagado": False}
@@ -216,6 +220,7 @@ r = D.tudo()
 s = sit()
 ok(r["enviados"] == ["boost", "ponte"] and r["baixados"] == ["novo_la"] and not r["decidir"] and all(c["estado"] == "igual" for c in s.values())
    and (salvos / "novo_la.ipes").read_bytes() == b"<ipes> novo", "Sincronizar tudo: sobe o que só está aqui e desce o novo de lá")
+ok(D.pendentes_aqui() == 0, f"aviso da nuvem: tudo em dia (o baixado também conta como sincronizado) ({D.pendentes_aqui()})")
 
 # mudou aqui / versão nova na nuvem
 escreve("buck", b"<ipes> buck 2", b'{"py": "a"}')
@@ -223,6 +228,7 @@ F.outro_aparelho(id_de("boost"), {".ipes": b"<ipes> boost 2"})
 s = sit()
 ok(s["buck"]["estado"] == "mudou_aqui" and s["boost"]["estado"] == "mudou_la" and s["boost"]["acoes"] == ["baixar"],
    "mudou aqui → Enviar; versão nova na nuvem → Baixar")
+ok(D.pendentes_aqui() == 1, f"aviso da nuvem: só o que mudou aqui (buck); a versão nova de lá não entra ({D.pendentes_aqui()})")
 salvar_antes = len(F.pedidos)
 escreve("buck", b"<ipes> buck 3", b'{"py": "a"}')
 ok(not any(m in ("PUT", "POST") for m, _ in F.pedidos[salvar_antes:]), "salvar no desktop não envia nada (manual)")
