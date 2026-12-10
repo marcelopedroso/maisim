@@ -20,6 +20,18 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     // a versão e o Atualizar no Início (o mesmo do trilho do PC); no Android, a pasta do ARM, com o botão Atualizar
     await pg.waitForFunction(() => /MaiSim \d/.test(document.getElementById("atu-v").textContent), null, { timeout: 8000 }).catch(() => {});
     ok(/MaiSim \d/.test(await pg.locator("#atu-v").textContent()) && await pg.locator("#atu-bt").isVisible(), `Início: a versão (${await pg.locator("#atu-v").textContent()} · ${await pg.locator("#atu-s").textContent()}) e o botão`);
+    // logo depois de abrir, antes da primeira conferência: "conferindo…", não "é a mais nova" (afirmava sem ter conferido); quando
+    // ela termina, a linha muda sozinha, sem tocar em nada
+    let conferiu = false;
+    await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ versao: "0.3.8-rc4", tipo: "pasta", canal: "teste",
+      verificado: conferiu ? 1 : null, sem_rede: false, nova: conferiu ? { versao: "0.3.8-rc5", notas: "", pagina: "", pre: true } : null, aplicando: null, git: false }) }));
+    await pg.locator('.aba[data-tab="scope"]').tap(); await pg.waitForTimeout(300); await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(800);
+    const antes = await pg.locator("#atu-s").textContent();
+    ok(/conferindo/.test(antes) && !/mais nova/.test(antes) && await pg.locator("#atu-bt").textContent() === "Verificar", `antes da primeira conferência: "${antes}" (não "é a mais nova")`);
+    conferiu = true;
+    const mudou = await pg.waitForFunction(() => /0\.3\.8-rc5/.test(document.getElementById("atu-s").textContent), null, { timeout: 6000 }).then(() => true).catch(() => false);
+    ok(mudou && await pg.locator("#atu-bt").textContent() === "Atualizar", `quando a conferência termina, a linha muda sozinha: "${await pg.locator("#atu-s").textContent()}"`);
+    await pg.unroute("**/maisim/simu/atualizacao");
     await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ versao: "0.3.8-rc4", tipo: "pasta", canal: "teste", verificado: 1, sem_rede: false, nova: { versao: "0.3.8-rc5", notas: "", pagina: "", pre: true }, aplicando: null, git: false }) }));
     await pg.locator('.aba[data-tab="scope"]').tap(); await pg.waitForTimeout(300); await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(800);
     ok(/Android/.test(await pg.locator("#atu-s").textContent()) && /0\.3\.8-rc5/.test(await pg.locator("#atu-s").textContent()) && await pg.locator("#atu-bt").textContent() === "Atualizar",

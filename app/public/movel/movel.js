@@ -78,6 +78,13 @@
     try { ATU = await (await fetch("/maisim/simu/atualizacao", { cache: "no-store" })).json(); } catch (e) { return; }
     pintaVersao(); if (ATU.aplicando && ATU.aplicando.fase !== "erro") acompanhaAtu();
   }
+  // antes da primeira conferência (uns 5 s depois de o MaiSim abrir, mais a resposta do GitHub): lê de novo a cada 2 s, por até
+  // 1 min, para a linha mudar sozinha quando ela terminar (sem isso, ficava o "conferindo…" até a próxima volta ao Início)
+  let releAtu = 0, releVezes = 0;
+  function releDepois() {
+    if (releAtu || ATU.tipo === "online" || releVezes >= 30) return;
+    releVezes++; releAtu = setTimeout(() => { releAtu = 0; carregaVersao(); }, 2000);
+  }
   function pintaVersao() {
     if (!ATU) return; const n = ATU.nova, ap = ATU.aplicando, soGit = ATU.tipo === "fonte" && !ATU.git;
     let s, bt = null;
@@ -85,6 +92,7 @@
     else if (ap && ap.fase === "baixando") s = tr("mv.atu_baixando", { versao: ap.versao, pct: ap.total ? `${Math.min(100, Math.round(100 * ap.feito / ap.total))}%` : "" });
     else if (ap) s = tr("mv.atu_instalando", { versao: ap.versao });
     else if (n) { s = tr("mv.atu_nova", { versao: n.versao }) + (soGit ? " · git pull" : ""); if (!soGit) bt = tr("mv.atualizar"); }
+    else if (!ATU.verificado && !ATU.sem_rede) { s = tr("mv.atu_conferindo"); releDepois(); }   // o MaiSim acabou de abrir: ainda não conferiu
     else s = ATU.sem_rede ? tr("mv.atu_sem_rede") : tr("mv.atu_em_dia");
     const online = ATU.tipo === "online";              // o MaiSim online: a versão é a da plataforma (sem Atualizar nem canal)
     if (online) s = tr("mv.atu_online");
