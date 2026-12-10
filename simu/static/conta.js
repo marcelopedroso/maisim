@@ -261,13 +261,32 @@ async function acaoNuvem(acao, nome) {
   if (acao === "apagar" && !(await confirma(tr("nuvem.apagar_titulo", { nome }), tr("nuvem.apagar_texto"), tr("nuvem.apagar"), true))) return;
   if (acao === "baixar" && c && c.estado === "conflito"
       && !(await confirma(tr("nuvem.baixar_conflito_titulo", { nome }), tr("nuvem.baixar_conflito_texto", { nome }), tr("nuvem.baixar_conflito")))) return;   // não é apagar: a daqui vai para a lixeira do MaiSim (o vermelho é só para apagar e sair)
+  // aberto no editor (Marcelo, 10/12: mudou no celular e o PC recusava, "feche e baixe de novo"): com o sim, fecha o circuito
+  // pelo fechar do editor (que pergunta pelas mudanças não salvas, como ao abrir outro), baixa e abre de novo por cima, no
+  // mesmo modo (editando ou não). Cancelado no meio: nada é baixado e o circuito fica como estava
+  let reabre = null;
+  if (acao === "baixar" && c && c.aberto && typeof fechaCircuito === "function") {
+    if (!(await confirma(tr("nuvem.aberto_titulo", { nome }), tr("nuvem.aberto_texto"), tr("nuvem.aberto_bt")))) return;
+    reabre = { arq: $("sel-modelo").value, ligado: !!ed.ligado };
+    await fechaCircuito();
+    if (ed.abertoSel) { conta.aviso = tr("nuvem.aberto_cancelado", { nome }); conta.desenhado = ""; desenhaJanelaConta(); return; }
+  }
   conta.fazendo = { acao, nome }; conta.aviso = ""; conta.resumo = null; desenhaJanelaConta();
   try { conta.resumo = acao === "tudo" ? await sincronizaTudo() : await apiConta(`nuvem/${acao}`, nome ? { nome, conflito: acao === "baixar" && !!c && c.estado === "conflito" } : {}); }
   catch (err) { conta.aviso = nome ? tr("nuvem.falhou_em", { nome, erro: nuvemErro(err.message) }) : nuvemErro(err.message); }
   conta.fazendo = null; conta.parar = false;
+  if (reabre && reabre.arq) await reabreNoEditor(reabre);   // (também se o Baixar falhou: o circuito volta a ficar aberto)
   if (conta.aviso === nuvemErro("chave_invalida")) { conta.nuvem = null; return atualizaConta(); }
   await leNuvem();
   atualizaConta(true);                                    // o espaço usado mudou
+}
+
+// abre de novo no editor o circuito que o Baixar fechou: a versão que está agora no disco (a nova, se baixou)
+async function reabreNoEditor({ arq, ligado }) {
+  try {
+    await recarregaModelos(arq); $("sel-modelo").value = arq; mostraModelo();
+    if (ligado) await liga(true); else await carrega(arq);
+  } catch (err) { msg(err.message, "erro"); }
 }
 
 function fechaJanelaConta() {
