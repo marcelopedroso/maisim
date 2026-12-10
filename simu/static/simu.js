@@ -1865,7 +1865,7 @@ function nomeNoLugar(cx, cy, dom, atual = "", atuais = atual ? [atual] : []) {
       const outros = atuais.filter((x) => x !== r);    // os nomes que o ponto já tem (aqui ou numa folha igual) e não são r
       if (!outros.length) { fim(r); return; }
       perguntando = true;                              // o aviso tira o foco do campo: não é desistir
-      confirma(escT(tr("simu.m_conector_curto")), tr("simu.m_conector_curto_html", { a: outros.join(", "), b: r }), escT(tr("simu.criar")), true).then((sim) => {
+      confirma(escT(tr("simu.m_conector_curto")), tr("simu.m_conector_curto_html", { a: outros.join(", "), b: r }), escT(tr("simu.criar"))).then((sim) => {   // um aviso, não um apagar (dá para desfazer)
         perguntando = false;
         if (sim) fim(r); else if (!feito) { inp.focus(); inp.select(); }
       });
