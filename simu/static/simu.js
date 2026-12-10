@@ -3267,7 +3267,7 @@ function mostraModelo() {
 // a nuvem (online): a marca ao lado de cada circuito seu na lista do Abrir (o servidor manda "nuvem" só quando ela está ligada)
 function marcaNuvem(m) {
   const x = { ok: ["✓", () => tr("simu.nuvem_ok")], enviando: ["↑", () => tr("simu.nuvem_enviando")],
-              pendente: ["•", () => tr("simu.nuvem_pendente")], espaco: ["!", () => tr("simu.nuvem_espaco")],
+              pendente: ["•", () => tr("simu.nuvem_pendente")], espaco: ["!", () => tr("simu.nuvem_espaco")], limite: ["!", () => tr("simu.nuvem_limite")],
               erro: ["!", () => tr("simu.nuvem_erro")], aberto: ["↓", () => tr("simu.nuvem_aberto")] }[m];
   if (!x) return "";
   const t = escT(x[1]());

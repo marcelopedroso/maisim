@@ -68,7 +68,8 @@ class Falso:
             return 401, {"erro": "chave_invalida"}
         if caminho == "/api/v1/eu" and metodo == "GET":
             return 200, {"email": "ana@exemplo.com", "plano": "free", "aparelho": self.chaves[chave], "tipo": "desktop",
-                         "usado": 143000, "limite": 2 ** 30, "so_leitura": False}
+                         "usado": 143000, "limite": 2 ** 30, "so_leitura": False,
+                         "plano_nuvem": "free", "circuitos": 7, "limite_circuitos": 10, "assinar": "https://maisim.io/planos#cloud"}
         if caminho == "/api/v1/aparelho/sair" and metodo == "POST":
             self.chaves.pop(chave, None)
             return 200, {"ok": True}
@@ -137,6 +138,8 @@ e = C.estado()
 ok(e["email"] == "ana@exemplo.com" and e["plano"] == "free" and e["usado"] == 143000 and e["limite"] == 2 ** 30
    and e["aparelho"] == "lab-03 (Windows)" and "andamento" not in e and "msk_" not in json.dumps(e),
    "o estado: o e-mail, o plano e o espaço (a chave não sai para a página)")
+ok(e.get("plano_nuvem") == "free" and e.get("circuitos") == 7 and e.get("limite_circuitos") == 10 and e.get("assinar") == "https://maisim.io/planos#cloud",
+   "o estado leva o plano da nuvem do /eu: grátis, 7 de 10 circuitos e onde assinar")
 modo = stat.S_IMODE(ARQ.stat().st_mode)
 ok(C.chave().startswith("msk_") and (os.name == "nt" or modo == 0o600), f"a chave fica em .nuvem/conta.json, só para o dono ({oct(modo)})")
 ok(conta.Conta(DADOS, endereco=BASE).estado()["conectada"], "reabrir o MaiSim: continua conectado (o arquivo)")

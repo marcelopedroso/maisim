@@ -80,15 +80,21 @@ function desenhaJanelaConta() {
       <p class="cla-espera">${escT(tr("conta.aparelho", { nome: e.aparelho || "?" }))}</p>`;
     botoes = `<button id="conta-cancelar">${escT(tr("conta.cancelar"))}</button>`;
   } else {
-    const usado = contaTamanho(e.usado), plano = e.plano ? tr("conta.plano", { plano: e.plano.charAt(0).toUpperCase() + e.plano.slice(1) }) : "";
+    // o plano da nuvem (o maisim.io diz no /eu): grátis com "N de 10 circuitos", Cloud ou administrador; um maisim.io de antes
+    // não manda, e fica o nome do plano como antes
+    const pn = e.plano_nuvem, max = e.limite_circuitos, n = e.circuitos || 0, cheio = pn === "free" && max > 0 && n >= max;
+    const usado = contaTamanho(e.usado), plano = pn === "free" && max > 0 ? tr("conta.plano_gratis", { n, max }) : pn === "cloud" ? tr("conta.plano_cloud")
+      : pn === "admin" ? tr("conta.plano_admin") : e.plano ? tr("conta.plano", { plano: e.plano.charAt(0).toUpperCase() + e.plano.slice(1) }) : "";
     const esp = e.limite ? tr("conta.espaco", { usado, limite: contaTamanho(e.limite) }) : tr("conta.espaco_sem_limite", { usado });
     const pct = e.limite ? Math.max(0, Math.min(100, (100 * (e.usado || 0)) / e.limite)) : 0;
     corpo = `<p class="cla-ok" id="conta-quem">${escT(tr("conta.conectada", { email: e.email || "?" }))}</p>
       <p class="cla-alt">${escT([plano, esp].filter(Boolean).join(" · "))}</p>
       ${e.limite ? `<div class="cla-uso"><div class="cla-uso-l"><span class="barra"><i class="${pct >= 90 ? "alto" : pct >= 70 ? "medio" : ""}" style="width:${pct}%"></i></span></div></div>` : ""}
       ${e.so_leitura ? `<p class="cla-erro">${escT(tr("conta.so_leitura"))}</p>` : ""}
+      ${cheio ? `<p class="cla-alt cla-limite" id="conta-limite">${escT(tr("conta.limite_cheio", { max }))}</p>` : ""}
       <p class="cla-espera">${escT(tr("conta.aparelho", { nome: e.aparelho || "?" }))}</p>`;
-    botoes = `<a class="botao-link" id="conta-nuvem" target="_blank" rel="noopener noreferrer">${escT(tr("conta.abrir_nuvem"))} ↗</a>
+    botoes = `${pn === "free" ? `<a class="botao-link assinar" id="conta-assinar" target="_blank" rel="noopener noreferrer">${escT(tr("conta.assinar"))} ↗</a>` : ""}
+      <a class="botao-link" id="conta-nuvem" target="_blank" rel="noopener noreferrer">${escT(tr("conta.abrir_nuvem"))} ↗</a>
       <a class="botao-link" id="conta-minha" target="_blank" rel="noopener noreferrer">${escT(tr("conta.minha_conta"))} ↗</a>
       <button id="conta-sair" class="perigo">${escT(tr("conta.sair"))}</button>`;
   }
@@ -100,6 +106,7 @@ function desenhaJanelaConta() {
   const liga = (id, u) => { const x = m.querySelector(`#${id}`); if (x && /^https?:\/\/[^\s"<>]+$/.test(u || "")) x.href = u; else if (x) x.removeAttribute("href"); };
   if (a) liga("conta-link", String(a.url || "").startsWith(site + "/") ? a.url : `${site}/dispositivo`);
   liga("conta-nuvem", nuvemUrl); liga("conta-minha", `${site}/conta`);
+  liga("conta-assinar", String(e && e.assinar || "").startsWith(site + "/") ? e.assinar : `${site}/planos#cloud`);
   const on = (id, f) => { const x = m.querySelector(`#${id}`); if (x) x.onclick = f; };
   m.querySelector(".m-ok").onclick = fechaJanelaConta;
   on("conta-entrar", async () => {
@@ -190,7 +197,7 @@ function htmlPainelNuvem() {
       const fazendo = conta.fazendo && conta.fazendo.nome === c.nome, sub = fazendo && (conta.fazendo.sub || conta.fazendo.acao);   // sub: no Sincronizar tudo
       const bts = c.acoes.map((a) => `<button class="cla-mini${a === "apagar" ? " perigo" : ""}" data-nuvem="${a}" data-nome="${escT(c.nome)}"${ocupado ? " disabled" : ""}>${escT(rotulo(a, c.estado))}</button>`).join("");
       const q = quandoNuvem(c);
-      const det = [tr(`nuvem.st_${c.estado}`), q ? tr("nuvem.mudou", { quando: dataNuvem(q) }) : "", c.erro === "espaco" ? tr("nuvem.nao_coube") : "", c.aberto && c.acoes.includes("baixar") ? tr("nuvem.aberto_nota") : ""].filter(Boolean).join(" · ");
+      const det = [tr(`nuvem.st_${c.estado}`), q ? tr("nuvem.mudou", { quando: dataNuvem(q) }) : "", c.erro === "espaco" ? tr("nuvem.nao_coube") : c.erro === "limite" ? tr("nuvem.limite") : "", c.aberto && c.acoes.includes("baixar") ? tr("nuvem.aberto_nota") : ""].filter(Boolean).join(" · ");
       const ic = fazendo ? (sub === "baixar" ? "↓" : sub === "enviar" ? "↑" : "…") : NUVEM_ICONE[c.estado] || "";
       const txt = fazendo ? tr(sub === "baixar" ? "nuvem.baixando" : sub === "enviar" ? "nuvem.enviando" : sub === "apagar" ? "nuvem.apagando" : "nuvem.fazendo") : det;
       return `<div class="nuvem-item st-${escT(c.estado)}${fazendo ? " vez" : ""}" role="listitem" data-busca="${escT(c.nome.toLowerCase())}"><span class="nuvem-ic" aria-hidden="true">${ic}</span>

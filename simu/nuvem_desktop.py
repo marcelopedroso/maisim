@@ -22,7 +22,7 @@ import time
 import msd
 
 import nuvem
-from nuvem import ErroNuvem, sha_conjunto
+from nuvem import ErroNuvem, marca_de, sha_conjunto
 
 # o estado → as ações do painel (a tela mostra os botões nesta ordem)
 ACOES = {"igual": [], "so_aqui": ["enviar"], "mudou_aqui": ["enviar"], "mudou_la": ["baixar"], "so_la": ["baixar"],
@@ -233,7 +233,7 @@ class NuvemDesktop(nuvem.Nuvem):
                     if x.codigo in ("conflito", "aberto"):     # mudou aqui (ou abriu) desde a olhada: fica para a pessoa
                         resumo["decidir"].append(it["nome"])
                         continue
-                    self.marcas[it["nome"]] = "espaco" if x.codigo == "espaco_cheio" else "erro"
+                    self.marcas[it["nome"]] = marca_de(x.codigo)
                     resumo["falhas"].append({"nome": it["nome"], "erro": x.codigo})
             self._grava_estado(estado)
             self.ultima = time.time()

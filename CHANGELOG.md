@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Added
+- **The Cloud panel shows the cloud plan and the free plan's limit** (`simu/conta.py`, `simu/nuvem.py`, `simu/nuvem_desktop.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/simu.js`, `simu/static/index.html`): when maisim.io sends the cloud plan, the account window says "Free plan · 7 of 10 circuits", "Cloud plan" or "Administrator", and a free account gets a **Subscribe to Cloud** button that opens the maisim.io plans page. At the limit, a note says new circuits stay only on this device. A circuit that did not upload because of the limit gets its own mark ("over the free plan's circuit limit"), not a generic error, and the mark goes away once it uploads. An older maisim.io that does not send the plan shows the plan name as before.
+
 ## [0.7.7] - 2026-12-10
 
 ### Added

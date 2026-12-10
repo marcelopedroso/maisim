@@ -41,6 +41,7 @@ class Falsa:
     def __init__(self):
         self.circ = {}          # id → {nome, versao, versoes: {n: {sufixo: bytes}}, apagado}
         self.limite = None      # bytes (None: sem limite)
+        self.max_circuitos = None   # o limite de circuitos do plano grátis (None: sem limite)
         self.fora = False       # "sem rede": recusa a conexão
         self.pedidos = []
 
@@ -106,6 +107,8 @@ class API(BaseHTTPRequestHandler):
                                          "igual": F.sha(c["versoes"][c["versao"]]) == F.sha(arqs)})
             if F.limite is not None and F.usado() + sum(len(b) for b in arqs.values()) > F.limite:
                 return self._r(507, {"erro": "espaco_cheio", "texto": "cheio"})
+            if F.max_circuitos is not None and sum(1 for c in F.circ.values() if not c["apagado"]) >= F.max_circuitos:
+                return self._r(403, {"erro": "limite_circuitos", "texto": "o plano grátis guarda até N circuitos", "max": F.max_circuitos})
             cid = uuid.uuid4().hex
             F.circ[cid] = {"nome": nome, "versao": 1, "versoes": {1: arqs}, "apagado": False}
             return self._r(201, {"id": cid, "versao": 1, "sha": F.sha(arqs)})
@@ -342,6 +345,17 @@ s = sit()
 ok(r["falhas"] and r["falhas"][0]["erro"] == "espaco_cheio" and s["grande"]["erro"] == "espaco" and (salvos / "grande.ipes").exists(),
    "espaço cheio: não sobe, a marca 'não coube', e o circuito fica neste PC")
 F.limite = None
+
+# o limite de circuitos do plano grátis: o novo não sobe, a marca "limite" (não "erro"), e ele fica neste PC
+escreve("decimo_primeiro", b"<ipes> 11")
+F.max_circuitos = sum(1 for c in F.circ.values() if not c["apagado"])
+r = D.tudo()
+s = sit()
+ok(any(f["nome"] == "decimo_primeiro" and f["erro"] == "limite_circuitos" for f in r["falhas"]) and s["decimo_primeiro"]["erro"] == "limite"
+   and (salvos / "decimo_primeiro.ipes").exists(), f"limite de circuitos do grátis: não sobe, a marca 'limite' ({s['decimo_primeiro']['erro']}), fica neste PC")
+F.max_circuitos = None
+r = D.tudo()
+ok("decimo_primeiro" in r["enviados"] and sit()["decimo_primeiro"]["erro"] is None, "com o limite liberado (Cloud), sobe e a marca some")
 F.fora = True
 try:
     D.situacao()
