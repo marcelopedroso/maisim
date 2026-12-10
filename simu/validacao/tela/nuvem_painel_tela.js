@@ -13,6 +13,7 @@ let sit = { usado: 143000, limite: 2 ** 30, ultima: null, circuitos: [
   C("novo_la", "so_la", ["baixar"]), C("inversor", "conflito", ["enviar", "baixar"]), C("antigo", "sumiu_aqui", ["baixar", "apagar"]),
   C("apagado_la", "na_lixeira_la", ["enviar"]) ] };
 const pedidos = [];
+let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simulado: quantos circuitos daqui para enviar; quantas consultas
 
 (async () => {
   let b;
@@ -21,7 +22,7 @@ const pedidos = [];
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     const json = (r, d, st = 200) => r.fulfill({ status: st, contentType: "application/json", body: JSON.stringify(d) });
     let falha = null;
-    await pg.route("**/conta/estado*", (r) => json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io" }));
+    await pg.route("**/conta/estado*", (r) => { estadoPedidos++; return json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: pendEstado }); });
     await pg.route("**/conta/nuvem", (r) => json(r, sit));
     let atraso = 0;                                     // ms: um envio que demora, para ver o "Enviando 1 de 2" e o Parar
     await pg.route("**/conta/nuvem/*", async (r) => {
@@ -161,6 +162,38 @@ const pedidos = [];
     await H.click(".modal-fundo .m-ok"); await H.waitForTimeout(300);
     ok(apagou.at(-1) && apagou.at(-1).arq === "circuitos/buck.ipes" && apagou.at(-1).da_nuvem === "c-buck", "marcado: o pedido vai com o id que a pergunta viu (não o nome)");
     await H.close();
+
+    // o aviso no ícone da nuvem (Marcelo, 10/12): conectada e com circuitos daqui para enviar, a bolinha verde leva a seta ↑
+    // (o botão do topo e o trilho) e o rótulo diz quantos; salvar consulta de novo na hora; sem nada para enviar, só a bolinha.
+    // Pela página (7200): o trilho só existe nela
+    const R = await ctx.newPage();
+    R.on("pageerror", (e) => erros.push(e.message)); R.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
+    await R.route("**/conta/estado*", (r) => { estadoPedidos++; return json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: pendEstado }); });
+    await R.goto("http://localhost:7200/maisim/simu/");
+    await R.waitForSelector("#maisim-nav .item.conta.conectada", { timeout: 30000 });
+    await R.waitForFunction(() => typeof contaSalvou === "function" && typeof conta !== "undefined" && conta.estado, null, { timeout: 30000 });
+    const aviso = () => R.evaluate(() => { const t = document.getElementById("bt-conta"), n = document.querySelector("#maisim-nav .item.conta");
+      return { topo: t.classList.contains("pendente"), titulo: t.title, seta: getComputedStyle(t, "::after").content,
+        trilho: !!(n && n.classList.contains("pendente")), rotulo: n ? n.getAttribute("aria-label") : "", setaTrilho: n ? getComputedStyle(n.querySelector(".ponto"), "::after").content : "" }; });
+    let A = await aviso();
+    ok(!A.topo && !A.trilho && !/para enviar/.test(A.titulo + A.rotulo), "nada para enviar: só a bolinha verde, sem seta");
+    pendEstado = 2;
+    const antesSalvar = estadoPedidos;
+    await R.evaluate(() => contaSalvou());               // o que o salvar do editor chama depois de gravar
+    await R.waitForFunction(() => document.querySelector("#maisim-nav .item.conta.pendente") && document.getElementById("bt-conta").classList.contains("pendente"), null, { timeout: 5000 }).catch(() => null);
+    A = await aviso();
+    ok(estadoPedidos > antesSalvar, "salvar consulta o estado da conta na hora (sem esperar os 2 min)");
+    ok(A.topo && A.seta.includes("↑") && /2 circuitos para enviar/.test(A.titulo), `2 para enviar: o botão do topo com a seta (${A.titulo})`);
+    ok(A.trilho && A.setaTrilho.includes("↑") && /2 circuitos para enviar/.test(A.rotulo), `e o trilho também, com a seta e o rótulo (${A.rotulo})`);
+    await R.screenshot({ path: "nuvem_aviso_pendente.png" });
+    pendEstado = 1; await R.evaluate(() => atualizaConta());
+    await R.waitForFunction(() => /1 circuito para enviar/.test(document.getElementById("bt-conta").title), null, { timeout: 5000 }).catch(() => null);
+    ok(/1 circuito para enviar/.test((await aviso()).titulo), "1 para enviar: o rótulo no singular");
+    pendEstado = 0; await R.evaluate(() => atualizaConta());
+    await R.waitForFunction(() => !document.querySelector("#maisim-nav .item.conta.pendente"), null, { timeout: 5000 }).catch(() => null);
+    A = await aviso();
+    ok(!A.topo && !A.trilho, "enviado tudo: a seta some, fica a bolinha verde");
+    await R.close();
 
     // no celular: a casca pede a conta ao editor ({cmd: "conta"}) e abre a mesma janela, em tela cheia
     const P = await ctx.newPage(); await P.setViewportSize({ width: 390, height: 844 });

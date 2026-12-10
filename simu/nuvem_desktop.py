@@ -88,6 +88,22 @@ class NuvemDesktop(nuvem.Nuvem):
             return "conflito"
         return "mudou_aqui" if mudou_aqui else "mudou_la"
 
+    def pendentes_aqui(self):
+        """Quantos circuitos deste aparelho têm o que enviar, sem rede: os que nunca foram sincronizados por aqui e os que
+        mudaram desde a última vez (o sha do estado). É o aviso no ícone da nuvem (o trilho e o botão do topo), consultado a
+        cada 2 min e depois de salvar; o que mudou na nuvem só o painel sabe (ele pergunta a ela). Sem a trava: ela fica com o
+        painel durante os pedidos à nuvem, e o estado.json é trocado inteiro (_grava_estado)."""
+        estado = {str(k).lower(): v for k, v in self._estado().items() if isinstance(v, dict)}
+        n = 0
+        for nome in self._locais():
+            arqs = self._local(nome)
+            if arqs is None:
+                continue
+            sha = (estado.get(nome.lower()) or {}).get("sha")
+            if not sha or sha_conjunto(arqs) != sha:
+                n += 1
+        return n
+
     def id_sincronizado(self, nome):
         """O id na nuvem deste circuito, se já foi enviado ou baixado por este PC (o estado o guarda): sem rede, na hora.
         É quando o "Apagar" do MaiSim pergunta se apaga da nuvem também; a resposta volta com este id (apaga_id)."""

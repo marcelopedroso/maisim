@@ -39,15 +39,17 @@ function acompanhaConta() {
 let contaAntes = null;
 function botaoConta() {
   const b = $("bt-conta"), e = conta.estado; if (!b) return;
-  const k = e ? `${!!e.conectada}:${e.email || ""}` : null;   // entrou ou saiu: a nuvem do trilho (aqui e nas outras abas) na hora
+  const pend = e && e.conectada ? Number(e.pendentes) || 0 : 0;   // circuitos daqui com o que enviar (o servidor conta, sem rede)
+  const k = e ? `${!!e.conectada}:${e.email || ""}:${pend}` : null;   // entrou, saiu ou mudou o que enviar: o trilho (aqui e nas outras abas) na hora
   if (k !== null && contaAntes !== null && k !== contaAntes) {
     try { localStorage.setItem("maisim-conta", `${k}:${Date.now()}`); } catch (err) { /* ok */ }
     if (window.maisimNav && window.maisimNav.situacaoConta) window.maisimNav.situacaoConta();
   }
   if (k !== null) contaAntes = k;
   b.hidden = !e || !e.disponivel;                        // o MaiSim online: a conta é a do maisim.io
-  b.classList.toggle("logado", !!(e && e.conectada)); b.classList.toggle("andamento", contaAndando());
-  b.title = e && e.conectada ? tr("conta.bt_conectada", { email: e.email || "?" }) : contaAndando() ? tr("conta.bt_andamento") : tr("conta.bt");
+  b.classList.toggle("logado", !!(e && e.conectada)); b.classList.toggle("andamento", contaAndando()); b.classList.toggle("pendente", pend > 0);
+  b.title = e && e.conectada ? tr(pend ? "conta.bt_pendente" : "conta.bt_conectada", { email: e.email || "?", n: pend })
+    : contaAndando() ? tr("conta.bt_andamento") : tr("conta.bt");
 }
 
 function desenhaJanelaConta() {

@@ -4,6 +4,8 @@ maisimI18n.add({
   "conta.titulo": { pt: "Conta MaiSim", en: "MaiSim account" },
   "conta.bt": { pt: "Conta MaiSim: entrar para guardar os circuitos no maisim.cloud", en: "MaiSim account: sign in to keep your circuits on maisim.cloud" },
   "conta.bt_conectada": { pt: "Conta MaiSim: {email}", en: "MaiSim account: {email}" },
+  "conta.bt_pendente": { pt: { one: "Conta MaiSim: {email} · {n} circuito para enviar", other: "Conta MaiSim: {email} · {n} circuitos para enviar" },
+    en: { one: "MaiSim account: {email} · {n} circuit to upload", other: "MaiSim account: {email} · {n} circuits to upload" } },
   "conta.bt_andamento": { pt: "Conta MaiSim: esperando a aprovação em maisim.io", en: "MaiSim account: waiting for the approval at maisim.io" },
   "conta.intro": { pt: "Com a conta MaiSim, os seus circuitos podem ficar também no maisim.cloud: os mesmos no PC, no celular e no MaiSim online, com as versões de cada um.",
     en: "With a MaiSim account, your circuits can also live on maisim.cloud: the same ones on the PC, on the phone and in MaiSim online, with each one's versions." },
