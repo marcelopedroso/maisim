@@ -315,6 +315,25 @@ ok(s["boost"]["estado"] == "na_lixeira_la" and s["boost"]["acoes"] == ["enviar"]
 D.faz("enviar", "boost")
 ok(not F.circ[id_de("boost")]["apagado"] and sit()["boost"]["estado"] == "igual", "Restaurar e enviar: volta da lixeira com a daqui")
 
+# o mesmo circuito copiado para dois aparelhos e enviado pelo outro (Marcelo, 10/12): igual aqui e na nuvem, mas sem o
+# registro deste aparelho. O aviso da nuvem o contava para sempre (o painel mostra ✓, sem botão para resolver); o painel
+# agora anota o igual, e uma versão nova vinda depois da nuvem é "para baixar", não conflito
+copia = {".ipes": b"<ipes> copiado nos dois", ".controle.json": b'{"py": "c"}'}
+pend_antes = D.pendentes_aqui()                         # (o que já estava para enviar antes deste caso)
+cid_c = uuid.uuid4().hex
+F.circ[cid_c] = {"nome": "copiado", "versao": 4, "versoes": {4: dict(copia)}, "apagado": False}
+escreve("copiado", copia[".ipes"], copia[".controle.json"])
+p0 = D.pendentes_aqui()
+s = sit()
+ok(s["copiado"]["estado"] == "igual" and s["copiado"]["acoes"] == [], "copiado nos dois aparelhos e enviado pelo outro: ✓ igual, sem botão")
+ok(p0 == pend_antes + 1 and D.pendentes_aqui() == pend_antes,
+   f"o aviso da nuvem: contava o copiado antes de abrir o painel ({p0 - pend_antes}); depois, o igual fica anotado ({D.pendentes_aqui() - pend_antes})")
+ok(D.id_sincronizado("copiado") == cid_c, "e o Apagar do MaiSim já pergunta 'da nuvem também?' por ele")
+F.outro_aparelho(cid_c, {".ipes": b"<ipes> copiado v5", ".controle.json": b'{"py": "c"}'})
+s = sit()
+ok(s["copiado"]["estado"] == "mudou_la" and s["copiado"]["acoes"] == ["baixar"], f"versão nova na nuvem depois: para baixar, não conflito ({s['copiado']['estado']})")
+D.faz("baixar", "copiado")
+
 # espaço cheio e sem rede
 escreve("grande", b"<ipes> " + b"x" * 5000)
 F.limite = F.usado() + 100
