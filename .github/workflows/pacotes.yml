@@ -10,6 +10,8 @@
 # MaiSim (simu/validacao/ci.py). The Release is a draft (full-suite.yml creates it so): the "publish" job
 # makes it public only when every job here passed. If one fails, the Release stays a draft (nobody sees it, the update
 # check included) and the Windows jobs open an issue.
+# The provenance attestation goes to Sigstore's public log (Rekor), which sometimes fails with a 502: each job tries it
+# three times (again after 2 and then 5 minutes) before failing.
 name: packages
 
 on:
@@ -73,6 +75,30 @@ jobs:
           if-no-files-found: error
       - name: provenance attestation (signed by GitHub; proves this file was built here, from this commit)
         id: atestado   # também no test_only: confere o passo antes de uma versão (o atestado diz o commit da branch)
+        continue-on-error: true   # o registro público do Sigstore (Rekor) às vezes responde 502: mais duas tentativas abaixo
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            pacote/dist/MaiSim-Setup-*.exe
+            pacote/dist/MaiSim-*-x86_64.AppImage
+      - name: the Sigstore log failed; waiting 2 minutes before trying again
+        if: steps.atestado.outcome == 'failure'
+        run: sleep 120
+      - name: provenance attestation, second try
+        id: atestado2
+        if: steps.atestado.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            pacote/dist/MaiSim-Setup-*.exe
+            pacote/dist/MaiSim-*-x86_64.AppImage
+      - name: the Sigstore log failed again; waiting 5 minutes before the last try
+        if: steps.atestado2.outcome == 'failure'
+        run: sleep 300
+      - name: provenance attestation, last try (if this one fails too, the job fails; re-run it later)
+        id: atestado3
+        if: steps.atestado2.outcome == 'failure'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: |
@@ -82,7 +108,7 @@ jobs:
         if: ${{ !inputs.test_only }}
         env:
           GH_TOKEN: ${{ github.token }}
-          ATESTADO: ${{ steps.atestado.outputs.bundle-path }}   # (pelo ambiente, nunca colado no script)
+          ATESTADO: ${{ steps.atestado.outputs.bundle-path || steps.atestado2.outputs.bundle-path || steps.atestado3.outputs.bundle-path }}   # (pelo ambiente, nunca colado no script)
         run: |
           # a assinatura (sigstore) do atestado de procedência ao lado dos pacotes: quem baixa confere com o cosign ou o gh
           cp "$ATESTADO" "pacote/dist/MaiSim-${TAG#v}-x86_64-windows.sigstore.json"
@@ -237,6 +263,30 @@ jobs:
         run: bash pacote/linux/fumaca.sh
       - name: provenance attestation (signed by GitHub; proves this file was built here, from this commit)
         id: atestado   # também no test_only: confere o passo antes de uma versão (o atestado diz o commit da branch)
+        continue-on-error: true   # o registro público do Sigstore (Rekor) às vezes responde 502: mais duas tentativas abaixo
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            pacote/dist/MaiSim-*-aarch64.AppImage
+            pacote/dist/MaiSim-*-aarch64.tar.gz
+      - name: the Sigstore log failed; waiting 2 minutes before trying again
+        if: steps.atestado.outcome == 'failure'
+        run: sleep 120
+      - name: provenance attestation, second try
+        id: atestado2
+        if: steps.atestado.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            pacote/dist/MaiSim-*-aarch64.AppImage
+            pacote/dist/MaiSim-*-aarch64.tar.gz
+      - name: the Sigstore log failed again; waiting 5 minutes before the last try
+        if: steps.atestado2.outcome == 'failure'
+        run: sleep 300
+      - name: provenance attestation, last try (if this one fails too, the job fails; re-run it later)
+        id: atestado3
+        if: steps.atestado2.outcome == 'failure'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: |
@@ -246,7 +296,7 @@ jobs:
         if: ${{ !inputs.test_only }}
         env:
           GH_TOKEN: ${{ github.token }}
-          ATESTADO: ${{ steps.atestado.outputs.bundle-path }}   # (pelo ambiente, nunca colado no script)
+          ATESTADO: ${{ steps.atestado.outputs.bundle-path || steps.atestado2.outputs.bundle-path || steps.atestado3.outputs.bundle-path }}   # (pelo ambiente, nunca colado no script)
         run: |
           # a assinatura (sigstore) do atestado de procedência ao lado dos pacotes: quem baixa confere com o cosign ou o gh
           cp "$ATESTADO" "pacote/dist/MaiSim-${TAG#v}-aarch64.sigstore.json"
@@ -320,6 +370,28 @@ jobs:
           fi
       - name: provenance attestation (signed by GitHub; proves this file was built here, from this commit)
         id: atestado   # também no test_only: confere o passo antes de uma versão (o atestado diz o commit da branch)
+        continue-on-error: true   # o registro público do Sigstore (Rekor) às vezes responde 502: mais duas tentativas abaixo
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            pacote/dist/MaiSim-Android-*.apk
+      - name: the Sigstore log failed; waiting 2 minutes before trying again
+        if: steps.atestado.outcome == 'failure'
+        run: sleep 120
+      - name: provenance attestation, second try
+        id: atestado2
+        if: steps.atestado.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            pacote/dist/MaiSim-Android-*.apk
+      - name: the Sigstore log failed again; waiting 5 minutes before the last try
+        if: steps.atestado2.outcome == 'failure'
+        run: sleep 300
+      - name: provenance attestation, last try (if this one fails too, the job fails; re-run it later)
+        id: atestado3
+        if: steps.atestado2.outcome == 'failure'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: |
@@ -328,7 +400,7 @@ jobs:
         if: ${{ !inputs.test_only }}
         env:
           GH_TOKEN: ${{ github.token }}
-          ATESTADO: ${{ steps.atestado.outputs.bundle-path }}   # (pelo ambiente, nunca colado no script)
+          ATESTADO: ${{ steps.atestado.outputs.bundle-path || steps.atestado2.outputs.bundle-path || steps.atestado3.outputs.bundle-path }}   # (pelo ambiente, nunca colado no script)
         run: |
           # a assinatura (sigstore) do atestado de procedência ao lado dos pacotes: quem baixa confere com o cosign ou o gh
           cp "$ATESTADO" "pacote/dist/MaiSim-${TAG#v}-android.sigstore.json"
