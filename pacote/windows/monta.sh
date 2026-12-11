@@ -35,7 +35,11 @@ TCC_URL=https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bin.z
 TCC_FONTE=https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27.tar.bz2          # (só a licença, o COPYING)
 baixa() {   # baixa uma vez (fica no cache) e confere o SHA-256 guardado
   local url=$1 arq=$C/$(basename "${1//%2B/+}")
-  [ -f "$arq" ] || curl -fsSL -o "$arq" "$url"
+  if [ ! -f "$arq" ]; then   # um servidor de fora às vezes tropeça (um 504 do TinyCC derrubou os pacotes da 0.7.8-rc1): tenta de novo
+    curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$arq.parcial" "$url" \
+      || { rm -f "$arq.parcial"; fala "pacote: não deu para baixar $(basename "$arq") ($url)" "package: could not download $(basename "$arq") ($url)" >&2; exit 1; }
+    mv "$arq.parcial" "$arq"   # só um arquivo inteiro fica no cache
+  fi
   local esperado; esperado=$(grep " $(basename "$arq")\$" "$R/pacote/windows/sha256.txt" | cut -d' ' -f1 || true)
   [ -n "$esperado" ] || { fala "pacote: sem SHA-256 guardado para $(basename "$arq")" "package: no stored SHA-256 for $(basename "$arq")" >&2; exit 1; }
   echo "$esperado  $arq" | sha256sum -c --quiet - || { fala "pacote: o SHA-256 de $(basename "$arq") não confere" "package: $(basename "$arq") SHA-256 does not match" >&2; exit 1; }
