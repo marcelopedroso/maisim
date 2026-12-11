@@ -240,6 +240,9 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .modal.conta .nuvem-nome small { color:var(--sutil); font-size:11.5px; } .modal.conta .nuvem-bts { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
   /* a busca, os filtros e a ordem em cima da lista; os grupos "Para sincronizar" e "Sincronizados" */
   .modal.conta .nuvem-filtros { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:8px 0 2px; }
+  .modal.conta .nuvem-abas { display:flex; gap:2px; border-bottom:1px solid var(--borda); margin:0 0 8px; }
+  .modal.conta .nuvem-aba { padding:6px 12px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--sutil); cursor:pointer; font:inherit; font-weight:600; margin-bottom:-1px; }
+  .modal.conta .nuvem-aba.on { color:var(--acento, #7c3aed); border-bottom-color:var(--acento, #7c3aed); }
   .modal.conta #nuvem-busca { flex:1 1 140px; min-width:110px; padding:4px 8px; } .modal.conta #nuvem-ordem { padding:3px 6px; }
   .modal.conta .nuvem-chips { display:flex; gap:4px; flex-wrap:wrap; }
   .modal.conta .nuvem-chip { font-size:12px; padding:3px 9px; border:1px solid var(--borda); border-radius:999px; background:transparent; color:var(--sutil); cursor:pointer; }

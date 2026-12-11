@@ -38,15 +38,38 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", aplicaTema);
   const marcaLingua = () => document.querySelectorAll("[data-lingua]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lingua === maisimI18n.lingua())));
   document.querySelectorAll("[data-lingua]").forEach((b) => b.onclick = () => maisimI18n.muda(b.dataset.lingua));
-  maisimI18n.aoMudar(() => { marcaLingua(); listaModelos(); topo(); pintaVersao(); });
+  maisimI18n.aoMudar(() => { marcaLingua(); listaModelos(); if (est.comp) listaComp(); topo(); pintaVersao(); });
 
   // ── o Início: os circuitos do servidor (os seus e os exemplos), como na tela inicial do PC ──
   const nomeDe = (arq) => (arq || "").split("/").pop().replace(/\.ipes$/, "");
   const quando = (s) => { const d = Date.now() / 1000 - s; return d < 3600 ? maisimI18n.hora(s * 1000) : maisimI18n.data(s * 1000, { day: "2-digit", month: "2-digit" }); };
-  async function carregaModelos() { try { const r = await fetch("/maisim/simu/modelos"); est.modelos = await r.json(); } catch (e) { est.modelos = []; } listaModelos(); }
+  async function carregaModelos() { try { const r = await fetch("/maisim/simu/modelos"); est.modelos = await r.json(); } catch (e) { est.modelos = []; } listaModelos(); carregaComp(); }
+  // Compartilhados comigo: os circuitos que outras pessoas compartilharam com a sua conta (o grupo só aparece se houver).
+  // Abrir traz a versão mais nova para a pasta dele (fora dos seus) e abre no editor
+  est.comp = [];
+  async function carregaComp() {
+    try { const j = await (await fetch("/maisim/simu/nuvem/compartilhados")).json(); est.comp = j && j.disponivel && Array.isArray(j.circuitos) ? j.circuitos : []; }
+    catch (e) { est.comp = []; }
+    listaComp();
+  }
+  function listaComp() {
+    const q = $("busca").value.trim().toLowerCase(), l = est.comp.filter((c) => !q || c.nome.toLowerCase().includes(q));
+    $("g-comp").hidden = !est.comp.length;
+    $("l-comp").replaceChildren(...l.map((c) => { const b = el("button", { class: "linha", type: "button", html: `<span class="ic">${IC('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 19c.6-3 3-5 6-5s5.4 2 6 5M15 14.5c2.5 0 4.6 1.6 5 4.5"/>')}</span>` },
+      el("span", { class: "tx" }, el("b", null, c.nome), el("span", null, `${tr("mv.comp_de", { dono: c.dono || "?" })} · ${tr(c.papel === "editar" ? "mv.comp_editar" : "mv.comp_ver")}`)));
+      b.onclick = () => abreComp(c, b); return b; }));
+  }
+  async function abreComp(c, b) {
+    b.disabled = true;
+    try { const r = await fetch("/maisim/simu/nuvem/compartilhados/abrir", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify({ id: c.id }) });
+      const j = await r.json(); if (!r.ok || j.erro) throw new Error(j.erro || r.status);
+      await carregaModelos(); abre(j.arq);
+    } catch (e) { aviso(tr("mv.comp_erro", { erro: maisimI18n.tem(`mv.comp_erro_${e.message}`) ? tr(`mv.comp_erro_${e.message}`) : e.message }), null, null, 6000); }
+    b.disabled = false;
+  }
   function listaModelos() {
     const q = $("busca").value.trim().toLowerCase(), ok = (m) => !q || m.arq.toLowerCase().includes(q);
-    const meus = est.modelos.filter((m) => m.id_grupo !== "exemplos" && ok(m)).sort((a, b) => (b.aberto_em || b.alterado || 0) - (a.aberto_em || a.alterado || 0));
+    const meus = est.modelos.filter((m) => m.id_grupo !== "exemplos" && m.id_grupo !== "compartilhados" && ok(m)).sort((a, b) => (b.aberto_em || b.alterado || 0) - (a.aberto_em || a.alterado || 0));
     const ex = est.modelos.filter((m) => m.id_grupo === "exemplos" && ok(m));
     const linha = (m, icone) => { const b = el("button", { class: "linha", type: "button", html: `<span class="ic">${IC(icone)}</span>` },
       el("span", { class: "tx" }, el("b", null, nomeDe(m.arq)), el("span", null, m.grupo && m.id_grupo !== "exemplos" ? `${m.grupo} · ${tr("mv.alterado", { quando: quando(m.alterado) })}` : tr("mv.alterado", { quando: quando(m.alterado) }))));
@@ -54,7 +77,7 @@
     $("l-meus").replaceChildren(...(meus.length ? meus.map((m) => linha(m, '<path d="M3 12h4l2-6 4 12 2-6h6"/>')) : [el("div", { class: "vazio-lista" }, tr("mv.nenhum"))]));
     $("l-exemplos").replaceChildren(...ex.map((m) => linha(m, '<path d="M4 6h6l3 4h7M4 18h16M13 10v8"/>')));
   }
-  $("busca").oninput = listaModelos;
+  $("busca").oninput = () => { listaModelos(); listaComp(); };
   // importar um .msd (o mesmo caminho da tela inicial do PC): a prévia, e grava tudo o que veio (com outro nome, se já existe)
   $("imp-msd").onclick = () => { $("arq-msd").value = ""; $("arq-msd").click(); };
   $("arq-msd").onchange = async () => {
