@@ -36,7 +36,8 @@ async function simula(pg) {
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     await simula(pg);
     await fetch("http://localhost:7201/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },   // um circuito salvo aberto
-      body: JSON.stringify({ arq: "exemplos/exemplo_buck.ipes", modo: "descartar" }) });
+      body: JSON.stringify({ arq: "exemplos/exemplo_buck.ipes", modo: "descartar" }) }).then((r) => r.text());   // lida até o fim (como nos outros testes): sem
+    // isso, no Windows, o fetch do Node derrubava o teste no primeiro segundo (assert(!this.paused) no undici, os pacotes da 0.7.8-rc1)
     await pg.goto("http://localhost:7201/maisim/simu/");
     await pg.waitForFunction(() => typeof conta !== "undefined" && conta.estado && conta.estado.conectada, null, { timeout: 30000 });
 
