@@ -46,6 +46,16 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(vis && liga0 === "true" && pedidos.join() === "estavel" && await ch.getAttribute("aria-checked") === "false" && /é a mais nova/.test(await pg.locator("#atu-s").textContent()),
       `Início no Android: a chave "Versões de teste" (ligada no canal teste) pede o estável e mostra a resposta (${pedidos.join()}; "${await pg.locator("#atu-s").textContent()}")`);
     await pg.unroute("**/maisim/simu/atualizacao/canal");
+    // a procura sozinha: a chave (ligada no padrão) pede o desligar ao servidor; desligada, a linha diz e o botão é o Verificar
+    const so = pg.locator("#atu-sozinho-bt"), pedSo = [];
+    await pg.route("**/maisim/simu/atualizacao/sozinho", (r) => { pedSo.push(JSON.parse(r.request().postData() || "{}").sozinho);
+      r.fulfill({ contentType: "application/json", body: JSON.stringify({ versao: "0.3.8-rc4", tipo: "pasta", canal: "estavel", sozinho: false, verificado: null, sem_rede: false, nova: null, aplicando: null, git: false }) }); });
+    const soVis = await so.isVisible(), so0 = await so.getAttribute("aria-checked");
+    await so.tap(); await pg.waitForTimeout(800);
+    ok(soVis && so0 === "true" && pedSo.join() === "false" && await so.getAttribute("aria-checked") === "false" && /procura sozinha desligada/.test(await pg.locator("#atu-s").textContent())
+      && await pg.locator("#atu-bt").textContent() === "Verificar",
+      `Início no Android: a chave "Procurar versões novas sozinho" (ligada) pede o desligar (${pedSo.join()}; "${await pg.locator("#atu-s").textContent()}")`);
+    await pg.unroute("**/maisim/simu/atualizacao/sozinho");
     await pg.unroute("**/maisim/simu/atualizacao");
     // sem a "Versão de computador" no Início: abria a tela do PC dentro do app, sem caminho de volta para o celular
     ok(await pg.locator('#t-inicio a[href="/"]').count() === 0, "o Início não tem o link para a tela do PC (dentro do app não havia volta)");

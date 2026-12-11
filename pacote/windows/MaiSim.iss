@@ -2,7 +2,9 @@
 ; (sem pedir administrador) em %LOCALAPPDATA%\Programs\MaiSim, com tudo dentro (Python + NumPy, Java, o Gecko, o motor,
 ; o Monaco). Pergunta a pasta dos circuitos (Documentos\MaiSim) e a porta (7100; confere se está livre — o WSL repassa as
 ; portas do MaiSim de lá para o Windows) e grava as duas em %APPDATA%\MaiSim\maisim.env (a config pessoal do perfil
-; produto, que fica nas atualizações). Desinstalar pergunta se apaga também os dados (o padrão: não).
+; produto, que fica nas atualizações). Mostra o que o MaiSim manda pela internet (a página "Privacidade e atualizações",
+; também nas atualizações) com a caixa "Procurar versões novas sozinho", gravada como MAISIM_ATUALIZA_SOZINHO=0|1 no mesmo
+; maisim.env (simu/atualizacao.py: vale quando muda). Desinstalar pergunta se apaga também os dados (o padrão: não).
 #ifndef Versao
   #define Versao "0.0.0"
 #endif
@@ -72,6 +74,10 @@ pt.PastaCircuitos=Pasta dos meus circuitos
 pt.FecharSemSalvar=O MaiSim ainda está aberto (talvez com um circuito sem salvar). Fechar para atualizar? As mudanças não salvas se perdem.
 pt.Aberto=Feche o MaiSim e rode o instalador de novo.
 pt.ApagarDados=Apagar também os seus circuitos, rodadas e configurações (%1)? Isso não dá para desfazer.
+pt.PrivTitulo=Privacidade e atualizações
+pt.PrivSub=O que o MaiSim manda pela internet.
+pt.PrivTexto=O MaiSim não manda nada sobre você nem sobre os seus circuitos para outros sistemas, a não ser quando você pede: entrar na conta MaiSim, enviar um circuito para a nuvem ou conectar uma IA.%n%nA única exceção é a procura de versões novas: na partida e a cada 6 horas, o MaiSim consulta a lista de versões dele no GitHub, sem nenhum dado seu. Uma versão nova só é instalada quando você clica em Atualizar.
+pt.PrivProcurar=Procurar versões novas sozinho (dá para mudar depois: clique na versão, sob a marca do MaiSim)
 en.DadosTitulo=Where your circuits are kept
 en.DadosSub=Circuits, runs and the AI contexts are kept in a visible folder.
 en.DadosTexto=MaiSim keeps your work in this folder (it stays even if you uninstall):
@@ -89,6 +95,10 @@ en.PastaCircuitos=My circuits folder
 en.FecharSemSalvar=MaiSim is still running (maybe with an unsaved circuit). Close it to update? Unsaved changes will be lost.
 en.Aberto=Close MaiSim and run the installer again.
 en.ApagarDados=Also delete your circuits, runs and settings (%1)? This cannot be undone.
+en.PrivTitulo=Privacy and updates
+en.PrivSub=What MaiSim sends over the internet.
+en.PrivTexto=MaiSim sends nothing about you or your circuits to other systems unless you ask: signing in to a MaiSim account, uploading a circuit to the cloud or connecting an AI.%n%nThe one exception is the check for new versions: at start and every 6 hours, MaiSim reads the list of its versions on GitHub, with no data about you. A new version is only installed when you click Update.
+en.PrivProcurar=Check for new versions automatically (you can change it later: click the version under the MaiSim logo)
 
 [Files]
 Source: "{#Fonte}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -125,6 +135,7 @@ Type: filesandordirs; Name: "{app}\maisim"
 var
   PaginaDados: TInputDirWizardPage;
   PaginaPorta: TInputQueryWizardPage;
+  PaginaPriv: TInputOptionWizardPage;
 
 function ArquivoConfig: String;
 begin
@@ -155,6 +166,19 @@ begin
   D := Lowercase(AddBackslash(Pasta));
   A := Lowercase(AddBackslash(WizardDirValue));
   Result := (Pos(A + 'maisim\', D) = 1) or (Pos(A + 'python\', D) = 1) or (Pos(A + 'jre\', D) = 1);
+end;
+
+{ a caixa "Procurar versões novas sozinho" como está agora: a escolha da janela de atualização (o atualizacao.json da pasta
+  dos circuitos, gravado pelo json.dumps do simu/atualizacao.py: "sozinho": false), senão a do instalador de antes (o
+  padrão: sim). Assim, Avançar sem mexer (ou a atualização em silêncio) não desfaz o que a pessoa escolheu no MaiSim }
+function ProcuraSozinho: Boolean;
+var J: AnsiString;
+begin
+  Result := LeConfig('MAISIM_ATUALIZA_SOZINHO', '1') <> '0';
+  if LoadStringFromFile(AddBackslash(LeConfig('MAISIM_DADOS', ExpandConstant('{userdocs}\MaiSim'))) + 'atualizacao.json', J) then begin
+    if Pos('"sozinho": false', String(J)) > 0 then Result := False
+    else if Pos('"sozinho": true', String(J)) > 0 then Result := True;
+  end;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -201,6 +225,10 @@ begin
   PaginaPorta := CreateInputQueryPage(PaginaDados.ID, CustomMessage('PortaTitulo'), CustomMessage('PortaSub'), CustomMessage('PortaTexto'));
   PaginaPorta.Add(CustomMessage('PortaRotulo'), False);
   PaginaPorta.Values[0] := LeConfig('MAISIM_PORTA', '7100');
+  { a privacidade: em toda instalação com janela (também nas atualizações), com a caixa da procura sozinha }
+  PaginaPriv := CreateInputOptionPage(PaginaPorta.ID, CustomMessage('PrivTitulo'), CustomMessage('PrivSub'), CustomMessage('PrivTexto'), False, False);
+  PaginaPriv.Add(CustomMessage('PrivProcurar'));
+  PaginaPriv.Values[0] := ProcuraSozinho;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -269,12 +297,15 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var Procura: String;
 begin
   if CurStep = ssPostInstall then begin
     ForceDirectories(ExpandConstant('{userappdata}\MaiSim'));
     ForceDirectories(PaginaDados.Values[0]);
-    SaveStringToFile(ArquivoConfig, '# MaiSim: a porta e a pasta dos seus circuitos (o instalador grava; pode editar)' + #13#10 +
-      'MAISIM_PORTA=' + PaginaPorta.Values[0] + #13#10 + 'MAISIM_DADOS=' + PaginaDados.Values[0] + #13#10, False);
+    if PaginaPriv.Values[0] then Procura := '1' else Procura := '0';
+    SaveStringToFile(ArquivoConfig, '# MaiSim: a porta, a pasta dos seus circuitos e a procura de versões novas (o instalador grava; pode editar)' + #13#10 +
+      'MAISIM_PORTA=' + PaginaPorta.Values[0] + #13#10 + 'MAISIM_DADOS=' + PaginaDados.Values[0] + #13#10 +
+      'MAISIM_ATUALIZA_SOZINHO=' + Procura + #13#10, False);
   end;
 end;
 

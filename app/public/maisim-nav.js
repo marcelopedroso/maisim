@@ -110,6 +110,11 @@
     "atu.depois": { pt: "Depois", en: "Later" },
     "atu.fechar": { pt: "Fechar", en: "Close" },
     "atu.procurar": { pt: "Procurar agora", en: "Check now" },
+    // a procura sozinha (o padrão: ligada); desligada, só o "Procurar agora" pergunta ao GitHub (a caixa do instalador do Windows é a mesma)
+    "atu.sozinho": { pt: "Procurar versões novas sozinho", en: "Check for new versions automatically" },
+    "atu.sozinho_d": { pt: "na partida e a cada 6 horas, o MaiSim consulta a lista de versões no GitHub, sem nenhum dado seu",
+      en: "at start and every 6 hours, MaiSim reads the list of versions on GitHub, with no data about you" },
+    "atu.desligada": { pt: "A procura sozinha está desligada: use Procurar agora.", en: "Automatic checking is off: use Check now." },
     "atu.canal": { pt: "Canal:", en: "Channel:" },
     "atu.canal_estavel": { pt: "estável", en: "stable" },
     "atu.canal_teste": { pt: "teste (com as versões -rc)", en: "testing (with the -rc versions)" },
@@ -199,6 +204,9 @@
   #maisim-atalhos .pe { display:flex; justify-content:flex-end; }
   #maisim-atalhos button { font:inherit; font-size:13px; padding:6px 14px; border-radius:8px; border:1px solid #7c3aed; background:#7c3aed; color:#fff; cursor:pointer; }
   #maisim-atu .pe label { font-size:13px; display:flex; align-items:center; gap:6px; }
+  #maisim-atu .sozinho { display:flex; align-items:flex-start; gap:8px; font-size:13px; cursor:pointer; } #maisim-atu .sozinho[hidden] { display:none; }
+  #maisim-atu .sozinho input { margin:2px 0 0; accent-color:#7c3aed; } #maisim-atu .sozinho small { display:block; color:#5b6470; font-size:12px; }
+  html[data-tema="escuro"] #maisim-atu .sozinho small { color:#9aa3ae; }
   #maisim-atu select { width:auto !important; min-width:0; flex:0 1 auto; font:inherit; font-size:13px; padding:3px 6px; border:1px solid rgba(127,127,127,.4); border-radius:7px; background:transparent; color:inherit; }
   #maisim-atu button { font:inherit; font-size:13px; padding:6px 14px; border-radius:8px; border:1px solid rgba(127,127,127,.4); background:transparent; color:inherit; cursor:pointer; }
   #maisim-atu button.prim { background:#7c3aed; border-color:#7c3aed; color:#fff; } #maisim-atu button:disabled { opacity:.5; cursor:default; }
@@ -474,7 +482,8 @@
     else if (ap && ap.fase === "baixando") msg = tr("atu.baixando", { versao: ap.versao, pct: ap.total ? `${Math.min(100, Math.round(100 * ap.feito / ap.total))}%` : "" });
     else if (ap) msg = tr({ instalando: "atu.instalando", atualizando: "atu.atualizando", construindo: "atu.construindo" }[ap.fase] || "atu.reiniciando", { versao: ap.versao });
     else if (online) msg = tr("atu.online");
-    else if (!n) msg = ATU.sem_rede ? tr("atu.sem_rede") : ATU.verificado ? tr("atu.em_dia", { versao: ATU.versao }) : tr("atu.nunca");
+    else if (!n) msg = ATU.sem_rede ? tr("atu.sem_rede") : ATU.verificado ? tr("atu.em_dia", { versao: ATU.versao })
+      : ATU.sozinho === false ? tr("atu.desligada") : tr("atu.nunca");
     const m = j.querySelector(".situacao"); m.textContent = msg; m.classList.toggle("falha", erro);   // (não o 1º .msg: o do git pull, escondido)
     const f = j.querySelector(".fonte");
     f.hidden = !(n && fonte && !git); f.innerHTML = n && fonte && !git ? `${esc(tr("atu.fonte"))} <code>git pull</code> (${esc(n.versao)})` : "";
@@ -486,6 +495,7 @@
     j.querySelector(".depois").textContent = tr(n ? "atu.depois" : "atu.fechar");
     j.querySelector(".procurar").hidden = !!n || online; j.querySelector(".pe label").style.display = online ? "none" : "";
     j.querySelector(".depois").style.marginLeft = n ? "auto" : ""; j.querySelector("select").value = ATU.canal; j.querySelector("select").disabled = !!em;
+    const so = j.querySelector(".sozinho"); so.hidden = online; so.querySelector("input").checked = ATU.sozinho !== false; so.querySelector("input").disabled = !!em;
   }
   function fechaAtualizacao() { const j = document.getElementById("maisim-atu"); if (j) j.remove(); clearInterval(acompanha); acompanha = null; notasDe = null; }
   // durante o atualizar: a situação a cada segundo; o MaiSim cai e volta (outro processo, a versão nova): a página recarrega
@@ -515,6 +525,7 @@
     const j = document.createElement("div"); j.id = "maisim-atu";
     j.innerHTML = `<div class="caixa" role="dialog" aria-modal="true" aria-labelledby="maisim-atu-t"><h2 id="maisim-atu-t"></h2><p class="sub"></p>
       <div class="notas"></div><p class="fonte msg" hidden></p><p class="aviso msg" hidden>${esc(tr("atu.aviso"))}</p><p class="msg situacao"></p>
+      <label class="sozinho"><input type="checkbox"><span>${esc(tr("atu.sozinho"))}<small>${esc(tr("atu.sozinho_d"))}</small></span></label>
       <div class="pe"><label>${esc(tr("atu.canal"))} <select><option value="estavel">${esc(tr("atu.canal_estavel"))}</option><option value="teste">${esc(tr("atu.canal_teste"))}</option></select></label>
       <a class="github" target="_blank" rel="noopener" hidden>${esc(tr("atu.github"))}</a>
       <button type="button" class="procurar">${esc(tr("atu.procurar"))}</button><button type="button" class="depois"></button><button type="button" class="atualizar prim">${esc(tr("atu.atualizar"))}</button></div></div>`;
@@ -524,6 +535,7 @@
     j.querySelector(".depois").addEventListener("click", fechaAtualizacao);
     const com = async (p) => { try { const r = await p; if (r && r.versao) ATU = r; if (r && r.erro) { ATU = { ...ATU, aplicando: { fase: "erro", erro: r.erro } }; } } catch (e) { /* fica */ } rotulaVersao(); };
     j.querySelector("select").addEventListener("change", (e) => com(postAtu("canal", { canal: e.target.value })));
+    j.querySelector(".sozinho input").addEventListener("change", (e) => com(postAtu("sozinho", { sozinho: e.target.checked })));
     j.querySelector(".procurar").addEventListener("click", async (e) => { e.target.disabled = true; await com(postAtu("verificar")); e.target.disabled = false; });
     j.querySelector(".atualizar").addEventListener("click", async () => { await com(postAtu("aplicar")); if (ATU.aplicando && ATU.aplicando.fase !== "erro") acompanhaAtualizacao(); });
     pintaAtualizacao(); j.querySelector(".depois").focus();

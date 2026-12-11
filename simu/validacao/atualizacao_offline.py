@@ -114,6 +114,44 @@ with tempfile.TemporaryDirectory() as d:
         at.muda_canal("beta"); ok(False, "canal desconhecido deveria ser recusado")
     except ValueError:
         ok(at.canal() == "teste", "canal desconhecido: recusado (fica o de antes)")
+    # a procura sozinha: ligada no padrão; desligada, fica no mesmo arquivo do canal (um não apaga o outro)
+    ok(at.sozinho() and at.estado()["sozinho"] is True, "a procura sozinha: ligada no padrão")
+    s = at.muda_sozinho(False)
+    txt = (d / "dados/atualizacao.json").read_text()
+    ok(s["sozinho"] is False and json.loads(txt) == {"canal": "teste", "sozinho": False}, f"desligada e guardada junto do canal: {txt}")
+    ok('"sozinho": false' in txt, "o texto que o instalador do Windows procura no arquivo: \"sozinho\": false")
+    at.muda_canal("estavel"); at.muda_canal("teste")
+    ok(not at.sozinho() and at.canal() == "teste", "mudar o canal não religa a procura")
+    try:
+        at.muda_sozinho("0"); ok(False, "um valor que não é true/false deveria ser recusado")
+    except ValueError:
+        ok(not at.sozinho(), "um valor que não é true/false: recusado (fica desligada)")
+    # o laço: desligada, não pergunta ao GitHub; ligar procura na hora
+    os.environ["MAISIM_RELEASES_URL"] = str(d / "releases.json"); os.environ["MAISIM_ATUALIZA_ESPERA"] = "0"
+    perguntas = []
+    laco = A.Atualizacao(d / "dados", d / "cache")
+    verifica = laco.verifica; laco.verifica = lambda: (perguntas.append(1), verifica())[1]
+    laco.start(); time.sleep(0.5)
+    ok(not perguntas and laco.verificado is None, f"desligada: o laço não perguntou ao GitHub ({len(perguntas)} vezes)")
+    laco.muda_sozinho(True)
+    for _ in range(80):                                  # (a pergunta começa e termina: espera o fim)
+        if laco.verificado is not None: break
+        time.sleep(0.05)
+    ok(perguntas and laco.verificado is not None, f"religada: o laço perguntou na hora ({len(perguntas)} vez)")
+    os.environ.pop("MAISIM_ATUALIZA_ESPERA")
+    # a caixa do instalador (MAISIM_ATUALIZA_SOZINHO no maisim.env): vale quando muda; a mesma de antes não desfaz a da janela
+    di = d / "dados_instalador"
+    os.environ["MAISIM_ATUALIZA_SOZINHO"] = "0"
+    ok(not A.Atualizacao(di, d / "cache").sozinho(), "o instalador desmarcou: desligada")
+    A.Atualizacao(di, d / "cache").muda_sozinho(True)
+    ok(A.Atualizacao(di, d / "cache").sozinho(), "a janela religou: a mesma caixa do instalador (0) não desfaz ao abrir de novo")
+    os.environ["MAISIM_ATUALIZA_SOZINHO"] = "1"
+    ok(A.Atualizacao(di, d / "cache").sozinho(), "o instalador com a caixa marcada (o que a janela escolheu): ligada")
+    os.environ["MAISIM_ATUALIZA_SOZINHO"] = "0"
+    ok(not A.Atualizacao(di, d / "cache").sozinho(), "o instalador desmarcou de novo: desligada")
+    os.environ["MAISIM_ATUALIZA_SOZINHO"] = ""
+    ok(not A.Atualizacao(di, d / "cache").sozinho(), "sem a caixa do instalador (o Linux, o código-fonte): fica a escolha guardada")
+    os.environ.pop("MAISIM_ATUALIZA_SOZINHO")
     # sem rede (o endereço não responde): quieto, sem release nova
     os.environ["MAISIM_RELEASES_URL"] = "http://127.0.0.1:9/releases"
     t0 = time.time(); s = A.Atualizacao(d / "dados", d / "cache").verifica()
