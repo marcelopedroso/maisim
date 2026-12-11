@@ -113,6 +113,7 @@ T = {
     "modelos.grupo_exemplos": {"pt": "exemplos", "en": "examples"},
     "modelos.grupo_meus": {"pt": "meus circuitos", "en": "my circuits"},
     "modelos.grupo_biblioteca": {"pt": "biblioteca de subcircuitos", "en": "subcircuit library"},
+    "modelos.grupo_compartilhados": {"pt": "compartilhados comigo", "en": "shared with me"},
     "editor.sinal_rotulo": {"pt": "o sinal de controle é um rótulo (letras, números, _ . $ + -)",
                             "en": "the control signal is a label (letters, digits, _ . $ + -)"},
     "controle.arquivo_linha": {"pt": "{arquivo} linha {linha}", "en": "{arquivo} line {linha}"},

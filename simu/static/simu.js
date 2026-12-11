@@ -2508,19 +2508,75 @@ async function salvar() {
   // o servidor diz se o arquivo aberto é seu; se ele não souber (reiniciado), vale o da lista que a página mostra
   const it = listaModelos.find((o) => o.arq === $("sel-modelo").value && o.pasta);
   const d = (dados && dados.dono) || (it && { pasta: it.pasta, nome: it.nome.replace(/\.ipes$/, "") }), m = d && [null, d.pasta, d.nome];
+  const comp = !ed.novo && dados && dados.compartilhado;   // compartilhado com você: Pode ver salva uma cópia nos seus
+  if (comp && comp.papel !== "editar") return salvarComo({ titulo: escT(tr("simu.comp_copia_titulo")), texto: escT(tr("simu.comp_copia_texto", { dono: comp.dono })) });
   if (ed.novo || !m) return salvarComo();
   msg(tr("simu.salvando"));
   try { const j = await api("editor/salvar", { nome: m[2], pasta: m[1], sobrescrever: true }); novoEstado(j); marcaSujo(false); msg(tr("simu.salvo", { arq: j.salvo }), "ok");
     if (m[1] === "subcircuitos") carregaBiblioteca();
+    if (m[1] === "compartilhado") await depoisDeSalvarCompartilhado(j, comp);
     contaSalvou(); }
   catch (e) { msg(e.message, "erro"); }
 }
+// ---------------------------------------------------------------- Compartilhados comigo (o servidor: nuvem_compartilhados.py)
+// os pedidos que gravam no disco e falam com a nuvem levam o X-MaiSim (só a página do MaiSim)
+async function apiComp(acao, corpo) {
+  const r = await fetch(`nuvem/compartilhados${acao ? "/" + acao : ""}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new Error((j && j.erro) || r.statusText);
+  return j;
+}
+const compErro = (c) => maisimI18n.tem(`simu.comp_erro_${c}`) ? tr(`simu.comp_erro_${c}`) : tr("simu.comp_erro", { erro: c });
+// Pode editar, salvo no lugar: no online, o servidor já mandou ao dono (j.envio); no PC, vai pelo painel Nuvem (manual,
+// como os seus). Um conflito (o dono, ou outra pessoa, mudou depois): nada se sobrescreve, a pessoa escolhe
+async function depoisDeSalvarCompartilhado(j, comp) {
+  const c = j.compartilhado || comp || {}, e = j.envio, dono = c.dono || "?";
+  if (!e) { msg(tr("simu.comp_salvo_aqui", { dono }), "ok"); return; }
+  if (!e.erro) { msg(tr(e.enviado ? "simu.comp_enviado" : "simu.salvo", { dono, v: e.versao, arq: j.salvo }), "ok"); return; }
+  if (e.erro === "so_ver") { msg(tr("simu.comp_virou_ver", { dono }), "erro"); return; }
+  if (e.erro !== "conflito") { msg(tr("simu.comp_nao_enviou", { erro: compErro(e.erro) }), "erro"); return; }
+  const r = await modal({ titulo: escT(tr("simu.comp_conflito_titulo")), texto: escT(tr("simu.comp_conflito_texto", { dono })), largo: true,
+    ok: escT(tr("simu.comp_minha")), cancelar: escT(tr("simu.comp_depois")),
+    extra: [{ rotulo: escT(tr("simu.comp_duas")), valor: "duas" }, { rotulo: escT(tr("simu.comp_nuvem")), valor: "nuvem" }] });
+  if (!r) { msg(tr("simu.comp_conflito_depois", { dono }), "erro"); return; }
+  await resolveCompartilhado(c.id, r._botao || "minha", dono);
+}
+// as três escolhas do conflito. "nuvem" e "duas" trocam o arquivo aberto: fecha o circuito antes (o servidor nunca troca
+// o aberto) e abre depois o que ficou (a cópia sua, em "duas"; a versão de lá, em "nuvem")
+async function resolveCompartilhado(id, escolha, dono) {
+  const arq = $("sel-modelo").value, ligado = !!ed.ligado;
+  if (escolha !== "minha") {
+    await fechaCircuito();
+    if (ed.abertoSel) { msg(tr("simu.comp_conflito_depois", { dono }), "erro"); return; }
+  }
+  let abrir = escolha === "minha" ? null : arq;
+  try {
+    const r = await apiComp("resolver", { id, escolha });
+    if (escolha === "duas" && r.copia) abrir = r.copia;
+    msg(tr(`simu.comp_resolvido_${escolha}`, { dono, v: r.versao, copia: (r.copia || "").split(/[\\/]/).pop().replace(/\.ipes$/, "") }), "ok");
+  } catch (e) { msg(tr("simu.comp_nao_resolveu", { erro: compErro(e.message) }), "erro"); }
+  if (abrir) await abreArquivo(abrir, ligado);
+}
+async function abreArquivo(arq, ligado) {             // abre no editor um arquivo da lista (no mesmo modo: editando ou não)
+  try { await recarregaModelos(arq); $("sel-modelo").value = arq; mostraModelo(); if (ligado) await liga(true); else await carrega(arq); }
+  catch (e) { msg(e.message, "erro"); }
+}
+// abrir um compartilhado: a versão nova desce (se aqui nada mudou e ele não está aberto) e o editor o abre
+async function abreCompartilhado(id) {
+  msg(tr("simu.comp_abrindo"));
+  try {
+    const r = await apiComp("abrir", { id });
+    await recarregaModelos($("sel-modelo").value);
+    if (r.arq === $("sel-modelo").value && !r.baixou) { msg(tr(r.espera ? "simu.comp_nova_espera" : "simu.comp_ja_aberto"), r.espera ? "" : "ok"); return; }
+    $("sel-modelo").value = r.arq; mostraModelo(); $("sel-modelo").dispatchEvent(new Event("change"));
+  } catch (e) { msg(tr("simu.comp_nao_abriu", { erro: compErro(e.message) }), "erro"); }
+}
 // salvou: o aviso de "circuitos para enviar" no ícone da nuvem (o botão do topo e o trilho) na hora, sem esperar os 2 min
 function contaSalvou() { if (typeof atualizaConta === "function") atualizaConta(); }
-async function salvarComo() {
+async function salvarComo({ titulo = escT(tr("simu.m_salvar_como")), texto = escT(tr("simu.m_salvar_como_t")) } = {}) {
   if (dados && dados.fechado) { msg(tr("simu.nada_salvar"), "erro"); return false; }
   // o nome sugerido (circuito, _copia) é nome de arquivo: fica como está
-  const r = await modal({ titulo: escT(tr("simu.m_salvar_como")), texto: escT(tr("simu.m_salvar_como_t")),
+  const r = await modal({ titulo, texto,
     campos: [{ nome: "nome", rotulo: escT(tr("simu.m_nome_arquivo")), valor: ed.novo || ((dados.arq || "circuito").split("/").pop().replace(/\.ipes$/, "").replace(/^\(.*\)$/, "circuito") + "_copia") }], ok: escT(tr("simu.salvar")) });
   const nome = r && r.nome.trim(); if (!nome) return false;
   const layoutAntes = circuitoDoLayout();
@@ -3277,7 +3333,8 @@ function marcaNuvem(m) {
 async function abrirModelo() {
   let lst; try { lst = await api("modelos"); } catch (e) { msg(tr("simu.nao_listou", { erro: e.message }), "erro"); return; }
   const itens = (ed.novo ? [{ v: NOVO, t: tr("simu.op_novo", { nome: ed.novo }), g: tr("simu.grupo_novo") }] : []).concat(
-    lst.map((o) => ({ v: o.arq, t: o.nome, apagavel: o.apagavel, g: o.grupo, bib: o.pasta === "subcircuitos", nuvem: o.nuvem })));
+    lst.map((o) => ({ v: o.arq, t: o.compartilhado ? tr("simu.comp_de", { nome: o.nome, dono: o.compartilhado.dono }) : o.nome, apagavel: o.apagavel, g: o.grupo,
+      bib: o.pasta === "subcircuitos", nuvem: o.nuvem, comp: o.compartilhado })));
   const atual = $("sel-modelo").value;
   const fundo = document.createElement("div"); fundo.className = "modal-fundo";
   fundo.innerHTML = `<div class="modal largo abrir" role="dialog" aria-modal="true"><h3>${escT(tr("simu.m_abrir"))}</h3>
@@ -3293,13 +3350,14 @@ async function abrirModelo() {
     i = Math.max(0, Math.min(i, vis.length - 1));
     let g = null;
     caixa.innerHTML = vis.map((o, k) => (!q && o.g !== g ? `<div class="grupo">${(g = o.g)}</div>` : "") +
-      `<div class="op${k === i ? " atual" : ""}${o.v === atual ? " aberto" : ""}" data-k="${k}">${escT(o.t)}${marcaNuvem(o.nuvem)}${o.v === atual ? ` <small>${escT(tr("simu.aberto_marca"))}</small>` : ""}` +
+      `<div class="op${k === i ? " atual" : ""}${o.v === atual ? " aberto" : ""}" data-k="${k}">${escT(o.t)}${marcaNuvem(o.nuvem)}${o.so_la ? ` <small>${escT(tr("simu.comp_so_la"))}</small>` : ""}${o.v === atual ? ` <small>${escT(tr("simu.aberto_marca"))}</small>` : ""}` +
       (o.apagavel ? `<button class="apaga-arq" data-k="${k}" title="${escT(tr("simu.t_apagar_arq"))}">🗑</button>` : "") + `</div>`).join("") ||
       `<div class="vazio">${escT(tr("simu.nada_com", { q }))}</div>`;
     const a = caixa.querySelector(".op.atual"); if (a) a.scrollIntoView({ block: "nearest" });
   };
   const fecha = (o) => {
     fundo.remove(); removeEventListener("keydown", tecla, true);
+    if (o && o.comp) { abreCompartilhado(o.comp.id); return; }   // compartilhado: a versão nova desce antes de abrir
     if (o && o.v !== atual) { $("sel-modelo").value = o.v; mostraModelo(); $("sel-modelo").dispatchEvent(new Event("change")); }
   };
   const tecla = (e) => {
@@ -3334,6 +3392,17 @@ async function abrirModelo() {
   fundo.querySelector(".m-cancela").onclick = () => fecha(null);
   fundo.addEventListener("mousedown", (e) => { if (e.target === fundo) fecha(null); });
   i = Math.max(0, itens.findIndex((o) => o.v === atual)); desenhaLista(); setTimeout(() => inp.focus(), 0);
+  // os compartilhados que ainda não desceram (da nuvem: chegam depois, sem atrasar a lista)
+  apiComp("").then((j) => {
+    if (!fundo.isConnected || !j.disponivel) return;
+    const grupo = tr("simu.grupo_compartilhados"), tem = new Set(itens.filter((o) => o.comp).map((o) => o.comp.id));
+    const novos = j.circuitos.filter((c) => !c.arq && !tem.has(c.id)).map((c) => ({ v: `comp:${c.id}`, t: tr("simu.comp_de", { nome: `${c.nome}.ipes`, dono: c.dono }), g: grupo, comp: { id: c.id }, so_la: true }));
+    if (!novos.length) return;
+    const k = itens.findIndex((o) => o.comp), pos = k < 0 ? itens.length : k;
+    itens.splice(pos, 0, ...novos);
+    if (!inp.value.trim() && pos <= i) i += novos.length;   // a linha marcada continua a mesma
+    desenhaLista();
+  }).catch(() => { /* sem a conta ou sem rede: só os que já estão aqui */ });
 }
 $("bt-modelo").onclick = abrirModelo;
 $("bt-salvar").onclick = () => salvar();

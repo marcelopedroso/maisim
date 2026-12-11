@@ -8,6 +8,10 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ### Added
 - **The Cloud panel shows the cloud plan and the free plan's limit** (`simu/conta.py`, `simu/nuvem.py`, `simu/nuvem_desktop.py`, `simu/static/conta.js`, `simu/static/textos_conta.js`, `simu/static/simu.js`, `simu/static/index.html`): when maisim.io sends the cloud plan, the account window says "Free plan · 7 of 10 circuits", "Cloud plan" or "Administrator", and a free account gets a **Subscribe to Cloud** button that opens the maisim.io plans page. At the limit, a note says new circuits stay only on this device. A circuit that did not upload because of the limit gets its own mark ("over the free plan's circuit limit"), not a generic error, and the mark goes away once it uploads. An older maisim.io that does not send the plan shows the plan name as before.
+- **Circuits shared with me: open and simulate them in MaiSim** (#379; `simu/nuvem_compartilhados.py`, `simu/servidor.py`, `simu/nuvem.py`, `simu/static/conta.js`, `simu/static/simu.js`, `app/index.html`, `app/public/movel/`): a circuit someone shared with your MaiSim account on maisim.cloud now shows up in MaiSim — in a "Shared with me" tab of the Cloud panel and of Home, in its own group of Open, and on the phone. Open brings the newest version down (never over the circuit open in the editor) and it simulates like any other. Each one lives in its own folder (`compartilhados/<id>/`), away from your circuits, so a shared `buck` never mixes with your `buck`.
+  - **Can view:** Save becomes "Save a copy to my circuits"; the owner's circuit never changes.
+  - **Can edit:** Save writes in place. On desktop, Upload in the panel sends it to the owner as a new version; online it goes on save. If the owner (or someone else) changed it meanwhile, nothing is overwritten: you keep mine, keep the cloud's (mine goes to the trash), or keep both (mine becomes `<name>_copia` in your circuits).
+  - Access taken away: the copy on this device stays ("only on this device") until you remove it.
 
 ## [0.7.7] - 2026-12-10
 

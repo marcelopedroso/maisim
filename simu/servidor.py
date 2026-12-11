@@ -46,6 +46,7 @@ import msd
 import nuvem
 import conta
 import nuvem_desktop
+import nuvem_compartilhados
 import processos  # noqa: E402                as IAs e o login: num grupo próprio (Linux e Windows)
 import resumo_rodada
 import sinais_c
@@ -62,6 +63,7 @@ PREFIXO = "/maisim/simu"
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "application/javascript", ".css": "text/css", ".json": "application/json",
          ".woff2": "font/woff2"}
 SALVOS = Path(os.environ.get("MAISIM_SALVOS") or DADOS / "circuitos")   # onde o editor salva (aparece na lista de modelos)
+COMPARTILHADOS = DADOS / "compartilhados"    # os circuitos compartilhados com esta conta: um por pasta (<id>/), fora dos seus
 RECENTES = DADOS / "recentes.json"           # os circuitos abertos por último (anota_recente)
 # MAISIM_SIMU_CACHE, MAISIM_PORTA_MOTOR e MAISIM_TELA_X: outra instância (de teste) com o seu Gecko, sem mexer no do MaiSim
 ESTADO = Path(os.environ.get("MAISIM_SIMU_CACHE") or Path(os.environ["MAISIM_CACHE"]) / "simu") / "estado.ipes"   # o Gecko salva aqui o que está aberto
@@ -280,9 +282,22 @@ def aberto_salvavel():
     if not editor.get("aberto"):
         return False
     try:
-        return (RAIZ / editor["aberto"]).resolve().parent == SALVOS.resolve()
+        arq = (RAIZ / editor["aberto"]).resolve()
+        if arq.parent == SALVOS.resolve():
+            return True
     except OSError:
         return False
+    c = compartilhado_aberto()                       # um compartilhado com Pode editar: salva no lugar (e vai ao dono)
+    return bool(c and c["papel"] == "editar")
+
+
+def compartilhado_aberto():
+    """{id, nome, dono, papel, marca, pasta} do circuito aberto no editor, se ele é um compartilhado com esta conta."""
+    if not editor.get("aberto") or globals().get("COMP") is None:
+        return None
+    arq = RAIZ / editor["aberto"]
+    c = COMP.info(arq)
+    return dict(c, pasta=arq.resolve().parent) if c else None
 
 
 def gecko_alterado():
@@ -406,6 +421,10 @@ def estado():
     aberto = (RAIZ / editor["aberto"]).resolve() if editor["aberto"] else None       # arquivo do MaiSim? (Salvar grava por cima)
     pasta = next((k for k, d in (("circuitos", SALVOS), ("subcircuitos", LIB)) if aberto and aberto.parent == d.resolve()), None)
     r["dono"] = {"pasta": pasta, "nome": aberto.stem} if pasta else None
+    c = compartilhado_aberto() if aberto else None   # compartilhado com você: de quem é e o que você pode
+    r["compartilhado"] = {k: c[k] for k in ("id", "dono", "papel", "marca")} if c else None
+    if c and c["papel"] == "editar":                 # Pode editar: o Salvar grava no lugar
+        r["dono"] = {"pasta": "compartilhado", "nome": aberto.stem}
     r["editor"] = True
     r["fechado"] = editor.get("fechado", False)
     r["cores"] = cores_efetivas(r)                   # {canal: cor} (escolhida ou padrão)
@@ -1637,10 +1656,17 @@ def lista_modelos():
             itens.append(dict(arq=relativo(f), nome=f.relative_to(pasta).as_posix(), grupo=grupo, id_grupo=id_grupo, apagavel=bool(gravacao), pasta=gravacao,
                               alterado=alterado, aberto_em=recentes.get(relativo(f)),
                               **({"controlador": tem_controlador(f)} if id_grupo == "exemplos" else {}),   # só os exemplos (a etiqueta da página inicial)
-                              **({"nuvem": NUVEM.marca(f.stem)} if id_grupo == "circuitos" and NUVEM.ligada else {})))   # o ✓ da nuvem (online)
+                              **({"nuvem": NUVEM.marca(f.stem)} if id_grupo == "circuitos" and NUVEM.ligada else {}),   # o ✓ da nuvem (online)
+                              **({"compartilhado": COMP.info(f)} if id_grupo == "compartilhados" else {})))   # de quem é e o papel
     poe(lingua.tr("modelos.grupo_exemplos"), MODELOS, MODELOS.glob("*.ipes"), id_grupo="exemplos")
     poe(lingua.tr("modelos.grupo_meus"), SALVOS, SALVOS.glob("*.ipes"), "circuitos", "circuitos")
     poe(lingua.tr("modelos.grupo_biblioteca"), LIB, LIB.glob("*.ipes"), "subcircuitos", "subcircuitos")
+    try:                                             # os compartilhados com você que já desceram (um por pasta, pelo id)
+        pastas_c = sorted(d for d in COMPARTILHADOS.iterdir() if d.is_dir() and not d.name.startswith("."))
+    except OSError:
+        pastas_c = []
+    for d in pastas_c:
+        poe(lingua.tr("modelos.grupo_compartilhados"), d, [f for f in d.glob("*.ipes") if COMP.info(f)], id_grupo="compartilhados")
     for nome, p in pastas_extras():                  # até três níveis de subpastas (ex.: a pasta de cada circuito)
         poe(nome, p, [f for f in p.rglob("*.ipes") if len(f.relative_to(p).parts) <= 4])
     return itens
@@ -1649,7 +1675,7 @@ def lista_modelos():
 def modelo_em(arq):
     """O caminho real de um arquivo que o MaiSim pode abrir: nos exemplos, nos seus circuitos, na biblioteca ou numa das
     pastas extras; fora delas, None."""
-    return dentro_de(arq, MODELOS, SALVOS, LIB, *(d for _, d in pastas_extras()))
+    return dentro_de(arq, MODELOS, SALVOS, LIB, COMPARTILHADOS, *(d for _, d in pastas_extras()))
 
 
 def relativo(arq):
@@ -6841,6 +6867,46 @@ def nuvem_salvou(arq):
         pass
 
 
+def credencial_compartilhados():
+    """(api, chave) da conta, para os compartilhados: no online, a que o gateway passou ao ligar (NUVEM); no PC e no
+    celular, a da conta MaiSim (o código do aparelho). Sem conta: (None, None)."""
+    if CONTA.online:
+        return (NUVEM.api, NUVEM.chave) if NUVEM.ligada else (None, None)
+    chave = CONTA.chave()
+    return (CONTA.api(), chave) if chave else (None, None)
+
+
+COMP = nuvem_compartilhados.Compartilhados(COMPARTILHADOS, SALVOS, RODADAS, DADOS, credencial_compartilhados,
+                                           aberto=lambda: (RAIZ / editor["aberto"]) if editor.get("aberto") else None,
+                                           modelo_de=relativo, copiou=lambda p: nuvem_salvou(p))
+
+
+def compartilhados_rota(acao, corpo=None):
+    """Compartilhados comigo (no PC, no celular e no online): a lista, abrir (desce a versão nova), tirar daqui e, com Pode
+    editar, enviar ao dono e resolver um conflito. Sem conta: disponivel false."""
+    if not COMP.disponivel and acao == "lista":
+        return 200, {"disponivel": False, "circuitos": [], "online": CONTA.online}
+    try:
+        if acao == "lista":
+            return 200, dict(COMP.lista(), online=CONTA.online)
+        cid = str((corpo or {}).get("id") or "")
+        if acao == "abrir":
+            return 200, COMP.abre(cid)
+        if acao == "remover":
+            return 200, COMP.remove(cid)
+        if acao == "enviar":
+            return 200, COMP.envia(cid)
+        if acao == "resolver":
+            return 200, COMP.resolve(cid, str((corpo or {}).get("escolha") or ""))
+        return 400, {"erro": "acao_invalida"}
+    except nuvem.ErroNuvem as e:
+        if e.codigo == "chave_invalida" and not CONTA.online:
+            CONTA.perdeu()
+        status = 404 if e.codigo == "nao_achado" else 409 if e.codigo in ("conflito", "aberto", "so_ver", "espaco_cheio", "na_lixeira",
+                                                                            "desligada", "escolha_invalida") else 502
+        return status, {"erro": e.codigo, "extra": {k: v for k, v in e.extra.items() if k in ("atual",)}}
+
+
 def nuvem_rota(rota, corpo):
     """As rotas da nuvem. /nuvem/ligar: só o gateway chega nela (o maisim.io a fecha para o navegador)."""
     if os.environ.get("MAISIM_ONLINE") != "1":
@@ -6851,7 +6917,11 @@ def nuvem_rota(rota, corpo):
             return 400, {"erro": lingua.tr("nuvem.ligar_invalido")}
         return 200, {"ligada": True, "resumo": NUVEM.liga(api, chave)}
     if rota == "/nuvem/sincronizar":
-        return 200, NUVEM.sincroniza()
+        r = NUVEM.sincroniza()
+        c = COMP.envia_pendentes()                    # os compartilhados com Pode editar salvos aqui (um conflito fica)
+        if isinstance(r, dict) and (c["enviados"] or c["falhas"]):
+            r = dict(r, compartilhados=c, falhas=list(r.get("falhas") or []) + [f"{n} (compartilhado)" for n in c["falhas"]])  # i18n-ok (o log do gateway)
+        return 200, r
     return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
 
 
@@ -6987,6 +7057,10 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._resposta(409, {"erro": str(e)})
         if rota == "/modelos":
             return self._resposta(200, lista_modelos())
+        if rota == "/nuvem/compartilhados":           # Compartilhados comigo (PC, celular e online)
+            if not pedido_local(self, False):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
+            return self._resposta(*compartilhados_rota("lista"))
         if rota == "/nuvem/estado":
             return self._resposta(200, {"ligada": NUVEM.ligada, "ultima": NUVEM.ultima})
         if rota in ("/msd/info", "/msd/exportar"):      # o .msd: o que vai junto; e o arquivo (?arq=…&rodadas=pasta,pasta)
@@ -7167,6 +7241,11 @@ class Manipulador(BaseHTTPRequestHandler):
             if CONTA.online:
                 return self._resposta(404, {"erro": lingua.tr("servidor.rota_desconhecida")})
             return self._resposta(200, {"/conta/entrar": CONTA.entra, "/conta/cancelar": CONTA.cancela, "/conta/sair": CONTA.sai}[rota]())
+        if rota in ("/nuvem/compartilhados/abrir", "/nuvem/compartilhados/remover", "/nuvem/compartilhados/enviar",
+                    "/nuvem/compartilhados/resolver"):   # Compartilhados comigo: grava no disco e fala com a nuvem (X-MaiSim)
+            if not pedido_local(self, True):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})
+            return self._resposta(*compartilhados_rota(rota.rsplit("/", 1)[1], corpo))
         if rota.startswith("/nuvem/"):                 # a nuvem (online): o gateway liga e pede para sincronizar
             return self._resposta(*nuvem_rota(rota, corpo))
         if rota.startswith("/scripts/ia/"):              # a IA do script: pedir, nova conversa, aplicar, descartar
@@ -7663,6 +7742,9 @@ class Manipulador(BaseHTTPRequestHandler):
                 if not re.match(r"^[A-Za-z0-9_\-]{1,60}$", nome):
                     raise ErroMotor(lingua.tr("editor.nome_arquivo"))
                 pasta = {"circuitos": SALVOS, "subcircuitos": LIB}.get(str(corpo.get("pasta", "circuitos")))   # o MaiSim só grava nessas duas
+                comp = compartilhado_aberto() if corpo.get("pasta") == "compartilhado" else None
+                if comp and comp["papel"] == "editar" and nome == comp["nome"]:   # e no compartilhado aberto, com Pode editar
+                    pasta = comp["pasta"]
                 if pasta is None:
                     raise ErroMotor(lingua.tr("editor.pasta_invalida"))
                 pasta.mkdir(parents=True, exist_ok=True)
@@ -7700,6 +7782,13 @@ class Manipulador(BaseHTTPRequestHandler):
                 marca_base()
                 r["salvo"] = editor["aberto"]
                 nuvem_salvou(dest)
+                if comp and pasta == comp["pasta"] and CONTA.online:   # online: vai ao dono agora (um conflito volta para a página)
+                    try:
+                        r["envio"] = COMP.envia(comp["id"])
+                    except nuvem.ErroNuvem as e:
+                        r["envio"] = {"erro": e.codigo, "atual": e.extra.get("atual")}
+                    agora = compartilhado_aberto()       # (o papel pode ter mudado: so_ver)
+                    r["compartilhado"] = {k: agora[k] for k in ("id", "dono", "papel", "marca")} if agora else None
                 return r
             return self._editor(salvar)
         return self._resposta(404, {"erro": lingua.tr("servidor.rota_desconhecida")})

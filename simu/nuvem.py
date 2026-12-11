@@ -345,24 +345,30 @@ class Nuvem:
         return self._pede("GET", "/circuitos" + ("?lixeira=1" if lixeira else "")).get("circuitos", [])
 
     def _pede(self, metodo, caminho, corpo=None, cabecalhos=None, bruto=False, prazo=60):
-        """Um pedido à API (pelo proxy da máquina: o urllib usa o HTTPS_PROXY sozinho). Erro → ErroNuvem(código)."""
         if not self.ligada:
             raise ErroNuvem("desligada")
-        h = {"Authorization": f"Bearer {self.chave}", "User-Agent": "MaiSim", "Accept-Language": lingua.atual()}
-        if corpo is not None:
-            h["Content-Type"] = "application/zip"
-        req = urllib.request.Request(self.api + caminho, data=corpo, method=metodo, headers={**h, **(cabecalhos or {})})
+        return pede(self.api, self.chave, metodo, caminho, corpo, cabecalhos, bruto, prazo)
+
+
+def pede(api, chave, metodo, caminho, corpo=None, cabecalhos=None, bruto=False, prazo=60):
+    """Um pedido à API (pelo proxy da máquina: o urllib usa o HTTPS_PROXY sozinho). Erro → ErroNuvem(código)."""
+    if not (api and chave):
+        raise ErroNuvem("desligada")
+    h = {"Authorization": f"Bearer {chave}", "User-Agent": "MaiSim", "Accept-Language": lingua.atual()}
+    if corpo is not None:
+        h["Content-Type"] = "application/zip"
+    req = urllib.request.Request(str(api).rstrip("/") + caminho, data=corpo, method=metodo, headers={**h, **(cabecalhos or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=prazo) as r:
+            dados = r.read()
+        if bruto:
+            return dados
+        return json.loads(dados or b"{}")
+    except urllib.error.HTTPError as x:
         try:
-            with urllib.request.urlopen(req, timeout=prazo) as r:
-                dados = r.read()
-            if bruto:
-                return dados
-            return json.loads(dados or b"{}")
-        except urllib.error.HTTPError as x:
-            try:
-                d = json.loads(x.read() or b"{}")
-            except ValueError:
-                d = {}
-            raise ErroNuvem(d.get("erro") or f"http_{x.code}", d.get("texto") or "", d)
-        except (urllib.error.URLError, OSError, ValueError) as x:
-            raise ErroNuvem("rede", str(x))
+            d = json.loads(x.read() or b"{}")
+        except ValueError:
+            d = {}
+        raise ErroNuvem(d.get("erro") or f"http_{x.code}", d.get("texto") or "", d)
+    except (urllib.error.URLError, OSError, ValueError) as x:
+        raise ErroNuvem("rede", str(x))

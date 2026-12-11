@@ -54,6 +54,7 @@
         #circuitos .cab { display:flex; align-items:baseline; gap:12px; } #circuitos .cab h2 { flex:1; }
         .abas-circ button { background:none; border:1px solid var(--borda); color:var(--sutil); font:inherit; font-size:13px; padding:4px 10px; cursor:pointer; }
         .abas-circ button:first-child { border-radius:8px 0 0 8px; } .abas-circ button:last-child { border-radius:0 8px 8px 0; border-left:0; }
+        .abas-circ button:not(:first-child):not(:last-child) { border-radius:0; border-left:0; }
         .abas-circ button[aria-selected="true"] { color:var(--acento); border-color:var(--acento); font-weight:600; }
         #filtro-circ { width:100%; box-sizing:border-box; margin:0 0 8px; padding:7px 10px; border:1px solid var(--borda); border-radius:8px; background:var(--cartao); color:inherit; font:inherit; }
         #lista-circ { max-height:50vh; overflow:auto; } #lista-circ .grupo { padding:6px 16px; font-size:12px; color:var(--sutil); background:var(--fundo, transparent); border-top:1px solid var(--borda); text-transform:uppercase; letter-spacing:.3px; }
@@ -270,7 +271,7 @@
                 return d.toDateString() === h.toDateString() ? tr("inicio.hoje", { hora }) : `${d.toLocaleDateString(maisimI18n.local(), { day: "2-digit", month: "2-digit" })}, ${hora}`; };
             let mods, pastas = {};
             let todos;                                   // os exemplos só entram em Recentes, se foram abertos (a grade deles já está acima)
-            try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => (m.id_grupo || m.grupo) !== "exemplos"); } catch (e) { return; }   // sem o simu: sem a seção
+            try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { return; }   // sem o simu: sem a seção
             try { pastas = await (await fetch("/maisim/simu/modelos/pastas")).json(); } catch (e) { /* sem o caminho */ }
             const sec = document.getElementById("circuitos"), lista = document.getElementById("lista-circ"), filtro = document.getElementById("filtro-circ");
             if (!sec || !lista || !filtro) return;          // a página mudou enquanto a lista vinha (um teste troca o corpo por um iframe)
@@ -290,8 +291,28 @@
                 `<a href="/maisim/simu/?modelo=${encodeURIComponent(m.arq)}">${esc(tr("inicio.circ_abrir"))}</a>` +
                 `<button class="exportar" type="button" data-arq="${esc(m.arq)}" title="${esc(tr("inicio.msd_exportar_title"))}" aria-label="${esc(tr("inicio.msd_exportar_aria", { nome: nome(m) }))}">${esc(tr("inicio.msd_exportar"))}</button>` +
                 (m.apagavel && m.arq !== aberto ? `<button class="apagar" type="button" data-arq="${esc(m.arq)}" title="${esc(tr("inicio.circ_apagar_title"))}" aria-label="${esc(tr("inicio.circ_apagar_aria", { nome: nome(m) }))}">${LIXO}</button>` : "") + `</div>`;
+            // Compartilhados comigo (Marcelo, 11/12): os circuitos que outras pessoas compartilharam com a sua conta, numa aba
+            // que só aparece se houver algum. Abrir traz a versão mais nova para a pasta dele (fora dos seus) e abre no editor
+            let comp = [];
+            const ESTADO_C = { igual: "inicio.comp_st_igual", so_la: "inicio.comp_st_so_la", mudou_la: "inicio.comp_st_mudou_la", mudou_aqui: "inicio.comp_st_mudou_aqui",
+                               conflito: "inicio.comp_st_conflito", so_aqui: "inicio.comp_st_so_aqui", fora: "inicio.comp_st_fora" };
+            const linhaComp = (c) => `<div class="rodada"><div class="info"><b>${esc(c.nome)}</b><div class="det">${esc([tr("inicio.comp_de", { dono: c.dono || "?" }),
+                tr(c.papel === "editar" ? "inicio.comp_editar" : "inicio.comp_ver"), tr(ESTADO_C[c.estado] || "inicio.comp_st_igual")].join(" · "))}</div></div>` +
+                `<button class="abrir-comp" type="button" data-id="${esc(c.id)}" aria-label="${esc(tr("inicio.comp_abrir_aria", { nome: c.nome }))}">${esc(tr("inicio.circ_abrir"))}</button></div>`;
             let aba = "recentes";
+            const escolheAba = (b) => {
+                aba = b.dataset.aba; document.querySelectorAll(".abas-circ button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+                filtro.hidden = aba !== "todos"; desenha(); if (aba === "todos") filtro.focus(); };
+            fetch("/maisim/simu/nuvem/compartilhados").then((r) => r.json()).then((j) => {
+                if (!j || !j.disponivel || !Array.isArray(j.circuitos) || !j.circuitos.length) return;
+                comp = j.circuitos;
+                const abas = document.querySelector(".abas-circ"); if (!abas || abas.querySelector('[data-aba="comp"]')) return;
+                const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.aba = "comp"; b.setAttribute("aria-selected", "false");
+                const rotulo = () => { b.textContent = tr("inicio.circ_comp", { n: comp.length }); }; rotulo(); maisimI18n.aoMudar(rotulo);
+                abas.appendChild(b); b.onclick = () => escolheAba(b);
+            }).catch(() => { /* sem a conta ou sem rede: sem a aba */ });
             const desenha = () => {
+                if (aba === "comp") { lista.innerHTML = comp.map(linhaComp).join("") || `<div class="vazio">${esc(tr("inicio.circ_vazio"))}</div>`; return; }
                 if (aba === "recentes") {
                     const abertos = todos.filter((m) => m.aberto_em).sort((a, b) => b.aberto_em - a.aberto_em);
                     const lst = (abertos.length ? abertos : [...mods].sort((a, b) => (b.alterado || 0) - (a.alterado || 0))).slice(0, 8);
@@ -305,11 +326,18 @@
                         : `<div class="vazio">${esc(tr("inicio.circ_nada"))}</div>`;
                 }
             };
-            document.querySelectorAll(".abas-circ button").forEach((b) => b.onclick = () => {
-                aba = b.dataset.aba; document.querySelectorAll(".abas-circ button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-                filtro.hidden = aba !== "todos"; desenha(); if (aba === "todos") filtro.focus(); });
+            document.querySelectorAll(".abas-circ button").forEach((b) => b.onclick = () => escolheAba(b));
             filtro.oninput = desenha;
             lista.onclick = async (ev) => {
+                const ac = ev.target.closest("button.abrir-comp");
+                if (ac) {                                    // a versão nova desce (se aqui nada mudou) e o editor abre
+                    ac.disabled = true;
+                    try { const r = await fetch("/maisim/simu/nuvem/compartilhados/abrir", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify({ id: ac.dataset.id }) });
+                        const j = await r.json(); if (!r.ok || j.erro) throw new Error(j.erro || r.status);
+                        location.href = `/maisim/simu/?modelo=${encodeURIComponent(j.arq)}`;
+                    } catch (e) { ac.disabled = false; alert(tr("inicio.comp_erro", { erro: maisimI18n.tem(`inicio.comp_erro_${e.message}`) ? tr(`inicio.comp_erro_${e.message}`) : e.message })); }   // i18n-ok (o texto vem do dicionário)
+                    return;
+                }
                 const ex = ev.target.closest("button.exportar"); if (ex) { const m = todos.find((x) => x.arq === ex.dataset.arq); if (m) exporta(m); return; }
                 const bt = ev.target.closest("button.apagar"); if (!bt) return;
                 const m = mods.find((x) => x.arq === bt.dataset.arq); if (!m) return;
@@ -346,7 +374,7 @@
                 `<div class="botoes"><button type="button" class="m-nao">${esc(tr("inicio.cancelar"))}</button><button type="button" class="m-sim perigo">${esc(ok)}</button></div></div>`);
                 const obs = new MutationObserver(() => { if (!f.isConnected) { obs.disconnect(); res(false); } }); obs.observe(document.body, { childList: true });
                 f.querySelector(".m-sim").onclick = () => { obs.disconnect(); fim(); res(true); }; f.querySelector(".m-sim").focus(); });
-            const recarrega = async () => { try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => (m.id_grupo || m.grupo) !== "exemplos"); } catch (e) { /* fica a lista de antes */ } desenha(); };
+            const recarrega = async () => { try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { /* fica a lista de antes */ } desenha(); };
             const exporta = async (m) => {
                 let info, rods = [];
                 try { const r = await fetch(`/maisim/simu/msd/info?arq=${encodeURIComponent(m.arq)}`); info = await r.json(); if (!r.ok || info.erro) throw new Error(info.erro || r.status); }
