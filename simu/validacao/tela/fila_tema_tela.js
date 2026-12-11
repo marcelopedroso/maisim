@@ -9,14 +9,17 @@ let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const conexoes = () => Number(execSync(`ss -tn state established "( sport = :7211 )" | tail -n +2 | wc -l`).toString().trim());
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-const publica = (obj) => fetch(SCOPE + "/maisim/scope/publicar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) }).then((r) => r.status);
+// o fetch do Node (undici) com a resposta sempre lida até o fim: um corpo largo, quando o servidor fecha a conexão, derrubava
+// o processo inteiro (AssertionError assert(!this.paused) no Parser.finish do undici: a suíte completa da 0.7.8-rc1, #382)
+const busca = (url, op) => fetch(url, op).then(async (r) => { await r.arrayBuffer(); return r; });
+const publica = (obj) => busca(SCOPE + "/maisim/scope/publicar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) }).then((r) => r.status);
 const esconde = (pg, sim) => pg.evaluate((h) => {         // a aba vai para o segundo plano (ou volta)
   Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
   document.dispatchEvent(new Event("visibilitychange"));
 }, sim);
 (async () => {
-  for (const u of [B + "/", SCOPE + "/maisim/scope/"]) { try { await fetch(u); } catch (e) { console.log(`FALHA fora do ar: ${u} (validacao/sobe_fila.sh)`); process.exit(1); } }
+  for (const u of [B + "/", SCOPE + "/maisim/scope/"]) { try { await busca(u); } catch (e) { console.log(`FALHA fora do ar: ${u} (validacao/sobe_fila.sh)`); process.exit(1); } }
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1300, height: 800 }, colorScheme: "light" });
   const erros = []; ctx.on("page", (p) => p.on("pageerror", (e) => erros.push(`${p.url()}: ${e.message}`)));
