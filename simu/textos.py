@@ -1051,6 +1051,8 @@ T = {
     "atualiza.sha_nao_bate": {"pt": "o SHA-256 de {arq} não confere (arquivo corrompido ou trocado): a atualização não foi feita",
                               "en": "the SHA-256 of {arq} does not match (file corrupted or replaced): the update was not done"},
     "atualiza.canal_invalido": {"pt": "canal de atualização desconhecido: {canal}", "en": "unknown update channel: {canal}"},
+    "atualiza.sozinho_invalido": {"pt": "a procura sozinha de versões novas é true ou false",
+                                  "en": "the automatic check for new versions is true or false"},
     "atualiza.fonte": {"pt": "na versão de programador, atualize pelo git: git pull (a {versao})",
                        "en": "in the developer version, update with git: git pull ({versao})"},
     "atualiza.online": {"pt": "no MaiSim online a versão é a da plataforma: todo mundo usa a mesma, e ela é trocada lá",
