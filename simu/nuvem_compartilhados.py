@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 import msd
+from caminhos import dentro_de
 from nuvem import ErroNuvem, pede, sha_conjunto
 
 ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")           # o id da nuvem (o gateway usa uuid4().hex)
@@ -137,10 +138,10 @@ class Compartilhados:
     def info(self, arq):
         """{id, nome, dono, papel} do circuito deste arquivo, se ele é um compartilhado (está em <pasta>/<id>/); senão None."""
         try:
-            f = Path(arq).resolve()
-            if f.parent.parent != self.pasta.resolve() or f.suffix != ".ipes":
+            f = dentro_de(arq, self.pasta)
+            if f is None or str(f.parent.parent) != os.path.realpath(self.pasta) or f.suffix != ".ipes":
                 return None
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             return None
         cid = f.parent.name
         e = self._estado().get(cid)
@@ -249,7 +250,10 @@ class Compartilhados:
     def _baixa(self, cid, c, est, info):
         dados = self._pede("GET", f"/circuitos/{cid}/versoes/{int(c['versao'])}.msd", bruto=True)
         try:
-            msd.instala(dados, self.pasta / cid, self.rodadas, nome=info["nome"], rodadas=[], substituir=True, modelo_de=self.modelo_de)
+            d = self._dir(cid)
+            if d is None:
+                raise ErroNuvem("nao_achado")
+            msd.instala(dados, d, self.rodadas, nome=info["nome"], rodadas=[], substituir=True, modelo_de=self.modelo_de)
         except ValueError as x:
             raise ErroNuvem("msd_invalido", str(x))
         arqs = self._local(cid, info["nome"]) or {}
@@ -266,27 +270,37 @@ class Compartilhados:
             (self.salvos / f"{novo}{s}").write_bytes(b)
         return self.salvos / f"{novo}.ipes"
 
+    def _dir(self, cid):
+        """A pasta de um circuito: só um id válido e só dentro desta pasta (o id vem do pedido). dentro_de: o realpath +
+        startswith, a forma que o CodeQL reconhece (py/path-injection); o caminho usado depois é o conferido."""
+        if not ID.match(str(cid)):
+            return None
+        return dentro_de(self.pasta / str(cid), self.pasta)
+
     def _para_lixeira(self, cid):
-        origem = self.pasta / cid
-        if origem.is_dir():
-            lixo = self.pasta / ".lixeira"
+        origem = self._dir(cid)
+        if origem is not None and origem.is_dir():
+            lixo = origem.parent / ".lixeira"
             lixo.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(origem), str(lixo / f"{cid}_{time.strftime('%Y%m%d-%H%M%S')}"))
+            shutil.move(str(origem), str(lixo / f"{origem.name}_{time.strftime('%Y%m%d-%H%M%S')}"))
 
     def _arq(self, cid, nome):
+        """O arquivo como a página o mostra (para abrir e comparar; a leitura e a escrita passam por _dir)."""
         return self.pasta / cid / f"{nome}.ipes"
 
     def _esta_aberto(self, f):
         try:
             a = self.aberto()
-            return bool(a) and Path(a).resolve() == Path(f).resolve()
+            return bool(a) and os.path.realpath(a) == os.path.realpath(f)
         except (OSError, ValueError):
             return False
 
     def _local(self, cid, nome):
-        if not ID.match(str(cid)) or not msd.NOME.match(str(nome or "")):
+        if not msd.NOME.match(str(nome or "")):
             return None
-        d = self.pasta / cid
+        d = self._dir(cid)
+        if d is None:
+            return None
         try:
             arqs = {".ipes": (d / f"{nome}.ipes").read_bytes()}
         except OSError:
