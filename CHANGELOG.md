@@ -14,7 +14,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
   - Access taken away: the copy on this device stays ("only on this device") until you remove it.
 
 ### Fixed
-- **Packages: a download that fails is tried again** (#PR; `pacote/windows/monta.sh`, `pacote/linux/monta.sh`): each runtime the installer and the AppImage bring along (Python, Java, the Python packages, TinyCC) is tried up to 6 times, 10 s apart, before the build gives up. A 504 from TinyCC's download server had stopped the 0.7.8-rc1 Windows installer. A failed download no longer leaves a partial file in the cache, and the SHA-256 check still runs on every file.
+- **Packages: a download that fails is tried again** (#390; `pacote/windows/monta.sh`, `pacote/linux/monta.sh`): each runtime the installer and the AppImage bring along (Python, Java, the Python packages, TinyCC) is tried up to 6 times, 10 s apart, before the build gives up. A 504 from TinyCC's download server had stopped the 0.7.8-rc1 Windows installer. A failed download no longer leaves a partial file in the cache, and the SHA-256 check still runs on every file.
 
 ## [0.7.7] - 2026-12-10
 
