@@ -239,6 +239,34 @@ let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simula
     await P.screenshot({ path: "nuvem_painel_celular.png" });
     await P.close();
 
+    // o plano da nuvem (o /eu do maisim.io): grátis com "N de 10 circuitos", o botão Assinar o Cloud (para o endereço do
+    // próprio maisim.io) e, no limite, o aviso; a linha que não subiu pelo limite diz isso; com o Cloud, nada disso
+    const G = await ctx.newPage(); G.on("pageerror", (e) => erros.push(e.message));
+    let pn = { plano_nuvem: "free", circuitos: 10, limite_circuitos: 10, assinar: "https://maisim.io/planos#cloud" };
+    await G.route("**/conta/estado*", (r) => json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "plus", usado: 1600000, limite: 2 ** 30,
+      aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: 1, ...pn }));
+    await G.route("**/conta/nuvem", (r) => json(r, { usado: 1600000, limite: 2 ** 30, ultima: null, circuitos: [
+      { nome: "decimo_primeiro", estado: "so_aqui", acoes: ["enviar"], aberto: false, versao: null, data: null, data_local: "2026-12-10T20:00:00Z", tamanho: 900, erro: "limite" }] }));
+    await G.goto("http://localhost:7201/maisim/simu/");
+    await G.waitForFunction(() => typeof conta !== "undefined" && conta.estado && conta.estado.conectada, null, { timeout: 30000 });
+    await G.click("#bt-conta"); await G.waitForSelector(".nuvem-item", { timeout: 15000 });
+    const alt = await G.locator(".modal.conta .cla-alt").first().textContent(), assinar = G.locator("#conta-assinar");
+    ok(/^Plano grátis · 10 de 10 circuitos/.test(alt) && await assinar.textContent() === "Assinar o Cloud ↗" && await assinar.getAttribute("href") === "https://maisim.io/planos#cloud"
+       && !(await assinar.evaluate((x) => x.classList.contains("perigo"))), `grátis: "${alt}", o botão Assinar o Cloud para o maisim.io`);
+    ok(/Chegou aos 10 circuitos do plano grátis/.test(await G.locator("#conta-limite").textContent()), "no limite: o aviso de que os novos ficam só neste aparelho");
+    ok(/passou do limite de circuitos do plano grátis/.test(await G.locator(".nuvem-item small").textContent()), "a linha que não subiu pelo limite diz isso");
+    await (await G.$(".modal.conta")).screenshot({ path: "nuvem_painel_gratis.png" });
+    pn = { plano_nuvem: "free", circuitos: 3, limite_circuitos: 10, assinar: "https://outro.exemplo/x" };
+    await G.evaluate(() => atualizaConta(true)); await G.waitForFunction(() => conta.estado && conta.estado.circuitos === 3);
+    await G.waitForFunction(() => /3 de 10/.test(document.querySelector(".modal.conta .cla-alt").textContent));
+    ok(!(await G.$("#conta-limite")) && await G.locator("#conta-assinar").getAttribute("href") === "https://maisim.io/planos#cloud",
+       "abaixo do limite: sem o aviso; um endereço de assinar de fora do maisim.io é trocado pelo do próprio maisim.io");
+    pn = { plano_nuvem: "cloud", circuitos: 29, limite_circuitos: null, assinar: "https://maisim.io/planos#cloud" };
+    await G.evaluate(() => atualizaConta(true)); await G.waitForFunction(() => conta.estado && conta.estado.plano_nuvem === "cloud");
+    await G.waitForFunction(() => /^Plano Cloud/.test(document.querySelector(".modal.conta .cla-alt").textContent));
+    ok(!(await G.$("#conta-assinar")) && !(await G.$("#conta-limite")), "com o Cloud: Plano Cloud, sem Assinar nem aviso");
+    await G.close();
+
     // em inglês
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300);
     const en = await pg.evaluate(() => document.querySelector(".nuvem-painel").innerText);

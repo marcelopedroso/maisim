@@ -92,7 +92,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .lista-abrir .op { padding:6px 10px; border-radius:7px; cursor:pointer; font-size:13px; } .lista-abrir .op:hover, .lista-abrir .op.atual { background:var(--suave); }
   .lista-abrir .op small { color:var(--sutil); margin-left:6px; }
   .lista-abrir .nuvem { color:var(--sutil); font-size:12px; } .lista-abrir .nuvem-ok { color:var(--ok); }
-  .lista-abrir .nuvem-espaco, .lista-abrir .nuvem-erro { color:var(--erro); } .lista-abrir .vazio { color:var(--sutil); padding:8px; }
+  .lista-abrir .nuvem-espaco, .lista-abrir .nuvem-erro { color:var(--erro); } .lista-abrir .nuvem-limite { color:var(--acento); } .lista-abrir .vazio { color:var(--sutil); padding:8px; }
   #bt-salvar { position:relative; display:inline-flex; align-items:center; padding:3px 7px; } #bt-salvar svg { width:16px; height:16px; }
   #bt-salvar.sujo::after { content:""; position:absolute; top:2px; right:2px; width:7px; height:7px; border-radius:50%; background:#e8a33d; }
   #itens .item.lib small { margin-left:auto; } .lista-abrir .op { display:flex; align-items:center; gap:6px; }
@@ -225,6 +225,9 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .modal.conta .conta-codigo b { font:700 24px ui-monospace, monospace; letter-spacing:3px; padding:6px 12px; border:1px dashed var(--borda); border-radius:8px; }
   .modal.conta a.botao-link { display:inline-flex; align-items:center; padding:5px 10px; border:1px solid var(--borda); border-radius:8px; color:var(--texto); text-decoration:none; font-size:13px; }
   .modal.conta a.botao-link:hover { border-color:var(--acento); color:var(--acento); }
+  .modal.conta a.botao-link.assinar { background:var(--acento); border-color:var(--acento); color:#fff; }
+  .modal.conta a.botao-link.assinar:hover { filter:brightness(1.08); color:#fff; }
+  .modal.conta .cla-limite { color:var(--acento); }
   .modal.conta.largo { max-width:640px; }
   /* o painel Nuvem: um circuito por linha (o estado e os botões); a lista rola quando é longa */
   .modal.conta .nuvem-lista { max-height:42vh; overflow:auto; border-top:1px solid var(--borda); margin:6px 0; }

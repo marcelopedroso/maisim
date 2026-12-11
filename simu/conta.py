@@ -48,6 +48,11 @@ def troca(tmp, arq, vezes=20):
             time.sleep(0.05)
 
 
+
+# o plano da nuvem, pelo /eu do maisim.io: "free" | "cloud" | "admin", os circuitos guardados, o limite do grátis (None no
+# Cloud) e onde assinar (um maisim.io de antes não manda: a janela mostra o plano como antes)
+PLANO_NUVEM = ("plano_nuvem", "circuitos", "limite_circuitos", "assinar")
+
 class Conta:
     def __init__(self, dados, endereco=None, online=False, nome=None):
         self.arq = Path(dados) / ".nuvem" / "conta.json"
@@ -105,7 +110,7 @@ class Conta:
             d = None
         out = {"disponivel": True, "conectada": bool(d), "endereco": self.endereco, "aparelho": self.nome, "erro": self.erro}
         if d:
-            out.update({k: d.get(k) for k in ("email", "plano", "usado", "limite", "so_leitura")})
+            out.update({k: d.get(k) for k in ("email", "plano", "usado", "limite", "so_leitura", *PLANO_NUVEM)})
             out["aparelho"] = d.get("aparelho") or self.nome
         if p and not (d and d.get("email")):
             out["andamento"] = {"codigo": p["codigo"], "url": p["url"], "endereco": p["endereco"],
@@ -124,7 +129,8 @@ class Conta:
             return None                                # sem internet: fica o que já sabíamos
         self.visto = time.time()
         d.update({"email": eu.get("email"), "plano": eu.get("plano"), "usado": eu.get("usado"), "limite": eu.get("limite"),
-                  "so_leitura": bool(eu.get("so_leitura")), "aparelho": eu.get("aparelho") or d.get("aparelho")})
+                  "so_leitura": bool(eu.get("so_leitura")), "aparelho": eu.get("aparelho") or d.get("aparelho"),
+                  **{k: eu.get(k) for k in PLANO_NUVEM}})
         self._grava(d)
         return d
 

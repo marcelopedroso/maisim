@@ -604,6 +604,7 @@ maisimI18n.add({
   "simu.nuvem_ok": { pt: "Na nuvem", en: "In the cloud" },
   "simu.nuvem_enviando": { pt: "Enviando para a nuvem…", en: "Sending to the cloud…" },
   "simu.nuvem_pendente": { pt: "Ainda não está na nuvem (vai ao salvar)", en: "Not in the cloud yet (goes when you save)" },
+  "simu.nuvem_limite": { pt: "Limite de circuitos do plano grátis: este ficou só aqui", en: "Free plan circuit limit: this one stayed only here" },
   "simu.nuvem_espaco": { pt: "Espaço da nuvem cheio: este circuito ficou só aqui", en: "Cloud space is full: this circuit stayed only here" },
   "simu.nuvem_erro": { pt: "Não foi para a nuvem agora: tenta de novo ao salvar", en: "Did not reach the cloud now: tries again when you save" },
   "simu.nuvem_aberto": { pt: "Há uma versão mais nova na nuvem: chega quando este circuito for fechado", en: "A newer version is in the cloud: it arrives when this circuit is closed" },

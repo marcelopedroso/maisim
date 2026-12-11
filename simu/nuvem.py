@@ -37,6 +37,12 @@ def sha_conjunto(arqs):
     return hashlib.sha256("\n".join(linhas).encode()).hexdigest()
 
 
+def marca_de(codigo):
+    """A marca de um circuito que não subiu: "espaco" (espaço cheio), "limite" (o plano grátis guarda até N circuitos) ou
+    "erro" (tenta de novo)."""
+    return {"espaco_cheio": "espaco", "limite_circuitos": "limite"}.get(codigo, "erro")
+
+
 class ErroNuvem(Exception):
     def __init__(self, codigo, texto="", extra=None):
         super().__init__(f"{codigo}: {texto}")
@@ -55,7 +61,7 @@ class Nuvem:
         self.disco = threading.RLock()            # instalar um baixado e o Apagar do MaiSim não se cruzam (o servidor a usa)
         self.fila, self.apagar, self.enviando = set(), set(), set()
         self.baixar = set()                       # esperavam o circuito aberto fechar (a marca ↓): descem agora
-        self.marcas = {}                          # nome → "erro" | "espaco" | "aberto" (o que deu errado da última vez)
+        self.marcas = {}                          # nome → "erro" | "espaco" | "limite" | "aberto" (o que deu errado da última vez)
         self.acorda = threading.Event()
         self.ultima, self.trabalhador = None, None
 
@@ -75,7 +81,7 @@ class Nuvem:
     # ------------------------------------------------------------ o que a tela pergunta
     def marca(self, nome):
         """A marca de um circuito na lista: "ok" (na nuvem, igual), "enviando", "pendente" (mudou e ainda não foi),
-        "espaco" (não coube), "erro" (tenta de novo ao salvar), "aberto" (chegou versão nova; troca ao fechar) ou None."""
+        "espaco" (não coube), "limite" (o limite de circuitos do plano grátis), "erro" (tenta de novo ao salvar), "aberto" (chegou versão nova; troca ao fechar) ou None."""
         if not self.ligada:
             return None
         if nome in self.fila or nome in self.enviando:
@@ -154,10 +160,10 @@ class Nuvem:
             for nome in sorted(nomes, key=str.lower):
                 try:
                     self._um(nome, nuvem.get(nome.lower()), lixo, estado, resumo)
-                    if self.marcas.get(nome) in ("erro", "espaco"):
+                    if self.marcas.get(nome) in ("erro", "espaco", "limite"):
                         self.marcas.pop(nome, None)
                 except ErroNuvem as e:
-                    self.marcas[nome] = "espaco" if e.codigo == "espaco_cheio" else "erro"
+                    self.marcas[nome] = marca_de(e.codigo)
                     resumo["falhas"].append({"nome": nome, "erro": e.codigo, "texto": e.texto[:200]})
             self._grava_estado(estado)
             self.ultima = time.time()
@@ -173,7 +179,7 @@ class Nuvem:
             self._um(nome, nuvem.get(nome.lower()), None, estado, resumo, so_envia=so_envia)
             self.marcas.pop(nome, None)
         except ErroNuvem as e:
-            self.marcas[nome] = "espaco" if e.codigo == "espaco_cheio" else "erro"
+            self.marcas[nome] = marca_de(e.codigo)
         self._grava_estado(estado)
         return resumo
 
