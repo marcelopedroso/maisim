@@ -44,7 +44,7 @@ sozinho na primeira abertura.
 - **Windows 10 (1809+) ou 11, 64 bits**, cerca de 250 MB, Edge ou Chrome; instala só para o seu usuário, **sem
   administrador**. Instalar uma versão nova por cima da antiga atualiza e mantém os seus circuitos e configurações. O
   instalador ainda não tem assinatura de código: se o SmartScreen avisar, escolha **Mais informações → Executar assim
-  mesmo**.
+  mesmo** (veja a [política de assinatura de código](CODE_SIGNING_POLICY.md#política-de-assinatura-de-código)).
 - **Linux x86_64** (glibc 2.17+) com o Xvfb (`sudo apt install xvfb`): `chmod +x MaiSim-x86_64.AppImage` e execute.
 - **Linux ARM (aarch64), experimental**: o mesmo, com o `MaiSim-aarch64.AppImage`. Mais lento que num PC (um Raspberry
   Pi 5 roda os exemplos; rodadas longas demoram mais).

@@ -44,7 +44,7 @@ itself up on first launch.
 
 - **Windows 10 (1809+) or 11, 64-bit**, about 250 MB, Edge or Chrome; installs for your user only, **no administrator**.
   Installing a newer version over the old one updates it and keeps your circuits and settings. The installer is not
-  code-signed yet: if SmartScreen warns, choose **More info → Run anyway**.
+  code-signed yet: if SmartScreen warns, choose **More info → Run anyway** (see the [code signing policy](CODE_SIGNING_POLICY.md)).
 - **Linux x86_64** (glibc 2.17+) with Xvfb (`sudo apt install xvfb`): `chmod +x MaiSim-x86_64.AppImage` and run it.
 - **Linux ARM (aarch64), experimental**: the same, with `MaiSim-aarch64.AppImage`. Slower than on a PC (a Raspberry Pi 5
   runs the examples; long runs take longer).
