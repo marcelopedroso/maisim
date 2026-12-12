@@ -7293,10 +7293,11 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._resposta(200, modo_script.roda(corpo.get("nome"), corpo.get("grupo", "meus"), corpo.get("rodada", "substitui")))
             except modo_script.ErroScript as e:
                 return self._resposta(409, {"erro": str(e)})
-        if rota.startswith("/atualizacao/"):           # verificar agora, o canal, atualizar: só a página do MaiSim (X-MaiSim)
+        if rota.startswith("/atualizacao/"):           # verificar agora, o canal, a procura sozinha, atualizar: só a página do MaiSim (X-MaiSim)
             if not pedido_local(self, True):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})
             acoes = {"/atualizacao/verificar": ATUALIZA.verifica, "/atualizacao/canal": lambda: ATUALIZA.muda_canal(corpo.get("canal")),
+                     "/atualizacao/sozinho": lambda: ATUALIZA.muda_sozinho(corpo.get("sozinho")),
                      "/atualizacao/aplicar": ATUALIZA.aplica}
             if rota not in acoes:
                 return self._resposta(404, {"erro": lingua.tr("servidor.nao_achei")})

@@ -75,6 +75,8 @@ txt = config.read_text(encoding="utf-8", errors="replace") if config.exists() el
 m = re.search(r"^MAISIM_PORTA=(\d+)\s*$", txt, re.M)
 if not (m and re.search(r"^MAISIM_DADOS=.+$", txt, re.M)):
     falhou(f"o instalador não gravou a porta e a pasta dos circuitos em {config}: {txt!r}", log_inst)
+if not re.search(r"^MAISIM_ATUALIZA_SOZINHO=1\s*$", txt, re.M):   # a caixa da página Privacidade e atualizações: ligada no padrão
+    falhou(f"o instalador não gravou a procura de versões novas (ligada) em {config}: {txt!r}", log_inst)
 if not atalho.exists():
     falhou(f"o instalador não criou o atalho do menu Iniciar ({atalho})", log_inst)
 porta = int(m.group(1))

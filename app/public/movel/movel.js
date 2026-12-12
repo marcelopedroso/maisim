@@ -115,6 +115,7 @@
     else if (ap && ap.fase === "baixando") s = tr("mv.atu_baixando", { versao: ap.versao, pct: ap.total ? `${Math.min(100, Math.round(100 * ap.feito / ap.total))}%` : "" });
     else if (ap) s = tr("mv.atu_instalando", { versao: ap.versao });
     else if (n) { s = tr("mv.atu_nova", { versao: n.versao }) + (soGit ? " · git pull" : ""); if (!soGit) bt = tr("mv.atualizar"); }
+    else if (!ATU.verificado && !ATU.sem_rede && ATU.sozinho === false) s = tr("mv.atu_desligada");   // só o Conferir pergunta ao GitHub
     else if (!ATU.verificado && !ATU.sem_rede) { s = tr("mv.atu_conferindo"); releDepois(); }   // o MaiSim acabou de abrir: ainda não conferiu
     else s = ATU.sem_rede ? tr("mv.atu_sem_rede") : tr("mv.atu_em_dia");
     const online = ATU.tipo === "online";              // o MaiSim online: a versão é a da plataforma (sem Atualizar nem canal)
@@ -126,7 +127,15 @@
     $("conta-bt").hidden = online;                      // no online a conta é a do maisim.io
     const cd = $("contas-d"); cd.dataset.tr = online ? "mv.d_contas_online" : "mv.d_contas"; cd.textContent = tr(cd.dataset.tr);   // (o Cursor não existe no online)
     $("atu-canal").hidden = soGit || online; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
+    $("atu-sozinho").hidden = online; $("atu-sozinho-bt").setAttribute("aria-checked", String(ATU.sozinho !== false));
   }
+  // a procura sozinha (a mesma caixa da janela do PC e do instalador): desligada, só o Conferir pergunta ao GitHub
+  $("atu-sozinho-bt").onclick = async () => {
+    const ch = $("atu-sozinho-bt"), sozinho = ch.getAttribute("aria-checked") !== "true"; ch.disabled = true;
+    try { const j = await (await fetch("/maisim/simu/atualizacao/sozinho", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify({ sozinho }) })).json();
+      if (j && j.versao) ATU = j; } catch (e) { /* fica */ }
+    ch.disabled = false; pintaVersao();
+  };
   // o canal (o mesmo da janela do PC): as versões de teste (-rc) ou só as estáveis; a escolha já refaz a "há a …"
   $("atu-canal-bt").onclick = async () => {
     const ch = $("atu-canal-bt"), canal = ch.getAttribute("aria-checked") === "true" ? "estavel" : "teste"; ch.disabled = true;

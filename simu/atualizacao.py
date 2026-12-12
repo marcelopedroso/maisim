@@ -9,7 +9,11 @@ igual para todos, e nada é procurado nem baixado aqui).
 A verificação: as releases do repositório (a API pública do GitHub, sem token; MAISIM_RELEASES_URL troca o endereço — um
 arquivo .json, file:// ou http: os testes), na partida e a cada 6 h, com prazo curto; sem rede, fica quieta. Os canais:
 "estavel" (o padrão: só as releases que não são prerelease) e "teste" (com as prerelease, as -rc), guardados em
-MAISIM_DADOS/atualizacao.json. A comparação é a do semver com o -rc: 0.3.0-rc13 < 0.3.0 < 0.3.1. Só conta uma release
+MAISIM_DADOS/atualizacao.json. A procura sozinha pode ser desligada ("sozinho": false no mesmo arquivo, pela janela da
+atualização ou pela caixa do instalador do Windows): então só o "Procurar agora" pergunta ao GitHub. A caixa do instalador
+chega como MAISIM_ATUALIZA_SOZINHO=0|1 (o maisim.env) e vale uma vez, quando muda ("instalador": a última vista); depois
+vale a da janela. O instalador lê o arquivo para mostrar a caixa como está: o json.dumps padrão ("sozinho": false).
+A comparação é a do semver com o -rc: 0.3.0-rc13 < 0.3.0 < 0.3.1. Só conta uma release
 com o arquivo deste jeito de instalação (MaiSim-Setup-<v>.exe, MaiSim-<v>-<x86_64|aarch64>.AppImage, MaiSim-<v>-aarch64.tar.gz)
 e o .sha256 dele.
 
@@ -314,21 +318,54 @@ class Atualizacao:
         self.releases = None
         self.aqui = None                                 # a versão de programador: o commit de agora (git_aqui)
         self._acorda = threading.Event()
+        self._trava_arq = threading.Lock()
+        self._escolha_do_instalador()
+
+    def _le(self):
+        try:
+            d = json.loads(self.arq.read_text())
+        except (OSError, ValueError):
+            d = None
+        return d if isinstance(d, dict) else {}
+
+    def _grava(self, **mudanca):
+        with self._trava_arq:                            # o canal e a procura sozinha no mesmo arquivo: um não apaga o outro
+            d = {**self._le(), **mudanca}
+            self.arq.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.arq.with_suffix(".tmp")
+            tmp.write_text(json.dumps(d))
+            os.replace(tmp, self.arq)
+
+    def _escolha_do_instalador(self):
+        """A caixa "Procurar versões novas sozinho" do instalador do Windows (MAISIM_ATUALIZA_SOZINHO no maisim.env): vale
+        quando muda; a mesma de antes (uma atualização em silêncio, o Avançar sem mexer) não desfaz a escolha da janela."""
+        v = (os.environ.get("MAISIM_ATUALIZA_SOZINHO") or "").strip()
+        if v in ("0", "1") and self._le().get("instalador") != v:
+            try:
+                self._grava(sozinho=v == "1", instalador=v)
+            except OSError:                              # a pasta dos dados sem escrita: fica o padrão (na partida, sem cair)
+                pass
 
     def canal(self):
-        try:
-            c = json.loads(self.arq.read_text()).get("canal")
-        except (OSError, ValueError, AttributeError):
-            c = None
+        c = self._le().get("canal")
         return c if c in CANAIS else "estavel"
+
+    def sozinho(self):
+        """Procurar versões novas sozinho (na partida e a cada 6 h): o padrão é sim."""
+        return self._le().get("sozinho") is not False
+
+    def muda_sozinho(self, v):
+        if not isinstance(v, bool):
+            raise ValueError(lingua.tr("atualiza.sozinho_invalido"))
+        self._grava(sozinho=v)
+        if v:
+            self._acorda.set()                           # ligou: o laço procura já
+        return self.estado()
 
     def muda_canal(self, c):
         if c not in CANAIS:
             raise ValueError(lingua.tr("atualiza.canal_invalido", canal=c))
-        self.arq.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.arq.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"canal": c}))
-        os.replace(tmp, self.arq)
+        self._grava(canal=c)
         if git_remoto():                                 # a versão de programador: o alvo do outro canal (já buscado)
             try:
                 nova = git_nova(c)
@@ -382,14 +419,16 @@ class Atualizacao:
                 n.pop("arquivo", None); n.pop("alvo", None)
             if self.aqui is None:
                 self.aqui = git_aqui() if tipo_instalacao() == "fonte" else {}
-            return {"versao": versao_atual(), "tipo": tipo_instalacao(), "canal": self.canal(), "verificado": self.verificado,
+            return {"versao": versao_atual(), "tipo": tipo_instalacao(), "canal": self.canal(), "sozinho": self.sozinho(),
+                    "verificado": self.verificado,
                     "sem_rede": self.sem_rede, "nova": n, "aplicando": dict(self.aplicando) if self.aplicando else None,
                     "git": bool(git_remoto()), **self.aqui}
 
     def _laco(self):
         time.sleep(float(os.environ.get("MAISIM_ATUALIZA_ESPERA", 5)))   # a partida primeiro
         while True:
-            self.verifica()
+            if self.sozinho():                           # desligada: só o "Procurar agora" pergunta ao GitHub
+                self.verifica()
             self._acorda.wait(INTERVALO)
             self._acorda.clear()
 

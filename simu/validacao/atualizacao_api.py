@@ -30,6 +30,7 @@ def ok(c, t):
 
 
 antes = api("atualizacao").get("canal", "estavel")
+sozinho_antes = api("atualizacao").get("sozinho", True)
 try:
     api("atualizacao/canal", {"canal": "estavel"})
     s = api("atualizacao/verificar", {})
@@ -46,9 +47,17 @@ try:
     ok(a.get("ERRO") == 400 and "git pull" in a.get("erro", "") and not a.get("aplicando"), f"atualizar na versão de programador: recusado ({a.get('erro')})")
     ok(api("atualizacao/aplicar", {}, {"X-MaiSim": ""}).get("ERRO") == 403, "POST sem o X-MaiSim: 403")
     ok(api("atualizacao", None, {"Origin": "http://exemplo.com"}).get("ERRO") == 403, "GET de outra origem: 403")
+    # a procura sozinha (a caixa da janela de atualização e do instalador do Windows)
+    ok(api("atualizacao").get("sozinho") is sozinho_antes and isinstance(sozinho_antes, bool), f"a situação diz a procura sozinha: {sozinho_antes}")
+    z = api("atualizacao/sozinho", {"sozinho": False})
+    ok(z.get("sozinho") is False and api("atualizacao").get("sozinho") is False, "desligar a procura sozinha: guardada")
+    ok(api("atualizacao/sozinho", {"sozinho": "nao"}).get("ERRO") == 400, "um valor que não é true/false: 400")
+    ok(api("atualizacao/sozinho", {"sozinho": True}, {"X-MaiSim": ""}).get("ERRO") == 403, "sem o X-MaiSim: 403")
+    ok(api("atualizacao/sozinho", {"sozinho": True}).get("sozinho") is True, "religar: guardada")
     en = api("atualizacao/aplicar", {}, {"Cookie": "maisim-lingua=en"})
     ok("developer version" in en.get("erro", ""), f"em inglês: {en.get('erro')}")
 finally:
     api("atualizacao/canal", {"canal": antes})
+    api("atualizacao/sozinho", {"sozinho": sozinho_antes is not False})
 print("OK" if not falhas else f"FALHA: {falhas}")
 raise SystemExit(1 if falhas else 0)
