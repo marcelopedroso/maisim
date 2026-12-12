@@ -5,9 +5,9 @@ import os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "config"))
 import ler_config  # noqa: E402
-falhas = 0
+falhas = feitos = 0
 def ok(c, t):
-    global falhas; print(("OK   " if c else "FALHA"), t); falhas += (not c)
+    global falhas, feitos; print(("OK   " if c else "FALHA"), t); falhas += (not c); feitos += 1
 for k in [k for k in os.environ if k.startswith("MAISIM_")]:
     del os.environ[k]                                 # só os arquivos e o que o teste põe
 padrao = ler_config.carrega()
@@ -47,6 +47,29 @@ pessoal = Path(v["MAISIM_CONFIG_PESSOAL"]); pessoal.parent.mkdir(parents=True); 
 v = ler_config.carrega("produto")
 ok(v["MAISIM_PORTA_PAGINA"] == "8100" and v["MAISIM_TELA_X"] == ":81" and v["MAISIM_DADOS"] == f"{h}/Outra",
    "produto: a config pessoal (a porta e a pasta que o instalador pergunta) vale por cima")
+# uma pasta com acento: o instalador de agora grava a config em UTF-8; os de até a 0.7.8-rc3 gravavam na página de código
+# do Windows (cp1252), e o MaiSim não abria (nem fechava para a atualização: o --parar mostrava o erro numa janela)
+acento = "C:\\Users\\João\\Documents\\Simulações"
+antiga = f"# MaiSim: a porta e a pasta dos seus circuitos (o instalador grava; pode editar)\r\nMAISIM_PORTA=8100\r\nMAISIM_DADOS={acento}\r\n"
+
+
+def dados_lidos():
+    try:
+        return ler_config.carrega("produto")["MAISIM_DADOS"]
+    except ValueError as e:                            # o UnicodeDecodeError é um ValueError: o "MaiSim não abriu" do lançador
+        return f"recusada ({type(e).__name__})"
+
+
+pessoal.write_bytes(antiga.encode("utf-8"))
+ok(dados_lidos() == acento, f"produto: a config em UTF-8 com acento na pasta ({dados_lidos()})")
+pessoal.write_bytes(antiga.encode("cp1252"))
+ansi = getattr(ler_config, "ANSI", None)        # (sem ele, o ler_config de antes: o teste falha em vez de quebrar)
+ler_config.ANSI = "cp1252"                             # o que o "mbcs" é num Windows em português ou inglês
+try:
+    ok(dados_lidos() == acento, f"produto no Windows: a config antiga (cp1252) com acento ainda é lida ({dados_lidos()})")
+finally:
+    ler_config.ANSI = ansi
+ok(dados_lidos().startswith("recusada"), f"fora do Windows, um arquivo que não é UTF-8 continua recusado ({dados_lidos()})")
 pessoal.unlink()
 ok(ler_config.carrega("produto")["MAISIM_CLAUDE_DIR"] == f"{h}/.claude-maisim", "produto no Linux: o login do Claude em ~/.claude-maisim (o de antes)")
 ok(ler_config.carrega("produto")["MAISIM_DEEPSEEK_DIR"] == f"{h}/.deepseek-maisim", "produto no Linux: a pasta da DeepSeek em ~/.deepseek-maisim")
@@ -72,5 +95,5 @@ try:
 finally:
     ler_config.os = os
     del os.environ["MAISIM_CLAUDE_DIR"]
-print(f"\n{17 - falhas}/17")
+print(f"\n{feitos - falhas}/{feitos}")
 raise SystemExit(1 if falhas else 0)

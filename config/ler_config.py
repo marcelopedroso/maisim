@@ -27,12 +27,26 @@ def porta_bloqueada(base):
     return next((p for p in range(base, base + len(PORTAS)) if p in PORTAS_BLOQUEADAS), None)
 
 
+# a config pessoal que os instaladores do Windows gravaram até a 0.7.8-rc3 está na página de código do Windows (cp1252), e
+# não em UTF-8 (o SaveStringToFile do Inno Setup): com uma pasta com acento (C:\Users\João\...), ela não é UTF-8. O
+# instalador de agora grava em UTF-8 e regrava a antiga ao atualizar; antes disso, quem a lê é o MaiSim já instalado (o
+# --parar que o instalador roda): sem ler a antiga, ele mostrava o erro numa janela e a atualização em silêncio parava
+ANSI = "mbcs" if os.name == "nt" else None
+
+
 def _le(arq):
     v = {}
     try:
-        linhas = arq.read_text(encoding="utf-8").splitlines()
+        b = arq.read_bytes()
     except OSError:
         return v
+    try:
+        texto = b.decode("utf-8")
+    except UnicodeDecodeError:
+        if not ANSI:
+            raise
+        texto = b.decode(ANSI)
+    linhas = texto.splitlines()
     for n, linha in enumerate(linhas, 1):
         s = linha.split(" #", 1)[0].strip()
         if not s or s.startswith("#"):

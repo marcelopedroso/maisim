@@ -160,7 +160,11 @@ pasta = Path(os.environ["USERPROFILE"]) / "Documents" / "Simulações do João"
 config.write_bytes(f"# MaiSim: a porta e a pasta dos seus circuitos (o instalador grava; pode editar)\r\nMAISIM_PORTA={porta}\r\n"
                    f"MAISIM_DADOS={pasta}\r\n".encode("mbcs"))
 log_atu = LOGS / "instalador-atualiza.log"
-r = subprocess.run([str(instalador), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=en", f"/LOG={log_atu.resolve()}"], timeout=900)
+try:   # antes de trocar os arquivos, o instalador roda o --parar do MaiSim instalado: se ele não lesse a config antiga,
+       # mostraria o erro numa janela, e a atualização em silêncio ficaria esperando alguém clicar
+    r = subprocess.run([str(instalador), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=en", f"/LOG={log_atu.resolve()}"], timeout=300)
+except subprocess.TimeoutExpired:
+    falhou("a atualização por cima não terminou em 5 min (uma janela esperando resposta?)", log_atu)
 if r.returncode != 0:
     falhou(f"a atualização por cima saiu com o código {r.returncode}", log_atu)
 txt = le_config(log_atu)
