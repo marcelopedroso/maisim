@@ -18,6 +18,21 @@ const limpa = () => { logado(false); fs.rmSync(path.join(CONF, "falso_cenario"),
 const PWM = path.join(ENV.MAISIM_SALVOS, "exemplo_controle_pwm.ipes").split(path.sep).join("/");
 const URL = "http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(PWM);
 const api = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(r, c ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(c) } : {}).then((x) => x.json()), [rota, corpo]);
+// abre a janela da memória. No Windows (os pacotes da 0.7.8-rc2), uma vez o clique em Memória não abriu a janela em 30 s,
+// e o mesmo teste tinha passado uma hora antes: se ela não abrir em 10 s, o log guarda o que havia na tela (o aviso da
+// conversa, outra janela aberta, os erros da página, uma foto) e o teste clica de novo (até 3 vezes)
+async function abreMemoria(pg, erros) {
+  for (let vez = 1; ; vez++) {
+    await pg.click("#cc-memoria");
+    try { await pg.waitForSelector(".cc-mem textarea", { timeout: 10000 }); return; } catch (e) { if (vez === 3) throw e; }
+    const tela = await pg.evaluate(() => ({ aviso: ($("cc-aviso") || {}).textContent || "",
+      janelas: [...document.querySelectorAll(".modal")].map((m) => m.className).join(", ") }));
+    await pg.screenshot({ path: `claude_chat_memoria_${vez}.png` });
+    console.log(`nota: o clique ${vez} em Memória não abriu a janela em 10 s (aviso: "${tela.aviso}"; janelas: ${tela.janelas || "nenhuma"};` +
+      ` erros da página: ${erros.join(" | ") || "nenhum"}): clico de novo`);
+    await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
+  }
+}
 (async () => {
  let b;
  try {
@@ -113,7 +128,7 @@ const api = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(r, c ? { method: 
     "no histórico: \"aplicada e desfeita\", e a mudança continua para ver");
   // a memória do MaiSim: o botão abre e guarda; uma proposta só de memória aparece no cartão e entra ao aplicar
   await api(pg, "claude/memoria", { texto: "" });
-  await pg.click("#cc-memoria"); await pg.waitForSelector(".cc-mem textarea");
+  await abreMemoria(pg, erros);
   await pg.fill(".cc-mem textarea", "- ganhos em V/A\n"); await pg.click(".cc-mem .m-guardar"); await pg.waitForTimeout(400);
   ok(!(await pg.$(".cc-mem")) && (await api(pg, "claude/memoria")).texto === "- ganhos em V/A\n", "memória: escrita pelo botão e guardada");
   fs.writeFileSync(path.join(CONF, "falso_cenario"), "memoria");
