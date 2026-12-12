@@ -1938,7 +1938,13 @@ const nomePino = (e, lado, i) => { const k = `simu.pino.${e.tipo}.${lado}${i}`, 
 const nomeEntrada = (e, i) => { const x = externaDe(e), p = x && x.pars[i - x.de], o = p ? tr(p.k) : x ? "" : nomePino(e, "e", i);
   return o ? tr("simu.entrada_ext_n", { n: i + 1, o }) : tr("simu.entrada_n", { n: i + 1 }); };
 const nomeSaida = (e, i) => { const o = nomePino(e, "s", i); return o ? tr("simu.saida_ext_n", { n: i + 1, o }) : tr("simu.saida_n", { n: i + 1 }); };
+// cada montagem do painel tem a sua vez: só a mais nova preenche os parâmetros. Duas montagens juntas (um estado novo logo
+// depois de outro, ou escolher o bloco) pedem os parâmetros ao mesmo tempo; a resposta que chegava por último refazia o
+// painel mesmo sendo a mais velha: o campo em que se digitava sumia (o foco ia para o editor, e um Backspace apagava o bloco)
+// e os valores podiam ser os de antes da mudança
+let vezProps = 0;
 async function montaProps() {
+  const vez = ++vezProps;
   const P = $("props"); if (!ed.ligado) return;
   if (tamanhoSel()) {                                   // vários selecionados: o resumo e o que dá para fazer com eles
     const sel = selecaoGrupo();
@@ -2221,7 +2227,7 @@ async function montaProps() {
   try {
     let lst = (await api(`editor/params?nome=${encodeURIComponent(qualificado(e))}&dom=${encodeURIComponent(e.dom)}&typ=${e.typ}`))   // dom/typ: o identificador no arquivo (para o $)
       .filter((q) => !(e.tipo === "TF" && TF_SO_GECKO.includes(q.id)));
-    if (ed.sel !== e.nome) return;
+    if (ed.sel !== e.nome || vez !== vezProps) return;   // outro bloco, ou uma montagem mais nova já pediu: esta resposta é velha
     // a caixa de texto: o título, o texto e as cores são texto no Gecko, e a interface remota só escreve números (ficam a altura e a largura)
     if (e.tipo === "TEXT") lst = lst.filter((q) => ["height", "width"].includes(q.nome));
     const ctl = e.dom === "CONTROL", ajuda = ctl ? ajudaTipo(e.tipo) : "";
@@ -2312,7 +2318,7 @@ async function montaProps() {
       i._enviando = txt;
       try { await mudaParam(q, i, txt, fs, onde); } finally { i._enviando = null; }
     });
-  } catch (err) { v("#p-params").innerHTML = `<i>${escT(err.message)}</i>`; }
+  } catch (err) { if (ed.sel === e.nome && vez === vezProps) v("#p-params").innerHTML = `<i>${escT(err.message)}</i>`; }   // o erro de uma resposta velha também não
 }
 $("bt-editar").onclick = async () => {
   await liga(!ed.ligado);
