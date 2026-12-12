@@ -169,6 +169,25 @@ const abre = () => fetch("http://localhost:7201/maisim/simu/editor/abrir", { met
       await cmd("DELETE", nome);
     }
 
+    // 2b. duas montagens do painel juntas (um estado novo logo depois de outro, ou escolher o bloco): a resposta velha que
+    // chega por último não refaz o painel por cima de quem já digita. No Windows o campo sumia, o foco ia para o editor e o
+    // Backspace seguinte apagava o bloco. Aqui a primeira resposta dos parâmetros atrasa 3 s e a segunda chega na hora.
+    await escolhe("SIGNAL.1");
+    const FF = '#p-params input[data-p="f"]', fAntes = await pg.inputValue(FF), soParams = (u) => u.pathname.endsWith("/editor/params");
+    let atrasa = 1;
+    const segura = async (r) => { if (atrasa-- > 0) await new Promise((v_) => setTimeout(v_, 3000)); return r.continue(); };
+    await pg.route(soParams, segura);
+    await pg.evaluate(() => { mostraProps(); mostraProps(); });
+    await pg.waitForSelector(FF, { timeout: 30000 });
+    await pg.click(FF); await pg.keyboard.press("Control+a"); await pg.keyboard.type("$");
+    await pg.waitForTimeout(4000);
+    const fica = await pg.evaluate((sel) => { const i = document.activeElement;
+      return { foco: !!(i && i.matches && i.matches(sel)), valor: i && i.value, bloco: !!dados.folhas["0"].elementos.find((x) => x.nome === "SIGNAL.1") }; }, FF);
+    await pg.unroute(soParams, segura);
+    ok(fica.foco && fica.valor === "$" && fica.bloco,
+      `duas montagens do painel juntas: a resposta velha não refaz o campo em que se digita (foco no campo: ${fica.foco}, "${fica.valor}")`);
+    if (fica.foco) { await pg.keyboard.press("Escape"); await pg.fill(FF, fAntes); }
+
     // 3. o $ num parâmetro que aceita variável (f, a frequência): sem variáveis, a dica de criar no $x
     await escolhe("SIGNAL.1");
     const F = '#p-params input[data-p="f"]', A = '#p-params input[data-p="amplMAX"]', CX = (sel) => pg.evaluate((sel) => {
