@@ -335,6 +335,20 @@ jobs:
           java-version: "17"
       - name: proot (prebuilt, checked by SHA-256)
         run: bash pacote/android/apk/proot.sh
+      - name: Gradle fetches from Google's copy of Maven Central first
+        # o Maven Central às vezes recusa as máquinas do GitHub ("429 Too Many Requests": o APK da 0.7.8-rc2 caiu duas vezes,
+        # e o mesmo arquivo baixava normal de fora). O espelho dele mantido pelo Google vem antes dos repositórios do
+        # settings.gradle.kts; o que não estiver lá (as peças do Android, os plugins) segue para eles como hoje. Fica no workflow,
+        # e não no settings, para valer também ao montar de novo os pacotes de uma tag que já existe
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/espelho-maven-central.gradle <<'EOF'
+          def espelho = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven { name = 'MavenCentralGoogle'; url = espelho }
+              settings.dependencyResolutionManagement.repositories.maven { name = 'MavenCentralGoogle'; url = espelho }
+          }
+          EOF
       - name: APK (signed with the official key, checked against the registered fingerprint)
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
