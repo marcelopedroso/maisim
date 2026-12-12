@@ -22,6 +22,7 @@ import threading
 import time
 from pathlib import Path
 
+import arquivos
 import msd
 from caminhos import dentro_de
 from nuvem import ErroNuvem, pede, sha_conjunto
@@ -327,11 +328,4 @@ class Compartilhados:
         self.arq_estado.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.arq_estado.with_name(self.arq_estado.name + ".tmp")
         tmp.write_text(json.dumps(est, ensure_ascii=False, indent=1), encoding="utf-8")
-        for i in range(20):                            # inteiro ou nada (no Windows, um leitor no mesmo instante: de novo)
-            try:
-                os.replace(tmp, self.arq_estado)
-                break
-            except PermissionError:
-                if os.name != "nt" or i == 19:
-                    raise
-                time.sleep(0.05)
+        arquivos.troca(tmp, self.arq_estado)   # inteiro ou nada; no Windows, tenta de novo se alguém estiver lendo

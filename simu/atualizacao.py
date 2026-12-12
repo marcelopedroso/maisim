@@ -42,6 +42,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+import arquivos
 import lingua
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -328,7 +329,7 @@ class Atualizacao:
         self.arq.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.arq.with_suffix(".tmp")
         tmp.write_text(json.dumps({"canal": c}))
-        os.replace(tmp, self.arq)
+        arquivos.troca(tmp, self.arq)              # no Windows, a tela lendo o estado no mesmo instante fazia falhar
         if git_remoto():                                 # a versão de programador: o alvo do outro canal (já buscado)
             try:
                 nova = git_nova(c)

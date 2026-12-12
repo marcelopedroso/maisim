@@ -25,6 +25,7 @@ from pathlib import Path
 for _p in (Path(__file__).resolve().parents[2] / "config", Path(__file__).resolve().parents[1]):   # lingua e textos (o servidor já os põe)
     if str(_p) not in sys.path:
         sys.path.append(str(_p))
+import arquivos  # noqa: E402                 trocar a chave sem quebrar no Windows
 import lingua  # noqa: E402                    as mensagens no idioma do pedido
 import textos  # noqa: E402,F401
 
@@ -218,7 +219,7 @@ class ComChave:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # nasce 0600 (nunca legível por outros, nem um instante)
             with os.fdopen(fd, "w") as f:
                 f.write(k + "\n")
-            os.replace(tmp, self.arquivo_chave())
+            arquivos.troca(tmp, self.arquivo_chave())     # no Windows, a tela lendo o estado no mesmo instante fazia falhar
             os.chmod(self.arquivo_chave(), 0o600)
         except OSError as e:                             # a mensagem do sistema (o caminho), nunca a chave
             tmp.unlink(missing_ok=True)

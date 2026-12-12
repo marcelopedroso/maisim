@@ -29,6 +29,7 @@ from pathlib import Path
 for _p in (Path(__file__).resolve().parents[1] / "config", Path(__file__).resolve().parent):   # lingua e textos (o servidor já os põe)
     if str(_p) not in sys.path:
         sys.path.append(str(_p))
+import arquivos  # noqa: E402                 trocar o meta.json sem quebrar no Windows
 import lingua  # noqa: E402                    as mensagens no idioma do pedido
 import textos  # noqa: E402,F401
 
@@ -81,7 +82,7 @@ def _grava_meta(d, m):
     """Grava o meta.json de uma vez (arquivo ao lado + troca): quem lê no meio (a página, a cada segundo) nunca o vê vazio."""
     tmp = d / f".meta_{uuid.uuid4().hex}.tmp"
     tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n")
-    os.replace(tmp, d / "meta.json")
+    arquivos.troca(tmp, d / "meta.json")   # no Windows, a página lendo no mesmo instante fazia a troca falhar
 
 
 def lista(base):

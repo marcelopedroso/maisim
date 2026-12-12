@@ -18,13 +18,13 @@ O estado de cada circuito fica em MAISIM_DADOS/.nuvem/estado.json: {nome: {"id",
 conjunto (o mesmo cálculo da nuvem: sha256 das linhas "<sufixo>:<sha256 do arquivo>" em ordem)."""
 import hashlib
 import json
-import os
 import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+import arquivos
 import lingua
 import msd
 
@@ -331,14 +331,7 @@ class Nuvem:
         self.arq_estado.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.arq_estado.with_name(self.arq_estado.name + ".tmp")
         tmp.write_text(json.dumps(estado, ensure_ascii=False, indent=1), encoding="utf-8")
-        for i in range(20):                            # inteiro ou nada; no Windows, um leitor no mesmo instante (o
-            try:                                       # antivírus, outra thread) faz o replace falhar: tenta de novo
-                os.replace(tmp, self.arq_estado)
-                break
-            except PermissionError:
-                if os.name != "nt" or i == 19:
-                    raise
-                time.sleep(0.05)
+        arquivos.troca(tmp, self.arq_estado)   # inteiro ou nada; no Windows, tenta de novo se alguém estiver lendo
 
     # ------------------------------------------------------------ a API
     def _lista(self, lixeira=False):
