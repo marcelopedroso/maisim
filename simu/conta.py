@@ -21,6 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import arquivos
 import lingua
 
 ENDERECO = "https://maisim.io"
@@ -33,20 +34,6 @@ def nome_do_aparelho():
     sistema = {"Windows": "Windows", "Darwin": "macOS"}.get(platform.system(), "Android" if "ANDROID_ROOT" in os.environ else "Linux")
     pc = re.sub(r"[^\w .-]", "", platform.node() or "").strip()[:40]
     return f"{pc} ({sistema})" if pc else f"MaiSim ({sistema})"
-
-
-def troca(tmp, arq, vezes=20):
-    """os.replace (inteiro ou nada), com novas tentativas no Windows: lá, um arquivo aberto por um instante (outro processo
-    do MaiSim, o antivírus, a indexação) faz o replace falhar com "Access is denied"."""
-    for i in range(vezes):
-        try:
-            os.replace(tmp, arq)
-            return
-        except PermissionError:
-            if os.name != "nt" or i == vezes - 1:
-                raise
-            time.sleep(0.05)
-
 
 
 # o plano da nuvem, pelo /eu do maisim.io: "free" | "cloud" | "admin", os circuitos guardados, o limite do grátis (None no
@@ -86,7 +73,7 @@ class Conta:
         except OSError:
             pass
         with self.trava_arq:
-            troca(tmp, self.arq)
+            arquivos.troca(tmp, self.arq)
 
     def chave(self):
         """A chave do aparelho (a sincronização a usa), ou None se não está conectado."""

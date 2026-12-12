@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 from .base import IA, ComChave, acha_unix, instalador_unix
+import arquivos  # noqa: E402                 trocar o arquivo sem quebrar no Windows
 import lingua  # noqa: E402                    as mensagens no idioma do pedido (o config/ entra no sys.path pelo base)
 import processos  # noqa: E402                 o grupo do `agent` (Linux e Windows) e o encerra
 
@@ -218,7 +219,7 @@ class Cursor(ComChave, IA):
         tmp = arq.with_name(f".{arq.name}.tmp")
         tmp.write_text(json.dumps(dados, ensure_ascii=False, indent=2) + "\n")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, arq)
+        arquivos.troca(tmp, arq)
 
     def politica(self, pasta, editaveis=(), escreve=True):
         """As regras do Cursor para uma pasta de trabalho (os caminhos absolutos dela): {"allow", "deny"}."""

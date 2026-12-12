@@ -38,6 +38,7 @@ import textos  # noqa: E402,F401               os textos do simu nos dois idioma
 
 from ipes import monta, SOLVERS, solver_do_texto, solver_valido, troca_solver, TRAFOS
 from motor import ErroMotor, Motor
+import arquivos  # noqa: E402                 trocar e apagar arquivos sem quebrar no Windows
 import contextos
 import ia as ias_maisim
 import janelas_gecko
@@ -190,7 +191,7 @@ def salva_conferencia():
     """O que está no Gecko agora, num arquivo (conferencia.ipes) para comparar; se o Gecko não conseguiu gravar (ele abre
     uma janela de aviso e deixa o arquivo vazio ou nem o cria), um erro que a tela mostra, em vez de derrubar o pedido."""
     tmp = ESTADO.with_name("conferencia.ipes")
-    tmp.unlink(missing_ok=True)
+    arquivos.apaga(tmp)   # no Windows, o arquivo ainda aberto (o Gecko, outra conferência) fazia o apagar falhar e o pedido quebrar
     MOTOR.cmd(f"SAVEAS {tmp}")
     if not tmp.is_file() or tmp.stat().st_size < 200:
         raise ErroMotor(lingua.tr("editor.gecko_nao_gravou_conferencia", arq=tmp))
@@ -3387,7 +3388,7 @@ def guarda_vistas(trab, c, fonte):
         VISTAS.parent.mkdir(parents=True, exist_ok=True)
         tmp = VISTAS.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False))
-        os.replace(tmp, VISTAS)
+        arquivos.troca(tmp, VISTAS)
     except OSError:
         pass
 
@@ -5199,7 +5200,7 @@ def grava_atomico(arq, texto):
     arq.parent.mkdir(parents=True, exist_ok=True)
     tmp = arq.with_name(arq.name + ".tmp")
     tmp.write_text(texto)
-    os.replace(tmp, arq)
+    arquivos.troca(tmp, arq)   # no Windows, alguém lendo no mesmo instante fazia a troca falhar
 
 
 def grava_sessoes(d):
@@ -5366,6 +5367,11 @@ def _resumo_ia(cid, modelo, esforco, ia="claude"):
                     return
                 except FileNotFoundError:
                     return                               # apagado no meio
+    except OSError as e:                                 # um erro de arquivo inesperado: "falhou" (com o porquê, e dá para pedir
+        try:                                             # de novo), nunca "gerando" para sempre como antes no Windows
+            contextos.poe_resumo_ia(CONTEXTOS, cid, "falhou", erro=str(e)[:400], modelo=modelo or None)
+        except OSError:
+            pass
     finally:
         resumos_ativos.discard(cid)
 
@@ -7764,7 +7770,7 @@ class Manipulador(BaseHTTPRequestHandler):
                             if traducao_exemplo(antes, l_ab).get("titulos"):        # um exemplo traduzido: os títulos nesse idioma
                                 tmp = arquivo_scope(dest).with_name(arquivo_scope(dest).name + ".tmp")   # inteiro ou nada
                                 tmp.write_text(json.dumps(layout_do_arquivo(antes_ipes, l_ab), ensure_ascii=False, indent=1) + "\n")
-                                os.replace(tmp, arquivo_scope(dest))
+                                arquivos.troca(tmp, arquivo_scope(dest))
                             else:
                                 shutil.copyfile(antes, arquivo_scope(dest))
                     except (ErroMotor, OSError, ValueError):
