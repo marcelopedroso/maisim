@@ -173,6 +173,8 @@ txt = le_config(log_atu)
 dados = re.search(r"^MAISIM_DADOS=(.*?)\s*$", txt, re.M)
 if not (dados and dados.group(1) == str(pasta) and pasta.is_dir()):
     falhou(f"a atualização não manteve a pasta dos circuitos {pasta} (ou não a criou): {txt!r}", log_atu)
+if not re.search(r"^MAISIM_ATUALIZA_SOZINHO=1\s*$", txt, re.M):   # a config antiga não tinha a linha: fica o padrão (ligada)
+    falhou(f"a atualização por cima de uma config sem a procura de versões novas não a gravou ligada: {txt!r}", log_atu)
 # e o MaiSim instalado lê essa config (o mesmo ler_config que o lançador usa ao abrir)
 lido = subprocess.run([str(programa / "python" / "python.exe"), "-X", "utf8", "-c",
                        "import sys; sys.path.insert(0, sys.argv[1]); import ler_config; print(ler_config.carrega('produto')['MAISIM_DADOS'])",
