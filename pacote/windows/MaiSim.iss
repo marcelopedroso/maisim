@@ -268,13 +268,20 @@ begin
   end;
 end;
 
+{ a config pessoal em UTF-8 (sem BOM), que é como o MaiSim a lê (config/ler_config.py). O SaveStringToFile gravava na
+  página de código do Windows (cp1252): uma pasta com acento (C:\Users\João\...) virava bytes que não são UTF-8, e o
+  MaiSim não abria. O LoadStringsFromFile do LeConfig lê os dois (UTF-8 e o antigo): atualizar por cima conserta o arquivo }
 procedure CurStepChanged(CurStep: TSetupStep);
+var Linhas: TArrayOfString;
 begin
   if CurStep = ssPostInstall then begin
     ForceDirectories(ExpandConstant('{userappdata}\MaiSim'));
     ForceDirectories(PaginaDados.Values[0]);
-    SaveStringToFile(ArquivoConfig, '# MaiSim: a porta e a pasta dos seus circuitos (o instalador grava; pode editar)' + #13#10 +
-      'MAISIM_PORTA=' + PaginaPorta.Values[0] + #13#10 + 'MAISIM_DADOS=' + PaginaDados.Values[0] + #13#10, False);
+    SetArrayLength(Linhas, 3);
+    Linhas[0] := '# MaiSim: a porta e a pasta dos seus circuitos (o instalador grava; pode editar)';
+    Linhas[1] := 'MAISIM_PORTA=' + PaginaPorta.Values[0];
+    Linhas[2] := 'MAISIM_DADOS=' + PaginaDados.Values[0];
+    SaveStringsToUTF8FileWithoutBOM(ArquivoConfig, Linhas, False);
   end;
 end;
 

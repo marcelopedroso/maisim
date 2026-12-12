@@ -6,7 +6,9 @@ montado no Linux (pacote/windows/monta.sh); aqui ele roda onde vai ser usado:
   3. faz o mesmo que o do Linux (pacote/fumaca_api.py): roda o buck, gera um PDF no Figuras, roda o controle em C e
      abre e roda todos os exemplos; com MAISIM_FUMACA_TELAS=1 (e o Node com o Playwright), passa pelas telas num
      navegador de verdade (pacote/fumaca_tela.js);
-  4. para (--parar) e confere as sete portas livres.
+  4. para (--parar) e confere as sete portas livres;
+  5. atualiza por cima de um maisim.env antigo com acento na pasta dos circuitos (gravado como o instalador de antes
+     gravava, na página de código do Windows) e confere que ficou em UTF-8, com a mesma pasta, e que o MaiSim o lê.
 Não desinstala: o desinstalador pergunta dos circuitos numa caixa de mensagem, que ninguém responde no CI.
 Precisa: um Python do sistema (só a biblioteca padrão). Só no Windows. Os registros ficam em fumaca-logs/ (o CI os guarda).
 uso: python pacote\\windows\\fumaca.py <o instalador .exe, ou a pasta onde ele está>"""
@@ -62,6 +64,19 @@ fala(f"Windows {sys.getwindowsversion().major}.{sys.getwindowsversion().build}, 
 
 # 1. a instalação silenciosa (uma instalação nova: sem maisim.env de antes)
 log_inst = LOGS / "instalador.log"
+
+
+def le_config(log):
+    """O maisim.env como o MaiSim o lê (config/ler_config.py: só UTF-8). Em outra codificação o MaiSim não abre."""
+    if not config.exists():
+        return ""
+    b = config.read_bytes()
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError as e:
+        falhou(f"o maisim.env não está em UTF-8, e o MaiSim não abriria ({e}): {b!r}", log)
+
+
 t0 = time.time()
 r = subprocess.run([str(instalador), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=en", f"/LOG={log_inst.resolve()}"], timeout=900)
 if r.returncode != 0:
@@ -71,7 +86,7 @@ falta = [p for p in ("python/python.exe", "python/pythonw.exe", "jre/bin/java.ex
 if falta:
     falhou(f"instalou, mas falta em {programa}: {falta}", log_inst)
 atalho = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "MaiSim" / "MaiSim.lnk"
-txt = config.read_text(encoding="utf-8", errors="replace") if config.exists() else ""
+txt = le_config(log_inst)
 m = re.search(r"^MAISIM_PORTA=(\d+)\s*$", txt, re.M)
 if not (m and re.search(r"^MAISIM_DADOS=.+$", txt, re.M)):
     falhou(f"o instalador não gravou a porta e a pasta dos circuitos em {config}: {txt!r}", log_inst)
@@ -137,4 +152,31 @@ if ok != 0 or sobra or proc.poll() is None:
     if proc.poll() is None:
         subprocess.run(lanc + ["--parar", "--forcar"], env=amb, timeout=120)
     falhou(f"a API: {ok}; portas ainda no ar: {sobra}; o lançador {'ainda no ar' if proc.poll() is None else 'saiu'}", log_lanc, log_parar)
-fala(f"ok — instalou, subiu, rodou o buck, gerou o PDF, rodou o controle em C e todos os exemplos, as telas {telas}, e parou")
+
+# 5. a atualização por cima de uma config antiga com acento na pasta dos circuitos (C:\Users\João\...): o instalador de
+#    antes gravava o maisim.env na página de código do Windows ("mbcs"), que não é UTF-8, e o MaiSim não abria. O de agora
+#    lê o antigo e o regrava em UTF-8, com a mesma pasta
+pasta = Path(os.environ["USERPROFILE"]) / "Documents" / "Simulações do João"
+config.write_bytes(f"# MaiSim: a porta e a pasta dos seus circuitos (o instalador grava; pode editar)\r\nMAISIM_PORTA={porta}\r\n"
+                   f"MAISIM_DADOS={pasta}\r\n".encode("mbcs"))
+log_atu = LOGS / "instalador-atualiza.log"
+try:   # antes de trocar os arquivos, o instalador roda o --parar do MaiSim instalado: se ele não lesse a config antiga,
+       # mostraria o erro numa janela, e a atualização em silêncio ficaria esperando alguém clicar
+    r = subprocess.run([str(instalador), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=en", f"/LOG={log_atu.resolve()}"], timeout=300)
+except subprocess.TimeoutExpired:
+    falhou("a atualização por cima não terminou em 5 min (uma janela esperando resposta?)", log_atu)
+if r.returncode != 0:
+    falhou(f"a atualização por cima saiu com o código {r.returncode}", log_atu)
+txt = le_config(log_atu)
+dados = re.search(r"^MAISIM_DADOS=(.*?)\s*$", txt, re.M)
+if not (dados and dados.group(1) == str(pasta) and pasta.is_dir()):
+    falhou(f"a atualização não manteve a pasta dos circuitos {pasta} (ou não a criou): {txt!r}", log_atu)
+# e o MaiSim instalado lê essa config (o mesmo ler_config que o lançador usa ao abrir)
+lido = subprocess.run([str(programa / "python" / "python.exe"), "-X", "utf8", "-c",
+                       "import sys; sys.path.insert(0, sys.argv[1]); import ler_config; print(ler_config.carrega('produto')['MAISIM_DADOS'])",
+                       str(programa / "maisim" / "config")], capture_output=True, encoding="utf-8", errors="replace", env=amb, timeout=60)
+if lido.returncode != 0 or lido.stdout.strip() != str(pasta):
+    falhou(f"o MaiSim instalado não leu a pasta {pasta} da config: {lido.stdout.strip()!r} {lido.stderr.strip()[-600:]!r}", log_atu)
+fala(f"atualizou por cima de uma config antiga com acento ({pasta}): o maisim.env em UTF-8, a mesma pasta, e o MaiSim a lê")
+fala(f"ok — instalou, subiu, rodou o buck, gerou o PDF, rodou o controle em C e todos os exemplos, as telas {telas}, parou "
+     "e atualizou por cima com acento na pasta")
