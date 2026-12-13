@@ -52,6 +52,29 @@ const post = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(`/maisim/simu/at
     const sit = await pg.evaluate(() => { const m = document.querySelector("#maisim-atu .situacao"); return m && m.offsetParent ? m.textContent : null; });
     ok(sit === `O MaiSim ${V} é a versão mais recente neste canal.`, `a situação à vista: "${sit}"`);
     await pg.keyboard.press("Escape"); await pg.unroute("**/maisim/simu/atualizacao"); await pg.evaluate(() => window.maisimNav.situacaoVersao());
+    // a procura sozinha: a caixa (marcada no padrão) grava no servidor; desligada e ainda sem procurar, a situação manda usar o
+    // Procurar agora; no online, sem a caixa (a versão é a da plataforma)
+    await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu .sozinho input");
+    const cx = await pg.evaluate(() => { const l = document.querySelector("#maisim-atu .sozinho"); return { vis: !!l.offsetParent, marcada: l.querySelector("input").checked, txt: l.textContent }; });
+    ok(cx.vis && cx.marcada && /Procurar versões novas sozinho/.test(cx.txt) && /a cada 6 horas/.test(cx.txt), `a caixa da procura sozinha: marcada, "${cx.txt}"`);
+    const servidor = () => pg.evaluate(() => fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json()).then((e) => e.sozinho));
+    await pg.click("#maisim-atu .sozinho input");
+    await pg.waitForFunction(() => fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json()).then((e) => e.sozinho === false), null, { timeout: 5000 }).catch(() => {});
+    const desligou = await servidor();
+    await pg.click("#maisim-atu .sozinho input");
+    await pg.waitForFunction(() => fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json()).then((e) => e.sozinho === true), null, { timeout: 5000 }).catch(() => {});
+    ok(desligou === false && await servidor() === true, `desmarcar desliga no servidor (${desligou}); marcar religa`);
+    await pg.keyboard.press("Escape");
+    await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...E, nova: null, verificado: null, sem_rede: false, sozinho: false }) }));
+    await pg.evaluate(() => window.maisimNav.situacaoVersao()); await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu"); await pg.waitForTimeout(400);
+    const sd = await pg.evaluate(() => ({ sit: document.querySelector("#maisim-atu .situacao").textContent, marcada: document.querySelector("#maisim-atu .sozinho input").checked,
+      procurar: !document.querySelector("#maisim-atu .procurar").hidden }));
+    ok(sd.sit === "A procura sozinha está desligada: use Procurar agora." && !sd.marcada && sd.procurar, `desligada, antes de procurar: "${sd.sit}", a caixa desmarcada, com o Procurar agora`);
+    await pg.keyboard.press("Escape"); await pg.unroute("**/maisim/simu/atualizacao");
+    await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...E, tipo: "online", git: false, nova: null, verificado: 1, sem_rede: false }) }));
+    await pg.evaluate(() => window.maisimNav.situacaoVersao()); await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu"); await pg.waitForTimeout(400);
+    ok(await pg.evaluate(() => document.querySelector("#maisim-atu .sozinho").hidden), "no MaiSim online: sem a caixa da procura sozinha");
+    await pg.keyboard.press("Escape"); await pg.unroute("**/maisim/simu/atualizacao"); await pg.evaluate(() => window.maisimNav.situacaoVersao());
     // a pasta do ARM (o .tar.gz: o Android, no APK e no Termux) com o nome dela, não "código-fonte"
     await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...E, tipo: "pasta", git: false, nova: null, verificado: 1, sem_rede: false }) }));
     await pg.evaluate(() => window.maisimNav.situacaoVersao()); await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu"); await pg.waitForTimeout(400);
@@ -74,6 +97,6 @@ const post = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(`/maisim/simu/at
     ok(/source code/.test(tEn) && en.h2 === "MaiSim 9.9.0 available" && en.dep === "Later" && /developer version/.test(en.f), `em inglês: "${tEn.replace(/\n/g, " / ")}" · "${en.h2}" · ${en.dep}`);
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message.split("\n")[0]}`); }
-  finally { if (pg) { await post(pg, "canal", { canal: "estavel" }).catch(() => {}); await pg.evaluate(() => window.maisimI18n.muda("pt")).catch(() => {}); } if (b) await b.close(); }
+  finally { if (pg) { await post(pg, "canal", { canal: "estavel" }).catch(() => {}); await post(pg, "sozinho", { sozinho: true }).catch(() => {}); await pg.evaluate(() => window.maisimI18n.muda("pt")).catch(() => {}); } if (b) await b.close(); }
   process.exit(falhas ? 1 : 0);
 })();

@@ -29,6 +29,7 @@ maisimI18n.add({
   "mv.tipo_pasta": { pt: "Android / Linux ARM", en: "Android / Linux ARM" }, "mv.tipo_fonte": { pt: "código-fonte", en: "source code" },
   "mv.tipo_online": { pt: "MaiSim online", en: "MaiSim online" }, "mv.atu_online": { pt: "a versão é a da plataforma", en: "the version is the platform's" },
   "mv.atu_conferindo": { pt: "conferindo se há versão nova…", en: "checking for a new version…" },
+  "mv.atu_desligada": { pt: "procura sozinha desligada", en: "automatic checking is off" },
   "mv.atu_em_dia": { pt: "é a mais nova", en: "it is the latest" }, "mv.atu_sem_rede": { pt: "sem internet para conferir", en: "no internet to check" },
   "mv.atu_nova": { pt: "há a {versao}", en: "{versao} is available" }, "mv.atu_baixando": { pt: "baixando a {versao}… {pct}", en: "downloading {versao}… {pct}" },
   "mv.atu_instalando": { pt: "instalando a {versao}; o MaiSim reinicia sozinho", en: "installing {versao}; MaiSim restarts on its own" },
@@ -43,5 +44,7 @@ maisimI18n.add({
   "mv.aberto_agora": { pt: "Aberto agora", en: "Open now" },
   "mv.aberto_sujo": { pt: "{motivo} · abra para salvar", en: "{motivo} · open it to save" },
   "mv.aberto_ok": { pt: "toque para continuar", en: "tap to continue" }, "mv.novo_sem_nome": { pt: "circuito novo (sem nome)", en: "new circuit (no name)" },
+  "mv.atu_sozinho": { pt: "Procurar versões novas sozinho", en: "Check for new versions automatically" },
+  "mv.d_atu_sozinho": { pt: "na partida e a cada 6 h, consulta a lista de versões no GitHub, sem nenhum dado seu", en: "at start and every 6 h, reads the list of versions on GitHub, with no data about you" },
   "mv.canal_teste": { pt: "Versões de teste", en: "Test versions" }, "mv.d_canal_teste": { pt: "as -rc, antes da estável", en: "the -rc ones, before the stable" }
 });

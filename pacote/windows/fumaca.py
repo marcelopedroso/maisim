@@ -8,11 +8,13 @@ montado no Linux (pacote/windows/monta.sh); aqui ele roda onde vai ser usado:
      navegador de verdade (pacote/fumaca_tela.js);
   4. para (--parar) e confere as sete portas livres;
   5. atualiza por cima de um maisim.env antigo com acento na pasta dos circuitos (gravado como o instalador de antes
-     gravava, na página de código do Windows) e confere que ficou em UTF-8, com a mesma pasta, e que o MaiSim o lê.
+     gravava, na página de código do Windows) e confere que ficou em UTF-8, com a mesma pasta, e que o MaiSim o lê;
+  6. a caixa "Procurar versões novas sozinho" nas atualizações: sem mexer, fica a escolha feita no MaiSim; marcada ou
+     desmarcada (/PROCURA=0|1), vale já, mesmo quando volta ao valor da instalação anterior.
 Não desinstala: o desinstalador pergunta dos circuitos numa caixa de mensagem, que ninguém responde no CI.
 Precisa: um Python do sistema (só a biblioteca padrão). Só no Windows. Os registros ficam em fumaca-logs/ (o CI os guarda).
 uso: python pacote\\windows\\fumaca.py <o instalador .exe, ou a pasta onde ele está>"""
-import glob, os, re, shutil, socket, subprocess, sys, time
+import glob, json, os, re, shutil, socket, subprocess, sys, time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -90,6 +92,8 @@ txt = le_config(log_inst)
 m = re.search(r"^MAISIM_PORTA=(\d+)\s*$", txt, re.M)
 if not (m and re.search(r"^MAISIM_DADOS=.+$", txt, re.M)):
     falhou(f"o instalador não gravou a porta e a pasta dos circuitos em {config}: {txt!r}", log_inst)
+if not re.search(r"^MAISIM_ATUALIZA_SOZINHO=1\s*$", txt, re.M):   # a caixa da página Privacidade e atualizações: ligada no padrão
+    falhou(f"o instalador não gravou a procura de versões novas (ligada) em {config}: {txt!r}", log_inst)
 if not atalho.exists():
     falhou(f"o instalador não criou o atalho do menu Iniciar ({atalho})", log_inst)
 porta = int(m.group(1))
@@ -171,6 +175,8 @@ txt = le_config(log_atu)
 dados = re.search(r"^MAISIM_DADOS=(.*?)\s*$", txt, re.M)
 if not (dados and dados.group(1) == str(pasta) and pasta.is_dir()):
     falhou(f"a atualização não manteve a pasta dos circuitos {pasta} (ou não a criou): {txt!r}", log_atu)
+if not re.search(r"^MAISIM_ATUALIZA_SOZINHO=1\s*$", txt, re.M):   # a config antiga não tinha a linha: fica o padrão (ligada)
+    falhou(f"a atualização por cima de uma config sem a procura de versões novas não a gravou ligada: {txt!r}", log_atu)
 # e o MaiSim instalado lê essa config (o mesmo ler_config que o lançador usa ao abrir)
 lido = subprocess.run([str(programa / "python" / "python.exe"), "-X", "utf8", "-c",
                        "import sys; sys.path.insert(0, sys.argv[1]); import ler_config; print(ler_config.carrega('produto')['MAISIM_DADOS'])",
@@ -178,5 +184,55 @@ lido = subprocess.run([str(programa / "python" / "python.exe"), "-X", "utf8", "-
 if lido.returncode != 0 or lido.stdout.strip() != str(pasta):
     falhou(f"o MaiSim instalado não leu a pasta {pasta} da config: {lido.stdout.strip()!r} {lido.stderr.strip()[-600:]!r}", log_atu)
 fala(f"atualizou por cima de uma config antiga com acento ({pasta}): o maisim.env em UTF-8, a mesma pasta, e o MaiSim a lê")
-fala(f"ok — instalou, subiu, rodou o buck, gerou o PDF, rodou o controle em C e todos os exemplos, as telas {telas}, parou "
-     "e atualizou por cima com acento na pasta")
+
+# 6. a caixa "Procurar versões novas sozinho" numa atualização. O MaiSim guarda a escolha no atualizacao.json da pasta dos
+#    circuitos (como o json.dumps do simu/atualizacao.py grava: "instalador" é o MAISIM_ATUALIZA_SOZINHO que ele já
+#    aplicou). A caixa mostra essa escolha; mudada no instalador, vale já, mesmo quando volta ao valor da instalação
+#    anterior: o MaiSim só aplica o MAISIM_ATUALIZA_SOZINHO quando ele muda
+escolha = pasta / "atualizacao.json"
+
+
+def atualiza(nome, *extra):
+    log = LOGS / f"instalador-{nome}.log"
+    try:
+        r = subprocess.run([str(instalador), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=en", *extra,
+                            f"/LOG={log.resolve()}"], timeout=300)
+    except subprocess.TimeoutExpired:
+        falhou(f"a atualização ({nome}) não terminou em 5 min", log)
+    if r.returncode != 0:
+        falhou(f"a atualização ({nome}) saiu com o código {r.returncode}", log)
+    return log
+
+
+def procura_do_maisim(log):
+    """o que o MaiSim instalado decide ao abrir com a config gravada: o ler_config do lançador e o Atualizacao do simu"""
+    r = subprocess.run([str(programa / "python" / "python.exe"), "-X", "utf8", "-c",
+                        "import os, sys; sys.path[:0] = sys.argv[1:3]; import ler_config; ler_config.aplica('produto'); "
+                        "import atualizacao; print(atualizacao.Atualizacao(os.environ['MAISIM_DADOS'], os.environ['MAISIM_CACHE']).sozinho())",
+                        str(programa / "maisim" / "config"), str(programa / "maisim" / "simu")],
+                       capture_output=True, encoding="utf-8", errors="replace", env=amb, timeout=60)
+    if r.returncode != 0 or r.stdout.strip() not in ("True", "False"):
+        falhou(f"o MaiSim instalado não decidiu a procura de versões novas: {r.stdout.strip()!r} {r.stderr.strip()[-600:]!r}", log)
+    return r.stdout.strip() == "True"
+
+
+for nome, extra, antes, depois in (
+        # desligou na janela (depois de instalar com a caixa marcada) e atualizou sem mexer: a caixa mostrou desligada
+        ("sem-mexer", (), False, False),
+        # desligou na janela e, na atualização, marcou a caixa de novo: o mesmo "1" da instalação anterior, e vale
+        ("marcou", ("/PROCURA=1",), False, True),
+        # o contrário: instalou desmarcada, ligou na janela e desmarcou de novo no instalador
+        ("desmarcou", ("/PROCURA=0",), True, False)):
+    escolha.write_text(json.dumps({"canal": "teste", "sozinho": antes, "instalador": "0" if antes else "1"}))
+    log = atualiza(nome, *extra)
+    txt = le_config(log)
+    linha = re.search(r"^MAISIM_ATUALIZA_SOZINHO=([01])\s*$", txt, re.M)
+    guardada = json.loads(escolha.read_text())
+    maisim = procura_do_maisim(log)
+    if not (linha and linha.group(1) == ("1" if depois else "0") and guardada.get("sozinho") is depois
+            and guardada.get("canal") == "teste" and maisim is depois):
+        falhou(f"a caixa da procura ({nome}): esperava {'ligada' if depois else 'desligada'}; o maisim.env "
+               f"{linha and linha.group(0)!r}, o atualizacao.json {guardada}, o MaiSim decidiu {maisim}", log)
+fala("a caixa da procura de versões novas nas atualizações: sem mexer, fica a escolha do MaiSim; marcada ou desmarcada, vale")
+fala(f"ok — instalou, subiu, rodou o buck, gerou o PDF, rodou o controle em C e todos os exemplos, as telas {telas}, parou, "
+     "atualizou por cima com acento na pasta e a caixa da procura de versões novas valeu")
