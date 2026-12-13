@@ -6800,48 +6800,71 @@ NUVEM_DESKTOP = nuvem_desktop.NuvemDesktop(SALVOS, RODADAS, DADOS, aberto=nuvem_
 NUVEM_DESKTOP.disco = NUVEM.disco          # a mesma trava do disco: baixar e o Apagar do MaiSim (apaga_arquivo) não se cruzam
 
 
+def conta_do_pc():
+    """(api, chave, e-mail) da conta MaiSim conectada neste PC, lidos juntos (a conta pode trocar entre duas leituras); sem
+    conta, ou no online, (None, None, None). O e-mail é None enquanto o maisim.io não disse de quem é a chave (sem rede logo
+    depois de entrar): quem chama não usa a nuvem, porque o que este PC guarda dela é de cada conta."""
+    if CONTA.online:
+        return None, None, None
+    chave, email = CONTA.credencial()
+    return (CONTA.api(), chave, email) if chave else (None, None, None)
+
+
+def mesma_conta(a, b):
+    return bool(a) and bool(b) and str(a).strip().lower() == str(b).strip().lower()
+
+
 def nuvem_desktop_rota(acao, corpo=None):
     """O painel Nuvem (desktop): a situação de cada circuito e as ações. Sem a conta, 409 sem_conta; a chave desligada no
-    maisim.io → a conta percebe e pede para entrar de novo."""
+    maisim.io → a conta percebe e pede para entrar de novo. As ações valem pelo nome do circuito, e duas contas podem ter um
+    com o mesmo nome: cada pedido diz para qual conta a página leu a lista ("conta"), e se a conectada agora é outra (saiu e
+    entrou em outra aba, ou no meio de um Sincronizar tudo), nada é feito: 409 conta_mudou, e a página lê de novo. A conta
+    é lida e usada com a trava do painel: outra conta não entra no meio de uma ação."""
     if CONTA.online:
         return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
-    chave = CONTA.chave()
-    if not chave:
-        return 409, {"erro": "sem_conta"}
-    NUVEM_DESKTOP.usa(CONTA.api(), chave)
-    try:
-        if acao == "situacao":
-            return 200, NUVEM_DESKTOP.situacao()
-        if acao == "tudo":
-            return 200, NUVEM_DESKTOP.tudo()
-        nome = str((corpo or {}).get("nome") or "")
-        if acao not in ("enviar", "baixar", "apagar") or not msd.NOME.match(nome):
-            return 400, {"erro": "acao_invalida"}
-        return 200, NUVEM_DESKTOP.faz(acao, nome, conflito=(corpo or {}).get("conflito") is True)
-    except nuvem.ErroNuvem as e:
-        if e.codigo == "chave_invalida":
-            CONTA.perdeu()
-        return (409 if e.codigo in ("conflito", "aberto", "nome_existe", "espaco_cheio", "na_lixeira") else 502), \
-            {"erro": e.codigo, "extra": {k: v for k, v in e.extra.items() if k in ("atual", "nome", "limite")}}
+    with NUVEM_DESKTOP.trava:
+        api, chave, email = conta_do_pc()
+        if not chave:
+            return 409, {"erro": "sem_conta"}
+        if not email:
+            return 502, {"erro": "rede"}
+        if acao != "situacao" and not mesma_conta((corpo or {}).get("conta"), email):
+            return 409, {"erro": "conta_mudou"}
+        NUVEM_DESKTOP.usa(api, chave, email)
+        try:
+            if acao == "situacao":
+                return 200, dict(NUVEM_DESKTOP.situacao(), conta=email)
+            if acao == "tudo":
+                return 200, NUVEM_DESKTOP.tudo()
+            nome = str((corpo or {}).get("nome") or "")
+            if acao not in ("enviar", "baixar", "apagar") or not msd.NOME.match(nome):
+                return 400, {"erro": "acao_invalida"}
+            return 200, NUVEM_DESKTOP.faz(acao, nome, conflito=(corpo or {}).get("conflito") is True)
+        except nuvem.ErroNuvem as e:
+            if e.codigo == "chave_invalida":
+                CONTA.perdeu(chave)
+            return (409 if e.codigo in ("conflito", "aberto", "nome_existe", "espaco_cheio", "na_lixeira") else 502), \
+                {"erro": e.codigo, "extra": {k: v for k, v in e.extra.items() if k in ("atual", "nome", "limite")}}
 
 
 def nuvem_desktop_tem(rel):
     """O "Apagar" do MaiSim (desktop) pergunta "Apagar da nuvem também?": a conta conectada e o circuito já sincronizado.
     Devolve o id dele na nuvem (ou None). Só compara textos: um circuito dos seus é "<pasta dos seus>/<nome>.ipes"."""
-    if CONTA.online or not CONTA.chave():
+    chave, email = (None, None) if CONTA.online else CONTA.guardada()
+    if not chave:
         return None
     rel, pref = str(rel), relativo(SALVOS).rstrip("/") + "/"
     nome = rel[len(pref):-len(".ipes")] if rel.startswith(pref) and rel.endswith(".ipes") else ""
-    return NUVEM_DESKTOP.id_sincronizado(nome) if msd.NOME.match(nome) else None
+    return NUVEM_DESKTOP.id_sincronizado(nome, email) if msd.NOME.match(nome) else None   # o que esta conta sincronizou
 
 
-def nuvem_desktop_pendentes():
-    """Quantos circuitos deste aparelho têm o que enviar (sem rede: comparados com a última sincronização); 0 no online,
-    onde salvar já envia."""
+def nuvem_desktop_pendentes(email=None):
+    """Quantos circuitos deste aparelho têm o que enviar para a conta (sem rede: comparados com a última sincronização
+    dela); 0 no online, onde salvar já envia."""
     if CONTA.online:
         return 0
     try:
-        return NUVEM_DESKTOP.pendentes_aqui()
+        return NUVEM_DESKTOP.pendentes_aqui(email)
     except (OSError, ValueError):
         return 0
 
@@ -6850,17 +6873,20 @@ def nuvem_desktop_apaga(nome, cid):
     """Apaga da nuvem (vai para a lixeira de lá, 30 dias) um circuito que acabou de sair do disco, pelo id que a pergunta
     viu. Devolve "apagado" ou o código do erro: o arquivo daqui já saiu, e o painel Nuvem mostra o circuito com "Apagar da
     nuvem" para tentar de novo."""
-    chave = None if CONTA.online else CONTA.chave()
-    if not chave:
-        return "sem_conta"
-    NUVEM_DESKTOP.usa(CONTA.api(), chave)
-    try:
-        NUVEM_DESKTOP.apaga_id(nome, str(cid))
-        return "apagado"
-    except nuvem.ErroNuvem as e:
-        if e.codigo == "chave_invalida":
-            CONTA.perdeu()
-        return e.codigo
+    with NUVEM_DESKTOP.trava:                          # a conta e o pedido juntos (como em nuvem_desktop_rota)
+        api, chave, email = conta_do_pc()
+        if not chave:
+            return "sem_conta"
+        if not email:
+            return "rede"
+        NUVEM_DESKTOP.usa(api, chave, email)
+        try:
+            NUVEM_DESKTOP.apaga_id(nome, str(cid))
+            return "apagado"
+        except nuvem.ErroNuvem as e:
+            if e.codigo == "chave_invalida":
+                CONTA.perdeu(chave)
+            return e.codigo
 
 
 def nuvem_salvou(arq):
@@ -6874,17 +6900,19 @@ def nuvem_salvou(arq):
 
 
 def credencial_compartilhados():
-    """(api, chave) da conta, para os compartilhados: no online, a que o gateway passou ao ligar (NUVEM); no PC e no
-    celular, a da conta MaiSim (o código do aparelho). Sem conta: (None, None)."""
+    """(api, chave, e-mail) da conta, para os compartilhados: no online, a que o gateway passou ao ligar (NUVEM; uma conta
+    só, sem e-mail); no PC e no celular, a da conta MaiSim (o código do aparelho), como o arquivo guarda (sem perguntar ao
+    maisim.io: o editor consulta isto a cada pedido). Sem conta: (None, None, None)."""
     if CONTA.online:
-        return (NUVEM.api, NUVEM.chave) if NUVEM.ligada else (None, None)
-    chave = CONTA.chave()
-    return (CONTA.api(), chave) if chave else (None, None)
+        return (NUVEM.api, NUVEM.chave, None) if NUVEM.ligada else (None, None, None)
+    chave, email = CONTA.guardada()
+    return (CONTA.api(), chave, email) if chave else (None, None, None)
 
 
 COMP = nuvem_compartilhados.Compartilhados(COMPARTILHADOS, SALVOS, RODADAS, DADOS, credencial_compartilhados,
                                            aberto=lambda: (RAIZ / editor["aberto"]) if editor.get("aberto") else None,
-                                           modelo_de=relativo, copiou=lambda p: nuvem_salvou(p))
+                                           modelo_de=relativo, copiou=lambda p: nuvem_salvou(p),
+                                           por_conta=not CONTA.online)   # no PC dá para trocar de conta: cada uma, os seus
 
 
 def compartilhados_rota(acao, corpo=None):
@@ -6892,6 +6920,7 @@ def compartilhados_rota(acao, corpo=None):
     editar, enviar ao dono e resolver um conflito. Sem conta: disponivel false."""
     if not COMP.disponivel and acao == "lista":
         return 200, {"disponivel": False, "circuitos": [], "online": CONTA.online}
+    chave = conta_do_pc()[1]                          # (no PC: pergunta ao maisim.io de quem é a chave, se ainda não se sabe)
     try:
         if acao == "lista":
             return 200, dict(COMP.lista(), online=CONTA.online)
@@ -6907,9 +6936,9 @@ def compartilhados_rota(acao, corpo=None):
         return 400, {"erro": "acao_invalida"}
     except nuvem.ErroNuvem as e:
         if e.codigo == "chave_invalida" and not CONTA.online:
-            CONTA.perdeu()
+            CONTA.perdeu(chave)
         status = 404 if e.codigo == "nao_achado" else 409 if e.codigo in ("conflito", "aberto", "so_ver", "espaco_cheio", "na_lixeira",
-                                                                            "desligada", "escolha_invalida") else 502
+                                                                            "desligada", "escolha_invalida", "outra_conta") else 502
         return status, {"erro": e.codigo, "extra": {k: v for k, v in e.extra.items() if k in ("atual",)}}
 
 
@@ -6996,7 +7025,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_local")})
             est = CONTA.estado(atualiza="atualiza" in parse_qs(u.query))
             if est.get("conectada"):                  # o aviso no ícone da nuvem: quantos circuitos daqui têm o que enviar
-                est["pendentes"] = nuvem_desktop_pendentes()
+                est["pendentes"] = nuvem_desktop_pendentes(est.get("email"))
             return self._resposta(200, est)
         if rota == "/atualizacao":                    # a versão, o jeito de instalação, o canal e a release nova (o trilho)
             if not pedido_local(self, False):

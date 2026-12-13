@@ -6,7 +6,9 @@ A Ana compartilha o buck dela com a Bia; a Bia também tem um buck dela. Confere
 compartilhados/<id>/ e nunca toca no buck dela; a sincronização dos circuitos dela ignora a pasta; versão nova lá desce ao
 abrir (não com o circuito aberto no editor); Pode ver não envia (so_ver); Pode editar envia ao circuito da Ana; o conflito
 não sobrescreve, e as três escolhas (a minha, a da nuvem, as duas); tirado o acesso, a cópia daqui fica (só aqui) e sai com
-Tirar daqui; sem rede, a lista mostra o que está aqui; antes de desligar (online), os Pode editar salvos vão."""
+Tirar daqui; sem rede, a lista mostra o que está aqui; antes de desligar (online), os Pode editar salvos vão; e, no mesmo
+PC, a Ana entra no lugar da Bia: a cópia da Bia fica no disco, mas não aparece para a Ana (nem como "acesso tirado"), não é
+um compartilhado no editor e não é enviada com a chave dela; de volta à Bia, nada se perdeu."""
 import io
 import json
 import shutil
@@ -36,8 +38,8 @@ def ok(c, t):
 
 
 # ---------------------------------------------------------------- a nuvem de mentira (duas contas)
-CHAVES = {"msk_chave_da_ana_0123456789abcdef": "ana", "msk_chave_da_bia_0123456789abcdef": "bia"}
-EMAIL = {"ana": "ana@exemplo.com", "bia": "bia@exemplo.com"}
+CHAVES = {"msk_chave_da_ana_0123456789abcdef": "ana", "msk_chave_da_bia_0123456789abcdef": "bia", "msk_chave_da_cai_0123456789abcdef": "cai"}
+EMAIL = {"ana": "ana@exemplo.com", "bia": "bia@exemplo.com", "cai": "cai@exemplo.com"}
 
 
 class Falsa:
@@ -45,6 +47,7 @@ class Falsa:
         self.circ = {}          # id → {dono, nome, versao, versoes: {n: {sufixo: bytes}}, por: {n: quem}}
         self.comp = {}          # id → {quem: papel}
         self.fora = False
+        self.pedidos = []       # (quem, método, caminho): com a chave de quem veio cada pedido
 
     def novo(self, dono, nome, ipes):
         cid = uuid.uuid4().hex
@@ -99,6 +102,7 @@ class API(BaseHTTPRequestHandler):
         p = self.path[len("/api/v1"):]
         corpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         partes = p.split("?")[0].strip("/").split("/")
+        F.pedidos.append((quem, self.command, p))
         if p == "/compartilhados":
             return self._r(200, {"circuitos": [F.entrada(i, quem) for i, s in F.comp.items() if quem in s]})
         if p.startswith("/circuitos") and len(partes) == 1:
@@ -150,14 +154,26 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), API)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 API_URL = f"http://127.0.0.1:{srv.server_address[1]}/api/v1"
 CHAVE_BIA = "msk_chave_da_bia_0123456789abcdef"
+CHAVE_DE = {quem: chave for chave, quem in CHAVES.items()}
 
 # ---------------------------------------------------------------- o MaiSim da Bia
 tmp = Path(tempfile.mkdtemp(prefix="compartilhados_offline_"))
 salvos, rodadas, dados, pasta = tmp / "circuitos", tmp / "rodadas", tmp, tmp / "compartilhados"
 salvos.mkdir()
-aberto, copias = [None], []
-C = nuvem_compartilhados.Compartilhados(pasta, salvos, rodadas, dados, lambda: (API_URL, CHAVE_BIA), aberto=lambda: aberto[0],
-                                        modelo_de=lambda p: str(p), copiou=copias.append)
+aberto, copias, conectada = [None], [], ["bia"]          # conectada: a conta MaiSim deste PC agora (sair e entrar com outra)
+sem_email, troca_no_meio, leituras = [False], [None], [0]
+
+
+def credencial():
+    """A conta deste PC: (api, chave, e-mail), lidos juntos. sem_email: o maisim.io ainda não disse de quem é a chave;
+    troca_no_meio: da segunda leitura em diante, outra conta (a pessoa saiu e entrou com outra no meio de um pedido)."""
+    leituras[0] += 1
+    quem = troca_no_meio[0] if troca_no_meio[0] and leituras[0] > 1 else conectada[0]
+    return API_URL, CHAVE_DE[quem], None if sem_email[0] else EMAIL[quem].upper()
+
+
+C = nuvem_compartilhados.Compartilhados(pasta, salvos, rodadas, dados, credencial, aberto=lambda: aberto[0],
+                                        modelo_de=lambda p: str(p), copiou=copias.append, por_conta=True)   # como no PC
 SEUS = nuvem.Nuvem(salvos, rodadas, dados, aberto=lambda: None)
 
 try:
@@ -262,6 +278,144 @@ try:
     r = C.abre(buck_ana)
     ok(r["arq"] == str(f) and not r["baixou"], "sem rede: abre o que está aqui")
     F.fora = False
+
+    # ---- outra conta no mesmo PC: a Bia sai e a Ana (a dona do buck) entra
+    conectada[0] = "ana"
+    ok(C.lista()["circuitos"] == [], "a ana entra neste PC: a cópia que a bia abriu não aparece (nem como \"acesso tirado\")")
+    ok(C.info(f) is None, "no editor, a cópia da bia não é um compartilhado da ana (só para ler: salvar vira Salvar como)")
+    f.write_bytes(b"<c>mexido com a ana</c>")
+    try:
+        C.envia(buck_ana)
+        ok(False, "enviar com a conta da ana deveria ser recusado")
+    except nuvem.ErroNuvem as x:
+        ok(x.codigo == "nao_achado" and F.atual(buck_ana) == b"<c>bia antes da pausa</c>", "enviar a cópia da bia com a chave da ana: recusado (nada muda lá)")
+    ok(C.envia_pendentes() == {"enviados": [], "falhas": []}, "nem antes de desligar")
+    try:
+        C.remove(buck_ana)
+        ok(False, "tirar com a conta da ana deveria ser recusado")
+    except nuvem.ErroNuvem as x:
+        ok(x.codigo == "nao_achado" and f.exists(), "tirar daqui a cópia da bia com a conta da ana: recusado")
+    no_lixo = len(list((pasta / ".lixeira").glob(f"{buck_ana}_*")))
+    for escolha in ("nuvem", "minha"):
+        try:
+            C.resolve(buck_ana, escolha)
+            ok(False, f"resolver ({escolha}) com a conta da ana deveria ser recusado")
+        except nuvem.ErroNuvem as x:
+            ok(x.codigo == "nao_achado" and f.read_bytes() == b"<c>mexido com a ana</c>" and F.atual(buck_ana) == b"<c>bia antes da pausa</c>"
+               and len(list((pasta / ".lixeira").glob(f"{buck_ana}_*"))) == no_lixo,
+               f"resolver ({escolha}) a cópia da bia com a conta da ana: recusado (nada vai para a lixeira, nada desce nem sobe)")
+    f.write_bytes(b"<c>bia antes da pausa</c>")
+    F.fora = True
+    try:
+        C.abre(buck_ana)
+        ok(False, "abrir sem rede com a conta da ana deveria ser recusado")
+    except nuvem.ErroNuvem as x:
+        ok(x.codigo == "rede", "sem rede, abrir a cópia da bia com a conta da ana: recusado (não é um compartilhado dela)")
+    F.fora = False
+    est = json.loads((dados / ".nuvem" / "compartilhados.json").read_text())
+    ok(est.get(buck_ana, {}).get("conta") == "bia@exemplo.com", f"a cópia guarda a conta que a abriu ({est.get(buck_ana, {}).get('conta')})")
+    conectada[0] = "bia"
+    C.lista()
+    C.marcas[buck_ana] = "conflito"                     # (a marca do último envio da bia)
+    conectada[0] = "ana"
+    C.lista()
+    ok(C.marcas == {}, "as marcas do último envio eram da conta de antes: não ficam para a que entrou")
+    arq_est = dados / ".nuvem" / "compartilhados.json"
+    arq_est.write_text(json.dumps({**est, buck_ana: {**est[buck_ana], "conta": "ana@exemplo.com"}}))   # (anotada para a dona: não deveria existir)
+    ok(C.lista()["circuitos"] == [] and C.info(f) is None, "uma cópia anotada para a própria dona do circuito: não é \"compartilhado com ela\"")
+    est[buck_ana].pop("conta")                          # uma cópia de antes desta versão (sem a conta anotada)
+    arq_est.write_text(json.dumps(est))
+    ok(C.lista()["circuitos"] == [] and C.info(f) is None, "uma cópia de antes, sem a conta: um circuito da própria ana nunca é \"compartilhado com ela\"")
+    conectada[0] = "bia"
+    acesso = F.comp.pop(buck_ana)                       # sem a conta anotada e fora da lista da nuvem (o acesso tirado)
+    it = C.lista()["circuitos"]
+    ok(it == [] and C.info(f) is None and "conta" not in json.loads(arq_est.read_text())[buck_ana],
+       "uma cópia de antes (sem a conta anotada) que a nuvem não lista para esta conta: não aparece (pode ser de outra conta deste PC)")
+
+    def sem_conta_anotada():
+        e_ = json.loads(arq_est.read_text())
+        e_[buck_ana].pop("conta", None)
+        arq_est.write_text(json.dumps(e_))
+
+    sem_conta_anotada()
+    F.fora = True
+    r = C.lista()
+    ok(r["circuitos"] == [], "sem rede, uma cópia de antes (sem a conta anotada): não aparece (a nuvem não pôde dizer de quem é)")
+    sem_conta_anotada()
+    try:
+        C.abre(buck_ana)
+        ok(False, "sem rede, uma cópia de antes (sem a conta anotada): não abre")
+    except nuvem.ErroNuvem as x:
+        ok(x.codigo == "rede", f"sem rede, uma cópia de antes (sem a conta anotada): não abre ({x.codigo})")
+    F.fora = False
+    F.comp[buck_ana] = acesso
+    it = C.lista()["circuitos"]
+    ok(len(it) == 1 and it[0]["estado"] == "igual" and it[0]["papel"] == "editar" and C.info(f)["papel"] == "editar"
+       and json.loads(arq_est.read_text())[buck_ana].get("conta") == "bia@exemplo.com",
+       "de volta à bia: a cópia dela, em dia, Pode editar, e a conta anotada de novo (nada se perdeu)")
+
+    # a conta de uma operação é lida uma vez só (a chave e o e-mail juntos): a pessoa sai e entra com outra no meio
+    F.muda(buck_ana, b"<c>ana v9</c>")
+    antes, leituras[0], troca_no_meio[0] = len(F.pedidos), 0, "ana"
+    r = C.abre(buck_ana)
+    troca_no_meio[0] = None
+    quem_pediu = {q for q, _, _ in F.pedidos[antes:]}
+    ok(r["baixou"] and quem_pediu == {"bia"} and json.loads(arq_est.read_text())[buck_ana].get("conta") == "bia@exemplo.com",
+       f"a conta troca no meio de um Abrir: os pedidos seguem com a chave de quem pediu, e a cópia é anotada para ela ({sorted(quem_pediu)})")
+
+    # o maisim.io ainda não disse de quem é a chave (sem rede logo depois de entrar): não se sabe de quem são as cópias
+    sem_email[0] = True
+    antes_est = arq_est.read_text()
+    r = C.lista()
+    ok(r["circuitos"] == [] and r["fora"] == "rede" and C.info(f) is None, "sem saber de quem é a chave: a lista fica vazia (\"sem rede\") e o editor não trata a cópia como compartilhada")
+    for nome_op, op in (("abrir", lambda: C.abre(buck_ana)), ("enviar", lambda: C.envia(buck_ana)), ("tirar", lambda: C.remove(buck_ana)),
+                        ("resolver", lambda: C.resolve(buck_ana, "minha"))):
+        try:
+            op()
+            ok(False, f"{nome_op} sem saber de quem é a chave deveria ser recusado")
+        except nuvem.ErroNuvem as x:
+            ok(x.codigo == "rede" and f.exists() and arq_est.read_text() == antes_est, f"{nome_op} sem saber de quem é a chave: recusado, nada muda aqui ({x.codigo})")
+    sem_email[0] = False
+
+    # ---- a cai (com quem a ana também compartilhou o buck) entra no lugar da bia, que salvou aqui e não enviou: a pasta é
+    # uma só por circuito, e o que a bia salvou continua dela
+    F.comp[buck_ana]["cai"] = "editar"
+    f.write_bytes(b"<c>da bia, nao enviado</c>")
+    conectada[0] = "cai"
+    it = C.lista()["circuitos"]
+    ok(len(it) == 1 and it[0]["estado"] == "so_la" and it[0]["arq"] is None and C.info(f) is None
+       and json.loads(arq_est.read_text())[buck_ana].get("conta") == "bia@exemplo.com",
+       f"a cai entra: o buck aparece só da nuvem; a cópia daqui tem o que a bia não enviou e continua dela ({[x['estado'] for x in it]})")
+    antes = len(F.pedidos)
+    for nome_op, op, cod in (("abrir", lambda: C.abre(buck_ana), "outra_conta"), ("enviar", lambda: C.envia(buck_ana), "nao_achado"),
+                             ("tirar", lambda: C.remove(buck_ana), "nao_achado"), ("resolver", lambda: C.resolve(buck_ana, "nuvem"), "nao_achado")):
+        try:
+            op()
+            ok(False, f"{nome_op} com a cai deveria ser recusado")
+        except nuvem.ErroNuvem as x:
+            ok(x.codigo == cod and f.read_bytes() == b"<c>da bia, nao enviado</c>", f"{nome_op} com a cai: recusado ({x.codigo}), o que a bia salvou fica")
+    ok(not [c for _, m, c in F.pedidos[antes:] if m == "PUT" or "/versoes/" in c], "nada desce por cima nem sobe com a chave da cai")
+    conectada[0] = "bia"
+    it = C.lista()["circuitos"]
+    ok(len(it) == 1 and it[0]["estado"] == "mudou_aqui" and f.read_bytes() == b"<c>da bia, nao enviado</c>", "de volta à bia: o que ela salvou aqui, para enviar")
+    f.write_bytes(F.atual(buck_ana))                    # (a bia desfaz: nada por enviar)
+    conectada[0] = "cai"
+    it = C.lista()["circuitos"]
+    ok(len(it) == 1 and it[0]["estado"] == "igual" and it[0]["arq"] == str(f) and json.loads(arq_est.read_text())[buck_ana].get("conta") == "cai@exemplo.com",
+       "sem nada por enviar, a cópia passa para a cai (a nuvem diz que está compartilhada com ela)")
+    conectada[0] = "bia"
+    C.lista()
+    del F.comp[buck_ana]["cai"]
+
+    # no online a sessão é de uma conta só (a credencial sem e-mail, sem separar por conta): tudo como antes
+    ONLINE = nuvem_compartilhados.Compartilhados(pasta, salvos, rodadas, dados, lambda: (API_URL, CHAVE_BIA), modelo_de=lambda p: str(p))
+    est = json.loads(arq_est.read_text())
+    est[buck_ana].pop("conta")
+    arq_est.write_text(json.dumps(est))
+    it = ONLINE.lista()["circuitos"]
+    ok(len(it) == 1 and it[0]["estado"] == "igual" and ONLINE.info(f)["papel"] == "editar" and "conta" not in json.loads(arq_est.read_text())[buck_ana],
+       "no online (uma conta só): a lista e o editor como sempre, sem anotar conta")
+    C.lista()                                           # (de volta ao PC: a bia adota a cópia de novo)
 
     # ---- tirado o acesso
     del F.comp[buck_ana]

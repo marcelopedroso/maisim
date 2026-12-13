@@ -38,6 +38,8 @@ maisimI18n.add({
   "inicio.comp_erro_rede": { pt: "sem conexão com o maisim.io", en: "no connection to maisim.io" },
   "inicio.comp_erro_nao_achado": { pt: "o circuito não está mais compartilhado com você", en: "the circuit is no longer shared with you" },
   "inicio.comp_erro_chave_invalida": { pt: "a conta foi desconectada: entre de novo", en: "the account was disconnected: sign in again" },
+  "inicio.comp_erro_outra_conta": { pt: "a cópia deste computador tem mudanças de outra conta que ainda não foram enviadas: entre com ela para enviar ou tirar daqui",
+    en: "the copy on this computer has changes from another account that were not sent yet: sign in with it to send them or remove the copy" },
   "inicio.nuvem_ok": { pt: "Na nuvem", en: "In the cloud" },
   "inicio.nuvem_enviando": { pt: "Enviando para a nuvem…", en: "Sending to the cloud…" },
   "inicio.nuvem_pendente": { pt: "Ainda não está na nuvem (vai ao salvar)", en: "Not in the cloud yet (goes when you save)" },

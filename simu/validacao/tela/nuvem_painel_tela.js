@@ -3,7 +3,8 @@
 // linha por circuito com o estado e os botões certos (igual sem botão; só aqui e mudou aqui: Enviar; novo e versão nova na
 // nuvem: Baixar; os dois mudaram: Enviar a daqui / Baixar a da nuvem; está na nuvem e não neste PC: Baixar / Apagar da
 // nuvem; na lixeira de lá: Restaurar e enviar), o aviso do circuito aberto, as confirmações (Apagar da nuvem; Baixar a da
-// nuvem num conflito), o resumo do Sincronizar tudo, os erros e o inglês.
+// nuvem num conflito), o resumo do Sincronizar tudo, os erros e o inglês; e sair e entrar com outra conta com a janela
+// aberta: as duas abas são lidas de novo, e uma resposta da conta de antes não vale.
 const { chromium } = require("playwright");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
@@ -14,6 +15,12 @@ let sit = { usado: 143000, limite: 2 ** 30, ultima: null, circuitos: [
   C("apagado_la", "na_lixeira_la", ["enviar"]) ] };
 const pedidos = [];
 let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simulado: quantos circuitos daqui para enviar; quantas consultas
+let quemConta = "ana@exemplo.com", atrasoLista = 0;     // a conta que o servidor simulado diz conectada; ms até a lista responder
+let conectadaConta = true, compConta = null;            // false: a conta saiu (em outra aba); compConta: a lista dos compartilhados diz ser de outra
+let pegouLista = null, respondeuLista = null;           // avisam quando um pedido da lista chega ao servidor simulado e quando ele responde
+let depoisDoPrimeiro = null;                            // roda depois da próxima ação que deu certo (a conta troca no meio de um Sincronizar tudo)
+const compDe = { "ana@exemplo.com": [], "bia@exemplo.com": [] };   // Compartilhados comigo de cada uma
+const contasPedidas = [];                               // a conta que cada ação disse (a da lista que a página leu)
 
 (async () => {
   let b;
@@ -22,14 +29,30 @@ let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simula
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     const json = (r, d, st = 200) => r.fulfill({ status: st, contentType: "application/json", body: JSON.stringify(d) });
     let falha = null;
-    await pg.route("**/conta/estado*", (r) => { estadoPedidos++; return json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: pendEstado }); });
-    await pg.route("**/conta/nuvem", (r) => json(r, sit));
+    await pg.route("**/conta/estado*", (r) => { estadoPedidos++; return json(r, { disponivel: true, conectada: conectadaConta, email: conectadaConta ? quemConta : null, plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: pendEstado }); });
+    const sitBia = { usado: 15000, limite: 25 * 2 ** 30, ultima: null, circuitos: [C("so_da_bia", "igual", [])] };
+    await pg.route("**/conta/nuvem", async (r) => {      // a lista de quem está conectada quando o pedido chega
+      const q = quemConta, atrasada = !!atrasoLista;
+      if (!conectadaConta) return json(r, { erro: "sem_conta" }, 409);
+      if (pegouLista) { pegouLista(q); pegouLista = null; }
+      if (atrasoLista) await new Promise((f) => setTimeout(f, atrasoLista));
+      await json(r, { ...(q === "ana@exemplo.com" ? sit : sitBia), conta: q });   // (o servidor diz de quem é a lista)
+      if (atrasada && respondeuLista) { respondeuLista(); respondeuLista = null; }
+    });
+    await pg.route("**/simu/nuvem/compartilhados", (r) => json(r, conectadaConta ? { disponivel: true, fora: null, online: false, circuitos: compDe[quemConta], conta: compConta || quemConta }
+      : { disponivel: false, circuitos: [], online: false }));
+    await pg.route("**/conta/sair", (r) => { conectadaConta = false; return json(r, { disponivel: true, conectada: false, endereco: "https://maisim.io", aparelho: "lab-03 (Windows)", erro: "" }); });
+    await pg.route("**/conta/entrar", (r) => { conectadaConta = true; return json(r, { disponivel: true, conectada: true, email: quemConta, plano: "free", usado: 0, limite: 2 ** 30,
+      aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: 0 }); });
     let atraso = 0;                                     // ms: um envio que demora, para ver o "Enviando 1 de 2" e o Parar
     await pg.route("**/conta/nuvem/*", async (r) => {
       const acao = r.request().url().split("/").pop(), corpo = JSON.parse(r.request().postData() || "{}"); pedidos.push([acao, corpo.nome || ""]);
+      contasPedidas.push(corpo.conta);
       if (atraso) await new Promise((ok_) => setTimeout(ok_, atraso));
+      if (String(corpo.conta || "").toLowerCase() !== quemConta) return json(r, { erro: "conta_mudou" }, 409);   // como o servidor: a lista era de outra conta
       if (falha) return json(r, { erro: falha }, 409);
       const res = { enviados: [], baixados: [], apagados: [], falhas: [], conflitos: [] };
+      if (depoisDoPrimeiro) { const f = depoisDoPrimeiro; depoisDoPrimeiro = null; f(); }   // (esta já passou; a próxima, não)
       if (acao === "tudo") {
         res.enviados = ["boost", "ponte_h"]; res.baixados = ["novo_la"]; res.decidir = ["retificador", "inversor", "antigo", "apagado_la"];
         sit = { ...sit, circuitos: sit.circuitos.map((c) => (["boost", "ponte_h", "novo_la"].includes(c.nome) ? { ...c, estado: "igual", acoes: [] } : c)) };
@@ -169,6 +192,148 @@ let pendEstado = 0, estadoPedidos = 0;                  // o conta/estado simula
        `com o sim: fecha, baixa e abre de novo, editando como estava (${passos})`);
     sit = { ...sit, circuitos: sit.circuitos.map((c) => (c.nome === "retificador" ? { ...c, estado: "mudou_la", acoes: ["baixar"] } : c)) };   // (o inglês, no fim, procura a versão nova na nuvem)
     await pg.click("#nuvem-ler"); await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.some((c) => c.nome === "retificador" && c.estado === "mudou_la"));
+
+    // sair da ana e entrar com a bia sem fechar a janela (Marcelo, 13/12): as duas abas seguiam com os circuitos e os
+    // compartilhados da ana ("29 sincronizados" na conta da bia). Agora são lidas de novo
+    compDe["ana@exemplo.com"] = [{ id: "c0ffee00c0ffee00", nome: "filtro", dono: "caio@exemplo.com", papel: "ver", estado: "igual", versao: 2, data: "2026-12-09T15:00:00Z",
+      tamanho: 900, arq: "compartilhados/c0ffee00c0ffee00/filtro.ipes", data_local: "2026-12-09T15:00:00Z", aberto: false, marca: null }];
+    await pg.click('[data-aba-nuvem="comp"]'); await pg.waitForSelector("#comp-ler"); await pg.click("#comp-ler");
+    await pg.waitForFunction(() => !conta.compLendo && conta.comp && conta.comp.circuitos.length === 1);
+    const abaAna = await pg.textContent('[data-aba-nuvem="comp"]');
+    quemConta = "bia@exemplo.com";                      // a ana saiu e a bia entrou: o servidor já responde como a bia
+    await pg.evaluate(() => atualizaConta(true));
+    await pg.waitForFunction(() => conta.comp && !conta.compLendo && conta.comp.circuitos.length === 0, null, { timeout: 5000 }).catch(() => null);
+    const comp = await pg.evaluate(() => ({ aba: document.querySelector('[data-aba-nuvem="comp"]').textContent, txt: document.querySelector(".nuvem-painel").innerText }));
+    ok(/\(1\)/.test(abaAna) && !/\(/.test(comp.aba) && !/filtro/.test(comp.txt), `a bia entrou: Compartilhados comigo é lido de novo (o filtro da ana some: "${abaAna}" → "${comp.aba}")`);
+    await pg.click('[data-aba-nuvem="seus"]');
+    await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.length === 1, null, { timeout: 5000 }).catch(() => null);
+    ok(Object.keys(await linhas()).join() === "so_da_bia", `e Seus circuitos: os da bia, não os da ana (${Object.keys(await linhas())})`);
+    // a lista pedida pela ana chega depois de a bia entrar: não vale (senão a bia veria os circuitos da ana)
+    quemConta = "ana@exemplo.com"; await pg.evaluate(() => atualizaConta(true));
+    await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.length > 1, null, { timeout: 5000 }).catch(() => null);
+    atrasoLista = 1500;
+    const chegou = new Promise((f) => { pegouLista = f; }), respondida = new Promise((f) => { respondeuLista = f; });
+    await pg.evaluate(() => { leNuvem(); });
+    const qAtrasada = await chegou;                     // o pedido da ana chegou (e espera); só então a bia entra
+    atrasoLista = 0; quemConta = "bia@exemplo.com"; await pg.evaluate(() => atualizaConta(true));
+    await respondida;
+    await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem, null, { timeout: 5000 }).catch(() => null);
+    ok(qAtrasada === "ana@exemplo.com" && Object.keys(await linhas()).join() === "so_da_bia", `a resposta atrasada da ana não entra na janela da bia (${qAtrasada}: ${Object.keys(await linhas())})`);
+
+    // a conta troca em outra aba (esta janela não sabe). As ações valem pelo nome do circuito, e a outra conta pode ter um
+    // com o mesmo nome: cada pedido diz para qual conta a lista foi lida, e o servidor recusa o da lista de outra conta
+    ok(contasPedidas.length > 5 && contasPedidas.every((c) => c === "ana@exemplo.com"),
+       `cada ação diz para qual conta a lista foi lida (${[...new Set(contasPedidas)]} em ${contasPedidas.length} pedidos)`);
+    compDe["ana@exemplo.com"] = [];
+    sit = { ...sit, circuitos: [...sit.circuitos, C("troca", "so_aqui", ["enviar"])] };
+    quemConta = "ana@exemplo.com";                      // (em outra aba, a bia saiu e a ana entrou; a janela ainda é a da bia)
+    await pg.click("#nuvem-ler");
+    await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.some((c) => c.nome === "troca"), null, { timeout: 5000 }).catch(() => null);
+    ok(/ana@exemplo\.com/.test(await pg.textContent("#conta-quem")) && "troca" in (await linhas()),
+       `Atualizar com outra conta conectada: a janela passa para a conta de agora, com a lista dela (${await pg.textContent("#conta-quem")})`);
+    quemConta = "bia@exemplo.com";                      // de novo em outra aba; a janela mostra a lista da ana
+    const nTroca = pedidos.length;
+    await pg.click('[data-nuvem="enviar"][data-nome="troca"]');
+    await pg.waitForFunction(() => !conta.fazendo && !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.length === 1, null, { timeout: 8000 }).catch(() => null);
+    const avisoTroca = await pg.textContent("#nuvem-aviso").catch(() => "");
+    ok(pedidos.length === nTroca + 1 && contasPedidas.at(-1) === "ana@exemplo.com" && sit.circuitos.some((c) => c.nome === "troca" && c.estado === "so_aqui"),
+       "Enviar com a lista da ana e a bia conectada: o pedido diz que a lista era da ana, e o servidor recusa (nada é enviado)");
+    ok(Object.keys(await linhas()).join() === "so_da_bia" && /bia@exemplo\.com/.test(await pg.textContent("#conta-quem")) && /A conta conectada mudou/.test(avisoTroca),
+       `a janela passa para a bia, com a lista dela e o aviso ("${avisoTroca}")`);
+    quemConta = "ana@exemplo.com"; await pg.evaluate(() => atualizaConta(true));   // a ana de volta, para o resto
+    await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.some((c) => c.nome === "troca"), null, { timeout: 5000 });
+    // no meio de um envio, o Sair espera (a conta não troca com um pedido em andamento)
+    atraso = 1200; await pg.click('[data-nuvem="enviar"][data-nome="troca"]');
+    await pg.waitForFunction(() => conta.fazendo && document.querySelector("#conta-sair"));
+    const sairTravado = await pg.evaluate(() => document.querySelector("#conta-sair").disabled);
+    await pg.waitForFunction(() => !conta.fazendo && !conta.nuvemLendo && conta.nuvem, null, { timeout: 8000 }); atraso = 0;
+    ok(sairTravado && !(await pg.evaluate(() => document.querySelector("#conta-sair").disabled)) && pedidos.at(-1).join() === "enviar,troca",
+       "durante um envio, o Sair fica desligado; terminado, volta");
+    sit = { ...sit, circuitos: sit.circuitos.filter((c) => c.nome !== "troca") };   // (a lista como era, para o resto)
+    await pg.click("#nuvem-ler");
+    await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && !conta.nuvem.circuitos.some((c) => c.nome === "troca") && conta.nuvem.circuitos.some((c) => c.nome === "retificador" && c.estado === "mudou_la"), null, { timeout: 5000 });
+
+    // a conta troca (em outra aba) com a pergunta "Apagar da nuvem?" aberta: o sim era para a linha da ana, e a bia também tem
+    // um "comum". Nada é pedido; o aviso diz que a conta mudou
+    const ana = "ana@exemplo.com", bia = "bia@exemplo.com";
+    const volta = async () => { quemConta = ana; conectadaConta = true; falha = null; compConta = null; await pg.evaluate(() => atualizaConta(true));
+      await pg.waitForFunction(() => conta.quem === "ana@exemplo.com" && !conta.nuvemLendo && conta.nuvem && conta.nuvem.conta === "ana@exemplo.com", null, { timeout: 5000 }); };
+    sit = { ...sit, circuitos: [...sit.circuitos, C("comum", "sumiu_aqui", ["baixar", "apagar"])] }; sitBia.circuitos.push(C("comum", "sumiu_aqui", ["baixar", "apagar"]));
+    await pg.click("#nuvem-ler"); await pg.waitForSelector('[data-nuvem="apagar"][data-nome="comum"]');
+    const nConf = pedidos.length;
+    await pg.click('[data-nuvem="apagar"][data-nome="comum"]'); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
+    quemConta = bia; await pg.evaluate(() => atualizaConta(true)); await pg.waitForFunction(() => conta.quem === "bia@exemplo.com");
+    await pg.click(".modal-fundo:last-child .m-ok");
+    await pg.waitForFunction(() => /conta conectada mudou/.test((document.querySelector("#nuvem-aviso") || {}).textContent || "") || conta.fazendo, null, { timeout: 5000 }).catch(() => null);
+    await pg.waitForFunction(() => !conta.fazendo, null, { timeout: 5000 }).catch(() => null);
+    ok(pedidos.length === nConf && /A conta conectada mudou/.test(await pg.textContent("#nuvem-aviso").catch(() => "")),
+       `a conta trocou com a pergunta aberta: o sim não vai com a lista da outra conta (${pedidos.slice(nConf).map((x) => x.join())}; ${contasPedidas.slice(-1)})`);
+    sitBia.circuitos.pop(); sit = { ...sit, circuitos: sit.circuitos.filter((c) => c.nome !== "comum") };
+    await volta();
+
+    // Sair e, em outra aba, a bia entra; Entrar nesta janela dá na bia: as listas da ana não aparecem com "Conectada como bia"
+    await pg.click("#conta-sair"); await pg.waitForFunction(() => document.querySelectorAll(".modal-fundo").length === 2);
+    await pg.click(".modal-fundo:last-child .m-ok"); await pg.waitForSelector("#conta-entrar");
+    quemConta = bia;
+    await pg.click("#conta-entrar"); await pg.waitForSelector("#conta-quem");
+    await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem, null, { timeout: 5000 }).catch(() => null);
+    ok(/bia@exemplo\.com/.test(await pg.textContent("#conta-quem")) && Object.keys(await linhas()).join() === "so_da_bia",
+       `Sair e Entrar na janela aberta, e é a bia: as listas são as dela (${Object.keys(await linhas())})`);
+    await volta();
+
+    // a conta troca no meio de um Sincronizar tudo: o aviso diz o que já tinha ido para a ana (não "nada foi enviado")
+    const sitAntes = sit;
+    sit = { ...sit, circuitos: ["s1", "s2", "s3"].map((n) => C(n, "so_aqui", ["enviar"])) };
+    await pg.click("#nuvem-ler"); await pg.waitForSelector('[data-nome="s3"]');
+    let nT = pedidos.length;
+    depoisDoPrimeiro = () => { quemConta = bia; };
+    await pg.click("#nuvem-tudo");
+    await pg.waitForFunction(() => !conta.fazendo && /conta conectada mudou/.test((document.querySelector("#nuvem-aviso") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => null);
+    let avT = await pg.textContent("#nuvem-aviso").catch(() => "");
+    ok(pedidos.slice(nT).map((x) => x.join()).join(";") === "enviar,s1;enviar,s2" && /antes disso, 1 enviado para ana@exemplo\.com/.test(avT) && !/nada foi enviado/.test(avT),
+       `a conta trocou no meio do Sincronizar tudo: para, e o aviso conta o que já foi para a ana ("${avT}")`);
+    await volta();
+
+    // e a conta sai (em outra aba) no meio: para também (nada de um pedido recusado por circuito), e o aviso fica na janela
+    sit = { ...sit, circuitos: ["s4", "s5", "s6"].map((n) => C(n, "so_aqui", ["enviar"])) };
+    await pg.click("#nuvem-ler"); await pg.waitForSelector('[data-nome="s6"]');
+    nT = pedidos.length;
+    depoisDoPrimeiro = () => { conectadaConta = false; falha = "sem_conta"; };
+    await pg.click("#nuvem-tudo");
+    await pg.waitForSelector("#conta-entrar", { timeout: 8000 }).catch(() => null);
+    await pg.waitForFunction(() => !conta.fazendo, null, { timeout: 5000 }).catch(() => null);
+    avT = await pg.textContent("#nuvem-aviso").catch(() => "");
+    ok(pedidos.slice(nT).map((x) => x.join()).join(";") === "enviar,s4;enviar,s5" && /desconectada no meio do Sincronizar tudo: antes disso, 1 enviado para ana@exemplo\.com/.test(avT),
+       `a conta saiu no meio do Sincronizar tudo: para, e a janela sem conta diz o que já tinha ido (${pedidos.slice(nT).map((x) => x[1])}; "${avT}")`);
+    await volta();
+    // a mesma saída, avisada pela outra aba (maisim-conta) enquanto o s5 ainda vai: o aviso é o de "saiu", não o de "mudou"
+    await pg.click("#nuvem-ler"); await pg.waitForSelector('[data-nome="s6"]');
+    nT = pedidos.length;
+    depoisDoPrimeiro = () => { atraso = 1500; conectadaConta = false;
+      pg.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "maisim-conta", newValue: `false::0:${Date.now()}` }))); };
+    await pg.click("#nuvem-tudo");
+    await pg.waitForSelector("#conta-entrar", { timeout: 8000 }).catch(() => null);
+    await pg.waitForFunction(() => !conta.fazendo, null, { timeout: 8000 }).catch(() => null);
+    avT = await pg.textContent("#nuvem-aviso").catch(() => ""); atraso = 0;
+    ok(/desconectada no meio do Sincronizar tudo/.test(avT) && !/mudou/.test(avT),
+       `a saída chega pela outra aba no meio do Sincronizar tudo: o aviso diz que a conta saiu ("${avT}")`);
+    await volta();
+    sit = sitAntes; await pg.click("#nuvem-ler"); await pg.waitForFunction(() => !conta.nuvemLendo && conta.nuvem && conta.nuvem.circuitos.some((c) => c.nome === "retificador"), null, { timeout: 5000 });
+
+    // a conta troca em outra aba (o simu de lá grava maisim-conta): esta janela passa para a conta de agora sozinha
+    quemConta = bia;
+    await pg.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "maisim-conta", newValue: `true:bia@exemplo.com:0:${Date.now()}` })));
+    await pg.waitForFunction(() => /bia@exemplo\.com/.test((document.querySelector("#conta-quem") || {}).textContent || "") && !conta.nuvemLendo && conta.nuvem, null, { timeout: 5000 }).catch(() => null);
+    ok(Object.keys(await linhas()).join() === "so_da_bia" && /bia@exemplo\.com/.test(await pg.textContent("#conta-quem")), "a conta trocou em outra aba: a janela aberta lê de novo, sem nenhum clique");
+    await volta();
+
+    // a lista dos compartilhados volta duas vezes de outra conta: o aviso traduzido (não o código "conta_mudou")
+    await pg.click('[data-aba-nuvem="comp"]');
+    compConta = "outra@exemplo.com"; quemConta = bia; await pg.evaluate(() => atualizaConta(true));
+    await pg.waitForFunction(() => conta.compFalha === "conta_mudou", null, { timeout: 5000 }).catch(() => null);
+    const txtComp = await pg.evaluate(() => document.querySelector(".nuvem-painel").innerText);
+    ok(/a conta conectada mudou: atualize a lista/.test(txtComp) && !/conta_mudou/.test(txtComp), `Compartilhados comigo de outra conta duas vezes: o aviso em palavras ("${txtComp.split("\n").find((l) => /mudou|conta_/.test(l))}")`);
+    await volta(); await pg.click('[data-aba-nuvem="seus"]');
 
     // o Apagar da página inicial: "Apagar da nuvem também" só para um circuito já sincronizado; marcado, vai no pedido
     const H = await ctx.newPage(); const apagou = [];

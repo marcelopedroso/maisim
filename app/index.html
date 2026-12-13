@@ -271,6 +271,7 @@
                 return d.toDateString() === h.toDateString() ? tr("inicio.hoje", { hora }) : `${d.toLocaleDateString(maisimI18n.local(), { day: "2-digit", month: "2-digit" })}, ${hora}`; };
             let mods, pastas = {};
             let todos;                                   // os exemplos só entram em Recentes, se foram abertos (a grade deles já está acima)
+            let vezModelos = 0;                                  // (recarrega: a lista mais nova vale; uma resposta atrasada, de antes de a conta trocar, não volta por cima)
             try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { return; }   // sem o simu: sem a seção
             try { pastas = await (await fetch("/maisim/simu/modelos/pastas")).json(); } catch (e) { /* sem o caminho */ }
             const sec = document.getElementById("circuitos"), lista = document.getElementById("lista-circ"), filtro = document.getElementById("filtro-circ");
@@ -303,14 +304,31 @@
             const escolheAba = (b) => {
                 aba = b.dataset.aba; document.querySelectorAll(".abas-circ button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
                 filtro.hidden = aba !== "todos"; desenha(); if (aba === "todos") filtro.focus(); };
-            fetch("/maisim/simu/nuvem/compartilhados").then((r) => r.json()).then((j) => {
-                if (!j || !j.disponivel || !Array.isArray(j.circuitos) || !j.circuitos.length) return;
-                comp = j.circuitos;
-                const abas = document.querySelector(".abas-circ"); if (!abas || abas.querySelector('[data-aba="comp"]')) return;
-                const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.aba = "comp"; b.setAttribute("aria-selected", "false");
-                const rotulo = () => { b.textContent = tr("inicio.circ_comp", { n: comp.length }); }; rotulo(); maisimI18n.aoMudar(rotulo);
-                abas.appendChild(b); b.onclick = () => escolheAba(b);
-            }).catch(() => { /* sem a conta ou sem rede: sem a aba */ });
+            const rotuloComp = () => { const b = document.querySelector('.abas-circ [data-aba="comp"]'); if (b) b.textContent = tr("inicio.circ_comp", { n: comp.length }); };
+            maisimI18n.aoMudar(rotuloComp);
+            let vezComp = 0;                             // a resposta de uma leitura de antes (a conta de antes) chega depois: não vale
+            const leComp = () => { const minha = ++vezComp; return fetch("/maisim/simu/nuvem/compartilhados").then((r) => r.json()).then((j) => {
+                if (minha !== vezComp) return;
+                comp = j && j.disponivel && Array.isArray(j.circuitos) ? j.circuitos : [];
+                const abas = document.querySelector(".abas-circ"); if (!abas) return;
+                let b = abas.querySelector('[data-aba="comp"]');
+                if (!comp.length) {                          // nenhum (ou a conta saiu): sem a aba; se era a escolhida, volta aos recentes
+                    if (b) { const era = aba === "comp"; b.remove(); if (era) escolheAba(abas.querySelector('[data-aba="recentes"]')); }
+                    return;
+                }
+                if (!b) {
+                    b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.aba = "comp"; b.setAttribute("aria-selected", "false");
+                    abas.appendChild(b); b.onclick = () => escolheAba(b);
+                }
+                rotuloComp(); if (aba === "comp") desenha();
+            }).catch(() => { /* sem a conta ou sem rede: fica como estava (no começo, sem a aba) */ }); };
+            leComp();
+            // a conta MaiSim trocou em outra aba (o simu avisa: maisim-conta): os compartilhados são os da conta de agora, e os
+            // Recentes também (um compartilhado aberto pela conta de antes sai); com esta aba escondida, quando ela voltar
+            let compMudou = false;
+            const trocouConta = () => { leComp(); recarrega(); };
+            window.addEventListener("storage", (e) => { if (e.key === "maisim-conta") { if (document.hidden) compMudou = true; else trocouConta(); } });
+            document.addEventListener("visibilitychange", () => { if (!document.hidden && compMudou) { compMudou = false; trocouConta(); } });
             const desenha = () => {
                 if (aba === "comp") { lista.innerHTML = comp.map(linhaComp).join("") || `<div class="vazio">${esc(tr("inicio.circ_vazio"))}</div>`; return; }
                 if (aba === "recentes") {
@@ -374,7 +392,7 @@
                 `<div class="botoes"><button type="button" class="m-nao">${esc(tr("inicio.cancelar"))}</button><button type="button" class="m-sim perigo">${esc(ok)}</button></div></div>`);
                 const obs = new MutationObserver(() => { if (!f.isConnected) { obs.disconnect(); res(false); } }); obs.observe(document.body, { childList: true });
                 f.querySelector(".m-sim").onclick = () => { obs.disconnect(); fim(); res(true); }; f.querySelector(".m-sim").focus(); });
-            const recarrega = async () => { try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { /* fica a lista de antes */ } desenha(); };
+            const recarrega = async () => { const v = ++vezModelos; try { const t = await (await fetch("/maisim/simu/modelos")).json(); if (v !== vezModelos) return; todos = t; mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { /* fica a lista de antes */ } if (v === vezModelos) desenha(); };
             const exporta = async (m) => {
                 let info, rods = [];
                 try { const r = await fetch(`/maisim/simu/msd/info?arq=${encodeURIComponent(m.arq)}`); info = await r.json(); if (!r.ok || info.erro) throw new Error(info.erro || r.status); }

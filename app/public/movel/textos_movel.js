@@ -12,6 +12,8 @@ maisimI18n.add({
   "mv.comp_erro": { pt: "Não deu para abrir: {erro}", en: "Could not open it: {erro}" },
   "mv.comp_erro_rede": { pt: "sem conexão com o maisim.io", en: "no connection to maisim.io" },
   "mv.comp_erro_nao_achado": { pt: "o circuito não está mais compartilhado com você", en: "the circuit is no longer shared with you" },
+  "mv.comp_erro_outra_conta": { pt: "a cópia deste aparelho tem mudanças de outra conta que ainda não foram enviadas: entre com ela para enviar ou tirar daqui",
+    en: "the copy on this device has changes from another account that were not sent yet: sign in with it to send them or remove the copy" },
   "mv.arquivos": { pt: "Arquivos", en: "Files" }, "mv.ajustes": { pt: "Ajustes", en: "Settings" }, "mv.nenhum": { pt: "Nenhum ainda: abra um exemplo e salve com outro nome.", en: "None yet: open an example and save it with another name." },
   "mv.imp_msd": { pt: "Importar .msd", en: "Import .msd" }, "mv.d_imp_msd": { pt: "circuito, controle, scope e rodadas de outro MaiSim", en: "circuit, control, scope and runs from another MaiSim" },
   "mv.tema": { pt: "Tema", en: "Theme" }, "mv.t_sistema": { pt: "Sistema", en: "System" }, "mv.t_claro": { pt: "Claro", en: "Light" }, "mv.t_escuro": { pt: "Escuro", en: "Dark" },
