@@ -18,9 +18,11 @@ function diodoIA(px = 22) {
       <path class="dia-b2" d="M15.6 1C15.75 2 16 2.25 17 2.4 16 2.55 15.75 2.8 15.6 3.8 15.45 2.8 15.2 2.55 14.2 2.4 15.2 2.25 15.45 2 15.6 1Z" fill="#c4b5fd"/>
     </g></svg>`;
 }
-async function apiClaude(rota, corpo) {                 // o cabeçalho X-MaiSim: só a página do MaiSim pode pedir (ver pedido_local)
+async function apiClaude(rota, corpo, perguntou = false) {   // o cabeçalho X-MaiSim: só a página do MaiSim pode pedir (ver pedido_local)
   const r = await fetch(`claude/${rota}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
   const j = await r.json().catch(() => null);
+  // o teste e o modo autônomo rodam o código: o de outra pessoa, só confirmado (a mesma pergunta do api(), no simu.js)
+  if (!r.ok && j && j.codigo === "confirmar_controle" && corpo && !perguntou) { await confirmaControleDeFora(j); return apiClaude(rota, corpo, true); }
   if (!r.ok) throw new Error((j && j.erro) || r.statusText);
   if (j === null) throw new Error(tr("ia.resposta_invalida")); return j;
 }
