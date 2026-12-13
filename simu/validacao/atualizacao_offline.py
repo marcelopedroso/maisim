@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory() as d:
     s = at.muda_sozinho(False)
     txt = (d / "dados/atualizacao.json").read_text()
     ok(s["sozinho"] is False and json.loads(txt) == {"canal": "teste", "sozinho": False}, f"desligada e guardada junto do canal: {txt}")
-    ok('"sozinho": false' in txt, "o texto que o instalador do Windows procura no arquivo: \"sozinho\": false")
+    ok('"sozinho": false' in txt, "o texto que o instalador do Windows procura (e troca) no arquivo: \"sozinho\": false")
     at.muda_canal("estavel"); at.muda_canal("teste")
     ok(not at.sozinho() and at.canal() == "teste", "mudar o canal não religa a procura")
     try:
@@ -138,6 +138,8 @@ with tempfile.TemporaryDirectory() as d:
         if laco.verificado is not None: break
         time.sleep(0.05)
     ok(perguntas and laco.verificado is not None, f"religada: o laço perguntou na hora ({len(perguntas)} vez)")
+    txt = (d / "dados/atualizacao.json").read_text()
+    ok('"sozinho": true' in txt, f"o texto que o instalador do Windows procura (e troca) no arquivo: \"sozinho\": true ({txt})")
     os.environ.pop("MAISIM_ATUALIZA_ESPERA")
     # a caixa do instalador (MAISIM_ATUALIZA_SOZINHO no maisim.env): vale quando muda; a mesma de antes não desfaz a da janela
     di = d / "dados_instalador"

@@ -4,7 +4,9 @@
 ; portas do MaiSim de lá para o Windows) e grava as duas em %APPDATA%\MaiSim\maisim.env (a config pessoal do perfil
 ; produto, que fica nas atualizações). Mostra o que o MaiSim manda pela internet (a página "Privacidade e atualizações",
 ; também nas atualizações) com a caixa "Procurar versões novas sozinho", gravada como MAISIM_ATUALIZA_SOZINHO=0|1 no mesmo
-; maisim.env (simu/atualizacao.py: vale quando muda). Desinstalar pergunta se apaga também os dados (o padrão: não).
+; maisim.env (simu/atualizacao.py: vale quando muda) e, numa atualização, também na escolha guardada pelo MaiSim (o
+; atualizacao.json). Em silêncio, /PROCURA=0|1 marca a caixa (sem ele, fica como está). Desinstalar pergunta se apaga
+; também os dados (o padrão: não).
 #ifndef Versao
   #define Versao "0.0.0"
 #endif
@@ -168,16 +170,37 @@ begin
   Result := (Pos(A + 'maisim\', D) = 1) or (Pos(A + 'python\', D) = 1) or (Pos(A + 'jre\', D) = 1);
 end;
 
-{ a caixa "Procurar versões novas sozinho" como está agora: a escolha da janela de atualização (o atualizacao.json da pasta
-  dos circuitos, gravado pelo json.dumps do simu/atualizacao.py: "sozinho": false), senão a do instalador de antes (o
-  padrão: sim). Assim, Avançar sem mexer (ou a atualização em silêncio) não desfaz o que a pessoa escolheu no MaiSim }
+{ a escolha guardada pelo MaiSim (o canal e a procura sozinha), na pasta dos circuitos: gravada pelo json.dumps do
+  simu/atualizacao.py, só com ASCII, como "sozinho": false ou "sozinho": true }
+function ArquivoAtualizacao(Pasta: String): String;
+begin
+  Result := AddBackslash(Pasta) + 'atualizacao.json';
+end;
+
+{ a caixa "Procurar versões novas sozinho" como está agora: a escolha da janela de atualização (o atualizacao.json), senão a
+  do instalador de antes (o padrão: sim). Assim, Avançar sem mexer (ou a atualização em silêncio) não desfaz o que a
+  pessoa escolheu no MaiSim }
 function ProcuraSozinho: Boolean;
 var J: AnsiString;
 begin
   Result := LeConfig('MAISIM_ATUALIZA_SOZINHO', '1') <> '0';
-  if LoadStringFromFile(AddBackslash(LeConfig('MAISIM_DADOS', ExpandConstant('{userdocs}\MaiSim'))) + 'atualizacao.json', J) then begin
+  if LoadStringFromFile(ArquivoAtualizacao(LeConfig('MAISIM_DADOS', ExpandConstant('{userdocs}\MaiSim'))), J) then begin
     if Pos('"sozinho": false', String(J)) > 0 then Result := False
     else if Pos('"sozinho": true', String(J)) > 0 then Result := True;
+  end;
+end;
+
+{ a caixa vale já: troca a escolha guardada no atualizacao.json. Só o MAISIM_ATUALIZA_SOZINHO não bastava: o MaiSim o
+  aplica quando muda, e quem desligou na janela e depois marcou de novo a caixa gravava o mesmo valor da instalação
+  anterior, que ele não aplicava. Sem o arquivo (uma instalação nova, outra pasta), vale o MAISIM_ATUALIZA_SOZINHO }
+procedure GravaProcura(Pasta: String; Ligada: Boolean);
+var J: AnsiString; Texto: String; Trocas: Integer;
+begin
+  if LoadStringFromFile(ArquivoAtualizacao(Pasta), J) then begin
+    Texto := String(J);
+    if Ligada then Trocas := StringChangeEx(Texto, '"sozinho": false', '"sozinho": true', True)
+    else Trocas := StringChangeEx(Texto, '"sozinho": true', '"sozinho": false', True);
+    if Trocas > 0 then SaveStringToFile(ArquivoAtualizacao(Pasta), AnsiString(Texto), False);
   end;
 end;
 
@@ -218,6 +241,7 @@ begin
 end;
 
 procedure InitializeWizard;
+var Procura: String;
 begin
   PaginaDados := CreateInputDirPage(wpSelectDir, CustomMessage('DadosTitulo'), CustomMessage('DadosSub'), CustomMessage('DadosTexto'), False, '');
   PaginaDados.Add('');
@@ -229,6 +253,10 @@ begin
   PaginaPriv := CreateInputOptionPage(PaginaPorta.ID, CustomMessage('PrivTitulo'), CustomMessage('PrivSub'), CustomMessage('PrivTexto'), False, False);
   PaginaPriv.Add(CustomMessage('PrivProcurar'));
   PaginaPriv.Values[0] := ProcuraSozinho;
+  { /PROCURA=0|1: a caixa numa instalação em silêncio (um laboratório, o teste de fumaça); sem ele, a de agora }
+  Procura := ExpandConstant('{param:PROCURA|}');
+  if Procura = '0' then PaginaPriv.Values[0] := False
+  else if Procura = '1' then PaginaPriv.Values[0] := True;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -312,6 +340,7 @@ begin
     Linhas[2] := 'MAISIM_DADOS=' + PaginaDados.Values[0];
     Linhas[3] := 'MAISIM_ATUALIZA_SOZINHO=' + Procura;
     SaveStringsToUTF8FileWithoutBOM(ArquivoConfig, Linhas, False);
+    GravaProcura(PaginaDados.Values[0], PaginaPriv.Values[0]);
   end;
 end;
 

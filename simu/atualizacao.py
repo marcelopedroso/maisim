@@ -12,7 +12,8 @@ arquivo .json, file:// ou http: os testes), na partida e a cada 6 h, com prazo c
 MAISIM_DADOS/atualizacao.json. A procura sozinha pode ser desligada ("sozinho": false no mesmo arquivo, pela janela da
 atualização ou pela caixa do instalador do Windows): então só o "Procurar agora" pergunta ao GitHub. A caixa do instalador
 chega como MAISIM_ATUALIZA_SOZINHO=0|1 (o maisim.env) e vale uma vez, quando muda ("instalador": a última vista); depois
-vale a da janela. O instalador lê o arquivo para mostrar a caixa como está: o json.dumps padrão ("sozinho": false).
+vale a da janela. O instalador lê o arquivo para mostrar a caixa como está (o json.dumps padrão: "sozinho": false) e,
+mudada a caixa, troca ali o "sozinho": marcar de novo o valor da instalação anterior não muda o MAISIM_ATUALIZA_SOZINHO.
 A comparação é a do semver com o -rc: 0.3.0-rc13 < 0.3.0 < 0.3.1. Só conta uma release
 com o arquivo deste jeito de instalação (MaiSim-Setup-<v>.exe, MaiSim-<v>-<x86_64|aarch64>.AppImage, MaiSim-<v>-aarch64.tar.gz)
 e o .sha256 dele.
