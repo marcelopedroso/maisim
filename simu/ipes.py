@@ -15,6 +15,7 @@ Regras do Gecko (código em MDPGeckoCIRCUITS, ch.technokrat.gecko.geckocircuits.
   (ex.: esquerda → (−1, ⌊blockSizeY · y_dentro / worksheetSizeY⌋)).
 """
 import gzip
+import io
 import json
 import re
 import time
@@ -106,6 +107,40 @@ def _coefs(v):
     return p or None
 
 
+# o .ipes comprimido (gzip) aberto em pedaços, com teto: o maior circuito de verdade tem dezenas de MB descomprimido; um
+# arquivo pequeno que se abre em gigabytes (vindo de outra pessoa, num .msd ou num compartilhado) para no teto
+MAX_IPES = 256 * 2**20
+
+
+class IpesGrande(ValueError):
+    def __init__(self, maximo):
+        import sys
+        for p in (Path(__file__).resolve().parents[1] / "config", Path(__file__).resolve().parent):   # lingua e textos
+            if str(p) not in sys.path:
+                sys.path.append(str(p))
+        import lingua
+        import textos  # noqa: F401
+        super().__init__(lingua.tr("ipes.grande", mb=maximo // 2**20))
+
+
+PEDACO = 2**20
+
+
+def descomprime(b, maximo=None):
+    """O gzip (bytes) descomprimido aos pedaços de 1 MiB: passou de maximo, IpesGrande (sem chegar a ocupar mais que isso;
+    um read(maximo) reservaria os maximo bytes de uma vez, a cada leitura). Os erros de um gzip cortado ou estragado são os
+    do gzip.decompress (EOFError, gzip.BadGzipFile, zlib.error): quem lê decide (o _texto espera o Gecko terminar de gravar)."""
+    maximo = MAX_IPES if maximo is None else maximo
+    partes, n = [], 0
+    with gzip.GzipFile(fileobj=io.BytesIO(b)) as f:
+        while p := f.read(PEDACO):
+            n += len(p)
+            if n > maximo:
+                raise IpesGrande(maximo)
+            partes.append(p)
+    return b"".join(partes)
+
+
 def _texto(caminho):
     """O texto do .ipes (gzip ou não). Um gzip cortado é o Gecko ainda gravando (no Windows, o arquivo às vezes é lido
     logo antes de ele terminar): espera um pouco e lê de novo, por até ~3 s."""
@@ -115,7 +150,7 @@ def _texto(caminho):
         if b[:2] != b"\x1f\x8b":
             return b.decode("utf-8", errors="replace")
         try:
-            return gzip.decompress(b).decode("utf-8", errors="replace")
+            return descomprime(b).decode("utf-8", errors="replace")
         except (EOFError, gzip.BadGzipFile, zlib.error):
             if k == 29:
                 raise

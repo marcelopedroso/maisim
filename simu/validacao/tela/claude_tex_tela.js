@@ -22,7 +22,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok((h.match(/katex-display/g) || []).length === 2 && /mfrac/.test(h) && (h.match(/class="katex"/g) || []).length === 4 && !/\$\$|\\frac/.test(h.replace(/<annotation[\s\S]*?<\/annotation>/g, "")),
        `destaque ($$…$$ e \\[…\\]) e na linha ($…$ e \\(…\\)): ${(h.match(/katex-display/g) || []).length} em destaque, ${(h.match(/class="katex"/g) || []).length} equações`);
     h = await md("mude `$Ra` e $Ra e $Rf para 0,15; custa $5 e $10; ```py\nx = '$a$'\n```");
-    ok(!/class="katex/.test(h) && /\$Ra e \$Rf/.test(h) && /\$5 e \$10/.test(h) && /<code>\$Ra<\/code>/.test(h) && /<pre><code>x = '\$a\$'<\/code><\/pre>/.test(h),
+    ok(!/class="katex/.test(h) && /\$Ra e \$Rf/.test(h) && /\$5 e \$10/.test(h) && /<code>\$Ra<\/code>/.test(h) && /<pre><code>x = ('|&#39;)\$a\$('|&#39;)<\/code><\/pre>/.test(h),
        `parâmetros do Gecko, dinheiro e código não viram equação: ${h.slice(0, 160)}…`);
     h = await md("**negrito** com $x^2$ e <script>alert(1)</script>");
     ok(/<b>negrito<\/b>/.test(h) && /class="katex"/.test(h) && !/<script\b/i.test(h) && /&lt;script&gt;/.test(h), "negrito, equação e o resto escapado (sem <script>)");

@@ -226,7 +226,7 @@
         // circuito de origem ainda existe, abrir no simu. Sem o scope no ar, a seção fica escondida.
         // os modelos de exemplo: os do grupo "exemplos" do Abrir (o simu diz quais), com uma linha do que cada um é
         (async () => {
-            const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+            const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
             // a ordem da grade: CC-CC, pontes e inversores, retificadores, controle digital, motores (o título e a linha: inicio.ex.<nome> e .d)
             const ORDEM = ["exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_pi_blocos", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_ponte_h_cc", "exemplo_inversor_meia_ponte",
                 "exemplo_inversor_ponte_completa", "exemplo_inversor_trifasico", "exemplo_retificador_monofasico", "exemplo_retificador_trifasico",
@@ -265,7 +265,7 @@
         // os circuitos: "Recentes" (os abertos por último, o simu anota em recentes.json; sem nenhum ainda, os seus mais novos)
         // e "Todos" (os seus, a biblioteca e as pastas extras, por grupo, com busca); o caminho da pasta embaixo
         (async () => {
-            const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+            const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
             const quando = (s) => { if (!s) return ""; const d = new Date(s * 1000), h = new Date();
                 const hora = d.toLocaleTimeString(maisimI18n.local(), { hour: "2-digit", minute: "2-digit" });
                 return d.toDateString() === h.toDateString() ? tr("inicio.hoje", { hora }) : `${d.toLocaleDateString(maisimI18n.local(), { day: "2-digit", month: "2-digit" })}, ${hora}`; };
@@ -463,7 +463,7 @@
             desenha(); sec.hidden = false;
         })();
         (async () => {
-            const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+            const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
             const LIXO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
             const mb = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`;
             const pergunta = ({ titulo, texto, ok, aviso }) => new Promise((resolve) => {     // a nossa janela (não o confirm() do navegador)

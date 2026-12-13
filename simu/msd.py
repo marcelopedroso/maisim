@@ -41,8 +41,10 @@ FORMATO = "maisim-msd"
 VERSAO = 1
 MAX_ARQS = 5000                      # arquivos num .msd
 MAX_BYTES = 2**30                    # descompactado (as rodadas: .npz e séries grandes)
-NOME = re.compile(r"^[A-Za-z0-9_\-]{1,60}$")              # o nome de um circuito (o mesmo do Salvar)
-PASTA = re.compile(r"^[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,119}$")   # a pasta de uma rodada
+NOME = re.compile(r"^[A-Za-z0-9_\-]{1,60}\Z")             # o nome de um circuito (o mesmo do Salvar; \Z: sem quebra de linha no fim)
+PASTA = re.compile(r"^[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,119}\Z")   # a pasta de uma rodada
+# os nomes de aparelho do Windows (con.ipes seria o console, não um arquivo): um circuito de fora não ganha um deles
+RESERVADOS = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 IRMAOS = (".controle.json", ".aparencia.json", ".scope.json")   # o que acompanha o .ipes (pelo nome do circuito)
 EXT = {".ipes", ".json", ".npz", ".md", ".csv", ".py", ".log", ".txt"}
 SOLTOS = {".guardada"}               # sem extensão, numa rodada
@@ -118,10 +120,10 @@ def monta(nome, ipes, irmaos=None, rodadas=(), autor=None, destino=None):
         raise ValueError(lingua.tr("msd.nome_invalido", nome=nome))
     avisos, lista_r = [], []
     try:
-        import gzip
-        txt = gzip.decompress(ipes).decode("utf-8", errors="replace")
-    except OSError:
-        txt = ipes.decode("utf-8", errors="replace")
+        from ipes import descomprime             # com teto (um gzip pequeno não vira gigabytes na memória)
+        txt = descomprime(ipes).decode("utf-8", errors="replace")
+    except OSError:                              # não é gzip (BadGzipFile): o .ipes sem compressão. Um gzip cortado (EOFError)
+        txt = ipes.decode("utf-8", errors="replace")   # não é pego: o circuito pela metade não vai num .msd
     if USA_FORA.search(txt) or any("EXTERNAL" in m.group(1) for m in GESTOR.finditer(txt)):
         avisos.append(lingua.tr("msd.aviso_externo"))
     # o que vai: (caminho no .msd, bytes já na mão | Path a ler na hora, data)
@@ -297,6 +299,8 @@ def instala(arquivo, salvos, rodadas_dir, nome=None, rodadas=None, substituir=Fa
     nome = nome or man["circuito"]
     if not NOME.match(nome):
         raise ValueError(lingua.tr("msd.nome_invalido", nome=nome))
+    if nome.lower() in RESERVADOS:
+        raise ValueError(lingua.tr("msd.nome_reservado", nome=nome))
     salvos, rodadas_dir = Path(salvos), Path(rodadas_dir)
     if ocupado(salvos, nome) and not substituir:
         raise ValueError(lingua.tr("msd.ja_existe", nome=nome))

@@ -60,7 +60,7 @@
   }
   if (document.body) monta(); else document.addEventListener("DOMContentLoaded", monta);
   const TECLA = /\((Ctrl\+[^()\s]+|Shift\+[^()\s]+|Alt\+[^()\s]+|Espaço|Space|Esc|Enter|Delete|Del|[A-Z0-9])\)/g;
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let alvo = null, timer = null, obs = null, descrita = false;
 
   function texto() { return alvo ? alvo.dataset.dica || "" : ""; }

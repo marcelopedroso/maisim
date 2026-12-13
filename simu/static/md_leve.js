@@ -1,6 +1,6 @@
 // O markdown leve das respostas da IA do MaiSim, com equações (KaTeX): o mesmo no circuito (claude_chat.js,
 // claude_contextos.js) e nos scripts (script_ia.js). Carregar depois de static/katex/katex.min.js.
-const escMd = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const escMd = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // uma equação em LaTeX, formatada pelo KaTeX (static/katex; Marcelo, 20/10: "o Claude do MaiSim apresentar as equações
 // formatadas"); sem o KaTeX (não carregou), o TeX como código; TeX inválido sai em vermelho, sem quebrar a conversa

@@ -107,7 +107,8 @@ class NuvemDesktop(nuvem.Nuvem):
         """Cada circuito, daqui e da nuvem, com o estado e as ações; o espaço; a última sincronização."""
         with self.trava:
             lista = self._pede("GET", "/circuitos")
-            nuvem_ = {c["nome"].lower(): c for c in lista.get("circuitos", [])}
+            validos, fora = nuvem.separa_nomes(lista.get("circuitos"))   # o mesmo filtro da sincronização (o nome vira caminho)
+            nuvem_ = {c["nome"].lower(): c for c in validos}
             lixo = {c["id"]: c for c in self._lista(lixeira=True)}
             estado = self._abre_estado({c["id"] for c in nuvem_.values()} | set(lixo))
             itens, anotou = [], False
@@ -122,7 +123,7 @@ class NuvemDesktop(nuvem.Nuvem):
                               "erro": self.marcas.get(nome)})
             if anotou:
                 self._grava_estado(estado)
-            return {"circuitos": itens, "usado": lista.get("usado"), "limite": lista.get("limite"), "ultima": self.ultima}
+            return {"circuitos": itens, "fora": fora, "usado": lista.get("usado"), "limite": lista.get("limite"), "ultima": self.ultima}
 
     def _anota_igual(self, nome, c, estado):
         """Igual aqui e na nuvem, mas sem o registro deste aparelho (enviado por outro aparelho com o mesmo conteúdo — o

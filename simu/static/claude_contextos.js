@@ -162,7 +162,7 @@ async function cxBiblioteca() {
       else if (a === "exportar") cxExportar(c);
       else if (a === "resumo-ia") { cx.lista = await apiClaude("contexto/resumo_ia", { id, modelo: $("cc-modelo").value, esforco: $("cc-esforco").value, ia: ccIA() }); desenha(); vigia(); }
       else if (a === "apagar") {
-        if (!(await modal({ titulo: tr("cx.apagar_titulo"), texto: tr("cx.apagar_texto", { tit: c.titulo }), ok: tr("cx.apagar"), perigo: true }))) return;
+        if (!(await modal({ titulo: escT(tr("cx.apagar_titulo")), texto: escT(tr("cx.apagar_texto", { tit: c.titulo })), ok: escT(tr("cx.apagar")), perigo: true }))) return;
         cx.lista = await apiClaude("contexto/apagar", { id }); cc.estado = await apiClaude("pedido"); desenhaChat(); desenha(); status(tr("cx.apagado"));
       } else if (a === "salvar-ant") {
         const sid = item.dataset.sid, ant = cx.lista.anteriores.find((x) => x.id === sid);

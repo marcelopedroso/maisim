@@ -26,7 +26,7 @@ from caminhos import dentro_de
 AQUI = Path(__file__).resolve().parent
 API = AQUI / "script_api"                    # onde está o `maisim` que o script importa
 EXEMPLOS = AQUI / "scripts_exemplo"
-NOME_OK = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # cada parte do caminho (pastas e o nome do script)
+NOME_OK = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")  # cada parte do caminho (pastas e o nome do script)
 MAX_FUNDO = 6                                # pastas dentro de pastas (o caminho tem até 6 partes)
 MAX_CODIGO = 500_000                         # caracteres de um script
 MAX_SAIDA = 200_000                          # caracteres da saída (print e erros) que voltam para a página

@@ -273,9 +273,9 @@ async function novoArquivo() {
   const emC = visaoC();
   let k = 1; while (emC ? ctl.lista.includes(`modulo${k}.c`) || ctl.lista.includes(`modulo${k}.h`) : ctl.lista.includes(`modulo${k}.py`)) k++;
   let bib = "";                                          // um módulo da biblioteca, ou "" (o módulo vazio, com o nome digitado)
-  const r = await modal({ titulo: tr("ctl.novo_arq_titulo"), texto: tr(emC ? "ctl.novo_arq_c_html" : "ctl.novo_arq_html"), html: htmlBiblioteca(),
-    campos: [{ nome: "nome", rotulo: tr("ctl.col_nome"), valor: emC ? `modulo${k}` : `modulo${k}.py`, dica: tr(emC ? "ctl.dica_nome_arq_c" : "ctl.dica_nome_arq") }],
-    ok: tr("ctl.criar"), foco: "input[name=nome]", monta: (f) => ligaBiblioteca(f, emC, (b) => { bib = b; }) });
+  const r = await modal({ titulo: escT(tr("ctl.novo_arq_titulo")), texto: tr(emC ? "ctl.novo_arq_c_html" : "ctl.novo_arq_html"), html: htmlBiblioteca(),
+    campos: [{ nome: "nome", rotulo: escT(tr("ctl.col_nome")), valor: escT(emC ? `modulo${k}` : `modulo${k}.py`), dica: escT(tr(emC ? "ctl.dica_nome_arq_c" : "ctl.dica_nome_arq")) }],
+    ok: escT(tr("ctl.criar")), foco: "input[name=nome]", monta: (f) => ligaBiblioteca(f, emC, (b) => { bib = b; }) });
   if (!r) return;
   if (bib) { insereDaBiblioteca(bib); return; }
   if (emC) { criaModuloC(r.nome); return; }
@@ -365,7 +365,7 @@ function organizaDSP() {
 async function renomeiaArquivo(a) {
   if (travado() || a === "controle.py" || ehC(a)) return;   // o controle.c tem nome fixo (o worker do C procura por ele)
   const r = await modal({ titulo: tr("ctl.renomear_titulo_html", { arq: a }), texto: tr("ctl.renomear_texto_html", { nome: nomeDoArquivo(a) }),
-    campos: [{ nome: "nome", rotulo: tr("ctl.col_nome"), valor: a, dica: tr("ctl.dica_nome_arq") }], ok: tr("ctl.renomear") });
+    campos: [{ nome: "nome", rotulo: escT(tr("ctl.col_nome")), valor: escT(a), dica: escT(tr("ctl.dica_nome_arq")) }], ok: escT(tr("ctl.renomear")) });   // o modal põe tudo no HTML como veio: os textos vêm escapados (as chaves _html já escapam os parâmetros)
   if (!r) return;
   const nome = /\.py$/.test(r.nome.trim()) ? r.nome.trim() : r.nome.trim() + ".py";
   if (nome === a) return;
@@ -381,7 +381,7 @@ async function apagaArquivo(a) {
   if (travado() || a === "controle.py" || a === "controle.c") return;
   const c = coleta(); if (c.invalido) return;
   const usam = c.controladores.filter((q) => q.arquivo === a).map((q) => q.nome);
-  if (!(await confirma(tr("ctl.apagar_titulo"), usam.length ? tr("ctl.apagar_texto_ctl_html", { arq: a, ctls: usam.join(", ") }) : tr("ctl.apagar_texto_html", { arq: a }), tr("ctl.apagar"), true))) return;
+  if (!(await confirma(escT(tr("ctl.apagar_titulo")), usam.length ? tr("ctl.apagar_texto_ctl_html", { arq: a, ctls: usam.join(", ") }) : tr("ctl.apagar_texto_html", { arq: a }), escT(tr("ctl.apagar")), true))) return;
   c.controladores = c.controladores.filter((q) => q.arquivo !== a); enxuga(c);
   tiraArquivo(a); if (ehC(a)) c.c = { ...c.c, arquivos: arquivosC() };
   Object.assign(ctl.dados.controle, c, { arquivos: arquivosDoEditor() }); desenhaLigacoes(); desenhaAbas(); guardaControle();
@@ -497,7 +497,7 @@ function desenhaLigacoes() {
   const lPar = c.parametros.map((q, i) => { const u = q.nome ? usoPar(q.nome) : [];
     return { s: { nome: q.nome, valor: Number(q.valor), unidade: q.unidade || "", uso: u.length },
       html: `<tr class="ctl-par" data-i="${i}" data-busca="${escT(q.nome.toLowerCase())}">
-        <td><div class="ct-par-nome"><span class="ct-mat">${htmlMat(q.nome)}</span><input data-k="nome" value="${escT(q.nome)}" placeholder="${escT(tr("ctl.ph_nome"))}" title="${escT(tr("ctl.t_par_nome"))}"></div></td><td><input data-k="valor" value="${q.valor}" placeholder="${escT(tr("ctl.ph_valor"))}"></td>
+        <td><div class="ct-par-nome"><span class="ct-mat">${htmlMat(q.nome)}</span><input data-k="nome" value="${escT(q.nome)}" placeholder="${escT(tr("ctl.ph_nome"))}" title="${escT(tr("ctl.t_par_nome"))}"></div></td><td><input data-k="valor" value="${escT(q.valor)}" placeholder="${escT(tr("ctl.ph_valor"))}"></td>
         <td><input data-k="unidade" value="${escT(q.unidade || "")}" placeholder="${escT(tr("ctl.ph_unidade"))}"></td><td class="uso">${htmlOndeUsa(u)}</td>
         <td><button class="rm" data-rm="${i}" title="${escT(tr("ctl.t_tirar_nome", { nome: q.nome }))}">×</button></td></tr>` }; });
   $("ctl-par").innerHTML = ordenaLinhas(lPar, "par").map((x) => x.html).join("") || vazio(5, escT(tr("ctl.sem_par")));
@@ -513,9 +513,9 @@ function desenhaLigacoes() {
     const obs = escrito ? tr("ctl.obs_escrito") : /^p:/.test(q.alvo) ? tr("ctl.obs_par") : tr("ctl.obs_const");
     return { s: { t: Number(q.t), alvo: rot, valor: Number(q.valor), obs },
       html: `<tr class="ctl-ac" data-i="${i}" data-busca="${escT(rot.toLowerCase())}">
-        <td><input data-k="t" value="${q.t}" placeholder="t (s)" title="${escT(tr("ctl.t_instante"))}"></td>
+        <td><input data-k="t" value="${escT(q.t)}" placeholder="t (s)" title="${escT(tr("ctl.t_instante"))}"></td>
         <td><select data-k="alvo">${alvos.some(([v]) => v === q.alvo) ? "" : `<option value="${escT(q.alvo)}">${escT(tr("ctl.nao_existe", { alvo: q.alvo }))}</option>`}${alvos.map(([v, r]) => `<option value="${escT(v)}" ${v === q.alvo ? "selected" : ""}>${escT(r)}</option>`).join("")}</select></td>
-        <td><input data-k="valor" value="${q.valor}" placeholder="${escT(tr("ctl.ph_valor"))}"></td><td class="dest${escrito ? " alerta" : ""}">${escT(obs)}</td><td><button class="rm" data-rm-ac="${i}" title="${escT(tr("ctl.t_tirar"))}">×</button></td></tr>` }; });
+        <td><input data-k="valor" value="${escT(q.valor)}" placeholder="${escT(tr("ctl.ph_valor"))}"></td><td class="dest${escrito ? " alerta" : ""}">${escT(obs)}</td><td><button class="rm" data-rm-ac="${i}" title="${escT(tr("ctl.t_tirar"))}">×</button></td></tr>` }; });
   $("ctl-ac").innerHTML = ordenaLinhas(lAc, "ac").map((x) => x.html).join("") || vazio(5, escT(tr("ctl.sem_ac")));
   notasDasTabelas();
   $("ctl-avisos").innerHTML = avisosDoPainel(d.avisos, d.compartilhados) + avisoSemEsquema();
@@ -849,7 +849,7 @@ async function trocaVariavel(x) {
     .sort((a, b) => semelhanca(x.nome, b) - semelhanca(x.nome, a) || a.localeCompare(b));
   if (!opcoes.length) { poeEstado(tr(x.tipo === "atuação" ? "ctl.sem_opcao_atu" : "ctl.sem_opcao_med", { nome: x.nome }), "erro"); return; }   // i18n-ok: x.tipo vem do servidor
   let escolha = opcoes[0];
-  const r = await modal({ titulo: tr("ctl.trocar_titulo_html", { nome: x.nome }), largo: true, ok: tr("ctl.trocar_ok"), foco: ".m-filtro",
+  const r = await modal({ titulo: tr("ctl.trocar_titulo_html", { nome: x.nome }), largo: true, ok: escT(tr("ctl.trocar_ok")), foco: ".m-filtro",
     texto: tr("ctl.trocar_texto_html", { nome: x.nome }),
     html: `<input class="m-filtro" type="search" placeholder="${escT(tr("ctl.ph_filtrar"))}" aria-label="${escT(tr("ctl.a_filtrar"))}" data-enter="proprio">
       <div class="m-lista">${opcoes.map((n, i) => `<label><input type="radio" name="m-troca" value="${escT(n)}" ${i ? "" : "checked"}><span>${escT(n)}</span></label>`).join("")}</div>`,
@@ -1697,7 +1697,7 @@ function tagAtuador(g, x, y, nome, centrada = false) {   // centrada: x é o mei
     caixa.value = caixa.value.trim() ? caixa.value.trimEnd() + "\n\n" + pedido : pedido;
     setTimeout(() => { caixa.focus(); caixa.setSelectionRange(caixa.value.length, caixa.value.length); caixa.scrollTop = 0; }, 80);
   };   // a saída do testar (e da rodada) fecha; o ▷ Testar abre de novo
-  $("ctl-modelo").onclick = async () => { if (await confirma(tr("ctl.modelo_titulo"), tr("ctl.modelo_texto_html", { arq: ctl.arq }), tr("ctl.trocar"), true)) {
+  $("ctl-modelo").onclick = async () => { if (await confirma(escT(tr("ctl.modelo_titulo")), tr("ctl.modelo_texto_html", { arq: ctl.arq }), escT(tr("ctl.trocar")), true)) {
     const d = modelosCodigo(), ms = d.modelos;
     poeCodigo(ctl.arq === "controle.py" ? (d.modelo || "") : ms[ctl.arq] || (ehModulo(ctl.arq) ? ms.modulo : ms.outro) || "", ctl.arq);
     if (ctl.arq === "controle.py") for (const a of ["leitura.py", "escrita.py"]) if (!ctl.lista.includes(a) && ms[a]) criaArquivo(a, ms[a]);   // o modelo importa os dois
@@ -1797,7 +1797,7 @@ async function exportaC() {
   let alvo = "c2000";
   const ALVOS = ["c2000", "stm32", "simulink", "typhoon", "plecs", "fpga_hls"];   // o mesmo C, num pacote para cada um
   const op = (nome, v, rot, marc) => `<label><input type="radio" name="${nome}" value="${v}"${marc ? " checked" : ""}> ${rot}</label>`;
-  const r = await modal({ titulo: tr("ctl.exp_titulo"), texto: tr("ctl.exp_html"), ok: tr("ctl.exportar"), html: `<div class="ctl-bib">
+  const r = await modal({ titulo: escT(tr("ctl.exp_titulo")), texto: tr("ctl.exp_html"), ok: escT(tr("ctl.exportar")), html: `<div class="ctl-bib">
       <h4>${escT(tr("ctl.exp_alvo"))}</h4>${ALVOS.map((a) => op("alvo", a, `<b>${escT(tr(`ctl.exp_${a}`))}</b> <small>${escT(tr(`ctl.exp_${a}_sub`))}</small>`, a === alvo)).join("")}
       <h4>${escT(tr("ctl.exp_prec"))}</h4>${op("prec", "float", escT(tr("ctl.exp_float")), prec === "float")}${op("prec", "double", escT(tr("ctl.exp_double")), prec === "double")}</div>`,
     monta: (f) => { f.querySelectorAll("input[name=prec]").forEach((x) => x.addEventListener("change", () => { prec = x.value; }));

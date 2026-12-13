@@ -154,7 +154,7 @@ function desenhaJanelaConta() {
   if (modo === "conectada" && !conta.nuvem && !conta.nuvemLendo && !conta.nuvemFalha) leNuvem();
   if (modo === "conectada" && !conta.comp && !conta.compLendo && !conta.compFalha) leComp();   // (o número na aba)
   on("conta-sair", async () => {
-    if (!(await confirma(tr("conta.sair_titulo"), tr("conta.sair_texto"), tr("conta.sair"), true))) return;
+    if (!(await confirma(escT(tr("conta.sair_titulo")), escT(tr("conta.sair_texto")), escT(tr("conta.sair")), true))) return;
     try { conta.estado = await apiConta("sair", {}); contaTrocou(); } catch (err) { conta.falha = err.message; }
     botaoConta(); desenhaJanelaConta();
   });
@@ -257,7 +257,7 @@ function htmlPainelNuvem() {
   const progresso = emLote ? `<p class="cla-alt" id="nuvem-progresso" aria-live="polite">${escT(tr(f.sub === "baixar" ? "nuvem.p_baixando" : "nuvem.p_enviando", { i: f.i, n: f.n, nome: f.nome }))}${f.parcial && resumoNuvem(f.parcial, true) ? ` · ${escT(resumoNuvem(f.parcial, true))}` : ""}</p>` : "";
   const resumo = conta.resumo ? `<p class="cla-alt" id="nuvem-resumo">${escT(resumoNuvem(conta.resumo))}</p>` : progresso;
   return `<section class="cla-ia nuvem-painel">${htmlAbasNuvem()}<h4>${escT(tr("nuvem.titulo"))} <small>${escT(n ? [pend ? tr("nuvem.pendentes", { n: pend }) : tr("nuvem.em_dia"), ultimaNuvem(n.ultima)].filter(Boolean).join(" · ") : "")}</small></h4>
-    <p class="cla-espera">${escT(tr("nuvem.manual"))}</p>${corpo}${resumo}
+    <p class="cla-espera">${escT(tr("nuvem.manual"))}</p>${corpo}${n && Array.isArray(n.fora) && n.fora.length ? `<p class="cla-alt" id="nuvem-fora">${escT(tr("nuvem.nomes_fora", { n: n.fora.length, nomes: n.fora.join(", ") }))}</p>` : ""}${resumo}
     ${conta.aviso ? `<p class="cla-erro" id="nuvem-aviso">${escT(conta.aviso)}</p>` : ""}
     ${n ? `<div class="cla-bts">${emLote ? `<button id="nuvem-parar"${conta.parar ? " disabled" : ""}>${escT(tr(conta.parar ? "nuvem.parando" : "nuvem.parar"))}</button>` : `<button id="nuvem-ler"${ocupado ? " disabled" : ""}>${escT(tr("nuvem.atualizar"))}</button>`}<button id="nuvem-tudo" class="primario"${ocupado || !pend ? " disabled" : ""}>${escT(emLote ? tr("nuvem.sincronizando_n", { i: f.i, n: f.n }) : f && f.acao === "tudo" ? tr("nuvem.sincronizando") : tr("nuvem.tudo"))}</button></div>` : ""}</section>`;
 }
@@ -308,15 +308,15 @@ async function acaoNuvem(acao, nome) {
   const avisaTroca = () => { conta.aviso = tr(conta.quem ? "nuvem.conta_mudou" : "nuvem.conta_saiu");   // (saiu: nenhuma conta agora)
   conta.desenhado = ""; desenhaJanelaConta(); };
   const c = conta.nuvem && conta.nuvem.circuitos.find((x) => x.nome === nome);
-  if (acao === "apagar" && !(await confirma(tr("nuvem.apagar_titulo", { nome }), tr("nuvem.apagar_texto"), tr("nuvem.apagar"), true))) return;
+  if (acao === "apagar" && !(await confirma(escT(tr("nuvem.apagar_titulo", { nome })), escT(tr("nuvem.apagar_texto")), escT(tr("nuvem.apagar")), true))) return;
   if (acao === "baixar" && c && c.estado === "conflito"
-      && !(await confirma(tr("nuvem.baixar_conflito_titulo", { nome }), tr("nuvem.baixar_conflito_texto", { nome }), tr("nuvem.baixar_conflito")))) return;   // não é apagar: a daqui vai para a lixeira do MaiSim (o vermelho é só para apagar e sair)
+      && !(await confirma(escT(tr("nuvem.baixar_conflito_titulo", { nome })), escT(tr("nuvem.baixar_conflito_texto", { nome })), escT(tr("nuvem.baixar_conflito"))))) return;   // não é apagar: a daqui vai para a lixeira do MaiSim (o vermelho é só para apagar e sair)
   // aberto no editor (Marcelo, 10/12: mudou no celular e o PC recusava, "feche e baixe de novo"): com o sim, fecha o circuito
   // pelo fechar do editor (que pergunta pelas mudanças não salvas, como ao abrir outro), baixa e abre de novo por cima, no
   // mesmo modo (editando ou não). Cancelado no meio: nada é baixado e o circuito fica como estava
   let reabre = null;
   if (acao === "baixar" && c && c.aberto && typeof fechaCircuito === "function") {
-    if (!(await confirma(tr("nuvem.aberto_titulo", { nome }), tr("nuvem.aberto_texto"), tr("nuvem.aberto_bt")))) return;
+    if (!(await confirma(escT(tr("nuvem.aberto_titulo", { nome })), escT(tr("nuvem.aberto_texto")), escT(tr("nuvem.aberto_bt"))))) return;
     if (trocou()) return avisaTroca();
     reabre = { arq: $("sel-modelo").value, ligado: !!ed.ligado };
     await fechaCircuito();
@@ -405,7 +405,7 @@ function htmlComp() {
 }
 async function acaoComp(acao, id) {
   const c = conta.comp && conta.comp.circuitos.find((x) => x.id === id); if (!c) return;
-  if (acao === "remover" && !(await confirma(tr("nuvem.comp_remover_titulo", { nome: c.nome }), tr("nuvem.comp_remover_texto"), tr("nuvem.comp_remover"), true))) return;
+  if (acao === "remover" && !(await confirma(escT(tr("nuvem.comp_remover_titulo", { nome: c.nome })), escT(tr("nuvem.comp_remover_texto")), escT(tr("nuvem.comp_remover")), true))) return;
   if (acao === "abrir") {                                // a versão nova desce (se aqui nada mudou) e o editor abre
     fechaJanelaConta();
     if (typeof abreCompartilhado === "function") await abreCompartilhado(id);

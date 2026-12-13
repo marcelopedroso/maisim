@@ -751,7 +751,7 @@ function mede(p) {
     const r = mede1(se.F, se.canal, M, hs);
     const nome = rotulo(se.canal) + (B ? (se.F === A ? " · A" : " · B") : ""), ch = `${se.canal}|${se.F === A ? "A" : "B"}`;
     p.medRes.push({ se, r, nome, chave: ch });
-    html += `<tr data-chave="${ch}" class="${p.espFora.has(ch) ? "fora" : ""}"><td class="nome" title="${escH(tr("scope.med.t_nome"))}"><i style="background:${se.cor}"></i>${htmlMat(nome)}</td>`;
+    html += `<tr data-chave="${escH(ch)}" class="${p.espFora.has(ch) ? "fora" : ""}"><td class="nome" title="${escH(tr("scope.med.t_nome"))}"><i style="background:${se.cor}"></i>${htmlMat(nome)}</td>`;   // o nome do sinal vem da rodada: escapado (o dataset devolve o nome como é)
     html += celulasMed(r, hs);
   }
   // Σ de cada rodada (A; e B, no Comparar), com os sinais que não foram tirados
@@ -1290,7 +1290,7 @@ function montaMenu(p) {
   menu.append(topo, lista);
   let aberta = null;                                     // o sinal com a paleta de cores aberta
   const paletaHTML = (canal, idx) => { const atual = corDoSinal(canal, idx);
-    return `<div class="paleta" data-c="${canal}">${CLASSICAS.map(([n, c]) => `<button class="amostra${c === atual ? " atual" : ""}" data-cor="${c}" style="background:${c}" title="${escH(tr(`scope.cor.${n}`))} ${c}"></button>`).join("")}
+    return `<div class="paleta" data-c="${escH(canal)}">${CLASSICAS.map(([n, c]) => `<button class="amostra${c === atual ? " atual" : ""}" data-cor="${c}" style="background:${c}" title="${escH(tr(`scope.cor.${n}`))} ${c}"></button>`).join("")}
       <span class="paleta-hex"><input class="hex" value="${atual}" maxlength="7" spellcheck="false" title="${escH(tr("scope.p.t_hex"))}"><input type="color" class="livre" value="${atual}" title="${escH(tr("scope.p.t_livre"))}">
       <button class="padrao" title="${escH(tr("scope.p.t_padrao"))}">${escH(tr("scope.p.padrao"))}</button></span>
       <span class="espessuras" title="${escH(tr("scope.p.t_espessura"))}">${escH(tr("scope.p.linha"))} ${ESPESSURAS.map((w) => `<button class="espessura${w === espessuraDoSinal(canal) ? " atual" : ""}" data-w="${w}" title="${escH(tr(w === 1.3 ? "scope.p.w_normal" : w < 1.3 ? "scope.p.w_fina" : w < 3 ? "scope.p.w_grossa" : "scope.p.w_mais"))} (${w} px)"><i style="height:${w}px;background:${atual}"></i></button>`).join("")}</span>
@@ -1300,13 +1300,13 @@ function montaMenu(p) {
     for (const c of catalogo()) {
       const alvo = `${c.grupo} ${c.rotulo} ${c.canal}`.toLowerCase();   // o nome cru: "v_o" acha; "vo" também (sem o _)
       if (q && !alvo.includes(q) && !alvo.replace(/_/g, "").includes(q.replace(/_/g, ""))) continue;
-      if (c.grupo !== grupo) { grupo = c.grupo; html += `<h4>${grupo}</h4>`; }
-      const marc = p.sinais.includes(c.canal);
-      html += `<div class="item"><label><input type="checkbox" data-c="${c.canal}" ${marc ? "checked" : ""}> ${htmlMat(c.rotulo)}` +
+      if (c.grupo !== grupo) { grupo = c.grupo; html += `<h4>${escH(grupo)}</h4>`; }
+      const marc = p.sinais.includes(c.canal);   // o nome do canal vem da rodada e o ganho, do layout (até de um .scope.json): escapados
+      html += `<div class="item"><label><input type="checkbox" data-c="${escH(c.canal)}" ${marc ? "checked" : ""}> ${htmlMat(c.rotulo)}` +
               (c.tipo === "f" ? ` <span class="fino">${escH(tr("scope.p.fino"))}</span>` : "") + "</label>" +
-              (marc ? `<button class="cor-sinal" data-c="${c.canal}" style="background:${corDoSinal(c.canal, p.sinais.indexOf(c.canal))}" title="${escH(tr("scope.p.t_cor"))}"></button>` +
-                      `<button class="abre-paleta${aberta === c.canal ? " aberta" : ""}" data-c="${c.canal}" title="${escH(tr(aberta === c.canal ? "scope.p.recolher" : "scope.p.t_abre"))}">${ICONE_SETA}</button>` +
-                      `<span class="x">×</span><input type="number" step="any" class="ganho" data-c="${c.canal}" value="${(p.ganhos || {})[c.canal] || 1}"
+              (marc ? `<button class="cor-sinal" data-c="${escH(c.canal)}" style="background:${corDoSinal(c.canal, p.sinais.indexOf(c.canal))}" title="${escH(tr("scope.p.t_cor"))}"></button>` +
+                      `<button class="abre-paleta${aberta === c.canal ? " aberta" : ""}" data-c="${escH(c.canal)}" title="${escH(tr(aberta === c.canal ? "scope.p.recolher" : "scope.p.t_abre"))}">${ICONE_SETA}</button>` +
+                      `<span class="x">×</span><input type="number" step="any" class="ganho" data-c="${escH(c.canal)}" value="${escH((p.ganhos || {})[c.canal] || 1)}"
                  title="${escH(tr("scope.p.t_ganho"))}">` : "") + "</div>" +
               (marc && aberta === c.canal ? paletaHTML(c.canal, p.sinais.indexOf(c.canal)) : "");
     }
@@ -1693,7 +1693,7 @@ function montaTudo() {
 }
 
 // ---------------------------------------------------------------- índice ao lado (ir direto a um gráfico; uma seção por vez = abas)
-const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function grupos() {                                    // seções na ordem, com os seus painéis; k = −1: painéis antes da 1ª seção
   const gs = [{ s: null, k: -1, ps: [] }]; let k = -1;
   for (const x of itens) { if (x.tipo === "secao") gs.push({ s: x, k: ++k, ps: [] }); else gs[gs.length - 1].ps.push(x); }

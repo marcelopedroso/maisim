@@ -25,8 +25,8 @@ import arquivos
 import lingua
 
 ENDERECO = "https://maisim.io"
-CODIGO = re.compile(r"^[B-Z]{4}-[B-Z]{4}$")
-CHAVE = re.compile(r"^msk_[A-Za-z0-9_-]{20,}$")
+CODIGO = re.compile(r"^[B-Z]{4}-[B-Z]{4}\Z")
+CHAVE = re.compile(r"^msk_[A-Za-z0-9_-]{20,}\Z")
 
 
 def nome_do_aparelho():
@@ -253,8 +253,11 @@ class Conta:
             h["Authorization"] = f"Bearer {chave}"
         req = urllib.request.Request(self.api() + caminho, data=json.dumps(corpo).encode() if corpo is not None else None,
                                      headers=h, method=metodo)
+        class SemRedirecionar(urllib.request.HTTPRedirectHandler):   # um redirecionamento vira erro (http_3xx): o urllib
+            def redirect_request(self, *a, **k):                      # levaria a chave (Authorization) a outro endereço
+                return None
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with urllib.request.build_opener(SemRedirecionar).open(req, timeout=20) as r:   # o proxy da máquina continua
                 j = json.loads(r.read() or b"{}")
                 if r.status == 202:
                     raise ErroConta(j.get("estado") or "aguardando")
