@@ -48,6 +48,8 @@ class Conta:
         self.trava = threading.Lock()
         self.trava_arq = threading.Lock()   # ler e gravar o conta.json, um de cada vez (no Windows, trocar um arquivo aberto
                                             # por outra thread dá "Access is denied")
+        self.trava_troca = threading.Lock() # conferir de quem é o conta.json e trocá-lo (ou apagá-lo), de uma vez só: a
+                                            # resposta atrasada de uma conta que já saiu não mexe na conta de agora
         self.pedido = None              # o login em andamento: {codigo, url, expira, segredo, intervalo, erro}
         self.erro = ""                  # o código do último problema (a tela traduz: conta.erro_<código>)
         self.visto = 0                  # quando o /eu respondeu pela última vez
@@ -83,6 +85,23 @@ class Conta:
     def api(self):
         return f"{self.endereco}/api/v1"
 
+    def guardada(self):
+        """(chave, e-mail) da conta conectada como o arquivo guarda, lidos juntos e sem perguntar ao maisim.io: para o que
+        responde na hora (a pergunta "apagar da nuvem também?", o circuito aberto é um compartilhado?). Sem conta, (None,
+        None)."""
+        d = self._le()
+        return (d["chave"], d.get("email") or None) if d else (None, None)
+
+    def credencial(self):
+        """(chave, e-mail) da conta conectada, lidos juntos (a conta pode trocar entre duas leituras); sem conta, (None,
+        None). O que este PC guarda da nuvem é de cada conta (nuvem_desktop.py, nuvem_compartilhados.py): o e-mail diz de
+        qual. Logo depois de entrar, se o maisim.io não respondeu quem é, pergunta de novo agora; sem resposta, o e-mail
+        fica None (e quem chama não usa a nuvem: não se sabe de quem são as coisas)."""
+        d = self._le()
+        if d and not d.get("email"):
+            d = self._eu(d) or self._le()
+        return (d["chave"], (d.get("email") or None)) if d else (None, None)
+
     # ------------------------------------------------------------ o que a tela pergunta
     def estado(self, atualiza=False):
         """A conta como a tela mostra. atualiza (a janela abriu): pergunta ao maisim.io quem é (o espaço, o plano) e se a chave
@@ -109,17 +128,23 @@ class Conta:
             eu = self._pede("GET", "/eu", chave=d["chave"])
         except ErroConta as e:
             if e.codigo == "chave_invalida":           # desconectado em Minha conta (ou Sair de todos os aparelhos)
-                self._apaga()
-                self.erro = "desconectado"
+                self.perdeu(d["chave"])
             return None
         except OSError:
             return None                                # sem internet: fica o que já sabíamos
-        self.visto = time.time()
         d.update({"email": eu.get("email"), "plano": eu.get("plano"), "usado": eu.get("usado"), "limite": eu.get("limite"),
                   "so_leitura": bool(eu.get("so_leitura")), "aparelho": eu.get("aparelho") or d.get("aparelho"),
                   **{k: eu.get(k) for k in PLANO_NUVEM}})
-        self._grava(d)
+        with self.trava_troca:                         # a pessoa saiu (ou entrou com outra conta) enquanto o maisim.io
+            if not self._e_a_de_agora(d["chave"]):     # respondia: a resposta era da conta de antes e não volta ao arquivo
+                return None
+            self._grava(d)
+        self.visto = time.time()
         return d
+
+    def _e_a_de_agora(self, chave):
+        agora = self._le()
+        return bool(agora) and agora["chave"] == chave
 
     # ------------------------------------------------------------ entrar, cancelar, sair
     def entra(self):
@@ -172,15 +197,24 @@ class Conta:
                 return
             if r.get("estado") == "pronto" and CHAVE.match(str(r.get("chave") or "")):
                 d = {"chave": r["chave"], "aparelho": r.get("aparelho") or self.nome, "endereco": self.endereco, "desde": time.time()}
-                self._grava(d)
+                with self.trava_troca:
+                    self._grava(d)
                 self._eu(d)                            # o e-mail e o espaço antes de a janela sair do "esperando"
                 self.pedido, self.erro = None, ""
                 return
 
-    def perdeu(self):
-        """A nuvem respondeu chave_invalida (desconectado em Minha conta): apaga a chave e avisa na janela."""
-        self._apaga()
-        self.erro = "desconectado"
+    def perdeu(self, chave=None):
+        """A nuvem respondeu chave_invalida a um pedido feito com esta chave (desconectado em Minha conta): apaga a chave e
+        avisa na janela. Só se ela ainda é a do arquivo: a resposta de um pedido que começou antes de um Sair (a chave foi
+        desligada de propósito), ou antes de outra conta entrar, não derruba a conta de agora nem mostra "desconectado"."""
+        with self.trava_troca:
+            if chave is not None and not self._e_a_de_agora(chave):
+                return
+            try:
+                self._apaga()
+            except OSError:                            # (o arquivo preso no Windows: fica para a próxima conversa)
+                pass
+            self.erro = "desconectado"
 
     def cancela(self):
         self.geracao += 1
@@ -195,16 +229,19 @@ class Conta:
                 self._pede("POST", "/aparelho/sair", {}, chave=d["chave"])
             except (ErroConta, OSError):
                 pass
-        self._apaga()
+        with self.trava_troca:                         # só o arquivo da conta que saiu: outra que entrou enquanto o
+            if d and self._e_a_de_agora(d["chave"]):   # maisim.io respondia (em outra aba) continua conectada
+                try:
+                    self._apaga()
+                except OSError:                        # (preso no Windows depois das novas tentativas: nada de 500; a chave
+                    pass                               # já foi desligada lá, e o próximo /eu a dá por perdida)
         self.geracao += 1
         self.pedido, self.erro = None, ""
         return self.estado()
 
     def _apaga(self):
-        try:
-            self.arq.unlink()
-        except FileNotFoundError:
-            pass
+        with self.trava_arq:                           # (como ler e gravar: no Windows, apagar um arquivo aberto falha)
+            arquivos.apaga(self.arq)
 
     # ------------------------------------------------------------ a conversa com o maisim.io
     def _pede(self, metodo, caminho, corpo=None, chave=None):

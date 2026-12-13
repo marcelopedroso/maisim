@@ -16,7 +16,14 @@ As regras que protegem o que é da pessoa:
   editor (que pergunta pelas mudanças não salvas), baixa e o abre de novo.
 - **Apagar da nuvem** vai para a lixeira de lá (30 dias, dá para restaurar no maisim.cloud).
 
-O estado de cada circuito fica no mesmo MAISIM_DADOS/.nuvem/estado.json do online ({nome: {"id", "base", "sha"}})."""
+O estado de cada circuito ({nome: {"id", "base", "sha"}}, como no online) é de cada conta: no PC dá para sair de uma conta
+MaiSim e entrar com outra, e as duas podem ter um circuito com o mesmo nome. Cada conta tem o seu arquivo,
+MAISIM_DADOS/.nuvem/estado-<marca do e-mail>.json; com um só para o PC (como era: estado.json), a segunda conta lia as
+ligações da primeira — enviava por cima de um circuito dela (pelo id guardado, se ele estava compartilhado com a segunda),
+trocava a ligação por uma sua e o aviso de "o que enviar" mentia. Na primeira vez de uma conta neste PC, ela adota do
+estado.json de antes só os circuitos que são dela (o id está na nuvem ou na lixeira dela); o resto fica lá, para a outra."""
+import hashlib
+import json
 import time
 
 import msd
@@ -30,10 +37,70 @@ ACOES = {"igual": [], "so_aqui": ["enviar"], "mudou_aqui": ["enviar"], "mudou_la
 AUTOMATICO = {"so_aqui": "enviar", "mudou_aqui": "enviar", "mudou_la": "baixar", "so_la": "baixar"}   # Sincronizar tudo
 
 
+def _norma(conta):
+    return str(conta).strip().lower() if conta else None
+
+
 class NuvemDesktop(nuvem.Nuvem):
-    def usa(self, api, chave):
-        """A chave da conta (conta.py) para os pedidos; sem a sincronização automática do online."""
-        self.api, self.chave = (str(api).rstrip("/") if api else None), (str(chave) if chave else None)
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.arq_antigo = self.arq_estado            # o estado.json de antes (um por PC, sem dizer de qual conta)
+        self.conta = None
+
+    def usa(self, api, chave, conta=None):
+        """A chave da conta (conta.py) para os pedidos; sem a sincronização automática do online. conta: o e-mail dela
+        (o estado é o desta conta; sem ele, o estado.json de antes). Quem chama segura a trava desde aqui até o fim da
+        operação: a conta não troca no meio (o estado de uma iria para o arquivo da outra)."""
+        conta = _norma(conta)
+        if conta != self.conta:                        # as marcas e a hora da última sincronização eram da conta de antes
+            self.marcas.clear()
+            self.ultima = None
+        self.api, self.chave, self.conta = (str(api).rstrip("/") if api else None), (str(chave) if chave else None), conta
+        self.arq_estado = self._arq_de(conta)
+
+    def _arq_de(self, conta):
+        conta = _norma(conta)
+        if not conta:
+            return self.arq_antigo
+        return self.arq_antigo.with_name(f"estado-{hashlib.sha256(conta.encode('utf-8')).hexdigest()[:16]}.json")
+
+    def _abre_estado(self, meus=None):
+        """O estado desta conta, para uma operação. Na primeira vez dela neste PC (o arquivo dela ainda não existe), adota
+        do estado.json de antes os circuitos que são dela: o id está na nuvem ou na lixeira dela (meus: esses ids, se quem
+        chama já os tem). O que é de outra conta fica lá. O arquivo nasce aqui (mesmo vazio): a adoção é uma vez só."""
+        if self.arq_estado == self.arq_antigo or self.arq_estado.exists():
+            return self._estado()
+        antigo = self._le_arq(self.arq_antigo)
+        estado = {}
+        if antigo:
+            if meus is None:
+                meus = {c["id"] for c in self._lista()} | {c["id"] for c in self._lista(lixeira=True)}
+            estado = {n: e for n, e in antigo.items() if isinstance(e, dict) and e.get("id") in meus}
+        self._grava_estado(estado)
+        return estado
+
+    def _estado_sem_rede(self, conta):
+        """O estado da conta para o que não fala com a nuvem (o aviso de "o que enviar", a pergunta do Apagar): o dela, se
+        já existe. Senão, o estado.json de antes, enquanto nenhuma conta abriu o painel Nuvem neste PC depois de atualizar
+        o MaiSim (é de quem o usava); depois disso, nada (esta conta ainda não sincronizou nada por aqui). Sem o e-mail (o
+        maisim.io ainda não disse de quem é a chave), a mesma regra: o de antes só enquanto nenhuma conta tem o seu."""
+        arq = self._arq_de(conta)
+        if arq != self.arq_antigo and arq.exists():
+            return self._le_arq(arq)
+        try:
+            if any(self.arq_antigo.parent.glob("estado-*.json")):
+                return {}
+        except OSError:
+            pass
+        return self._le_arq(self.arq_antigo)
+
+    @staticmethod
+    def _le_arq(arq):
+        try:
+            d = json.loads(arq.read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
     # ------------------------------------------------------------ o painel
     def situacao(self):
@@ -42,7 +109,7 @@ class NuvemDesktop(nuvem.Nuvem):
             lista = self._pede("GET", "/circuitos")
             nuvem_ = {c["nome"].lower(): c for c in lista.get("circuitos", [])}
             lixo = {c["id"]: c for c in self._lista(lixeira=True)}
-            estado = self._estado()
+            estado = self._abre_estado({c["id"] for c in nuvem_.values()} | set(lixo))
             itens, anotou = [], False
             for nome in self._nomes(nuvem_):
                 c = nuvem_.get(nome.lower())
@@ -106,12 +173,13 @@ class NuvemDesktop(nuvem.Nuvem):
             return "conflito"
         return "mudou_aqui" if mudou_aqui else "mudou_la"
 
-    def pendentes_aqui(self):
-        """Quantos circuitos deste aparelho têm o que enviar, sem rede: os que nunca foram sincronizados por aqui e os que
-        mudaram desde a última vez (o sha do estado). É o aviso no ícone da nuvem (o trilho e o botão do topo), consultado a
-        cada 2 min e depois de salvar; o que mudou na nuvem só o painel sabe (ele pergunta a ela). Sem a trava: ela fica com o
-        painel durante os pedidos à nuvem, e o estado.json é trocado inteiro (_grava_estado)."""
-        estado = {str(k).lower(): v for k, v in self._estado().items() if isinstance(v, dict)}
+    def pendentes_aqui(self, conta=None):
+        """Quantos circuitos deste aparelho têm o que enviar para a conta (o e-mail dela), sem rede: os que nunca foram
+        sincronizados por aqui e os que mudaram desde a última vez (o sha do estado dela). É o aviso no ícone da nuvem (o
+        trilho e o botão do topo), consultado a cada 2 min e depois de salvar; o que mudou na nuvem só o painel sabe (ele
+        pergunta a ela). Sem a trava: ela fica com o painel durante os pedidos à nuvem, e o estado é trocado inteiro
+        (_grava_estado)."""
+        estado = {str(k).lower(): v for k, v in self._estado_sem_rede(conta).items() if isinstance(v, dict)}
         n = 0
         for nome in self._locais():
             arqs = self._local(nome)
@@ -122,10 +190,11 @@ class NuvemDesktop(nuvem.Nuvem):
                 n += 1
         return n
 
-    def id_sincronizado(self, nome):
-        """O id na nuvem deste circuito, se já foi enviado ou baixado por este PC (o estado o guarda): sem rede, na hora.
-        É quando o "Apagar" do MaiSim pergunta se apaga da nuvem também; a resposta volta com este id (apaga_id)."""
-        for k, v in self._estado().items():
+    def id_sincronizado(self, nome, conta=None):
+        """O id na nuvem deste circuito, se já foi enviado ou baixado por este PC com a conta (o estado dela o guarda): sem
+        rede, na hora. É quando o "Apagar" do MaiSim pergunta se apaga da nuvem também; a resposta volta com este id
+        (apaga_id)."""
+        for k, v in self._estado_sem_rede(conta).items():
             if k.lower() == str(nome).lower() and (v or {}).get("id"):
                 return str(v["id"])
         return None
@@ -135,7 +204,7 @@ class NuvemDesktop(nuvem.Nuvem):
         pelo nome na conta de agora (outra conta, trocada no meio, pode ter um circuito com o mesmo nome); um id de outra
         conta a nuvem não acha (nao_achado) e nada é apagado."""
         with self.trava:
-            estado = self._estado()
+            estado = self._abre_estado()
             k = next((k for k, v in estado.items() if k.lower() == str(nome).lower() and str((v or {}).get("id")) == str(cid)), None)
             if not cid or k is None:
                 raise ErroNuvem("nao_achado")
@@ -149,7 +218,7 @@ class NuvemDesktop(nuvem.Nuvem):
         escolheu "Baixar a da nuvem" num circuito que mudou aqui (a daqui vai para a lixeira do MaiSim); sem ele, um Baixar
         que encontra mudanças daqui (salvas depois de o painel olhar) é recusado com "conflito"."""
         with self.trava:
-            estado = self._estado()
+            estado = self._abre_estado()
             resumo = {"enviados": [], "baixados": [], "apagados": [], "falhas": [], "conflitos": []}
             try:
                 self._faz_um(acao, nome, estado, resumo, conflito)
@@ -171,6 +240,8 @@ class NuvemDesktop(nuvem.Nuvem):
             elif e:                                      # talvez na lixeira de lá: volta e recebe esta
                 try:
                     cur = self._pede("GET", f"/circuitos/{e['id']}")
+                    if cur.get("papel"):                 # de outra pessoa (compartilhado com esta conta): não é um dos seus
+                        raise ErroNuvem("nao_achado")    # (nunca vira uma versão no circuito dela: nasce um seu)
                     if cur.get("apagado_em"):
                         self._pede("POST", f"/circuitos/{e['id']}/restaurar")
                     self._envia(nome, arqs, e["id"], cur["versao"], estado, resumo)
@@ -215,26 +286,28 @@ class NuvemDesktop(nuvem.Nuvem):
             sit = self.situacao()
             resumo = {"enviados": [], "baixados": [], "apagados": [], "falhas": [], "conflitos": [], "decidir": []}
             estado = self._estado()
-            for it in sit["circuitos"]:
-                acao = AUTOMATICO.get(it["estado"])
-                if not acao:
-                    if it["estado"] != "igual":
-                        resumo["decidir"].append(it["nome"])
-                    continue
-                if acao == "baixar" and it["aberto"]:
-                    resumo["decidir"].append(it["nome"])
-                    continue
-                try:
-                    self._faz_um(acao, it["nome"], estado, resumo)
-                    self.marcas.pop(it["nome"], None)
-                except ErroNuvem as x:
-                    if x.codigo in ("chave_invalida", "rede"):
-                        raise
-                    if x.codigo in ("conflito", "aberto"):     # mudou aqui (ou abriu) desde a olhada: fica para a pessoa
+            try:                                         # (cortado no meio, pela rede ou pela chave: o que já foi fica anotado)
+                for it in sit["circuitos"]:
+                    acao = AUTOMATICO.get(it["estado"])
+                    if not acao:
+                        if it["estado"] != "igual":
+                            resumo["decidir"].append(it["nome"])
+                        continue
+                    if acao == "baixar" and it["aberto"]:
                         resumo["decidir"].append(it["nome"])
                         continue
-                    self.marcas[it["nome"]] = marca_de(x.codigo)
-                    resumo["falhas"].append({"nome": it["nome"], "erro": x.codigo})
-            self._grava_estado(estado)
+                    try:
+                        self._faz_um(acao, it["nome"], estado, resumo)
+                        self.marcas.pop(it["nome"], None)
+                    except ErroNuvem as x:
+                        if x.codigo in ("chave_invalida", "rede"):
+                            raise
+                        if x.codigo in ("conflito", "aberto"):     # mudou aqui (ou abriu) desde a olhada: fica para a pessoa
+                            resumo["decidir"].append(it["nome"])
+                            continue
+                        self.marcas[it["nome"]] = marca_de(x.codigo)
+                        resumo["falhas"].append({"nome": it["nome"], "erro": x.codigo})
+            finally:
+                self._grava_estado(estado)
             self.ultima = time.time()
             return resumo

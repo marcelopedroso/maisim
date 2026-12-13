@@ -482,6 +482,9 @@ maisimI18n.add({
   "simu.comp_erro_so_ver": { pt: "agora você pode só ver este circuito", en: "you can now only view this circuit" },
   "simu.comp_erro_espaco_cheio": { pt: "o espaço da nuvem de quem compartilhou está cheio", en: "the cloud space of whoever shared it is full" },
   "simu.comp_erro_muitos_pedidos": { pt: "muitos pedidos: espere um pouco", en: "too many requests: wait a little" },
+  "simu.comp_erro_conta_mudou": { pt: "a conta conectada mudou: atualize a lista", en: "the connected account changed: refresh the list" },
+  "simu.comp_erro_outra_conta": { pt: "a cópia deste computador tem mudanças de outra conta que ainda não foram enviadas: entre com ela para enviar ou tirar daqui",
+    en: "the copy on this computer has changes from another account that were not sent yet: sign in with it to send them or remove the copy" },
   "simu.m_nome_arquivo": { pt: "Nome do arquivo", en: "File name" },
   "simu.salvo_em": { pt: "salvo em {arq}", en: "saved to {arq}" },
   // o campo com busca

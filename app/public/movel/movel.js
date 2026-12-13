@@ -47,11 +47,16 @@
   // Compartilhados comigo: os circuitos que outras pessoas compartilharam com a sua conta (o grupo só aparece se houver).
   // Abrir traz a versão mais nova para a pasta dele (fora dos seus) e abre no editor
   est.comp = [];
+  let vezComp = 0;                                       // a resposta de uma leitura de antes (a conta de antes) chega depois: não vale
   async function carregaComp() {
-    try { const j = await (await fetch("/maisim/simu/nuvem/compartilhados")).json(); est.comp = j && j.disponivel && Array.isArray(j.circuitos) ? j.circuitos : []; }
-    catch (e) { est.comp = []; }
-    listaComp();
+    const minha = ++vezComp; let comp = [];
+    try { const j = await (await fetch("/maisim/simu/nuvem/compartilhados")).json(); comp = j && j.disponivel && Array.isArray(j.circuitos) ? j.circuitos : []; }
+    catch (e) { comp = []; }
+    if (minha !== vezComp) return;
+    est.comp = comp; listaComp();
   }
+  // a conta MaiSim trocou em outra aba (o simu avisa: maisim-conta): os compartilhados são os da conta de agora
+  window.addEventListener("storage", (e) => { if (e.key === "maisim-conta") carregaComp(); });
   function listaComp() {
     const q = $("busca").value.trim().toLowerCase(), l = est.comp.filter((c) => !q || c.nome.toLowerCase().includes(q));
     $("g-comp").hidden = !est.comp.length;

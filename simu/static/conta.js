@@ -5,7 +5,19 @@
 // maisim.io).
 const conta = { estado: null, falha: "", janela: null, desenhado: "", timer: null, pedindo: false, copiado: false,
   nuvem: null, nuvemLendo: false, nuvemFalha: "", fazendo: null, aviso: "", resumo: null,   // o painel Nuvem (desktop, manual)
-  nuvemAba: "seus", comp: null, compLendo: false, compFalha: "" };                          // e a aba Compartilhados comigo
+  nuvemAba: "seus", comp: null, compLendo: false, compFalha: "",                           // e a aba Compartilhados comigo
+  quem: null };                                          // a conta das listas acima ("" sem conta): trocou, elas são lidas de novo
+
+// saiu, ou entrou com outra conta (com a janela aberta, nela ou em outra aba): as listas eram da conta de antes, e um
+// Sincronizar tudo em andamento para (o servidor também recusa o pedido feito com a lista de outra conta: conta_mudou)
+function contaTrocou() {
+  const e = conta.estado, quem = e && e.conectada ? String(e.email || "") : "";
+  if (quem === conta.quem) return;
+  conta.quem = quem;
+  conta.nuvem = null; conta.nuvemFalha = ""; conta.comp = null; conta.compFalha = ""; conta.resumo = null; conta.aviso = "";
+  if (conta.fazendo) conta.parar = true;
+}
+const mesmaConta = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 
 async function apiConta(rota, corpo) {                  // o cabeçalho X-MaiSim: só a página do MaiSim pode pedir (ver pedido_local)
   const r = await fetch(`conta/${rota}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
@@ -28,7 +40,7 @@ function contaErro(c) {
 }
 
 async function atualizaConta(atualiza = false) {
-  try { conta.estado = await apiConta(atualiza ? "estado?atualiza=1" : "estado"); conta.falha = ""; }
+  try { conta.estado = await apiConta(atualiza ? "estado?atualiza=1" : "estado"); conta.falha = ""; contaTrocou(); }
   catch (err) { conta.falha = err.message; }
   botaoConta(); desenhaJanelaConta(); acompanhaConta();
 }
@@ -69,7 +81,7 @@ function desenhaJanelaConta() {
   if (modo === "falha") {
     corpo = `<p class="cla-erro">${escT(tr("conta.sem_servidor", { erro: conta.falha || "?" }))}</p>`;
   } else if (modo === "deslogada") {
-    corpo = `<p>${escT(tr("conta.intro"))}</p><p class="cla-alt">${escT(tr("conta.como"))}</p>${erro}`;
+    corpo = `<p>${escT(tr("conta.intro"))}</p><p class="cla-alt">${escT(tr("conta.como"))}</p>${erro}${conta.aviso ? `<p class="cla-erro" id="nuvem-aviso">${escT(conta.aviso)}</p>` : ""}`;   // (a conta saiu no meio de um envio)
     botoes = `<button id="conta-entrar" class="primario"${conta.pedindo ? " disabled" : ""}>${escT(conta.pedindo ? tr("conta.pedindo") : e.erro === "expirado" ? tr("conta.de_novo") : tr("conta.entrar"))}</button>`;
   } else if (modo === "andamento") {
     const min = Math.max(1, Math.ceil((a.expira_em || 0) / 60)), end = String(a.endereco || "").replace(/^https?:\/\//, "");
@@ -98,7 +110,7 @@ function desenhaJanelaConta() {
     botoes = `${pn === "free" ? `<a class="botao-link assinar" id="conta-assinar" target="_blank" rel="noopener noreferrer">${escT(tr("conta.assinar"))} ↗</a>` : ""}
       <a class="botao-link" id="conta-nuvem" target="_blank" rel="noopener noreferrer">${escT(tr("conta.abrir_nuvem"))} ↗</a>
       <a class="botao-link" id="conta-minha" target="_blank" rel="noopener noreferrer">${escT(tr("conta.minha_conta"))} ↗</a>
-      <button id="conta-sair" class="perigo">${escT(tr("conta.sair"))}</button>`;
+      <button id="conta-sair" class="perigo"${conta.fazendo ? " disabled" : ""}>${escT(tr("conta.sair"))}</button>`;   // (não no meio de um envio)
   }
   m.classList.toggle("largo", modo === "conectada");
   m.innerHTML = `<h3>${escT(tr("conta.titulo"))}</h3><section class="cla-ia">${corpo}${botoes ? `<div class="cla-bts">${botoes}</div>` : ""}</section>
@@ -113,10 +125,10 @@ function desenhaJanelaConta() {
   m.querySelector(".m-ok").onclick = fechaJanelaConta;
   on("conta-entrar", async () => {
     conta.pedindo = true; desenhaJanelaConta();
-    try { conta.estado = await apiConta("entrar", {}); conta.falha = ""; } catch (err) { conta.falha = err.message; }
+    try { conta.estado = await apiConta("entrar", {}); conta.falha = ""; contaTrocou(); } catch (err) { conta.falha = err.message; }
     conta.pedindo = false; botaoConta(); desenhaJanelaConta(); acompanhaConta();
   });
-  on("conta-cancelar", async () => { try { conta.estado = await apiConta("cancelar", {}); } catch (err) { conta.falha = err.message; } botaoConta(); desenhaJanelaConta(); acompanhaConta(); });
+  on("conta-cancelar", async () => { try { conta.estado = await apiConta("cancelar", {}); contaTrocou(); } catch (err) { conta.falha = err.message; } botaoConta(); desenhaJanelaConta(); acompanhaConta(); });
   on("conta-copiar", async () => {
     try { await navigator.clipboard.writeText(a.codigo); conta.copiado = true; desenhaJanelaConta(); setTimeout(() => { conta.copiado = false; desenhaJanelaConta(); }, 1500); } catch (err) { /* sem área de transferência: o código está na tela */ }
   });
@@ -143,7 +155,7 @@ function desenhaJanelaConta() {
   if (modo === "conectada" && !conta.comp && !conta.compLendo && !conta.compFalha) leComp();   // (o número na aba)
   on("conta-sair", async () => {
     if (!(await confirma(tr("conta.sair_titulo"), tr("conta.sair_texto"), tr("conta.sair"), true))) return;
-    try { conta.estado = await apiConta("sair", {}); } catch (err) { conta.falha = err.message; }
+    try { conta.estado = await apiConta("sair", {}); contaTrocou(); } catch (err) { conta.falha = err.message; }
     botaoConta(); desenhaJanelaConta();
   });
 }
@@ -152,9 +164,18 @@ function desenhaJanelaConta() {
 const NUVEM_ICONE = { igual: "✓", so_aqui: "↑", mudou_aqui: "↑", mudou_la: "↓", so_la: "↓", conflito: "⇅", sumiu_aqui: "?", na_lixeira_la: "🗑" };
 async function leNuvem() {
   conta.nuvemLendo = true; desenhaJanelaConta();
-  try { conta.nuvem = await apiConta("nuvem"); conta.nuvemFalha = ""; }
-  catch (err) { conta.nuvemFalha = err.message; }
+  const quem = conta.quem;                               // a resposta de uma conta que já saiu não vale
+  let outra = false;                                     // nem a de outra conta, que entrou em outra aba (o servidor diz de quem é a lista)
+  try {
+    const r = await apiConta("nuvem");
+    outra = !!r.conta && !mesmaConta(r.conta, quem);
+    if (conta.quem === quem && !outra) { conta.nuvem = r; conta.nuvemFalha = ""; conta.conferiu = false; }
+  } catch (err) { if (conta.quem === quem) conta.nuvemFalha = err.message; }
   conta.nuvemLendo = false;
+  if (outra) {                                           // a conta é lida de novo, e a lista com ela (uma vez só: não fica perguntando)
+    if (!conta.conferiu) { conta.conferiu = true; return atualizaConta(true); }
+    conta.nuvemFalha = "conta_mudou";
+  }
   if (conta.nuvemFalha === "chave_invalida" || conta.nuvemFalha === "sem_conta") return atualizaConta();   // desconectado em Minha conta
   desenhaJanelaConta();
 }
@@ -254,7 +275,7 @@ function resumoNuvem(r, parcial = false) {
 // de lá, o aberto no editor) fica para você. Cada pedido é o mesmo de um clique na linha: um Baixar que encontra mudanças
 // daqui feitas depois da olhada é recusado (conflito) e fica para você. Parar termina o da vez e para
 const NUVEM_AUTO = { so_aqui: "enviar", mudou_aqui: "enviar", mudou_la: "baixar", so_la: "baixar" };
-async function sincronizaTudo() {
+async function sincronizaTudo(quem) {
   const r = { enviados: [], baixados: [], apagados: [], falhas: [], conflitos: [], decidir: [] };
   const fila = [];
   for (const c of conta.nuvem.circuitos) {
@@ -266,18 +287,26 @@ async function sincronizaTudo() {
     const [a, c] = fila[i];
     conta.fazendo = { acao: "tudo", nome: c.nome, sub: a, i: i + 1, n: fila.length, parcial: { ...r } }; desenhaJanelaConta();
     try {
-      await apiConta(`nuvem/${a}`, { nome: c.nome });
+      await apiConta(`nuvem/${a}`, { nome: c.nome, conta: quem });
       (a === "enviar" ? r.enviados : r.baixados).push(c.nome);
       c.estado = "igual"; c.acoes = []; c.erro = null;   // a linha vira ✓ já (a lista inteira é lida de novo no fim)
     } catch (err) {
       const x = err.message;
+      if (x === "conta_mudou" || x === "sem_conta") { err.parcial = r; throw err; }   // outra conta entrou (ou saiu) no meio: para aqui, com o que já foi
       if (x === "chave_invalida" || x === "rede" || x === "muitos_pedidos") { conta.aviso = tr("nuvem.falhou_em", { nome: c.nome, erro: nuvemErro(x) }); break; }
       if (x === "conflito" || x === "aberto") r.decidir.push(c.nome); else r.falhas.push({ nome: c.nome, erro: x });
     }
   }
+  if (conta.quem !== quem) throw Object.assign(new Error("conta_mudou"), { parcial: r });
   return r;
 }
 async function acaoNuvem(acao, nome) {
+  // cada pedido diz para qual conta esta lista foi lida (a da linha clicada, antes das perguntas): as ações valem pelo nome
+  // do circuito, e outra conta (que entrou em outra aba, ou no meio) pode ter um com o mesmo nome. O servidor recusa
+  // (conta_mudou) e a janela lê tudo de novo; trocou enquanto uma pergunta estava aberta: nada é pedido
+  const quem = conta.quem, trocou = () => conta.quem !== quem;
+  const avisaTroca = () => { conta.aviso = tr(conta.quem ? "nuvem.conta_mudou" : "nuvem.conta_saiu");   // (saiu: nenhuma conta agora)
+  conta.desenhado = ""; desenhaJanelaConta(); };
   const c = conta.nuvem && conta.nuvem.circuitos.find((x) => x.nome === nome);
   if (acao === "apagar" && !(await confirma(tr("nuvem.apagar_titulo", { nome }), tr("nuvem.apagar_texto"), tr("nuvem.apagar"), true))) return;
   if (acao === "baixar" && c && c.estado === "conflito"
@@ -288,15 +317,29 @@ async function acaoNuvem(acao, nome) {
   let reabre = null;
   if (acao === "baixar" && c && c.aberto && typeof fechaCircuito === "function") {
     if (!(await confirma(tr("nuvem.aberto_titulo", { nome }), tr("nuvem.aberto_texto"), tr("nuvem.aberto_bt")))) return;
+    if (trocou()) return avisaTroca();
     reabre = { arq: $("sel-modelo").value, ligado: !!ed.ligado };
     await fechaCircuito();
     if (ed.abertoSel) { conta.aviso = tr("nuvem.aberto_cancelado", { nome }); conta.desenhado = ""; desenhaJanelaConta(); return; }
   }
+  if (trocou()) { if (reabre && reabre.arq) await reabreNoEditor(reabre); return avisaTroca(); }
+  let mudou = "", parcial = null;
   conta.fazendo = { acao, nome }; conta.aviso = ""; conta.resumo = null; desenhaJanelaConta();
-  try { conta.resumo = acao === "tudo" ? await sincronizaTudo() : await apiConta(`nuvem/${acao}`, nome ? { nome, conflito: acao === "baixar" && !!c && c.estado === "conflito" } : {}); }
-  catch (err) { conta.aviso = nome ? tr("nuvem.falhou_em", { nome, erro: nuvemErro(err.message) }) : nuvemErro(err.message); }
+  try { conta.resumo = acao === "tudo" ? await sincronizaTudo(quem) : await apiConta(`nuvem/${acao}`, { ...(nome ? { nome, conflito: acao === "baixar" && !!c && c.estado === "conflito" } : {}), conta: quem }); }
+  catch (err) {
+    mudou = ["conta_mudou", "sem_conta"].includes(err.message) ? err.message : ""; parcial = err.parcial || null;
+    conta.aviso = mudou ? "" : nome ? tr("nuvem.falhou_em", { nome, erro: nuvemErro(err.message) }) : nuvemErro(err.message);
+  }
   conta.fazendo = null; conta.parar = false;
   if (reabre && reabre.arq) await reabreNoEditor(reabre);   // (também se o Baixar falhou: o circuito volta a ficar aberto)
+  if (mudou) {                                            // outra conta entrou (ou a conta saiu): o aviso diz o que já tinha ido
+    conta.nuvem = null; conta.resumo = null;
+    await atualizaConta(true);                            // (a conta de agora; a lista dela vem com o redesenho)
+    const feito = parcial ? resumoNuvem(parcial, true) : "", k = conta.quem ? "nuvem.conta_mudou" : "nuvem.conta_saiu";   // (pela conta de agora: a saída em outra aba chega como conta_mudou)
+    conta.aviso = feito && (parcial.enviados.length || parcial.baixados.length) ? tr(`${k}_parcial`, { feito, conta: quem }) : tr(k);
+    conta.desenhado = ""; desenhaJanelaConta();
+    return;
+  }
   if (conta.aviso === nuvemErro("chave_invalida")) { conta.nuvem = null; return atualizaConta(); }
   await leNuvem();
   atualizaConta(true);                                    // o espaço usado mudou
@@ -321,8 +364,19 @@ async function apiNuvemComp(acao, corpo) {
 }
 async function leComp() {
   conta.compLendo = true; desenhaJanelaConta();
-  try { conta.comp = await apiNuvemComp(""); conta.compFalha = ""; } catch (err) { conta.compFalha = err.message; }
-  conta.compLendo = false; desenhaJanelaConta();
+  const quem = conta.quem;
+  let outra = false;                                     // a lista de outra conta, que entrou em outra aba: não vale (como em leNuvem)
+  try {
+    const r = await apiNuvemComp("");
+    outra = !!r.conta && !mesmaConta(r.conta, quem);
+    if (conta.quem === quem && !outra) { conta.comp = r; conta.compFalha = ""; conta.conferiuComp = false; }
+  } catch (err) { if (conta.quem === quem) conta.compFalha = err.message; }
+  conta.compLendo = false;
+  if (outra) {
+    if (!conta.conferiuComp) { conta.conferiuComp = true; return atualizaConta(true); }
+    conta.compFalha = "conta_mudou";
+  }
+  desenhaJanelaConta();
 }
 const COMP_ICONE = { igual: "✓", so_la: "↓", mudou_la: "↓", mudou_aqui: "↑", conflito: "⇅", so_aqui: "!", fora: "·" };
 function htmlComp() {
@@ -406,5 +460,10 @@ async function abreJanelaConta() {
   const b = $("bt-conta"); if (!b) return;
   b.onclick = abreJanelaConta;
   atualizaConta();
+  // a conta trocou em outra aba (o maisim-conta que botaoConta grava lá): o botão e a janela passam para a de agora (com
+  // esta aba escondida, quando ela voltar)
+  let mudouFora = false;
+  addEventListener("storage", (ev) => { if (ev.key === "maisim-conta") { if (document.hidden) mudouFora = true; else atualizaConta(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && mudouFora) { mudouFora = false; atualizaConta(); } });
   maisimI18n.aoMudar(() => { botaoConta(); conta.desenhado = ""; desenhaJanelaConta(); });
 })();

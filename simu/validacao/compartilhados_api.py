@@ -1,10 +1,12 @@
-"""Compartilhados comigo no servidor de verdade (instância de teste, 7201), sem conta: as rotas (sem conta, a lista vem
-vazia e as ações recusam; os POST pedem o X-MaiSim), o grupo no Abrir, o estado do editor (de quem é e o papel), e o
-Salvar — com Pode ver, só uma cópia nos seus circuitos (o original não muda); com Pode editar, no lugar, e só com o nome
-dele. Um circuito compartilhado é posto no disco como o abrir deixaria (compartilhados/<id>/ e .nuvem/compartilhados.json);
-a conversa com a nuvem é do nuvem_compartilhados_offline."""
+"""Compartilhados comigo no servidor de verdade (instância de teste, 7201): as rotas (sem conta, a lista vem vazia e as
+ações recusam; os POST pedem o X-MaiSim), o grupo no Abrir, o estado do editor (de quem é e o papel), e o Salvar — com Pode
+ver, só uma cópia nos seus circuitos (o original não muda); com Pode editar, no lugar, e só com o nome dele. Um circuito
+compartilhado é posto no disco como o abrir deixaria (compartilhados/<id>/ e .nuvem/compartilhados.json, com a conta que o
+abriu), e essa conta, como o Entrar a deixaria (.nuvem/conta.json): no PC, um compartilhado é da conta que o abriu (a troca
+de conta é do conta_troca_api). A conversa com a nuvem é do nuvem_compartilhados_offline: aqui nenhuma rota fala com ela."""
 import gzip
 import json
+import os
 import shutil
 import sys
 import time
@@ -18,6 +20,8 @@ DADOS = Path.home() / ".cache/maisim_teste"
 CID = "teste_comp_0123456789"
 PASTA = DADOS / "compartilhados" / CID
 ESTADO = DADOS / ".nuvem" / "compartilhados.json"
+CONTA = DADOS / ".nuvem" / "conta.json"
+EMAIL = "bia@exemplo.com"
 SALVOS = DADOS / "circuitos"
 falhas = 0
 
@@ -47,11 +51,22 @@ def texto(f):
 
 def papel(p):
     ESTADO.parent.mkdir(parents=True, exist_ok=True)
-    ESTADO.write_text(json.dumps({CID: {"nome": "buck", "dono": "ana@exemplo.com", "papel": p, "base": 3, "sha": "x"}}))
+    ESTADO.write_text(json.dumps({CID: {"nome": "buck", "dono": "ana@exemplo.com", "papel": p, "base": 3, "sha": "x", "conta": EMAIL}}))
+
+
+def entra():
+    """A conta conectada neste PC (a que abriu o compartilhado), como o Entrar deixa o arquivo."""
+    ESTADO.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONTA.with_name("conta.json.teste")
+    tmp.write_text(json.dumps({"chave": "msk_conta_da_bia_0123456789abcdef", "email": EMAIL, "aparelho": "teste", "plano": "free"}))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, CONTA)
 
 
 X = {"X-MaiSim": "1"}
 antes_estado = ESTADO.read_bytes() if ESTADO.exists() else None
+antes_conta = CONTA.read_bytes() if CONTA.exists() else None
+CONTA.unlink(missing_ok=True)
 try:
     # ---- sem conta
     r = api("nuvem/compartilhados")
@@ -61,7 +76,8 @@ try:
     r = api("nuvem/compartilhados/abrir", {"id": CID}, X)
     ok(r.get("ERRO") == 409 and r.get("erro") == "desligada", f"sem conta: abrir diz que a nuvem está desligada ({r})")
 
-    # ---- um compartilhado no disco, Pode ver
+    # ---- um compartilhado no disco (aberto pela conta conectada), Pode ver
+    entra()
     shutil.rmtree(PASTA, ignore_errors=True)
     PASTA.mkdir(parents=True)
     shutil.copyfile(RAIZ / "exemplos" / "exemplo_buck.ipes", PASTA / "buck.ipes")
@@ -102,15 +118,22 @@ try:
     r = api("editor/salvar", {"nome": "outro_nome", "pasta": "compartilhado", "sobrescrever": True})
     ok(r.get("ERRO") and not (PASTA / "outro_nome.ipes").exists(), "na pasta do compartilhado, só com o nome dele")
     ok(api("editor/pendente").get("pendente") is False, "salvo: nada pendente")
-finally:
-    api("editor/abrir", {"arq": "exemplos/exemplo_buck.ipes", "modo": "descartar"})
-    shutil.rmtree(PASTA, ignore_errors=True)
-    for f in SALVOS.glob("buck_copia*"):
-        f.unlink(missing_ok=True)
+finally:                                             # os arquivos primeiro: a instância de teste pode nem responder mais
     if antes_estado is None:
         ESTADO.unlink(missing_ok=True)
     else:
         ESTADO.write_bytes(antes_estado)
+    if antes_conta is None:
+        CONTA.unlink(missing_ok=True)
+    else:
+        CONTA.write_bytes(antes_conta)
+    shutil.rmtree(PASTA, ignore_errors=True)
+    for f in SALVOS.glob("buck_copia*"):
+        f.unlink(missing_ok=True)
+    try:
+        api("editor/abrir", {"arq": "exemplos/exemplo_buck.ipes", "modo": "descartar"})
+    except Exception as x:                           # noqa: BLE001 (sem a instância: o que importa já voltou)
+        print(f"(o editor não voltou ao exemplo: {x!r})")
 
 print(f"\n{'tudo certo' if not falhas else f'{falhas} falha(s)'}")
 sys.exit(1 if falhas else 0)

@@ -126,10 +126,58 @@ async function simula(pg) {
     const li = await pi.evaluate(() => [...document.querySelectorAll("#lista-circ .rodada")].map((x) => x.innerText.replace(/\s+/g, " ").trim()));
     ok(li.length === 2 && /buck de ana@exemplo\.com · Pode ver · na nuvem Abrir/.test(li[0]) && /Pode editar · em dia/.test(li[1]), `as linhas: de quem é, o papel, o estado (${li.join(" | ")})`);
     await (await pi.$("#circuitos")).screenshot({ path: "compartilhados_inicio.png" });
+    // a conta MaiSim trocou em outra aba (o simu avisa: maisim-conta): os compartilhados passam a ser os da conta de agora
+    const avisa = (p) => p.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "maisim-conta", newValue: String(Date.now()) })));
+    const dois = comp; comp = [C("c3c3c3c3c3", "filtro", "ver", "so_la")]; await avisa(pi);
+    await pi.waitForFunction(() => /\(1\)/.test((document.querySelector('.abas-circ [data-aba="comp"]') || {}).textContent || ""), null, { timeout: 5000 }).catch(() => null);
+    const l1 = await pi.evaluate(() => [...document.querySelectorAll("#lista-circ .rodada b")].map((x) => x.textContent));
+    ok(l1.join() === "filtro", `a conta trocou em outra aba: o Início lê de novo os compartilhados (${l1})`);
+    comp = []; await avisa(pi);
+    await pi.waitForFunction(() => !document.querySelector('.abas-circ [data-aba="comp"]'), null, { timeout: 5000 }).catch(() => null);
+    ok(!(await pi.$('.abas-circ [data-aba="comp"]')) && await pi.evaluate(() => document.querySelector('.abas-circ [data-aba="recentes"]').getAttribute("aria-selected")) === "true",
+       "a conta de agora não tem compartilhados (ou saiu): a aba some e a lista volta aos recentes");
+    comp = dois; await avisa(pi); await pi.waitForSelector('.abas-circ [data-aba="comp"]', { timeout: 5000 }); await pi.click('.abas-circ [data-aba="comp"]');
     respAbrir = { arq: "exemplos/exemplo_buck.ipes", baixou: true };
     await pi.click("#lista-circ .abrir-comp"); await pi.waitForURL(/\/maisim\/simu\/\?modelo=exemplos%2Fexemplo_buck\.ipes/, { timeout: 15000 });
     ok(pedidos.some((p) => p.join() === "abrir,a1a1a1a1a1,,1"), "Abrir no Início: desce e vai para o editor com o arquivo");
     await pi.close();
+
+    // ---- a conta troca em outra aba com uma lista atrasada: a da conta de antes, que chega depois da de agora, não vale
+    // (no Início e no celular); e os Recentes do Início também são lidos de novo (o compartilhado aberto pela conta de antes sai)
+    const atrasada = async (pg_) => {                    // a primeira lista dos compartilhados demora; avisa quando chega e quando responde
+      const t = { atraso: 1500 }; t.chegou = new Promise((f) => { t.chegouF = f; }); t.foi = new Promise((f) => { t.foiF = f; });
+      await pg_.route("**/nuvem/compartilhados", async (r) => { const lst = comp, demora = t.atraso; t.atraso = 0;
+        if (demora) { t.chegouF(); await new Promise((f) => setTimeout(f, demora)); }
+        await r.fulfill({ contentType: "application/json", body: JSON.stringify({ disponivel: true, fora: null, circuitos: lst }) });
+        if (demora) t.foiF(); });
+      return t;
+    };
+    const agora = Math.floor(Date.now() / 1000), compAntes = comp;
+    let mods = [{ nome: "filtro.ipes", arq: "compartilhados/e5e5e5e5e5/filtro.ipes", grupo: "Compartilhados comigo", id_grupo: "compartilhados", alterado: agora, aberto_em: agora },
+      { nome: "meu.ipes", arq: "circuitos/meu.ipes", grupo: "Meus circuitos", id_grupo: "meus", apagavel: true, alterado: agora - 60, aberto_em: agora - 60 }];
+    const pr = await ctx.newPage(); pr.on("pageerror", (e) => erros.push("início (troca): " + e.message)); await simula(pr);
+    await pr.route("**/maisim/simu/modelos", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(mods) }));
+    let t = await atrasada(pr);
+    comp = [C("e5e5e5e5e5", "filtro", "ver", "igual")];   // (a lista da conta de antes, que vai demorar)
+    await pr.goto("http://localhost:7200/"); await pr.waitForSelector("#lista-circ .rodada", { timeout: 20000 }); await t.chegou;
+    const recentes = () => pr.evaluate(() => [...document.querySelectorAll("#lista-circ .rodada b")].map((x) => x.textContent));
+    const r0 = await recentes();
+    comp = []; mods = mods.slice(1);                     // a conta saiu (em outra aba): nada compartilhado, e o filtro não está mais no Abrir
+    await avisa(pr); await t.foi;
+    let voltou = await pr.waitForSelector('.abas-circ [data-aba="comp"]', { timeout: 1500 }).then(() => true).catch(() => false);
+    await pr.waitForFunction(() => ![...document.querySelectorAll("#lista-circ .rodada b")].some((x) => x.textContent === "filtro"), null, { timeout: 5000 }).catch(() => null);
+    const r1 = await recentes();
+    ok(!voltou, "Início: a lista atrasada da conta de antes chega depois da de agora e não traz a aba de volta");
+    ok(r0.join() === "filtro,meu" && r1.join() === "meu", `Início: os Recentes também são lidos de novo, e o compartilhado aberto pela conta de antes sai (${r0} → ${r1})`);
+    await pr.close();
+    const pc = await ctx.newPage(); await pc.setViewportSize({ width: 390, height: 844 }); pc.on("pageerror", (e) => erros.push("celular (troca): " + e.message)); await simula(pc);
+    t = await atrasada(pc); comp = [C("e5e5e5e5e5", "filtro", "ver", "igual")];
+    await pc.goto("http://localhost:7200/movel.html"); await t.chegou;
+    comp = []; await avisa(pc); await t.foi;
+    voltou = await pc.waitForSelector("#g-comp:not([hidden]) #l-comp .linha", { timeout: 1500 }).then(() => true).catch(() => false);
+    ok(!voltou, "celular: a lista atrasada da conta de antes também não volta");
+    await pc.close();
+    comp = compAntes;
 
     // ---- o celular: o grupo Compartilhados comigo
     const pm = await ctx.newPage(); await pm.setViewportSize({ width: 390, height: 844 }); await simula(pm);
@@ -137,6 +185,9 @@ async function simula(pg) {
     const lm = await pm.evaluate(() => [...document.querySelectorAll("#l-comp .linha")].map((x) => x.innerText.replace(/\s+/g, " ").trim()));
     ok(lm.length === 2 && lm[0] === "buck de ana@exemplo.com · Pode ver", `o celular: o grupo Compartilhados comigo (${lm.join(" | ")})`);
     await pm.screenshot({ path: "compartilhados_celular.png" });
+    comp = [C("c3c3c3c3c3", "filtro", "ver", "so_la")]; await avisa(pm);
+    await pm.waitForFunction(() => document.querySelectorAll("#l-comp .linha").length === 1, null, { timeout: 5000 }).catch(() => null);
+    ok((await pm.evaluate(() => [...document.querySelectorAll("#l-comp .linha b")].map((x) => x.textContent))).join() === "filtro", "o celular também lê de novo quando a conta troca");
     await pm.close();
     comp = [];
     const pv = await ctx.newPage(); await simula(pv); await pv.goto("http://localhost:7200/"); await pv.waitForSelector("#circuitos:not([hidden])", { timeout: 20000 }); await pv.waitForTimeout(800);
