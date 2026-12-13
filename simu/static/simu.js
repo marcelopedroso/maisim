@@ -1447,7 +1447,7 @@ const etiqueta = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toS
 // (um servidor de antes, ainda não reiniciado, manda só o texto: aceita também, até ele reiniciar)
 const pedeConfirmar = (e) => !!(e && e.dados && (e.dados.codigo === "confirmar" || /; confirme para sobrescrever/.test(e.message)));   // i18n-ok
 const perguntaDe = (e) => (e.dados && e.dados.pergunta) || e.message.replace(/; confirme.*$/, ".");   // i18n-ok: o servidor de antes
-async function api(rota, corpo) {
+async function api(rota, corpo, perguntou = false) {
   const id = corpo ? etiqueta() : null;
   let r;
   for (let tentativa = 0; ; tentativa++) {
@@ -1463,9 +1463,31 @@ async function api(rota, corpo) {
   // o Gecko foi reiniciado e o servidor o refez (reabriu o arquivo ou limpou a folha): o pedido não foi feito, e o desenho relê
   // o estado (quem pediu mostra a mensagem do erro, como sempre)
   if (!r.ok && j && j.codigo === "gecko_novo") setTimeout(() => circuitoMudou({ sujo: false }), 0);
+  // o código de controle de outra pessoa (um compartilhado) ainda não confirmado nesta versão: pergunta e, confirmado, repete
+  // o pedido (com outra etiqueta: a resposta guardada desta é a recusa). Uma vez só: se recusar de novo, vai o erro
+  if (!r.ok && j && j.codigo === "confirmar_controle" && corpo && !perguntou) { await confirmaControleDeFora(j); return api(rota, corpo, true); }
   if (!r.ok) { const er = new Error(j.erro || r.statusText); er.dados = j; throw er; }   // dados: o resto da resposta (ex.: conflito)
   if (j && j.aviso_gecko) setTimeout(() => msg(j.aviso_gecko, "erro"), 80);   // a vigia fechou uma janela de erro do Gecko: depois do "ok"
   return j;
+}
+// "Rodar o código" de outra pessoa: a pergunta (uma por vez: dois pedidos juntos esperam a mesma) e a confirmação ao
+// servidor (com o X-MaiSim). Cancelar: o erro "não rodou" para quem pediu
+let ctlForaPergunta = null;
+async function confirmaControleDeFora(j) {
+  const dono = j.dono || "?";
+  if (!ctlForaPergunta || ctlForaPergunta.digital !== j.digital) {
+    const p = (async () => {
+      if (!(await confirma(escT(tr("simu.ctl_fora_titulo")), escT(tr("simu.ctl_fora_texto", { dono })), escT(tr("simu.ctl_fora_rodar"))))) return false;
+      const r = await fetch("editor/controle/confiar", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" },
+        body: JSON.stringify({ digital: j.digital }) });
+      const k = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((k && k.erro) || r.statusText);
+      return true;
+    })();
+    ctlForaPergunta = { digital: j.digital, p };
+    p.catch(() => {}).finally(() => { if (ctlForaPergunta && ctlForaPergunta.p === p) ctlForaPergunta = null; });
+  }
+  if (!(await ctlForaPergunta.p)) throw new Error(tr("simu.ctl_fora_cancelado", { dono }));
 }
 // a faixa "sem conexão com o MaiSim": aparece quando um pedido não passa nem repetido; "testar de novo" (e a cada 5 s, sozinha)
 // pergunta ao servidor; com resposta, some

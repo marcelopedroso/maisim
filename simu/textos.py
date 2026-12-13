@@ -251,6 +251,11 @@ T = {
     "controle.latencia_rede_faixa": {"pt": "latência da rede entre 0 e 1 s", "en": "network latency between 0 and 1 s"},
     "controle.processo_terminou": {"pt": "o processo do controle terminou (veja controle.log)",
                                    "en": "the control process ended (see controle.log)"},
+    "controle.de_fora_confirmar": {"pt": "este circuito é de {dono}: o código de controle dele roda neste computador, com as suas "
+                                         "permissões. Confirme que quer rodá-lo (só se você confia nessa pessoa)",
+                                   "en": "this circuit is from {dono}: its control code runs on this computer, with your permissions. "
+                                         "Confirm that you want to run it (only if you trust this person)"},
+    "controle.de_fora_alguem": {"pt": "outra pessoa", "en": "someone else"},
     "controle.nao_respondeu": {"pt": "o código não respondeu em {s} s (laço infinito?)",
                                "en": "the code did not answer within {s} s (infinite loop?)"},
     "rodada.ocupado": {"pt": "a simulação está rodando: pare ou espere terminar antes de mudar o circuito",

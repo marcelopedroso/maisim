@@ -5,7 +5,10 @@ Cada um fica na sua pasta, fora dos seus circuitos: MAISIM_DADOS/compartilhados/
 Assim o buck que a Ana compartilhou nunca se confunde com um buck seu: a sincronização dos seus (nuvem.py e
 nuvem_desktop.py, pelo nome, só em circuitos/) nem olha esta pasta, e aqui tudo é pelo id. O estado fica em
 MAISIM_DADOS/.nuvem/compartilhados.json: {id: {"nome", "dono", "papel", "base", "sha", "conta"}} ("sha": o do conjunto, o
-mesmo cálculo da nuvem, nuvem.sha_conjunto; "conta": o e-mail de quem o abriu neste PC).
+mesmo cálculo da nuvem, nuvem.sha_conjunto; "conta": o e-mail de quem o abriu neste PC; "confiados": {conta: [digitais]}, o
+código de controle que cada conta disse que pode rodar neste computador, origem/confiado/confia). Em
+MAISIM_DADOS/.nuvem/controle_de_fora.json: {conta: {digital: dono}}, o código de outra pessoa ainda não confirmado (o que
+desceu, o que abriu daqui), para a pergunta seguir o conteúdo aonde ele for (de_fora/anota_de_fora).
 
 A pasta e o estado são do PC, e no PC dá para sair de uma conta e entrar com outra (por_conta). Lá, uma cópia é da conta
 que a abriu: a de outra conta deste PC e um circuito da própria conta (que nunca é "compartilhado comigo") ficam no disco,
@@ -26,7 +29,14 @@ nada a separar.
   com a sua (vira a versão nova; a outra fica no histórico), com a da nuvem (a sua vai para a .lixeira desta pasta) ou com
   as duas (a sua vira uma cópia nos seus circuitos).
 - Tirado o acesso: a cópia daqui continua ("só aqui"); dá para salvar uma cópia nos seus ou tirar daqui.
-- Nunca troca o arquivo aberto no editor: baixa quando ele fechar (a próxima vez que abrir)."""
+- Nunca troca o arquivo aberto no editor: baixa quando ele fechar (a próxima vez que abrir).
+- O código de controle de um compartilhado roda neste computador, com as permissões de quem usa o MaiSim: antes da primeira
+  vez de cada versão dele, a pessoa confirma (o servidor recusa com "confirmar_controle"; ver confere_de_fora no
+  servidor.py). A confirmação fica no registro do circuito, por conta (a digital do conteúdo: outra versão pergunta de
+  novo); uma cópia sem registro (de antes, na .lixeira) fica confirmada só enquanto o MaiSim está aberto. A pergunta segue o
+  conteúdo, não a pasta: o "Salvar uma cópia", o "as duas" do conflito e o .msd exportado daqui levam o código de outra
+  pessoa para os seus circuitos, e lá ele continua perguntando até ser confirmado (a digital fica em controle_de_fora.json
+  ao descer ou abrir; baixou(Path) é o aviso ao servidor de que uma versão desceu)."""
 import json
 import os
 import re
@@ -55,14 +65,18 @@ class _Vez:
 
 
 class Compartilhados:
-    def __init__(self, pasta, salvos, rodadas, dados, credencial, aberto=lambda: None, modelo_de=None, copiou=None, por_conta=False):
+    def __init__(self, pasta, salvos, rodadas, dados, credencial, aberto=lambda: None, modelo_de=None, copiou=None, por_conta=False,
+                 baixou=None):
         """pasta: MAISIM_DADOS/compartilhados; salvos: os seus circuitos (para onde vai uma cópia); credencial() → (api,
         chave, conta): conta é o e-mail da conta conectada (ou None; quem não separa por conta pode devolver só (api,
         chave)); aberto() → o Path (resolvido) do circuito aberto no editor, ou None; modelo_de(Path) → o caminho como a
         página o usa (o relativo() do servidor); copiou(Path): uma cópia entrou nos seus circuitos (no online, ela sobe
-        como sua); por_conta: neste aparelho dá para trocar de conta (o PC e o celular): cada cópia é da conta que a abriu."""
+        como sua); por_conta: neste aparelho dá para trocar de conta (o PC e o celular): cada cópia é da conta que a abriu;
+        baixou(Path): uma versão desceu para este arquivo (o servidor anota o código de controle dela como de fora)."""
         self.pasta, self.salvos, self.rodadas = Path(pasta), Path(salvos), Path(rodadas)
         self.arq_estado = Path(dados) / ".nuvem" / "compartilhados.json"
+        self.arq_de_fora = Path(dados) / ".nuvem" / "controle_de_fora.json"
+        self.baixou = baixou or (lambda p: None)
         self.credencial, self.aberto = credencial, aberto
         self.modelo_de = modelo_de or (lambda p: str(p))
         self.copiou = copiou or (lambda p: None)
@@ -70,6 +84,7 @@ class Compartilhados:
         self.trava = threading.RLock()              # um pedido de cada vez (baixar, enviar, resolver)
         self.marcas = {}                             # id → "enviando" | "conflito" | "erro" | "espaco" (o último envio)
         self.marcas_de = None                        # de qual conta são as marcas (trocou: eram da de antes)
+        self.confiados_soltos = set()                # (chave, conta, digital) das cópias sem registro: só na memória
 
     # ------------------------------------------------------------ o que a tela pede
     @property
@@ -189,6 +204,77 @@ class Compartilhados:
         if not e or e.get("nome") != f.stem or not self._meu(e, self._vez(marcas=False).conta):
             return None
         return {"id": cid, "nome": e["nome"], "dono": e.get("dono", ""), "papel": e.get("papel", "ver"), "marca": self.marcas.get(cid)}
+
+    # ------------------------------------------------------------ o código de controle de fora: confirmado por versão
+    def origem(self, arq):
+        """Se o arquivo está nesta pasta (a cópia de um compartilhado, de qualquer conta deste aparelho, ou uma que foi
+        para a .lixeira), {chave, id, dono, nome}: o código dele é de outra pessoa. chave: o id do circuito (o registro, se
+        ele é deste arquivo) ou o caminho dentro desta pasta. Fora dela, None."""
+        try:
+            f = dentro_de(arq, self.pasta)
+            if f is None or f.suffix != ".ipes":
+                return None
+            rel = Path(os.path.relpath(f, os.path.realpath(self.pasta)))
+        except (OSError, ValueError, TypeError):
+            return None
+        cid = rel.parts[0] if len(rel.parts) == 2 and ID.match(rel.parts[0]) else None
+        e = self._estado().get(cid) if cid else None
+        if not e or e.get("nome") != f.stem:
+            return {"chave": rel.parent.as_posix(), "id": None, "dono": "", "nome": f.stem}
+        return {"chave": cid, "id": cid, "dono": str(e.get("dono") or ""), "nome": f.stem}
+
+    def confiado(self, o, digital):
+        """A conta de agora já confirmou que este conteúdo (a digital) pode rodar? o: o que origem() devolveu."""
+        quem = self._vez(marcas=False).conta or ""     # (sem a trava: ela fica com quem fala com a nuvem; o arquivo troca inteiro)
+        if o.get("id"):
+            e = self._estado().get(o["id"]) or {}
+            conf = e.get("confiados") if isinstance(e.get("confiados"), dict) else {}
+            if digital in (conf.get(quem) or []):
+                return True
+        return (o["chave"], quem, digital) in self.confiados_soltos
+
+    def de_fora(self, digital):
+        """O dono do código de controle com esta digital, se ele veio de outra pessoa e a conta de agora ainda não o
+        confirmou (onde quer que esteja agora: uma cópia nos seus circuitos, um .msd importado); senão None."""
+        quem = self._vez(marcas=False).conta or ""
+        x = (self._le_de_fora().get(quem) or {}).get(digital)
+        return x if isinstance(x, str) else None
+
+    def anota_de_fora(self, digital, dono):
+        """Esta digital é código de outra pessoa ainda não confirmado (da conta de agora). Sem limite: uma digital só sai
+        quando a pessoa a confirma (cortar as antigas faria uma cópia antiga rodar sem perguntar); cada uma ocupa ~100 bytes."""
+        quem = self._vez(marcas=False).conta or ""
+        with self.trava:
+            todos = self._le_de_fora()
+            d = todos.get(quem) if isinstance(todos.get(quem), dict) else {}
+            if d.get(digital) == str(dono or ""):
+                return
+            d.pop(digital, None)
+            d[digital] = str(dono or "")
+            todos[quem] = d
+            self._grava_de_fora(todos)
+
+    def confia(self, o, digital):
+        """Anota a confirmação (no registro do circuito, por conta; as 20 últimas). Sem registro: só na memória. Em todo
+        caso a digital sai das de fora da conta (uma cópia dela nos seus circuitos não pergunta mais). o None: só isso."""
+        quem = self._vez(marcas=False).conta or ""
+        with self.trava:
+            todos = self._le_de_fora()
+            if isinstance(todos.get(quem), dict) and digital in todos[quem]:
+                del todos[quem][digital]
+                self._grava_de_fora(todos)
+            if not o:
+                return
+            est = self._estado()
+            e = est.get(o["id"]) if o.get("id") else None
+            if not e:
+                self.confiados_soltos.add((o["chave"], quem, digital))
+                return
+            conf = e["confiados"] if isinstance(e.get("confiados"), dict) else {}
+            lst = [d for d in (conf.get(quem) or []) if isinstance(d, str) and d != digital]
+            conf[quem] = (lst + [digital])[-20:]
+            e["confiados"] = conf
+            self._grava(est)
 
     # ------------------------------------------------------------ Pode editar: enviar ao dono
     def envia(self, cid, base=None, _vez=None):
@@ -338,8 +424,13 @@ class Compartilhados:
         except ValueError as x:
             raise ErroNuvem("msd_invalido", str(x))
         arqs = self._local(cid, info["nome"]) or {}
-        est[cid] = {**info, "base": int(c["versao"]), "sha": sha_conjunto(arqs)}
+        conf = (est.get(cid) or {}).get("confiados")     # as confirmações seguem (a versão nova tem outra digital, se o código mudou)
+        est[cid] = {**info, "base": int(c["versao"]), "sha": sha_conjunto(arqs), **({"confiados": conf} if isinstance(conf, dict) else {})}
         self._grava(est)
+        try:
+            self.baixou(self._arq(cid, info["nome"]))   # o código de controle que desceu é de fora (até ser confirmado)
+        except (OSError, ValueError):
+            pass
 
     def _copia(self, nome, arqs):
         """A daqui vira um circuito seu, num nome livre (buck_copia, buck_copia2…)."""
@@ -399,6 +490,19 @@ class Compartilhados:
             return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
         except (OSError, ValueError):
             return {}
+
+    def _le_de_fora(self):
+        try:
+            d = json.loads(self.arq_de_fora.read_text(encoding="utf-8"))
+            return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _grava_de_fora(self, todos):
+        self.arq_de_fora.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.arq_de_fora.with_name(self.arq_de_fora.name + ".tmp")
+        tmp.write_text(json.dumps(todos, ensure_ascii=False, indent=1), encoding="utf-8")
+        arquivos.troca(tmp, self.arq_de_fora)
 
     def _grava(self, est):
         self.arq_estado.parent.mkdir(parents=True, exist_ok=True)

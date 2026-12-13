@@ -2452,6 +2452,142 @@ def arquivos_em_uso(arqs):
     return set(arqs) - set(modelos) != set() or any(canon_codigo(v) != modelos[k] for k, v in arqs.items() if k in modelos)
 
 
+# ---------------------------------------------------------------- o código de controle de outra pessoa
+# Um circuito compartilhado com você (Compartilhados comigo) pode trazer código de controle, e ele roda neste computador
+# com as suas permissões (o processo do controle não é uma caixa fechada). Antes de qualquer caminho que o roda (simular com
+# o controle ligado, o "testar" do painel, o teste e o modo autônomo da IA), confere_de_fora recusa com o código
+# "confirmar_controle" (o dono e a digital do conteúdo) até a pessoa confirmar ESTE conteúdo: a página pergunta, manda a
+# confirmação (/editor/controle/confiar) e repete o pedido. Uma vez por versão: outra digital (uma versão nova baixada, ou
+# o código mudou) pergunta de novo. A pergunta segue o CONTEÚDO, não a pasta: a digital do código que desceu ou abriu de um
+# compartilhado fica anotada como de fora (COMP.anota_de_fora) até ser confirmada, então o "Salvar uma cópia" nos seus
+# circuitos, o "as duas" do conflito, o .msd exportado e importado e o controle de trabalho que fica sem circuito aberto
+# (o Gecko caiu) continuam perguntando. O que a pessoa edita e guarda pela página a partir de um código já confirmado (ou
+# dos modelos, se o novo não é o de uma versão de fora) é dela: a digital nova fica confirmada; a partir de um não
+# confirmado, a nova também fica de fora (segue_confianca). O online pergunta também (o código roda na máquina da sessão,
+# mas com o que a pessoa guardou lá). Os seus circuitos e os exemplos: nada muda.
+_CANON_C = {}
+
+
+def canon_c(arqs):
+    """Os .c/.h com o controle.c modelo intocado (em qualquer idioma) no português."""
+    if not _CANON_C:
+        for nome in ("controle_modelo.c", "controle_modelo.en.c"):
+            try:
+                _CANON_C[(AQUI / "controle_c" / nome).read_text().strip()] = (AQUI / "controle_c" / "controle_modelo.c").read_text()
+            except OSError:
+                pass
+    return {k: (_CANON_C.get(v.strip(), v) if k == "controle.c" and isinstance(v, str) else v) for k, v in (arqs or {}).items()}
+
+
+def digital_controle(c):
+    """sha256 do que roda: os .py (o controle.py, os controladores e os módulos) e os .c/.h; os modelos intocados em
+    qualquer idioma contam como o português (trocar o idioma não pergunta de novo)."""
+    cc = canon_controle(c)
+    corpo = {"py": arquivos_de(cc), "c": canon_c((cc.get("c") or {}).get("arquivos"))}
+    return hashlib.sha256(json.dumps(corpo, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def tem_codigo(c):
+    """O controle tem código de alguém (não só os modelos que todo circuito novo traz, o controle.c do botão também)?"""
+    c_arqs = canon_c((c.get("c") or {}).get("arquivos"))
+    so_modelo_c = set(c_arqs) <= {"controle.c"} and all(v in _CANON_C.values() for v in c_arqs.values())
+    return bool(canon_codigo(c.get("codigo")) != MODELOS_CODIGO["controle"]["pt"] or arquivos_em_uso(c.get("arquivos") or {})
+                or not so_modelo_c)
+
+
+def origem_de_fora():
+    """O circuito aberto é a cópia de um compartilhado (COMP.origem: {chave, id, dono, nome})? Senão None."""
+    if not editor.get("aberto") or globals().get("COMP") is None:
+        return None
+    return COMP.origem(RAIZ / editor["aberto"])
+
+
+def pendente_de_fora(c):
+    """O código c é de outra pessoa e a conta de agora não o confirmou? (dono, digital, nome do circuito) ou None. Aberto
+    um compartilhado: o registro dele decide. Fora dele (um circuito seu, nenhum aberto): a digital anotada como de fora."""
+    if globals().get("COMP") is None or not tem_codigo(c):
+        return None
+    d = digital_controle(c)
+    o = origem_de_fora()
+    if o:
+        return None if COMP.confiado(o, d) else (o["dono"], d, o["nome"])
+    dono = COMP.de_fora(d)
+    if dono is None or de_exemplo(d):                    # o código de um exemplo do MaiSim, igual: não é de outra pessoa
+        return None
+    return dono, d, Path(editor.get("aberto") or "").stem
+
+
+def de_exemplo(d):
+    """A digital d é a do controle de um exemplo do MaiSim (o original ou como ele abre no idioma de agora)? Alguém que
+    compartilha um exemplo sem mudar o código não faz as cópias que a pessoa tem desse exemplo perguntarem."""
+    for f in MODELOS.glob("*.ipes"):
+        a = arquivo_controle(f)
+        if not a.exists():
+            continue
+        try:
+            original = limpa_controle(json.loads(a.read_text(encoding="utf-8")))
+        except (OSError, ValueError, RecursionError):
+            original = None
+        if any(c is not None and digital_controle(c) == d for c in (original, controle_do_arquivo(f))):
+            return True
+    return False
+
+
+def confere_de_fora(c):
+    """Antes de rodar o código de controle c (o de trabalho): o de outra pessoa só com a confirmação deste conteúdo; senão
+    ErroMotor 409 "confirmar_controle" (dono, digital, circuito)."""
+    p = pendente_de_fora(c)
+    if not p:
+        return
+    o = origem_de_fora()
+    if o:
+        COMP.anota_de_fora(p[1], p[0])                     # (uma cópia salva daqui a pouco nos seus continua perguntando)
+    dono = p[0] or lingua.tr("controle.de_fora_alguem")
+    raise ErroMotor(lingua.tr("controle.de_fora_confirmar", dono=dono), codigo="confirmar_controle", dono=dono, digital=p[1], circuito=p[2])
+
+
+def anota_se_de_fora(arq_ipes, c):
+    """O controle c, do arquivo arq_ipes (aberto ou que acabou de descer): se o arquivo é a cópia de um compartilhado e c
+    tem código que a conta não confirmou, a digital fica anotada como de fora (segue o conteúdo aonde ele for)."""
+    if globals().get("COMP") is None:
+        return
+    o = COMP.origem(arq_ipes)
+    if o and tem_codigo(c):
+        d = digital_controle(c)
+        if not COMP.confiado(o, d):
+            COMP.anota_de_fora(d, o["dono"])
+
+
+def confia_de_fora(digital):
+    """A página confirmou: só a digital do controle de trabalho de agora (se mudou no meio, a pergunta volta)."""
+    c = le_controle()
+    p = pendente_de_fora(c)
+    if not p:
+        return {"confiado": False}
+    if str(digital or "") != p[1]:
+        confere_de_fora(c)                                 # o conteúdo mudou depois da pergunta: pergunta de novo (409)
+    COMP.confia(origem_de_fora(), p[1])
+    return {"confiado": True}
+
+
+def segue_confianca(antes, depois):
+    """A pessoa guardou o controle pela página. A partir de um conteúdo confirmado, ou só dos modelos (e o novo não é o de
+    uma versão de fora, como uma aba velha que guarda o código do dono), o novo é dela: num compartilhado aberto, fica
+    confirmado. A partir de um de fora não confirmado, o novo também fica de fora (editar o código de outra pessoa não o
+    confirma, nem num circuito seu)."""
+    if globals().get("COMP") is None or not tem_codigo(depois):
+        return
+    da, dd = digital_controle(antes), digital_controle(depois)
+    if da == dd:
+        return
+    p = pendente_de_fora(antes)
+    o = origem_de_fora()
+    if p:
+        COMP.anota_de_fora(dd, p[0])
+    elif o and COMP.de_fora(dd) is None:
+        COMP.confia(o, dd)
+
+
 def arred(x):
     """Arredonda como o Math.round da tela (meio para cima): o painel e a rodada contam os mesmos passos."""
     return int(math.floor(x + 0.5))
@@ -2778,6 +2914,7 @@ def salva_controle_junto(dest):
 
 def carrega_controle_de(arq_ipes):
     grava_controle(controle_do_arquivo(arq_ipes))
+    anota_se_de_fora(arq_ipes, le_controle())             # o de um compartilhado, não confirmado: de fora aonde for
 
 
 def verifica_codigo(codigo):
@@ -3652,7 +3789,9 @@ def testa_controle(dt, n=3, c=None, pasta_nome="teste_controle"):
     processo à parte da rodada, sem o Gecko: medidas zeradas, os parâmetros do painel e o Ts efetivo (com o Δt da tela).
     Devolve o que o código devolveria (e o que não é atuação marcada), o que mandou ao scope e o que imprimiu; um erro volta
     com a linha, como na rodada."""
-    c = completa_controle(c or le_controle())
+    base = le_controle()                                 # uma leitura só: o conferido é o que roda
+    confere_de_fora(base)                                # o de outra pessoa: só confirmado (a proposta da IA parte dele)
+    c = completa_controle(c or base)
     pasta = ESTADO.with_name(pasta_nome)
     (pasta / "controle.log").unlink(missing_ok=True)     # a saída mostrada é só a deste teste
     ult = editor.get("ultimo")
@@ -4071,6 +4210,8 @@ def _rodar(c, ctl_de_fora=None):
     m = max(1, math.ceil(n / amostras))
     por_cima = str(c.get("por_cima", "")).lower() in ("1", "true", "sim") and not ctl_de_fora   # o autônomo sempre cria nova
     ctl = completa_controle(confere_controle(dict(ctl_de_fora))) if ctl_de_fora else le_controle()
+    if ctl["ativo"]:                                 # o código de outra pessoa: só confirmado (a proposta da IA parte do de trabalho)
+        confere_de_fora(le_controle() if ctl_de_fora else ctl)
     if c.get("linguagem") in ("python", "c") and ctl.get("c"):   # o "Comparar Python × C": a rodada diz a linguagem (o guardado fica)
         ctl = {**ctl, "c": {**ctl["c"], "usar": c["linguagem"] == "c"}}
     # para onde vai cada sinal (as caixinhas "→ Scope" e "→ Controle"): a rodada lê do Gecko os dois juntos (sem controle, só
@@ -6097,6 +6238,8 @@ def claude_pede(texto, dt, tfim, modelo="", esforco="", autonomo=0, ia="claude")
         raise ErroMotor(lingua.tr("pedido.longo"))
     if not (dt > 0) or not (tfim > 0):
         raise ErroMotor(lingua.tr("pedido.dt_tfim"))
+    if autonomo:                                         # o autônomo roda o código: o de outra pessoa, só confirmado (antes de começar)
+        confere_de_fora(le_controle())
     if not a.instalado():
         raise ErroMotor(lingua.tr("login.claude_nao_instalado") if ia == "claude" else lingua.tr("pedido.ferramenta_nao_instalada", ia=a.nome))
     ia_logada(a)
@@ -7103,7 +7246,8 @@ def credencial_compartilhados():
 COMP = nuvem_compartilhados.Compartilhados(COMPARTILHADOS, SALVOS, RODADAS, DADOS, credencial_compartilhados,
                                            aberto=lambda: (RAIZ / editor["aberto"]) if editor.get("aberto") else None,
                                            modelo_de=relativo, copiou=lambda p: nuvem_salvou(p),
-                                           por_conta=not CONTA.online)   # no PC dá para trocar de conta: cada uma, os seus
+                                           por_conta=not CONTA.online,   # no PC dá para trocar de conta: cada uma, os seus
+                                           baixou=lambda f: anota_se_de_fora(f, enxuga_controladores(controle_do_arquivo(f))))
 
 
 def compartilhados_rota(acao, corpo=None):
@@ -7722,7 +7866,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._resposta(200, {"ok": False, "erro": str(e), "linha": e.linha, "rastro": e.rastro, "arquivo": e.arquivo,
                                             "saida": saida.read_text()[-3000:] if saida.exists() else ""})
             except ErroMotor as e:
-                return self._resposta(409, {"erro": str(e)})
+                return self._resposta(409, {"erro": str(e), **getattr(e, "extra", {})})   # (confirmar_controle: o dono e a digital)
             except (ValueError, TypeError) as e:
                 return self._resposta(400, {"erro": lingua.tr("servidor.pedido_invalido", erro=e)})
         if rota == "/editor/controle/renomeia":        # pares [[de, para], …]: o código (entre aspas), os cartões, as atuações e os acionamentos
@@ -7732,9 +7876,11 @@ class Manipulador(BaseHTTPRequestHandler):
                 pares = corpo.get("pares")
                 if not isinstance(pares, list) or not all(isinstance(q, list) and len(q) == 2 and all(isinstance(x, str) and NOME_TROCA.match(x) for x in q) for q in pares):
                     raise ErroMotor(lingua.tr("controle.pares_invalidos"))
-                c, n = renomeia_no_controle(le_controle(), pares)
+                antes = le_controle()
+                c, n = renomeia_no_controle(antes, pares)
                 c = confere_controle(c)
                 grava_controle(c)
+                segue_confianca(antes, c)
                 r = painel_controle(c)
                 r["trocas"] = n
                 return r
@@ -7746,12 +7892,18 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._resposta(409, {"erro": lingua.tr("controle.travado_rodando")})
             def guarda():
                 pedido = corpo.get("controle") or {}
+                antes = le_controle()
                 if isinstance(pedido, dict) and "c" not in pedido:   # quem não manda o controle em C não o apaga
-                    pedido = {**pedido, "c": le_controle().get("c")}
+                    pedido = {**pedido, "c": antes.get("c")}
                 c = segue_codigo(confere_controle(pedido), editor.get("ultimo"))
                 grava_controle(c)
+                segue_confianca(antes, c)               # editou o que já confiava: o novo é seu
                 return painel_controle(c)
             return self._editor(guarda)
+        if rota == "/editor/controle/confiar":         # {digital}: "Rodar o código" de outra pessoa (só a página do MaiSim, X-MaiSim)
+            if not pedido_local(self, True):
+                return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})
+            return self._editor(lambda: confia_de_fora(corpo.get("digital")))
         if rota == "/editor/fonte_sinal":
             def fonte():
                 nome = str(corpo.get("nome", ""))
