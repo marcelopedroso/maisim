@@ -40,7 +40,7 @@ import msd
 from caminhos import dentro_de
 from nuvem import ErroNuvem, pede, sha_conjunto
 
-ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")           # o id da nuvem (o gateway usa uuid4().hex)
+ID = re.compile(r"^[A-Za-z0-9_-]{8,64}\Z")          # o id da nuvem (o gateway usa uuid4().hex; \Z: sem quebra de linha no fim)
 FORA = ("rede", "desligada", "muitos_pedidos", "nao_achado", "http_404", "http_502", "http_503")   # sem a lista: mostra o que está aqui
 ESCOLHAS = ("minha", "nuvem", "duas")
 
@@ -206,7 +206,10 @@ class Compartilhados:
                 return {"enviado": False, "versao": e.get("base")}
             self.marcas[cid] = "enviando"
             try:
-                corpo, _ = msd.monta(e["nome"], arqs[".ipes"], {s: b for s, b in arqs.items() if s != ".ipes"}, autor="")
+                try:                                  # não se empacota (o .ipes grande demais): falha deste, sem ficar "enviando"
+                    corpo, _ = msd.monta(e["nome"], arqs[".ipes"], {s: b for s, b in arqs.items() if s != ".ipes"}, autor="")
+                except ValueError as x:
+                    raise ErroNuvem("msd_invalido", str(x))
                 r = v.pede("PUT", f"/circuitos/{cid}", corpo, {"If-Match": str(base if base is not None else e.get("base") or 0)})
             except ErroNuvem as x:
                 if x.codigo == "so_ver":

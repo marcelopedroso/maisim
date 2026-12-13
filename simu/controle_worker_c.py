@@ -15,6 +15,7 @@ import ctypes
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,8 @@ import sinais_c  # noqa: E402
 del sys.path[:2]
 LINGUA = os.environ.get("MAISIM_LINGUA") or "pt"
 DIR_C = sinais_c.DIR_C
+# o mesmo do servidor: só um nome simples vira arquivo
+ARQ_C = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}\.[ch]\Z")
 
 # o protocolo (no modo pipe: o stdout) fica num descritor só dele, e o fd 1 passa a ser o log (o stderr): um printf() do
 # controle.c, que escreve direto no fd 1, vai para o controle.log em vez de virar uma "resposta" (Codex, #225)
@@ -79,6 +82,8 @@ def gera_sinais_h(sinais):
 def compila(fontes, sinais, precisao):
     """Grava os fontes na pasta da rodada (o cwd), gera o .h e compila a biblioteca; devolve o ctypes.CDLL."""
     for arq, cod in fontes.items():
+        if not ARQ_C.match(str(arq)):                # nada fora da pasta da rodada, mesmo que o pedido não tenha sido conferido
+            raise ErroC(lingua.tr("controle.arquivo_c_invalido", arq=repr(arq)))
         with open(arq, "w", encoding="utf-8") as f:
             f.write(cod)
     with open("maisim_sinais.h", "w", encoding="utf-8") as f:

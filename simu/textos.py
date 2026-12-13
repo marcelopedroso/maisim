@@ -125,6 +125,7 @@ T = {
                                 "en": "{arq}: passo() does not return what escrita.passo() returns — the actuator limits (saturation, resolution) are left out"},
     "controle.iniciar_modulo": {"pt": "{arq}: {m}.iniciar() não é chamado no iniciar() — o estado do {m} não começa (e[\"{m}\"] = {m}.iniciar(p))",
                                 "en": "{arq}: {m}.iniciar() is not called in iniciar() — the state of {m} does not start (e[\"{m}\"] = {m}.iniciar(p))"},
+    "controle.caractere_nulo": {"pt": "o código tem um caractere nulo (\\0): apague-o", "en": "the code has a null character (\\0): delete it"},
     "controle.nome_reservado": {"pt": "o nome {nome} é de um módulo do Python (ou do MaiSim): renomeie o arquivo",
                                 "en": "the name {nome} belongs to a Python (or MaiSim) module: rename the file"},
     "controle.import_controlador": {"pt": "import {nome}: {nome}.py é um controlador (roda à parte, com atraso); para chamar na mesma amostra, faça dele um módulo",
@@ -707,6 +708,10 @@ T = {
     # levar um circuito para outro MaiSim (msd.py): o .msd
     "nuvem.ligar_invalido": {"pt": "endereço ou chave da nuvem inválidos", "en": "invalid cloud address or key"},
     "msd.nome_invalido": {"pt": "nome de circuito inválido: {nome} (letras, números, _ e -, até 60)", "en": "invalid circuit name: {nome} (letters, digits, _ and -, up to 60)"},
+    "msd.nome_reservado": {"pt": "nome de circuito reservado pelo Windows: {nome} (escolha outro nome)",
+                           "en": "circuit name reserved by Windows: {nome} (choose another name)"},
+    "ipes.grande": {"pt": "o circuito descomprimido passa de {mb} MB: não foi aberto",
+                    "en": "the uncompressed circuit is over {mb} MB: it was not opened"},
     "msd.aviso_externo": {"pt": "o circuito aponta para um arquivo fora do .ipes (GeckoFileManager EXTERNAL ou useExternal): esse arquivo não vai junto",
                           "en": "the circuit points to a file outside the .ipes (GeckoFileManager EXTERNAL or useExternal): that file is not included"},
     "msd.rodada_invalida": {"pt": "rodada inválida: {pasta}", "en": "invalid run: {pasta}"},

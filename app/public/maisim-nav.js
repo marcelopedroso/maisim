@@ -432,7 +432,7 @@
   // clique abre a janela da atualização (as notas da release, Atualizar / Depois, o canal). A situação: ao montar e a cada
   // 10 min (o simu procura no GitHub na partida e a cada 6 h; aqui só pergunta a ele)
   let ATU = null;
-  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const postAtu = (rota, corpo) => fetch(`/maisim/simu/atualizacao/${rota}`, { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" },
     body: JSON.stringify(corpo || {}) }).then((r) => r.json());
   const tipoAtu = (e) => tr(`nav.tipo_${e && ["windows", "appimage", "pasta", "fonte", "online"].includes(e.tipo) ? e.tipo : "fonte"}`);

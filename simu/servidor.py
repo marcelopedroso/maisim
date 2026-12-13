@@ -36,7 +36,7 @@ import lingua  # noqa: E402                    o idioma de cada pedido (portugu�
 from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentro das pastas daqui
 import textos  # noqa: E402,F401               os textos do simu nos dois idiomas (registra o catálogo)
 
-from ipes import monta, SOLVERS, solver_do_texto, solver_valido, troca_solver, TRAFOS
+from ipes import descomprime, monta, SOLVERS, solver_do_texto, solver_valido, troca_solver, TRAFOS
 from motor import ErroMotor, Motor
 import arquivos  # noqa: E402                 trocar e apagar arquivos sem quebrar no Windows
 import contextos
@@ -123,8 +123,8 @@ def anota_recente(rel):
         pass
 
 
-NOME = re.compile(r"^[A-Za-z0-9_.#$+\-]+$")   # nome de componente / variável (sem espaço)
-ROTULO = re.compile(r"^[A-Za-z0-9_.$+\-]*$")
+NOME = re.compile(r"^[A-Za-z0-9_.#$+\-]+\Z")   # nome de componente / variável (sem espaço)
+ROTULO = re.compile(r"^[A-Za-z0-9_.$+\-]*\Z")
 
 
 def assinatura(r):
@@ -701,7 +701,7 @@ def espera_gecko():
 
 def _texto(arq):
     b = Path(arq).read_bytes()
-    return (gzip.decompress(b).decode("utf-8", "replace") if b[:2] == b"\x1f\x8b" else b.decode("utf-8", "replace")), b[:2] == b"\x1f\x8b"
+    return (descomprime(b).decode("utf-8", "replace") if b[:2] == b"\x1f\x8b" else b.decode("utf-8", "replace")), b[:2] == b"\x1f\x8b"
 
 
 def blocos_elementos(t):
@@ -834,7 +834,7 @@ def reabre(t, gz):
     return estado()
 
 
-FOLHA = re.compile(r"^(0|-?\d+)$")                   # 0 = folha principal; senão, o uniqueObjectIdentifier do subcircuito
+FOLHA = re.compile(r"^(0|-?[0-9]+)\Z")                   # 0 = folha principal; senão, o uniqueObjectIdentifier do subcircuito
 
 
 def folhas_ok(folhas, t):
@@ -965,7 +965,7 @@ if not LIB.exists():                                   # a 1ª vez: a biblioteca
             shutil.copyfile(f, LIB / f.name)
     except OSError:
         pass
-NOME_ARQ = re.compile(r"^[A-Za-z0-9_\-]{1,40}$")
+NOME_ARQ = re.compile(r"^[A-Za-z0-9_\-]{1,40}\Z")
 BLOCO_EL = re.compile(r"\n(\w+)\s+\(\d+\)\n<Element(\w+)>\n(.*?)<\\Element\2>", re.S)          # idem (3 blocos colados no modelo 03)
 
 
@@ -1008,7 +1008,7 @@ try:
     PARAMETROS = {g["id"]: g["parametros"] for g in json.loads((Path(__file__).parent / "parametros_gecko.json").read_text()) if "erro" not in g}
 except (OSError, ValueError, KeyError):
     pass
-VARIAVEL = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]{0,39}$")
+VARIAVEL = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]{0,39}\Z")
 
 
 def parametro_gecko(dom, typ, curto):
@@ -1738,7 +1738,7 @@ _CANON_MODELO = {v.strip(): t["pt"] for t in MODELOS_CODIGO.values() for v in t.
 
 def canon_codigo(txt):
     return _CANON_MODELO.get(txt.strip(), txt) if isinstance(txt, str) else txt
-IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")   # \Z, e não $: o $ aceita uma quebra de linha no fim do nome
 
 
 class ErroControle(ErroMotor):
@@ -1819,6 +1819,113 @@ def completa_controle(salvo):
     return {**controle_padrao(), "arquivos": {}, **salvo}
 
 
+SEM_PAR = re.compile(r"[\ud800-\udfff]")                     # um surrogate sozinho (o JSON aceita "\ud800"; o UTF-8, não)
+
+
+def texto_limpo(s):
+    """Um texto que vai para um arquivo em UTF-8 e para o compile(): o surrogate sozinho vira U+FFFD e o caractere nulo sai."""
+    return SEM_PAR.sub("\ufffd", s).replace("\x00", "")
+
+
+def limpa_controle(d):
+    """Um controle lido do disco (o <nome>.controle.json ao lado do circuito, que pode ter vindo de outra pessoa, e o
+    controle de trabalho): as regras do confere_controle sem recusar — a linha ou a chave que não passa sai, o resto fica,
+    e nunca levanta (o circuito abre). Só as chaves conhecidas, números finitos, nomes e tamanhos conferidos; uma chave que
+    não veio continua de fora (o completa_controle a completa), então um controle salvo por um MaiSim sai igual."""
+    if not isinstance(d, dict) or "codigo" not in d:
+        return controle_padrao()
+    def numero(x, pad=0.0):                          # um número finito (sem valor: pad), ou None
+        x = pad if x is None else x
+        if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+            return None
+        try:
+            v = float(x)
+        except (ValueError, OverflowError):
+            return None
+        return v if math.isfinite(v) else None
+    lista = lambda x: x if isinstance(x, list) else []
+    texto = lambda x, n: texto_limpo(x[:n]) if isinstance(x, str) else ""
+    out = {}
+    out["codigo"] = texto_limpo(d["codigo"]) if isinstance(d["codigo"], str) and len(d["codigo"]) <= 200_000 else controle_padrao()["codigo"]
+    if "ativo" in d:
+        out["ativo"] = bool(d["ativo"])
+    if "Ts" in d:
+        Ts = numero(d["Ts"], None)
+        if Ts is not None and 1e-8 <= Ts <= 1.0:
+            out["Ts"] = Ts
+    if "atuacoes" in d:
+        out["atuacoes"] = [a for a in lista(d["atuacoes"]) if isinstance(a, str) and IDENT.match(a)][:500]
+    if "parametros" in d:
+        pars, vistos = [], set()
+        for q in lista(d["parametros"])[:200]:
+            nome = q.get("nome").strip() if isinstance(q, dict) and isinstance(q.get("nome"), str) else ""
+            valor = numero(q.get("valor")) if nome else None
+            if not IDENT.match(nome) or nome == "Ts" or nome in vistos or valor is None:
+                continue
+            vistos.add(nome)
+            pars.append({"nome": nome, "valor": valor, **({"unidade": texto(q["unidade"], 20)} if "unidade" in q else {})})
+        out["parametros"] = pars
+    if "atraso" in d:
+        at = d["atraso"] if isinstance(d["atraso"], dict) else {}
+        tau = numero(at.get("tempo"))
+        out["atraso"] = {"modo": at.get("modo") if at.get("modo") in ATRASOS else "logo",
+                         "tempo": tau if tau is not None and 0.0 <= tau <= 1.0 else 0.0}
+    if "acionamentos" in d:
+        acs = []
+        for q in lista(d["acionamentos"])[:500]:
+            alvo = q.get("alvo") if isinstance(q, dict) and isinstance(q.get("alvo"), str) else ""
+            tipo, _, nome = alvo.partition(":")
+            t_ac, v_ac = (numero(q.get("t")), numero(q.get("valor"))) if alvo else (None, None)
+            if tipo in ("CONST", "p") and IDENT.match(nome) and t_ac is not None and 0.0 <= t_ac < 1e3 and v_ac is not None:
+                acs.append({"t": t_ac, "alvo": alvo, "valor": v_ac})
+        out["acionamentos"] = sorted(acs, key=lambda q: q["t"])
+    arqs = {}
+    if "arquivos" in d:
+        total = len(out["codigo"])
+        for k, v in (d["arquivos"] if isinstance(d["arquivos"], dict) else {}).items():
+            if ARQ_PY.match(k) and k != "controle.py" and isinstance(v, str) and len(v) <= 200_000 and len(arqs) < 1000 \
+                    and total + len(v) <= 20_000_000:
+                arqs[k] = texto_limpo(v)
+                total += len(v)
+        out["arquivos"] = arqs
+    if "controladores" in d:
+        ctls = []
+        for q in lista(d["controladores"])[:500]:
+            if not isinstance(q, dict):
+                continue
+            nome, arq = q.get("nome", ""), q.get("arquivo", "controle.py")
+            nome = nome.strip() if isinstance(nome, str) else ""
+            if not IDENT.match(nome) or not isinstance(arq, str) or (arq != "controle.py" and arq not in arqs) \
+                    or any(x["nome"] == nome for x in ctls):
+                continue
+            nomes = lambda k, rx: list(dict.fromkeys(x for x in lista(q.get(k)) if isinstance(x, str) and rx.match(x)))[:500]
+            todas, subs = bool(q.get("todas")), nomes("subcircuitos", NOME)
+            if todas and subs:
+                continue
+            ctls.append({"nome": nome, "arquivo": arq, "todas": todas, "medidas": [] if todas else nomes("medidas", NOME_SINAL),
+                         "atuacoes": nomes("atuacoes", NOME_SINAL), "subcircuitos": subs})
+        out["controladores"] = ctls
+    if "rede" in d:
+        rede = d["rede"] if isinstance(d["rede"], dict) else {}
+        lat = numero(rede.get("latencia"))
+        out["rede"] = {"latencia": lat if lat is not None and 0.0 <= lat <= 1.0 else 0.0}
+    if "c" in d:
+        cc = d["c"] if isinstance(d["c"], dict) else {}
+        arqs_c = {}
+        for k, v in (cc.get("arquivos") if isinstance(cc.get("arquivos"), dict) else {}).items():
+            if ARQ_C.match(k) and k not in ("maisim_controle.h", "maisim_sinais.h", "maisim_sil.c") and isinstance(v, str) \
+                    and len(v) <= 200_000 and len(arqs_c) < 50 and not any(a.lower() == k.lower() for a in arqs_c):
+                arqs_c[k] = texto_limpo(v)
+        sinc = cc.get("sinc") if isinstance(cc.get("sinc"), dict) else {}
+        out["c"] = {**({"usar": bool(cc["usar"])} if "usar" in cc else {}),
+                    **({"precisao": "float" if cc["precisao"] == "float" else "double"} if "precisao" in cc else {}),
+                    **({"arquivos": arqs_c} if "arquivos" in cc else {}),
+                    **({"sinc_auto": bool(cc["sinc_auto"])} if "sinc_auto" in cc else {}),
+                    **({"sinc": {"py": texto(sinc.get("py"), 40), "c": texto(sinc.get("c"), 40), "ok": bool(sinc.get("ok"))}
+                        if sinc else {}} if "sinc" in cc else {})}
+    return completa_controle(out)
+
+
 def canon_controle(c):
     """O controle com os modelos intocados (em qualquer idioma) no português: para comparar sem o idioma contar."""
     return {**c, "codigo": canon_codigo(c.get("codigo")),
@@ -1849,7 +1956,7 @@ def controle_do_arquivo(arq_ipes):
     f = arquivo_controle(arq_ipes)
     try:
         d = json.loads(f.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):   # RecursionError: um JSON aninhado demais
         return controle_padrao()
     cod = traducao_exemplo(f).get("codigo")
     if isinstance(d, dict) and isinstance(cod, dict) and cod:
@@ -1864,7 +1971,7 @@ def controle_do_arquivo(arq_ipes):
             troca_c = lambda arq, orig: cod[arq] if isinstance(orig, str) and isinstance(cod.get(arq), str) and \
                 sem_comentario_c(orig) == sem_comentario_c(cod[arq]) else orig
             d["c"] = {**cc, "arquivos": {k: troca_c(k, v) for k, v in cc["arquivos"].items()}}
-    return completa_controle(d)
+    return limpa_controle(d)                             # o arquivo pode ter vindo de outra pessoa: conferido ao abrir
 
 
 def sem_comentario_c(txt):
@@ -1877,9 +1984,10 @@ def sem_comentario_c(txt):
 # controlador da lista ("controladores") tem um arquivo, as medidas que lê e as atuações que escreve — ou vale em
 # subcircuitos: uma instância por subcircuito, com a visão dele sem o prefixo (o mesmo código para todos). Eles conversam
 # por mensagens (envia/recebe) com a latência da rede ("rede"). Sem controladores na lista: controle.py vê tudo (o de sempre).
-ARQ_PY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}\.py$")
-ARQ_C = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}\.[ch]$")   # o controle em C (o SIL: controle_worker_c.py)
-NOME_SINAL = re.compile(r"^[A-Za-z0-9_]{1,80}$")
+# um nome de arquivo do controle: simples (aux.py e afins valem: o Windows de hoje os grava como arquivos comuns)
+ARQ_PY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}\.py\Z")
+ARQ_C = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}\.[ch]\Z")   # o controle em C (o SIL: controle_worker_c.py)
+NOME_SINAL = re.compile(r"^[A-Za-z0-9_]{1,80}\Z")
 
 
 def enxuga_controladores(c):
@@ -1938,7 +2046,7 @@ def ordem_do_fluxo(arqs, mods, ctl, imports):
     for arq in sorted(ctl & set(arqs)):
         try:
             arv = ast.parse(arqs[arq])
-        except SyntaxError:
+        except (SyntaxError, ValueError):
             continue
         nomes_mod = {n for n, _ in imports.get(arq, []) if n + ".py" in mods}
         funcs = {f.name: f for f in arv.body if isinstance(f, ast.FunctionDef)}
@@ -1977,7 +2085,7 @@ def _sintaxe_ok(cod):
     try:
         compile(cod, "x", "exec", flags=0x400, dont_inherit=True)
         return True
-    except SyntaxError:
+    except (SyntaxError, ValueError):   # ValueError: um caractere nulo (Python 3.10, 3.11)
         return False
 
 
@@ -1991,7 +2099,7 @@ def analisa_modulos(c):
     for arq, cod in arqs.items():
         try:
             arv = ast.parse(cod)
-        except SyntaxError:
+        except (SyntaxError, ValueError):
             continue
         im = []
         for n in ast.walk(arv):
@@ -2316,8 +2424,8 @@ def verifica_arquivos(c, usados):
 
 def le_controle():
     try:
-        return enxuga_controladores(completa_controle(json.loads(CONTROLE.read_text())))
-    except (OSError, ValueError):
+        return enxuga_controladores(limpa_controle(json.loads(CONTROLE.read_text())))
+    except (OSError, ValueError, RecursionError):
         return controle_padrao()
 
 
@@ -2367,30 +2475,33 @@ def passos_de_atraso(atraso, nTs, dt):
 # marca vai no primeiro ponto do nó). Lê também o <nome>.cores.json antigo.
 APARENCIA = ESTADO.with_name("aparencia.json")
 trava_aparencia = threading.Lock()                       # cor e ponta: ler-mudar-gravar sem dois pedidos se atropelarem
-COR = re.compile(r"^#[0-9a-fA-F]{6}$")
+COR = re.compile(r"^#[0-9a-fA-F]{6}\Z")
+CANAL = re.compile(r"^[A-Za-z0-9_]{1,80}\Z")                # o canal de uma cor ou de uma ponta (o rótulo do medidor)
+UID = re.compile(r"^-?[0-9]+\Z")                              # o identificador de um componente (fora_scope, fora_controle)
 
 
 def limpa_aparencia(a):
     a = a if isinstance(a, dict) else {}
     cores = a.get("cores") if isinstance(a.get("cores"), dict) else {}
     pontas = a.get("pontas") if isinstance(a.get("pontas"), dict) else {}
-    uids = lambda k: {str(u) for u in (a.get(k) if isinstance(a.get(k), list) else []) if re.match(r"^-?\d+$", str(u))}
+    uids = lambda k: {str(u) for u in (a.get(k) if isinstance(a.get(k), list) else []) if UID.match(str(u))}
     # para onde vai o sinal de cada componente (Marcelo, 24/10: duas caixinhas, "→ Scope" e "→ Controle"): fora_scope, os
     # identificadores que não viram coluna gravada na rodada; fora_controle, os que não ficam no m[...] do controle. Um
     # arquivo de antes só tem "fora" (fora dos dois): vale para os dois. "fora" continua, derivado (os que estão fora dos
     # dois), para quem lê só ele (a página, um MaiSim de antes abrindo o arquivo novo)
     novo = "fora_scope" in a or "fora_controle" in a
     fs, fc = (uids("fora_scope"), uids("fora_controle")) if novo else (uids("fora"), uids("fora"))
-    return {"cores": {str(k): v for k, v in cores.items() if isinstance(v, str) and COR.match(v)},
-            "pontas": {str(k): {s_: c for s_, c in v.items() if s_ in ("+", "-") and isinstance(c, str) and NOME.match(c)}
-                       for k, v in pontas.items() if isinstance(v, dict)},
+    # os canais como as rotas /editor/cor e /editor/ponta os aceitam: um arquivo de fora não traz outra coisa
+    return {"cores": {k: v for k, v in cores.items() if CANAL.match(k) and isinstance(v, str) and COR.match(v)},
+            "pontas": {k: {s_: c for s_, c in v.items() if s_ in ("+", "-") and isinstance(c, str) and NOME.match(c)}
+                       for k, v in pontas.items() if CANAL.match(k) and isinstance(v, dict)},
             "fora_scope": sorted(fs), "fora_controle": sorted(fc), "fora": sorted(fs & fc)}
 
 
 def le_aparencia():
     try:
         return limpa_aparencia(json.loads(APARENCIA.read_text()))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return limpa_aparencia({})
 
 
@@ -2427,11 +2538,11 @@ def aparencia_do_arquivo(arq_ipes):
     """A aparência guardada ao lado do .ipes (ou a do .cores.json antigo, ou vazia)."""
     try:
         return limpa_aparencia(json.loads(arquivo_aparencia(arq_ipes).read_text()))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         pass
     try:
         return limpa_aparencia({"cores": json.loads(arquivo_cores(arq_ipes).read_text())})
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return limpa_aparencia({})
 
 
@@ -2474,6 +2585,53 @@ def arquivo_scope(arq_ipes):
     return arq_ipes.with_name(arq_ipes.stem + ".scope.json")
 
 
+def _numero_layout(x):
+    """Um número finito do layout (um texto com número vira número); senão, None."""
+    if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+        return None
+    try:
+        v = float(x)
+    except (ValueError, OverflowError):
+        return None
+    return (int(v) if isinstance(x, int) else v) if math.isfinite(v) else None
+
+
+def _limpa_med(m):
+    """A medição de um painel (o MED_PADRAO do scope.js): cada chave com o tipo que o scope espera; o resto sai."""
+    if not isinstance(m, dict):
+        return None
+    out = {k: bool(m[k]) for k in ("aberto", "fourier") if k in m}
+    out.update({k: v for k in ("t0", "n", "f0") if (v := _numero_layout(m.get(k))) is not None})
+    out.update({k: m[k][:200] for k in ("hs", "comb") if isinstance(m.get(k), str)})
+    if isinstance(m.get("oculta"), dict):
+        out["oculta"] = {k[:200]: bool(v) for k, v in list(m["oculta"].items())[:500] if isinstance(k, str)}
+    tipos = {"imp": {"on": bool, "ate": float}, "par": {"on": bool, "ate": float},
+             "esp": {"aberto": bool, "hmax": float, "log": bool, "dec": float},
+             "cur": {"on": bool, "a": None, "b": None, "yon": bool, "ya": None, "yb": None}}   # None: um número ou null
+    for k, campos in tipos.items():
+        if not isinstance(m.get(k), dict):
+            continue
+        sub = {}
+        for c, t in campos.items():
+            if c not in m[k]:
+                continue
+            v = m[k][c]
+            if t is bool:
+                sub[c] = bool(v)
+            elif (n := _numero_layout(v)) is not None:
+                sub[c] = n
+            elif t is None and v is None:
+                sub[c] = None
+        out[k] = sub
+    if isinstance(m.get("pot"), dict):
+        pares = m["pot"].get("pares")
+        out["pot"] = {"on": bool(m["pot"].get("on")),
+                      "pares": [{"v": x["v"][:120], "i": x["i"][:120]} for x in pares[:50]
+                                if isinstance(x, dict) and isinstance(x.get("v"), str) and isinstance(x.get("i"), str)]
+                      if isinstance(pares, list) else None}
+    return out
+
+
 def limpa_layout(L):
     """Só o que o scope entende, com tamanhos limitados (o arquivo vai para o repositório nos exemplos)."""
     if not isinstance(L, dict) or not isinstance(L.get("itens"), list) or not 0 < len(L["itens"]) <= 500:
@@ -2493,6 +2651,32 @@ def limpa_layout(L):
             p["sinais"] = [c for c in x["sinais"] if nome(c)][:200]
             if not isinstance(p.get("xy"), dict):
                 p.pop("xy", None)
+            # cada chave com o tipo que o scope espera (um layout de fora, num .scope.json, não o faz quebrar): o número
+            # em texto vira número; o que não serve sai e o scope usa o padrão
+            for k in ("altura", "largura"):
+                if k in p:
+                    p[k] = _numero_layout(p[k])
+                    if p[k] is None:
+                        del p[k]
+            for k in ("yFixo", "pFixo"):
+                if k in p:
+                    par = [_numero_layout(v) for v in p[k]] if isinstance(p[k], list) and len(p[k]) == 2 else [None]
+                    if None in par:
+                        del p[k]
+                    else:
+                        p[k] = par
+            if "ganhos" in p:
+                g = p["ganhos"] if isinstance(p["ganhos"], dict) else {}
+                p["ganhos"] = {c: v for c, v in ((c, _numero_layout(v)) for c, v in list(g.items())[:200]) if nome(c) and v is not None}
+            if "modo" in p and p["modo"] not in ("xy", "x", "y"):
+                del p["modo"]
+            for k in ("solto", "recolhido"):
+                if k in p:
+                    p[k] = bool(p[k])
+            if "med" in p:
+                p["med"] = _limpa_med(p["med"])
+                if p["med"] is None:
+                    del p["med"]
             itens.append(p)
     if not itens:
         raise ErroMotor(lingua.tr("scope.layout_vazio"))
@@ -2537,11 +2721,11 @@ def scope_padrao_le(modelo, rodada=""):
             if rodada and isinstance(por.get(rodada), dict):   # cada rodada com os painéis dela (um script, várias rodadas)
                 d = por[rodada]
             return {"layout": limpa_layout(d) if d else None}
-        except (ErroMotor, OSError, ValueError):
+        except (ErroMotor, OSError, ValueError, RecursionError):
             return {"layout": None}
     try:
         return {"layout": layout_do_arquivo(ipes_do_modelo(modelo))}
-    except (ErroMotor, OSError, ValueError):
+    except (ErroMotor, OSError, ValueError, RecursionError):
         return {"layout": None}
 
 
@@ -2598,10 +2782,14 @@ def carrega_controle_de(arq_ipes):
 
 def verifica_codigo(codigo):
     """Erros de sintaxe (linha, coluna) e avisos (sem passo())."""
+    if "\x00" in codigo:                                  # um caractere nulo: o mesmo aviso em qualquer versão do Python
+        return [{"linha": 1, "coluna": 1, "msg": lingua.tr("controle.caractere_nulo")}], []
     try:
         arvore = compile(codigo, "controle.py", "exec", flags=0x400, dont_inherit=True)   # 0x400 = PyCF_ONLY_AST
     except SyntaxError as e:
         return [{"linha": e.lineno or 1, "coluna": e.offset or 1, "msg": e.msg}], []
+    except ValueError:                                   # um caractere nulo: no Python 3.10 e 3.11, ValueError (não SyntaxError)
+        return [{"linha": 1, "coluna": 1, "msg": lingua.tr("controle.caractere_nulo")}], []
     funcs = {n.name for n in arvore.body if n.__class__.__name__ == "FunctionDef"}
     return [], ([] if "passo" in funcs else [lingua.tr("controle.sem_passo")])
 
@@ -2614,7 +2802,7 @@ def confere_codigo(codigo, parametros, atuacoes, entradas=None, atuadores=None, 
     atuação marcada (e, se o circuito é conhecido, se existem); e passo() sem os 4 argumentos."""
     try:
         arvore = compile(codigo, "controle.py", "exec", flags=0x400, dont_inherit=True)
-    except SyntaxError:
+    except (SyntaxError, ValueError):
         return []
     import ast
     funcs = {n.name: n for n in arvore.body if isinstance(n, ast.FunctionDef)}
@@ -3117,7 +3305,7 @@ def variaveis_sem_esquema(c, r):
                         poe(nome, "medida", a, lin)
         try:
             arv = ast.parse(arqs.get(q["arquivo"], ""))
-        except SyntaxError:
+        except (SyntaxError, ValueError):
             continue
         for fn in arv.body:
             if not (isinstance(fn, ast.FunctionDef) and fn.name == "passo"):
@@ -3140,7 +3328,7 @@ def variaveis_sem_esquema(c, r):
     return list(out.values())
 
 
-NOME_TROCA = re.compile(r"^[A-Za-z0-9_]{1,120}$")              # os nomes de editor/controle/renomeia
+NOME_TROCA = re.compile(r"^[A-Za-z0-9_]{1,120}\Z")              # os nomes de editor/controle/renomeia
 ROTAS_EDICAO = {"/editor/cmd", "/editor/cmds", "/editor/mede", "/editor/grupo", "/editor/colar", "/editor/fonte_sinal",
                 "/editor/fora", "/editor/destino", "/editor/desfazer", "/editor/biblioteca"}     # as que podem mudar o nome de um sinal
 
@@ -3861,7 +4049,7 @@ def _rodar(c, ctl_de_fora=None):
     resto), com o nome do rótulo da saída, e os medidores de dentro dos subcircuitos (SM_1_<rótulo>). Pausar, continuar e parar entre um bloco de passos e outro."""
     dt, tfim = float(c.get("dt", 1e-6)), float(c.get("tfim", 0.04))
     nome = str(c.get("nome", "") or lingua.tr("editor.nome_rodada_padrao")).strip()
-    if not re.match(r"^[A-Za-z0-9_\-]{1,40}$", nome):
+    if not re.match(r"^[A-Za-z0-9_\-]{1,40}\Z", nome):
         raise ErroMotor(lingua.tr("rodada.nome_invalido"))
     if not (1e-9 <= dt <= 1e-2) or not (dt < tfim <= 10.0):
         raise ErroMotor(lingua.tr("rodada.passo_tfim_faixa"))
@@ -3996,10 +4184,12 @@ def _rodar(c, ctl_de_fora=None):
         raise ErroMotor(lingua.tr("rodada.sem_pasta", nome=nome))
     trab = None
     if ctl["ativo"]:
-        for arq_py, cod in arquivos_de(ctl).items():      # todos os arquivos do controle, como estavam
-            (pasta / arq_py).write_text(cod)
+        for arq_py, cod in arquivos_de(ctl).items():      # todos os arquivos do controle, como estavam (só um nome
+            if ARQ_PY.match(str(arq_py)):                 # simples vira arquivo: nada fora da pasta da rodada)
+                (pasta / arq_py).write_text(cod)
         for arq_c, cod in (ctl.get("c") or {}).get("arquivos", {}).items():   # e os do C (o worker do C compila ali)
-            (pasta / arq_c).write_text(cod)
+            if ARQ_C.match(str(arq_c)):
+                (pasta / arq_c).write_text(cod)
         (pasta / "controle.json").write_text(json.dumps({k: v for k, v in ctl.items() if k != "codigo"}, ensure_ascii=False, indent=1))
         log = open(pasta / "controle.log", "w")
         params = {q["nome"]: q["valor"] for q in ctl["parametros"]}
@@ -4443,7 +4633,7 @@ def aplica_solver(arq, solver):
     aqui fica o pedido pela API (e o Gecko fica com ele: o Salvar o grava no modelo). Devolve o que vale (0, 1, 2)."""
     b = Path(arq).read_bytes()
     gz = b[:2] == b"\x1f\x8b"
-    t = (gzip.decompress(b) if gz else b).decode("latin-1")   # latin-1: ida e volta byte a byte (o resto do arquivo intocado)
+    t = (descomprime(b) if gz else b).decode("latin-1")   # latin-1: ida e volta byte a byte (o resto do arquivo intocado)
     atual = solver_do_texto(t)
     if solver is None or solver == atual:
         return 0 if atual is None else atual             # sem a linha, o Gecko usa o padrão dele (Euler implícito)
@@ -4535,9 +4725,9 @@ def comando(op, a):
     nome = lambda v: v if NOME.match(str(v)) else (_ for _ in ()).throw(ErroMotor(lingua.tr("editor.nome_invalido", nome=repr(v))))
     rot = lambda v: v if ROTULO.match(str(v)) else (_ for _ in ()).throw(ErroMotor(lingua.tr("editor.rotulo_invalido", rotulo=repr(v))))
     # o nome do parâmetro como o Gecko o dá (PARAMS): alguns têm parênteses, como a temperatura inicial da Cth, Temp(0)
-    par = lambda v: v if re.match(r"^[A-Za-z0-9_.()\-]+$", str(v)) else (_ for _ in ()).throw(ErroMotor(lingua.tr("editor.nome_invalido", nome=repr(v))))
+    par = lambda v: v if re.match(r"^[A-Za-z0-9_.()\-]+\Z", str(v)) else (_ for _ in ()).throw(ErroMotor(lingua.tr("editor.nome_invalido", nome=repr(v))))
     if op == "CREATE":
-        if not re.match(r"^[A-Za-z0-9_ .\->]+$", str(a[3])):
+        if not re.match(r"^[A-Za-z0-9_ .\->]+\Z", str(a[3])):
             raise ErroMotor(lingua.tr("editor.tipo_invalido", tipo=repr(a[3])))
         return f"CREATE {nome(a[0])} {inteiro(a[1])} {inteiro(a[2])} {a[3]}"
     formas = {"DELETE": (nome,), "ROTATE": (nome,), "MOVE": (nome, inteiro, inteiro), "RENAME": (nome, nome),
@@ -5946,7 +6136,8 @@ def _claude_comeca(texto, dt, tfim, vez, modelo="", esforco="", ia="claude"):
     # painel (os índices M_/P_/U_) e o maisim_controle.h (o contrato) — só para ler
     arqs_c = dict((c.get("c") or {}).get("arquivos") or {})
     for arq_c, cod in ({"controle.c": modelo_c()} | arqs_c).items():
-        (pasta / arq_c).write_text(cod)
+        if ARQ_C.match(str(arq_c)):                      # só um nome simples vira arquivo (como os .py acima)
+            (pasta / arq_c).write_text(cod)
     try:
         (pasta / "maisim_sinais.h").write_text(sinais_c.gera_sinais_h(sinais_do_c(c, editor.get("ultimo"))))
     except sinais_c.NomeRepetido:
@@ -6285,7 +6476,7 @@ def chaves_devolvidas(codigo, modulos=()):
     for cod in (codigo, *modulos):
         try:
             arvore = ast.parse(cod)
-        except SyntaxError:
+        except (SyntaxError, ValueError):
             continue
         for fn in arvore.body:
             if not (isinstance(fn, ast.FunctionDef) and fn.name == "passo"):
@@ -6948,7 +7139,7 @@ def nuvem_rota(rota, corpo):
         return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
     if rota == "/nuvem/ligar":
         api, chave = str(corpo.get("api") or ""), str(corpo.get("chave") or "")
-        if not re.match(r"^https?://[^\s]+/api/v1$", api) or not re.match(r"^msk_[A-Za-z0-9_-]{20,}$", chave):
+        if not re.match(r"^https?://[^\s]+/api/v1\Z", api) or not re.match(r"^msk_[A-Za-z0-9_-]{20,}\Z", chave):
             return 400, {"erro": lingua.tr("nuvem.ligar_invalido")}
         return 200, {"ligada": True, "resumo": NUVEM.liga(api, chave)}
     if rota == "/nuvem/sincronizar":
@@ -7206,7 +7397,7 @@ class Manipulador(BaseHTTPRequestHandler):
         if not host_local(self):
             return self._resposta(421, {"erro": lingua.tr("servidor.so_local")})
         pid = str(self.headers.get("X-MaiSim-Pedido", ""))
-        if not re.match(r"^[A-Za-z0-9-]{8,64}$", pid):
+        if not re.match(r"^[A-Za-z0-9-]{8,64}\Z", pid):
             return self._do_post()
         with trava_pedidos:
             feito = pedidos_feitos.get(pid)
@@ -7472,7 +7663,7 @@ class Manipulador(BaseHTTPRequestHandler):
         if rota == "/editor/ponta":                   # {canal, sinal "+"|"-", componente}: em que componente fica a ponta (vazio: automático)
             def ponta():
                 canal, sinal, comp = str(corpo.get("canal", "")), str(corpo.get("sinal", "")), str(corpo.get("componente", ""))
-                if not re.match(r"^[A-Za-z0-9_]{1,80}$", canal) or sinal not in ("+", "-") or (comp and not NOME.match(comp)):
+                if not CANAL.match(canal) or sinal not in ("+", "-") or (comp and not NOME.match(comp)):
                     raise ErroMotor(lingua.tr("editor.ponta_invalida"))
                 with trava_aparencia:
                     a = le_aparencia()
@@ -7489,7 +7680,7 @@ class Manipulador(BaseHTTPRequestHandler):
             # /editor/fora {uid, fora}, o de antes: fora dos dois (ou de volta aos dois)
             def destino():
                 uid = str(corpo.get("uid", ""))
-                if not re.match(r"^-?\d+$", uid):
+                if not UID.match(uid):
                     raise ErroMotor(lingua.tr("editor.fora_invalido"))
                 if rota == "/editor/fora":
                     vai = {"scope": not corpo.get("fora"), "controle": not corpo.get("fora")}
@@ -7507,7 +7698,7 @@ class Manipulador(BaseHTTPRequestHandler):
         if rota == "/editor/cor":                     # {canal, cor}: a cor do canal (cor vazia volta ao padrão)
             def cor():
                 canal, c = str(corpo.get("canal", "")), str(corpo.get("cor", ""))
-                if not re.match(r"^[A-Za-z0-9_]{1,80}$", canal) or (c and not COR.match(c)):
+                if not CANAL.match(canal) or (c and not COR.match(c)):
                     raise ErroMotor(lingua.tr("editor.cor_invalida"))
                 with trava_aparencia:
                     cs = le_cores()
@@ -7775,7 +7966,7 @@ class Manipulador(BaseHTTPRequestHandler):
         if rota == "/editor/salvar":
             def salvar():
                 nome = str(corpo.get("nome", "")).strip()
-                if not re.match(r"^[A-Za-z0-9_\-]{1,60}$", nome):
+                if not re.match(r"^[A-Za-z0-9_\-]{1,60}\Z", nome):
                     raise ErroMotor(lingua.tr("editor.nome_arquivo"))
                 pasta = {"circuitos": SALVOS, "subcircuitos": LIB}.get(str(corpo.get("pasta", "circuitos")))   # o MaiSim só grava nessas duas
                 comp = compartilhado_aberto() if corpo.get("pasta") == "compartilhado" else None
@@ -7803,7 +7994,7 @@ class Manipulador(BaseHTTPRequestHandler):
                                 arquivos.troca(tmp, arquivo_scope(dest))
                             else:
                                 shutil.copyfile(antes, arquivo_scope(dest))
-                    except (ErroMotor, OSError, ValueError):
+                    except (ErroMotor, OSError, ValueError, RecursionError):
                         pass                                  # como antes: uma falha ao copiar não apaga o padrão que o destino tinha
                 if not chave_vistas or not arquivo_scope(ipes_do_modelo(chave_vistas)).exists():
                     arquivo_scope(dest).unlink(missing_ok=True)   # sem padrão na origem: o que estava no destino era de outro circuito

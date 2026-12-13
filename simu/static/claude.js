@@ -212,7 +212,7 @@ function desenhaJanelaClaude() {
   on("cla-procura", procuraClaude);
   on("cla-tentar", atualizaClaude);
   on("cla-cancelar", async () => { cla.aviso = ""; try { cla.estado = await apiClaude("cancelar", {}); } catch (err) { cla.aviso = err.message; } atualizaClaude(); });
-  on("cla-sair", async () => { if (!(await confirma(tr("ia.sair_titulo", { nome: "Claude" }), tr("ia.sair_texto", { nome: "Claude" }), tr("ia.sair"), true))) return;
+  on("cla-sair", async () => { if (!(await confirma(escT(tr("ia.sair_titulo", { nome: "Claude" })), escT(tr("ia.sair_texto", { nome: "Claude" })), escT(tr("ia.sair")), true))) return;
     cla.aviso = ""; try { cla.estado = await apiClaude("sair", {}); } catch (err) { cla.aviso = err.message; } atualizaClaude(); });
   on("cla-enviar", enviaCodigoClaude);
   on("cla-pedir", () => { fechaJanelaClaude(); mostraDoca("controle"); ccAbre(true); });
@@ -378,7 +378,7 @@ async function acaoIA(ia, acao) {
     if (acao === "trocar") cla.focaChave = ia;
     return desenhaJanelaClaude();
   }
-  if (acao === "sair" && !(await confirma(tr("ia.sair_titulo", { nome: a.nome }), tr("ia.sair_texto", { nome: a.nome }), tr("ia.sair"), true))) return;
+  if (acao === "sair" && !(await confirma(escT(tr("ia.sair_titulo", { nome: a.nome })), escT(tr("ia.sair_texto", { nome: a.nome })), escT(tr("ia.sair")), true))) return;
   cla.iaAviso = { ...cla.iaAviso, [ia]: "" };
   if (acao === "entrar") { cla.iaEnviando = { ...cla.iaEnviando, [ia]: true }; desenhaJanelaClaude(); }   // o CLI leva uns segundos para dar o link
   try { a.estado = await apiClaude(`ia/${acao}`, { ia }); } catch (err) { cla.iaAviso = { ...cla.iaAviso, [ia]: err.message }; }

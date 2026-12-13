@@ -4,7 +4,7 @@
 const MONACO_CDN = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
 const MONACO_LOCAL = new URL("static/vendor/monaco/vs", location.href).href;
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // as abas (os scripts abertos, como no Código): cada uma com o nome, o grupo (meus | exemplos), o que está salvo e o modelo do
 // Monaco (o que não foi salvo fica nele ao trocar de aba). st.nome e st.grupo são os da aba ativa (a IA usa os dois)
 const st = { abas: [], ativa: -1, pasta: "", editor: null, texto: null, ultimaRodada: null, rodando: false, arvore: [] };

@@ -1105,7 +1105,7 @@ function desenha() {
   no("rect", { x: -1 * G, y: -1 * G, width: 2 * G, height: 2 * G, fill: "rgba(232,163,61,.15)", stroke: "#e8a33d", "stroke-dasharray": "4 3", rx: 3 }, ed.fantasma);
   no("circle", { cx: 0, cy: 0, r: 0.18 * G, fill: "#e8a33d" }, ed.fantasma);
   $("trilha").innerHTML = folhaAtual === "0" ? `<span class="topo" title="${escT(tr("simu.t_topo"))}">${ICONE_TOPO}</span>`
-    : `<a id="volta" title="${escT(tr("simu.t_volta"))}">${ICONE_TOPO}</a> › ${nomeSub(f.nome)}${nomeSub(f.nome) !== f.nome ? ` (${f.nome})` : ""}`;
+    : `<a id="volta" title="${escT(tr("simu.t_volta"))}">${ICONE_TOPO}</a> › ${escT(nomeSub(f.nome))}${nomeSub(f.nome) !== f.nome ? ` (${escT(f.nome)})` : ""}`;
   if ($("volta")) $("volta").onclick = () => abre("0");
   previaFio(); faixaSM();
   aplicaVer();
@@ -1158,30 +1158,31 @@ function abre(fid) {                                 // entrar ou sair de uma fo
 // ---------------------------------------------------------------- dica ao passar o mouse
 function esconde() { $("dica").style.display = "none"; }
 function dica(ev, e) {
-  const linhas = [];
+  const linhas = [];                                     // [nome, valor] já em HTML: o que vem do circuito (nomes, rótulos, variáveis) passa pelo escT
+  const txt = (a, b) => [escT(a), escT(b)];              // (o arquivo pode ter vindo de fora: um .msd, um circuito compartilhado)
   const p = e.par;
   for (const k in p) {
     if (k.endsWith("_var") || k.endsWith("_guardado") || ["terminalLocation", "worksheetSizeX", "worksheetSizeY", "blockSizeX", "blockSizeY", "sourceType", "typQuelle"].includes(k)) continue;
     const pc = e.dom === "CONTROL" && (PAR_CTL[e.tipo] || {})[k];   // bloco de controle: o nome do painel e a unidade dele
     if (e.dom === "CONTROL" && k === "T_Value") continue;            // o T do PI: só exibição no Gecko (o painel mostra Kp/Ki)
-    linhas.push([(pc ? escT(rotuloPar(e.tipo, pc[0])) : k) + (p[k + "_var"] ? ` (${p[k + "_var"]})` : ""), si(p[k], pc ? pc[1] : UNID[k]) +
+    linhas.push([(pc ? escT(rotuloPar(e.tipo, pc[0])) : escT(k)) + (p[k + "_var"] ? ` (${escT(p[k + "_var"])})` : ""), escT(si(p[k], pc ? pc[1] : UNID[k])) +
       (p[k + "_guardado"] != null ? " " + tr("simu.dica_guardado_html", { v: si(p[k + "_guardado"], UNID[k]) }) : "")]);
   }
   if (e.tipo === "AMP" && e.mede[0]) {
     const alvo = dados.folhas[folhaAtual].elementos.find((x) => x.nome === e.mede[0] && x.dom === "LK");
-    if (alvo && alvo.tipo === "U") linhas.unshift(["", tr("simu.dica_gerador")]);
-    linhas.unshift([tr("simu.dica_mede_i"), e.mede[0]]);
+    if (alvo && alvo.tipo === "U") linhas.unshift(txt("", tr("simu.dica_gerador")));
+    linhas.unshift(txt(tr("simu.dica_mede_i"), e.mede[0]));
   }
-  if (e.tipo === "VOLT" && e.mede[0]) linhas.unshift([tr("simu.dica_mede_v"), `${e.mede[0]} − ${e.mede[1] || "0"}`]);
-  if (e.tipo === "GATE" && e.mede[0]) linhas.unshift([tr("simu.dica_comanda"), e.mede[0]]);
-  if (e.tipo === "Pv" && e.dom === "THERM") linhas.unshift([tr("simu.h_aquece"), e.mede[0] || tr("simu.sem_peca")]);
-  if (e.tipo === "TEMP" && e.mede[0]) linhas.unshift([tr("simu.h_mede"), `${e.mede[0]} − ${e.mede[1] || "0"}`]);
-  if (e.tipo === "FLOW" && e.mede[0]) linhas.unshift([tr("simu.h_mede"), `${e.mede[0]} · ${tr("simu.perda_" + (PERDAS_FLOW.includes(e.losscomp) ? e.losscomp : "total"))}`]);
-  if (e.entradas.filter(Boolean).length) linhas.push([tr(e.dom === "LK" ? "simu.dica_no1" : "simu.dica_entradas"), e.entradas.map((s) => s || "·").join(", ")]);
-  if (e.saidas.filter(Boolean).length) linhas.push([tr(e.dom === "LK" ? "simu.dica_no2" : "simu.dica_saidas"), e.saidas.map((s) => s || "·").join(", ")]);
-  if (e.tipo === "SUBCIRCUIT") linhas.push([tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")], ["", tr("simu.dica_abre_sm")]);
+  if (e.tipo === "VOLT" && e.mede[0]) linhas.unshift(txt(tr("simu.dica_mede_v"), `${e.mede[0]} − ${e.mede[1] || "0"}`));
+  if (e.tipo === "GATE" && e.mede[0]) linhas.unshift(txt(tr("simu.dica_comanda"), e.mede[0]));
+  if (e.tipo === "Pv" && e.dom === "THERM") linhas.unshift(txt(tr("simu.h_aquece"), e.mede[0] || tr("simu.sem_peca")));
+  if (e.tipo === "TEMP" && e.mede[0]) linhas.unshift(txt(tr("simu.h_mede"), `${e.mede[0]} − ${e.mede[1] || "0"}`));
+  if (e.tipo === "FLOW" && e.mede[0]) linhas.unshift(txt(tr("simu.h_mede"), `${e.mede[0]} · ${tr("simu.perda_" + (PERDAS_FLOW.includes(e.losscomp) ? e.losscomp : "total"))}`));
+  if (e.entradas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no1" : "simu.dica_entradas"), e.entradas.map((s) => s || "·").join(", ")));
+  if (e.saidas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no2" : "simu.dica_saidas"), e.saidas.map((s) => s || "·").join(", ")));
+  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr("simu.dica_abre_sm")));
   const d = $("dica");
-  d.innerHTML = `<b>${e.nome}</b> <span class="t">· ${escT(nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
+  d.innerHTML = `<b>${escT(e.nome)}</b> <span class="t">· ${escT(nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
   d.style.display = "block";
   const x = Math.min(ev.clientX + 14, innerWidth - d.offsetWidth - 8), y = Math.min(ev.clientY + 14, innerHeight - d.offsetHeight - 8);
   d.style.left = `${x}px`; d.style.top = `${y}px`;
@@ -1381,7 +1382,7 @@ function anota(t, tipo) {
   try { sessionStorage.setItem("maisim-simu-hist", JSON.stringify(historico)); } catch (e) { /* ok */ }
   const h = document.getElementById("hist"); if (h) h.outerHTML = caixaHist();
 }
-const escT = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const escT = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // (o que já foi anotado fica no idioma em que aconteceu: o histórico guarda o texto)
 const caixaHist = () => `<div id="hist"><h4>${tr("simu.hist_h_html", { n: HIST_N })}${botaoDesfazer()}</h4>${historico.length
   ? `<ol>${historico.map((x) => `<li class="${x.tipo}"><time>${x.h}</time>${escT(x.t)}</li>`).join("")}</ol>` : `<div class="t">${escT(tr("simu.hist_vazio"))}</div>`}</div>`;
@@ -1713,9 +1714,9 @@ function desenhaPaleta() {
   const itens = (q ? c.abas.flatMap((a) => a.itens.map((i) => Object.assign({ aba: a.aba }, i))).filter((i) => `${i.nome} ${i.gecko || ""} ${i.id}`.toLowerCase().includes(q))
                     : c.abas[ed.aba].itens).filter((i) => i.id !== "SCOPE" && !i.oculto);   // regra do MaiSim: medidor vai para o
   // /maisim/scope; "oculto": o que o MaiSim não oferece (catalogo_gecko.py, ESCONDIDOS) — um circuito que já o tem abre e roda
-  $("itens").innerHTML = itens.map((i) => `<div class="item${ed.colocar && ed.colocar.id === i.id ? " ativo" : ""}${i.lib ? " lib" : ""}" data-id="${i.id}" draggable="true"
+  $("itens").innerHTML = itens.map((i) => `<div class="item${ed.colocar && ed.colocar.id === i.id ? " ativo" : ""}${i.lib ? " lib" : ""}" data-id="${escT(i.id)}" draggable="true"
     title="${escT(i.lib ? tr("simu.t_item_lib", { nome: i.nome, info: i.info }) : tituloItem(i))}">
-    ${icone(i)}<span>${i.nome}</span>${i.lib ? `<small>${i.info}</small>` : ""}</div>`).join("") ||
+    ${icone(i)}<span>${escT(i.nome)}</span>${i.lib ? `<small>${escT(i.info)}</small>` : ""}</div>`).join("") ||
     (ed.aba === c.abas.length - 1 && !q ? `<div class="dica-paleta">${escT(tr("simu.lib_vazia"))}</div>` : `<i>${escT(tr("simu.nada"))}</i>`);
   const acha = (id) => c.abas.flatMap((a) => a.itens).find((i) => i.id === id);
   $("itens").querySelectorAll(".item").forEach((d) => {
@@ -1958,7 +1959,7 @@ async function montaProps() {
   if (w) {
     const a = w.pts[0], b = w.pts[w.pts.length - 1];
     P.innerHTML = `<h3>${escT(tr("simu.fio"))}</h3><div class="t">${escT(tr("simu.fio_info", { dom: nomeDom(w.dom) || w.dom, n: w.pts.length, a, b }))}</div>
-      <label><span>${escT(tr("simu.rotulo_no"))}</span><input id="f-rot" value="${w.rotulo}" placeholder="${escT(tr("simu.sem_rotulo_p"))}"></label>
+      <label><span>${escT(tr("simu.rotulo_no"))}</span><input id="f-rot" value="${escT(w.rotulo)}" placeholder="${escT(tr("simu.sem_rotulo_p"))}"></label>
       <div class="aviso">${escT(tr("simu.fio_aviso"))}</div>
       <div class="botoes"><button id="f-apaga" class="perigo">${escT(tr("simu.apagar_delete"))}</button></div>${caixaHist()}`;
     P.querySelector("#f-rot").onchange = (ev) => mudaFio(w, { acao: "rotulo", rotulo: ev.target.value.trim() }, tr("simu.d_fio_rot", { a, b, r: ev.target.value.trim() || tr("simu.nenhum") }));
@@ -1968,8 +1969,8 @@ async function montaProps() {
   const e = selecionado();
   if (!e) { P.innerHTML = `<div class="t">${tr("simu.props_vazio_html")}</div>${caixaHist()}`; return; }
   const vars = Object.keys(e.par).filter((k) => k.endsWith("_var")).map((k) => e.par[k]);
-  P.innerHTML = `<h3>${e.nome}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
-    <label><span>${escT(tr("simu.p_nome"))}</span><input id="p-nome" value="${e.nome}"></label>
+  P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
+    <label><span>${escT(tr("simu.p_nome"))}</span><input id="p-nome" value="${escT(e.nome)}"></label>
     <label><span>${escT(tr("simu.p_pos"))}</span><input id="p-pos" value="${e.x}, ${e.y}"></label>
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
     ${e.tipo !== "TERM" ? `<label class="p-desat" title="${escT(tr(e.tipo === "SUBCIRCUIT" ? "simu.t_desat_sub" : "simu.t_desat"))}"><input type="checkbox" id="p-desat" ${e.ativo === false ? "checked" : ""}> ${escT(tr("simu.desativado"))}${e.curto ? ` <small>${escT(tr("simu.curto_gecko"))}</small>` : ""}</label>` : ""}
@@ -1983,17 +1984,17 @@ async function montaProps() {
     ${e.tipo === "TERM" && !naFolhaPrincipal() ? `<div class="aviso">${infoTerminal(e)}</div>` : ""}
     ${naFolhaPrincipal() ? "" : `<div class="aviso">${textoAlvos()}</div>`}
     <h4>${escT(tr("simu.h_params"))}</h4><div id="p-params"><i>${escT(tr("simu.lendo"))}</i></div>
-    ${vars.length ? `<h4>${escT(tr("simu.h_vars_usa"))}</h4>${vars.map((v) => `<label><span>${v}</span><input data-g="${v}" value="${dados.globais[v]}"></label>`).join("")}
+    ${vars.length ? `<h4>${escT(tr("simu.h_vars_usa"))}</h4>${vars.map((v) => `<label><span>${escT(v)}</span><input data-g="${escT(v)}" value="${escT(dados.globais[v])}"></label>`).join("")}
       <div class="aviso">${escT(tr("simu.vars_aviso"))}</div>` : ""}
     ${e.dom === "THERM" && e.terminais.length === 1 ? `<h4>${escT(tr("simu.h_ligacoes"))}</h4>
       <label><span>${escT(tr(e.tipo === "Pv" ? "simu.no_aquecido" : "simu.no_referencia"))}</span><input ${e.tipo === "Pv" ? 'data-out="0"' : 'data-in="0"'} value="${escT((e.tipo === "Pv" ? e.saidas : e.entradas)[0] || "")}"></label>
       <div class="aviso">${escT(tr("simu.termico_ligacoes_aviso"))}</div>` : ""}
     ${(e.dom === "LK" || e.dom === "THERM") && e.terminais.length === 2 && !e.grandezas ? `<h4>${escT(tr("simu.h_ligacoes"))}</h4>
-      <label><span>${escT(tr(e.tipo === "U" ? "simu.term1_mais" : "simu.term1_inicio"))}</span><input data-in="0" value="${e.entradas[0] || ""}"></label>
-      <label><span>${escT(tr(e.tipo === "U" ? "simu.term2_menos" : "simu.term2_fim"))}</span><input data-out="0" value="${e.saidas[0] || ""}"></label>
+      <label><span>${escT(tr(e.tipo === "U" ? "simu.term1_mais" : "simu.term1_inicio"))}</span><input data-in="0" value="${escT(e.entradas[0] || "")}"></label>
+      <label><span>${escT(tr(e.tipo === "U" ? "simu.term2_menos" : "simu.term2_fim"))}</span><input data-out="0" value="${escT(e.saidas[0] || "")}"></label>
       <div class="aviso">${escT(tr("simu.ligacoes_aviso"))}</div>` : ""}
     ${(e.tipo === "U" || e.tipo === "I") && e.dom === "LK" && e.par.sourceType === 400 ? `<h4>${escT(tr("simu.h_sinal_ctl"))}</h4>
-      <label><span>${escT(tr("simu.valor_vem_de"))}</span><input id="p-sinal" value="${e.mede[0] || ""}" placeholder="${escT(tr("simu.ph_rotulo_sinal"))}" autocomplete="off"></label>
+      <label><span>${escT(tr("simu.valor_vem_de"))}</span><input id="p-sinal" value="${escT(e.mede[0] || "")}" placeholder="${escT(tr("simu.ph_rotulo_sinal"))}" autocomplete="off"></label>
       <div class="aviso">${escT(tr("simu.fonte_aviso"))}</div>` : ""}
     ${e.dom === "LK" && e.grandezas ? `<h4>${escT(tr("simu.h_carga"))}</h4>
       <label><span>${escT(tr("simu.carga_sinal"))}</span><input id="p-carga" value="${escT(e.mede[0] || "")}" placeholder="${escT(tr("simu.ph_rotulo_sinal"))}" autocomplete="off"></label>
@@ -2016,13 +2017,13 @@ async function montaProps() {
         <label><span>${escT(tr("simu.tf_ganho"))}</span><input id="tf-ganho" value="1" spellcheck="false" autocomplete="off"></label>
         <div class="aviso">${escT(tr("simu.tf_aviso_pz"))}</div></div>
       <div class="botoes"><button id="tf-aplica">${escT(tr("simu.tf_aplicar"))}</button></div>` : ""}
-    ${e.tipo === "VOLT" ? `<h4>${escT(tr("simu.h_mede"))}</h4><label><span>${escT(tr("simu.tensao_no"))}</span><input id="m-n1" value="${e.mede[0] || ""}"></label>
+    ${e.tipo === "VOLT" ? `<h4>${escT(tr("simu.h_mede"))}</h4><label><span>${escT(tr("simu.tensao_no"))}</span><input id="m-n1" value="${escT(e.mede[0] || "")}"></label>
       ${seletorPonta(e, 0)}
-      <label><span>${escT(tr("simu.menos_no"))}</span><input id="m-n2" value="${e.mede[1] || ""}"></label>
+      <label><span>${escT(tr("simu.menos_no"))}</span><input id="m-n2" value="${escT(e.mede[1] || "")}"></label>
       ${seletorPonta(e, 1)}` : ""}
-    ${e.tipo === "GATE" ? `<h4>${escT(tr("simu.h_chave"))}</h4><label><span>${escT(tr("simu.chave"))}</span><input id="m-chave" value="${e.mede[0] || ""}" placeholder="${escT(tr("simu.ph_chave"))}" autocomplete="off"></label>
+    ${e.tipo === "GATE" ? `<h4>${escT(tr("simu.h_chave"))}</h4><label><span>${escT(tr("simu.chave"))}</span><input id="m-chave" value="${escT(e.mede[0] || "")}" placeholder="${escT(tr("simu.ph_chave"))}" autocomplete="off"></label>
       <div class="aviso">${tr("simu.gate_aviso_html")}</div>` : ""}
-    ${e.tipo === "AMP" ? `<h4>${escT(tr("simu.h_mede"))}</h4><label><span>${escT(tr("simu.corrente_de"))}</span><input id="m-comp" value="${e.mede[0] || ""}" placeholder="${escT(tr("simu.ph_busca"))}" autocomplete="off"></label>` : ""}
+    ${e.tipo === "AMP" ? `<h4>${escT(tr("simu.h_mede"))}</h4><label><span>${escT(tr("simu.corrente_de"))}</span><input id="m-comp" value="${escT(e.mede[0] || "")}" placeholder="${escT(tr("simu.ph_busca"))}" autocomplete="off"></label>` : ""}
     ${e.tipo === "Pv" && e.dom === "THERM" ? `<h4>${escT(tr("simu.h_aquece"))}</h4><label><span>${escT(tr("simu.peca_aquece"))}</span><input id="m-pv" value="${escT(e.mede[0] || "")}" placeholder="${escT(tr("simu.ph_peca"))}" autocomplete="off"></label>
       <div class="aviso">${escT(tr("simu.pv_aviso"))}</div>` : ""}
     ${e.tipo === "TEMP" ? `<h4>${escT(tr("simu.h_mede"))}</h4><label><span>${escT(tr("simu.temp_no"))}</span><input id="m-t1" value="${escT(e.mede[0] || "")}" autocomplete="off"></label>
@@ -2031,16 +2032,16 @@ async function montaProps() {
     ${e.tipo === "FLOW" ? `<h4>${escT(tr("simu.h_mede"))}</h4><label><span>${escT(tr("simu.perda_de"))}</span><input id="m-flow" value="${escT(e.mede[0] || "")}" placeholder="${escT(tr("simu.ph_pv"))}" autocomplete="off"></label>
       <label><span>${escT(tr("simu.perda_qual"))}</span><select id="m-losscomp">${PERDAS_FLOW.map((k) => `<option value="${k}" ${(e.losscomp || "total") === k ? "selected" : ""}>${escT(tr("simu.perda_" + k))}</option>`).join("")}</select></label>
       <div class="aviso">${escT(tr("simu.flow_aviso"))}</div>` : ""}
-    ${ehTag(e) ? `<h4>${escT(tr("simu.h_marca"))}</h4><label><span>${escT(tr("simu.entrada_rotulo"))}</span><input data-in="0" value="${e.entradas[0] || ""}" placeholder="${escT(tr("simu.ph_ou_conexao"))}"></label>
+    ${ehTag(e) ? `<h4>${escT(tr("simu.h_marca"))}</h4><label><span>${escT(tr("simu.entrada_rotulo"))}</span><input data-in="0" value="${escT(e.entradas[0] || "")}" placeholder="${escT(tr("simu.ph_ou_conexao"))}"></label>
       <div class="aviso">${escT(tr("simu.tag_aviso"))}</div>` : ""}
     ${ehSinal(e, folhaDe(e)) ? `<div class="destino"><label class="no-scope" title="${escT(tr("simu.t_vai_scope"))}"><input type="checkbox" id="p-scope" ${noScope(e) ? "checked" : ""}> ${escT(tr("simu.vai_scope"))}</label>
       <label class="no-scope" title="${escT(tr("simu.t_vai_controle"))}"><input type="checkbox" id="p-controle" ${noControle(e) ? "checked" : ""}> ${escT(tr("simu.vai_controle"))}</label></div>` : ""}
-    ${MEDIDOR.has(e.tipo) || ehTag(e) ? `<h4>${escT(tr("simu.h_nome_scope"))}</h4><label><span>${escT(tr("simu.sinal"))}</span><input data-out="0" value="${e.saidas[0] || ""}" placeholder="${canalScope(e)}"></label>
+    ${MEDIDOR.has(e.tipo) || ehTag(e) ? `<h4>${escT(tr("simu.h_nome_scope"))}</h4><label><span>${escT(tr("simu.sinal"))}</span><input data-out="0" value="${escT(e.saidas[0] || "")}" placeholder="${escT(canalScope(e))}"></label>
       ${noScope(e) || !ehSinal(e, folhaDe(e)) ? caixaScope(e) : ""}
       <div class="aviso">${tr("simu.nome_scope_aviso_html", { canal: canalScope(e) })}</div>`
       : ehSinal(e, folhaDe(e)) && noScope(e) ? `<h4>${escT(tr("simu.h_no_scope"))}</h4>${caixaScope(e)}` : ""}
-    ${e.dom === "CONTROL" && e.tipo !== "TERM" && !MEDIDOR.has(e.tipo) && !ehTag(e) ? `<h4>${escT(tr("simu.h_rot_terminais"))}</h4>${e.entradas.map((r, i) => `<label><span>${escT(nomeEntrada(e, i))}</span><input data-in="${i}" value="${r}"></label>`).join("")}
-      ${e.saidas.map((r, i) => `<label><span>${escT(nomeSaida(e, i))}</span><input data-out="${i}" value="${r}"></label>`).join("")}` : ""}
+    ${e.dom === "CONTROL" && e.tipo !== "TERM" && !MEDIDOR.has(e.tipo) && !ehTag(e) ? `<h4>${escT(tr("simu.h_rot_terminais"))}</h4>${e.entradas.map((r, i) => `<label><span>${escT(nomeEntrada(e, i))}</span><input data-in="${i}" value="${escT(r)}"></label>`).join("")}
+      ${e.saidas.map((r, i) => `<label><span>${escT(nomeSaida(e, i))}</span><input data-out="${i}" value="${escT(r)}"></label>`).join("")}` : ""}
     ${caixaHist()}`;
   const v = (id) => P.querySelector(id);
   if (v("#p-nome")) v("#p-nome").onchange = (ev) => pede("RENAME", [qualificado(e), ev.target.value.trim()], tr("simu.d_renomeado", { nome: e.nome, novo: ev.target.value.trim() }));
@@ -2256,7 +2257,7 @@ async function montaProps() {
     const linhaPar = (q) => { const aj = legivel(q) ? ajudaPar(e.tipo, q.nome) : "", un = unPar(q);
       const dica = aj ? `${aj} (${q.nome}${q.descricao && q.descricao !== q.nome ? ": " + q.descricao : ""})` : q.descricao;
       return `<label title="${escT(dica)}${q.pode_var && !(kpki && q.nome === "T") ? " · " + escT(tr("simu.t_pode_var")) : ""}"><span>${escT(legivel(q) ? rotuloPar(e.tipo, q.nome) : q.nome)}${un ? ` [${escT(un)}]` : ""}</span>
-      ${q.erro ? `<i>${q.erro}</i>` : campo(q)}</label>`; };
+      ${q.erro ? `<i>${escT(q.erro)}</i>` : campo(q)}</label>`; };
     // num semicondutor, a seção "Perdas": os campos do modo simples do Gecko juntos (uF e rON também valem no circuito: são a
     // queda e a resistência em condução), a conta que ele faz e se há um Pv que use a perda (sem Pv, ela não é calculada)
     const semi = e.dom === "LK" && COM_PERDA.includes(e.tipo), perdas = semi ? lst.filter((q) => CAMPOS_PERDA.includes(q.nome)) : [];
@@ -2492,7 +2493,7 @@ async function salvaNaBiblioteca(e) {
   msg(tr("simu.salvando_lib"));
   try { let j;
     try { j = await api("editor/biblioteca", corpo); }
-    catch (er) { if (!pedeConfirmar(er) || !(await confirma(escT(tr("simu.sobrescrever_t")), perguntaDe(er), escT(tr("simu.sobrescrever")), true))) throw er;
+    catch (er) { if (!pedeConfirmar(er) || !(await confirma(escT(tr("simu.sobrescrever_t")), escT(perguntaDe(er)), escT(tr("simu.sobrescrever")), true))) throw er;
       j = await api("editor/biblioteca", Object.assign(corpo, { sobrescrever: true })); }
     const s = ed.sujo; novoEstado(j); marcaSujo(s); msg(tr("simu.salvo_lib", { nome: nomeSub(e.nome), arq: j.salvo }), "ok");
     await carregaBiblioteca(); recarregaModelos($("sel-modelo").value);
@@ -2581,14 +2582,14 @@ async function abreCompartilhado(id) {
 function contaSalvou() { if (typeof atualizaConta === "function") atualizaConta(); }
 async function salvarComo({ titulo = escT(tr("simu.m_salvar_como")), texto = escT(tr("simu.m_salvar_como_t")) } = {}) {
   if (dados && dados.fechado) { msg(tr("simu.nada_salvar"), "erro"); return false; }
-  // o nome sugerido (circuito, _copia) é nome de arquivo: fica como está
+  // o nome sugerido (circuito, _copia) é nome de arquivo: fica como está (escapado para o value: o de uma pasta extra pode ter qualquer caractere)
   const r = await modal({ titulo, texto,
-    campos: [{ nome: "nome", rotulo: escT(tr("simu.m_nome_arquivo")), valor: ed.novo || ((dados.arq || "circuito").split("/").pop().replace(/\.ipes$/, "").replace(/^\(.*\)$/, "circuito") + "_copia") }], ok: escT(tr("simu.salvar")) });
+    campos: [{ nome: "nome", rotulo: escT(tr("simu.m_nome_arquivo")), valor: escT(ed.novo || ((dados.arq || "circuito").split("/").pop().replace(/\.ipes$/, "").replace(/^\(.*\)$/, "circuito") + "_copia")) }], ok: escT(tr("simu.salvar")) });
   const nome = r && r.nome.trim(); if (!nome) return false;
   const layoutAntes = circuitoDoLayout();
   try { let j;
     try { j = await api("editor/salvar", { nome }); }
-    catch (e) { if (!pedeConfirmar(e) || !(await confirma(escT(tr("simu.sobrescrever_t")), perguntaDe(e), escT(tr("simu.sobrescrever")), true))) throw e;
+    catch (e) { if (!pedeConfirmar(e) || !(await confirma(escT(tr("simu.sobrescrever_t")), escT(perguntaDe(e)), escT(tr("simu.sobrescrever")), true))) throw e;
       j = await api("editor/salvar", { nome, sobrescrever: true }); }
     novoEstado(j); marcaSujo(false); msg(tr("simu.salvo_em", { arq: j.salvo }), "ok"); levaLayout(layoutAntes, circuitoDoLayout()); contaSalvou();
     const lst = await api("modelos");                   // leitura: repete uma vez se a conexão cair
@@ -3355,7 +3356,7 @@ async function abrirModelo() {
     vis = q ? itens.map((o) => [Math.max(pontua(q, o.t), pontua(q, o.t.split("/").pop())), o]).filter(([p]) => p >= 0).sort((a, b) => b[0] - a[0]).map(([, o]) => o) : itens;
     i = Math.max(0, Math.min(i, vis.length - 1));
     let g = null;
-    caixa.innerHTML = vis.map((o, k) => (!q && o.g !== g ? `<div class="grupo">${(g = o.g)}</div>` : "") +
+    caixa.innerHTML = vis.map((o, k) => (!q && o.g !== g ? `<div class="grupo">${escT((g = o.g))}</div>` : "") +
       `<div class="op${k === i ? " atual" : ""}${o.v === atual ? " aberto" : ""}" data-k="${k}">${escT(o.t)}${marcaNuvem(o.nuvem)}${o.so_la ? ` <small>${escT(tr("simu.comp_so_la"))}</small>` : ""}${o.v === atual ? ` <small>${escT(tr("simu.aberto_marca"))}</small>` : ""}` +
       (o.apagavel ? `<button class="apaga-arq" data-k="${k}" title="${escT(tr("simu.t_apagar_arq"))}">🗑</button>` : "") + `</div>`).join("") ||
       `<div class="vazio">${escT(tr("simu.nada_com", { q }))}</div>`;

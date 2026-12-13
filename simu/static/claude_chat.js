@@ -401,13 +401,13 @@ async function ccAplica(op = {}) {
     p.controladores && !igual(c.controladores || [], p.controladores_antes || []) && tr("cc.mudou_controladores"),
     temCircuito(p) && (await circuitoPropostoMudou(p)) && tr("cc.mudou_circuito")].filter(Boolean);
   if (mudou.length && op.auto) return;                   // o Código ⇄: mudou algo depois do pedido — não pergunta nem aplica (a edição nova pede outra conversão)
-  if (mudou.length && !(await confirma(tr("cc.aplicar_titulo"), tr("cc.confirma_mudou", { lista: mudou.join(tr("cc.lista_e")) }), tr("cc.aplicar"), false))) return;
+  if (mudou.length && !(await confirma(escT(tr("cc.aplicar_titulo")), escT(tr("cc.confirma_mudou", { lista: mudou.join(tr("cc.lista_e")) })), escT(tr("cc.aplicar")), false))) return;
   cc.aplicando = true;
   const memMudou = memoriaMudou(p);
   if (memMudou) {                                        // a memória mexida depois do pedido (botão "memória"): pergunta
     let atual = null; try { atual = (await apiClaude("memoria")).texto; } catch (e) { /* segue */ }
     if (atual !== null && atual.trim() !== (p.memoria_antes || "").trim() &&
-        !(await confirma(tr("cc.aplicar_titulo"), tr("cc.confirma_memoria"), tr("cc.aplicar"), false))) { cc.aplicando = false; return; }
+        !(await confirma(escT(tr("cc.aplicar_titulo")), escT(tr("cc.confirma_memoria")), escT(tr("cc.aplicar")), false))) { cc.aplicando = false; return; }
   }
   let descrCirc = "";                                    // o circuito primeiro: se o editor recusar, nada do controle muda
   if (temCircuito(p)) {
@@ -598,7 +598,7 @@ async function ccAnexa(arquivos) {
   $("cc-parar").onclick = async () => { try { cc.estado = await apiClaude("parar", {}); } catch (e) { cc.aviso = e.message; } desenhaChat(); acompanhaChat(); };
   $("cc-nova").onclick = async () => {
     if (cc.estado && cc.estado.andamento) return;
-    if (!(await confirma(tr("cc.nova_titulo"), tr("cc.nova_texto"), tr("cc.nova_titulo"), false))) return;
+    if (!(await confirma(escT(tr("cc.nova_titulo")), escT(tr("cc.nova_texto")), escT(tr("cc.nova_titulo")), false))) return;
     try { cc.estado = await apiClaude("nova", {}); cc.antes = null; } catch (e) { cc.aviso = e.message; } desenhaChat();
   };
   $("cc-texto").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); ccEnvia(); } });

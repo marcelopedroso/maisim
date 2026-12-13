@@ -28,7 +28,7 @@ import arquivos
 import lingua
 import msd
 
-RESERVADOS = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+RESERVADOS = msd.RESERVADOS                              # os nomes de aparelho do Windows (con, nul, com1…)
 
 
 def sha_conjunto(arqs):
@@ -249,7 +249,12 @@ class Nuvem:
 
     # ------------------------------------------------------------ enviar e baixar
     def _msd(self, nome, arqs):
-        dados, _ = msd.monta(nome, arqs[".ipes"], {s: b for s, b in arqs.items() if s != ".ipes"}, autor="")
+        """O .msd do circuito daqui. Um que não se empacota (ValueError: o .ipes grande demais, um nome inválido) é uma
+        falha deste circuito (ErroNuvem), não da sincronização: os outros seguem."""
+        try:
+            dados, _ = msd.monta(nome, arqs[".ipes"], {s: b for s, b in arqs.items() if s != ".ipes"}, autor="")
+        except ValueError as x:
+            raise ErroNuvem("msd_invalido", str(x))
         return dados
 
     def _cria(self, nome, arqs, estado, resumo):
@@ -335,12 +340,35 @@ class Nuvem:
 
     # ------------------------------------------------------------ a API
     def _lista(self, lixeira=False):
-        return self._pede("GET", "/circuitos" + ("?lixeira=1" if lixeira else "")).get("circuitos", [])
+        """Os circuitos da nuvem; só os de nome válido (o nome vira caminho no disco: o mesmo do Salvar, sem os reservados)."""
+        return separa_nomes(self._pede("GET", "/circuitos" + ("?lixeira=1" if lixeira else "")).get("circuitos", []))[0]
 
     def _pede(self, metodo, caminho, corpo=None, cabecalhos=None, bruto=False, prazo=60):
         if not self.ligada:
             raise ErroNuvem("desligada")
         return pede(self.api, self.chave, metodo, caminho, corpo, cabecalhos, bruto, prazo)
+
+
+def nome_valido(c):
+    """Um circuito da lista da nuvem com um nome que vira arquivo aqui: o mesmo do Salvar e nenhum nome de aparelho do Windows
+    (em todo sistema: o circuito anda entre o Linux e o Windows)."""
+    return isinstance(c, dict) and isinstance(c.get("nome"), str) and bool(msd.NOME.match(c["nome"])) \
+        and c["nome"].lower() not in RESERVADOS
+
+
+def separa_nomes(cs):
+    """(os circuitos de nome válido, os nomes dos outros — só para mostrar, cortados). Um nome que não vira arquivo aqui
+    não entra na sincronização; o painel da nuvem do desktop o mostra à parte, para a pessoa saber que ele ficou lá."""
+    cs = cs if isinstance(cs, list) else []
+    fora = [str(c.get("nome"))[:120] for c in cs if isinstance(c, dict) and not nome_valido(c) and c.get("nome")]
+    return [c for c in cs if nome_valido(c)], fora[:50]
+
+
+class SemRedirecionar(urllib.request.HTTPRedirectHandler):
+    """Um redirecionamento vira erro (http_3xx): o urllib o seguiria levando a chave do aparelho (Authorization) junto,
+    mesmo para outro endereço."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def pede(api, chave, metodo, caminho, corpo=None, cabecalhos=None, bruto=False, prazo=60):
@@ -352,7 +380,7 @@ def pede(api, chave, metodo, caminho, corpo=None, cabecalhos=None, bruto=False, 
         h["Content-Type"] = "application/zip"
     req = urllib.request.Request(str(api).rstrip("/") + caminho, data=corpo, method=metodo, headers={**h, **(cabecalhos or {})})
     try:
-        with urllib.request.urlopen(req, timeout=prazo) as r:
+        with urllib.request.build_opener(SemRedirecionar).open(req, timeout=prazo) as r:   # o proxy da máquina continua
             dados = r.read()
         if bruto:
             return dados

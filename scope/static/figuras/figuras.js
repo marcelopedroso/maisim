@@ -4,7 +4,7 @@
 // baixam PDF/SVG/EPS (vetoriais) ou PNG/TIFF a 600 dpi. Os ajustes ficam guardados neste navegador, por circuito.
 "use strict";
 const $ = (id) => document.getElementById(id);
-const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // as cores clássicas do scope (os nomes: scope.cor.*, do textos_scope.js) e as espessuras dele
 const CLASSICAS = [["vermelho", "#e41a1c"], ["vermelho_escuro", "#8b0000"], ["laranja", "#ff7f0e"], ["marrom", "#8c564b"], ["ouro", "#b8860b"],
   ["verde", "#2ca02c"], ["verde_escuro", "#006400"], ["ciano", "#17becf"], ["azul", "#1f77b4"], ["azul_escuro", "#0b3d91"], ["roxo", "#9467bd"],
@@ -86,8 +86,8 @@ function desenhaPaineis() {
       <div class="sinais">${p.sinais.map((c) => `<span class="chip" data-c="${escH(c)}" style="--cor:${escH(estiloSinal(c, p).cor)}"><button type="button" class="nome-sinal" title="${escH(tr("fig.sinal.t_estilo"))}">${htmlMat(c)}</button><button type="button" class="tira-sinal" title="${escH(tr("fig.painel.tira_sinal"))}" aria-label="${escH(tr("fig.painel.tira_sinal"))}">✕</button></span>`).join("")}
         <button type="button" class="mais-sinais">${escH(tr("fig.painel.mais_sinais"))} ▾</button></div>
       <div class="campo"><label>${escH(tr("fig.painel.ylabel"))}</label><input type="text" class="ylabel" placeholder="${escH(tr("fig.painel.auto"))}" value="${escH(p.ylabel ?? "")}"></div>
-      <div class="campo"><label>${escH(tr("fig.painel.y"))}</label><input type="text" class="curto ymin" placeholder="${escH(tr("fig.estilo.auto"))}" value="${p.ymin ?? ""}">
-        <span>${escH(tr("fig.janela.ate"))}</span><input type="text" class="curto ymax" placeholder="${escH(tr("fig.estilo.auto"))}" value="${p.ymax ?? ""}"></div>
+      <div class="campo"><label>${escH(tr("fig.painel.y"))}</label><input type="text" class="curto ymin" placeholder="${escH(tr("fig.estilo.auto"))}" value="${escH(p.ymin ?? "")}">
+        <span>${escH(tr("fig.janela.ate"))}</span><input type="text" class="curto ymax" placeholder="${escH(tr("fig.estilo.auto"))}" value="${escH(p.ymax ?? "")}"></div>
       ${p.sinais.length ? "" : `<div class="info">${escH(tr("fig.painel.vazio"))}</div>`}`;
     d.querySelectorAll(".tira-sinal").forEach((bt) => bt.addEventListener("click", () => {
       p.sinais = p.sinais.filter((c) => c !== bt.parentElement.dataset.c); mudou(true); }));
