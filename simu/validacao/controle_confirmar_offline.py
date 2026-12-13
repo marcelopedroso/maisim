@@ -191,6 +191,9 @@ try:
     ok(recusa(lambda: srv.testa_controle(1e-6)) is not None, "e o testar do painel também")
     abre_arquivo(srv.SALVOS / "buck_copia.ipes")
     ok(recusa(lambda: srv.confere_de_fora(srv.le_controle())) is not None, "reaberta dos seus circuitos: pergunta")
+    for k in range(250):                                 # muitas outras versões de fora depois: a desta cópia não sai da lista
+        srv.COMP.anota_de_fora(f"{k:064x}", "outra@exemplo.com")
+    ok(recusa(lambda: srv.confere_de_fora(srv.le_controle())) is not None, "depois de 250 outros códigos de fora anotados: ainda pergunta")
     srv.editor["aberto"] = None                          # o Gecko caiu e o servidor desistiu do arquivo (marca_aberto(None))
     ok(recusa(lambda: srv.confere_de_fora(srv.le_controle())) is not None, "sem circuito aberto, com o código da Ana no controle de trabalho: pergunta")
     srv.editor["aberto"] = srv.relativo(srv.SALVOS / "buck_copia.ipes")

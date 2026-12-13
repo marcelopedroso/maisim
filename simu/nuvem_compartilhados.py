@@ -241,7 +241,8 @@ class Compartilhados:
         return x if isinstance(x, str) else None
 
     def anota_de_fora(self, digital, dono):
-        """Esta digital é código de outra pessoa ainda não confirmado (da conta de agora; as 200 últimas)."""
+        """Esta digital é código de outra pessoa ainda não confirmado (da conta de agora). Sem limite: uma digital só sai
+        quando a pessoa a confirma (cortar as antigas faria uma cópia antiga rodar sem perguntar); cada uma ocupa ~100 bytes."""
         quem = self._vez(marcas=False).conta or ""
         with self.trava:
             todos = self._le_de_fora()
@@ -250,7 +251,7 @@ class Compartilhados:
                 return
             d.pop(digital, None)
             d[digital] = str(dono or "")
-            todos[quem] = dict(list(d.items())[-200:])
+            todos[quem] = d
             self._grava_de_fora(todos)
 
     def confia(self, o, digital):
