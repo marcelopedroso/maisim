@@ -239,6 +239,14 @@ try:
         modelo = (P / "controle_c" / ("controle_modelo.en.c" if lg == "en" else "controle_modelo.c")).read_text()
         abre_arquivo(pasta / "buck.ipes", dict(srv.controle_padrao(), c=dict(srv.controle_padrao()["c"], arquivos={"controle.c": modelo})))
         ok(recusa(lambda: srv.confere_de_fora(srv.le_controle())) is None, f"só o controle.c modelo ({lg}): não pergunta")
+
+    # ---- um exemplo do MaiSim compartilhado sem mudar o código: no compartilhado pergunta, nas cópias suas do exemplo não
+    ex = srv.MODELOS / "exemplo_controle_pi.ipes"
+    abre_arquivo(pasta / "buck.ipes", json.loads(srv.arquivo_controle(ex).read_text(encoding="utf-8")))
+    ok(recusa(lambda: srv.confere_de_fora(srv.le_controle())) is not None, "o exemplo PI compartilhado por alguém: no compartilhado, pergunta")
+    shutil.copyfile(ex, srv.SALVOS / "meu_pi.ipes"); shutil.copyfile(srv.arquivo_controle(ex), srv.arquivo_controle(srv.SALVOS / "meu_pi.ipes"))
+    abre_arquivo(srv.SALVOS / "meu_pi.ipes")
+    ok(recusa(lambda: srv.confere_de_fora(srv.le_controle())) is None, "a sua cópia do mesmo exemplo: roda sem perguntar (o código é o do MaiSim)")
 finally:
     shutil.rmtree(T, ignore_errors=True)
 print(f"\n{'tudo certo' if not falhas else f'{falhas} falha(s)'}")

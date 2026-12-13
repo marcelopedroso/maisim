@@ -14,7 +14,8 @@ const EX = path.join(__dirname, "../../../exemplos/exemplo_controle_pi"), EMAIL 
 const B = "http://localhost:7201/maisim/simu/";
 const le = (f) => { try { return fs.readFileSync(f); } catch (e) { return null; } };
 const post = (rota, corpo) => fetch(B + rota, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then((r) => r.json());
-const antesEstado = le(ESTADO), antesConta = le(CONTA);
+const DE_FORA = path.join(DADOS, ".nuvem", "controle_de_fora.json");
+const antesEstado = le(ESTADO), antesConta = le(CONTA), antesDeFora = le(DE_FORA);
 
 (async () => {
   let b;
@@ -30,10 +31,13 @@ const antesEstado = le(ESTADO), antesConta = le(CONTA);
 
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto(`http://localhost:7200/maisim/simu/?modelo=${encodeURIComponent(path.join(PASTA, "pi.ipes"))}`);   // (sem: o da 1ª vez)
+    // o arq como a lista da página o escreve (no Windows não é o caminho do Node): o que o servidor diz que está aberto
+    const arqAberto = (await fetch(B + "editor/estado").then((x) => x.json())).arq;
+    await pg.goto(`http://localhost:7200/maisim/simu/?modelo=${encodeURIComponent(arqAberto)}`);   // (sem: o da 1ª vez)
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) {
       if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
+    ok(await pg.evaluate((a) => $("sel-modelo").value === a, arqAberto), `a página abriu o compartilhado (${arqAberto})`);
     const rodada = () => pg.evaluate(async () => (await fetch("editor/rodada").then((r) => r.json())));
     const ultima = (await rodada()).arquivo;
     const terminou = async (antes) => {                // outra rodada (não a de antes) chegou ao fim
@@ -105,6 +109,7 @@ const antesEstado = le(ESTADO), antesConta = le(CONTA);
   finally {
     if (antesEstado === null) fs.rmSync(ESTADO, { force: true }); else fs.writeFileSync(ESTADO, antesEstado);
     if (antesConta === null) fs.rmSync(CONTA, { force: true }); else fs.writeFileSync(CONTA, antesConta);
+    if (antesDeFora === null) fs.rmSync(DE_FORA, { force: true }); else fs.writeFileSync(DE_FORA, antesDeFora);   // o código de fora anotado aqui não fica
     fs.rmSync(PASTA, { recursive: true, force: true });
     try { await post("editor/abrir", { arq: "exemplos/exemplo_buck.ipes", modo: "descartar" }); } catch (e) { /* sem a instância */ }
   }

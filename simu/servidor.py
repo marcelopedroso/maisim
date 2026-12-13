@@ -2512,7 +2512,25 @@ def pendente_de_fora(c):
     if o:
         return None if COMP.confiado(o, d) else (o["dono"], d, o["nome"])
     dono = COMP.de_fora(d)
-    return None if dono is None else (dono, d, Path(editor.get("aberto") or "").stem)
+    if dono is None or de_exemplo(d):                    # o código de um exemplo do MaiSim, igual: não é de outra pessoa
+        return None
+    return dono, d, Path(editor.get("aberto") or "").stem
+
+
+def de_exemplo(d):
+    """A digital d é a do controle de um exemplo do MaiSim (o original ou como ele abre no idioma de agora)? Alguém que
+    compartilha um exemplo sem mudar o código não faz as cópias que a pessoa tem desse exemplo perguntarem."""
+    for f in MODELOS.glob("*.ipes"):
+        a = arquivo_controle(f)
+        if not a.exists():
+            continue
+        try:
+            original = limpa_controle(json.loads(a.read_text(encoding="utf-8")))
+        except (OSError, ValueError, RecursionError):
+            original = None
+        if any(c is not None and digital_controle(c) == d for c in (original, controle_do_arquivo(f))):
+            return True
+    return False
 
 
 def confere_de_fora(c):
