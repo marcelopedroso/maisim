@@ -33,11 +33,22 @@ MPL_URLS=(
 )
 TCC_URL=https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bin.zip   # o TinyCC oficial (o controle em C)
 TCC_FONTE=https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27.tar.bz2          # (só a licença, o COPYING)
+# espelhos do Savannah, na ordem, quando o de cima falha (o download.savannah devolveu 504 seis vezes seguidas em 13/12 e
+# derrubou os pacotes): o arquivo é o mesmo, e o SHA-256 guardado confere qualquer que seja a origem
+ESPELHOS_SAVANNAH=(https://download-mirror.savannah.gnu.org/releases https://mirror.csclub.uwaterloo.ca/nongnu https://mirrors.up.pt/pub/nongnu)
 baixa() {   # baixa uma vez (fica no cache) e confere o SHA-256 guardado
   local url=$1 arq=$C/$(basename "${1//%2B/+}")
   if [ ! -f "$arq" ]; then   # um servidor de fora às vezes tropeça (um 504 do TinyCC derrubou os pacotes da 0.7.8-rc1): tenta de novo
-    curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$arq.parcial" "$url" \
-      || { rm -f "$arq.parcial"; fala "pacote: não deu para baixar $(basename "$arq") ($url)" "package: could not download $(basename "$arq") ($url)" >&2; exit 1; }
+    local urls=("$url") e
+    if [[ $url == https://download.savannah.gnu.org/releases/* ]]; then
+      for e in "${ESPELHOS_SAVANNAH[@]}"; do urls+=("$e/${url#https://download.savannah.gnu.org/releases/}"); done
+    fi
+    local u ok=""
+    for u in "${urls[@]}"; do
+      if curl -fsSL --retry 3 --retry-delay 10 --retry-all-errors -o "$arq.parcial" "$u"; then ok=1; break; fi
+      fala "pacote: $u falhou, tentando o próximo" "package: $u failed, trying the next one" >&2
+    done
+    [ -n "$ok" ] || { rm -f "$arq.parcial"; fala "pacote: não deu para baixar $(basename "$arq") ($url)" "package: could not download $(basename "$arq") ($url)" >&2; exit 1; }
     mv "$arq.parcial" "$arq"   # só um arquivo inteiro fica no cache
   fi
   local esperado; esperado=$(grep " $(basename "$arq")\$" "$R/pacote/windows/sha256.txt" | cut -d' ' -f1 || true)
