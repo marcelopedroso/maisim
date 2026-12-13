@@ -156,7 +156,9 @@ async function simula(pg) {
     let mods = [{ nome: "filtro.ipes", arq: "compartilhados/e5e5e5e5e5/filtro.ipes", grupo: "Compartilhados comigo", id_grupo: "compartilhados", alterado: agora, aberto_em: agora },
       { nome: "meu.ipes", arq: "circuitos/meu.ipes", grupo: "Meus circuitos", id_grupo: "meus", apagavel: true, alterado: agora - 60, aberto_em: agora - 60 }];
     const pr = await ctx.newPage(); pr.on("pageerror", (e) => erros.push("início (troca): " + e.message)); await simula(pr);
-    await pr.route("**/maisim/simu/modelos", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(mods) }));
+    let modsLento = null;                                 // (uma vez: a lista pedida antes de a conta trocar, que chega por último)
+    await pr.route("**/maisim/simu/modelos", async (r) => { const lento = modsLento, l = lento || mods; modsLento = null;
+      if (lento) await new Promise((f) => setTimeout(f, 1200)); await r.fulfill({ contentType: "application/json", body: JSON.stringify(l) }); });
     let t = await atrasada(pr);
     comp = [C("e5e5e5e5e5", "filtro", "ver", "igual")];   // (a lista da conta de antes, que vai demorar)
     await pr.goto("http://localhost:7200/"); await pr.waitForSelector("#lista-circ .rodada", { timeout: 20000 }); await t.chegou;
@@ -169,6 +171,11 @@ async function simula(pg) {
     const r1 = await recentes();
     ok(!voltou, "Início: a lista atrasada da conta de antes chega depois da de agora e não traz a aba de volta");
     ok(r0.join() === "filtro,meu" && r1.join() === "meu", `Início: os Recentes também são lidos de novo, e o compartilhado aberto pela conta de antes sai (${r0} → ${r1})`);
+    modsLento = [{ nome: "filtro.ipes", arq: "compartilhados/e5e5e5e5e5/filtro.ipes", grupo: "Compartilhados comigo", id_grupo: "compartilhados", alterado: agora, aberto_em: agora }, ...mods];
+    await avisa(pr); await pr.waitForTimeout(100); await avisa(pr);   // a lista pedida primeiro (a da conta de antes) chega depois da de agora
+    await pr.waitForTimeout(1800);
+    const r2 = await recentes();
+    ok(r2.join() === "meu", `Início: a lista de circuitos atrasada (de antes da troca) não volta por cima da de agora (${r2})`);
     await pr.close();
     const pc = await ctx.newPage(); await pc.setViewportSize({ width: 390, height: 844 }); pc.on("pageerror", (e) => erros.push("celular (troca): " + e.message)); await simula(pc);
     t = await atrasada(pc); comp = [C("e5e5e5e5e5", "filtro", "ver", "igual")];

@@ -271,6 +271,7 @@
                 return d.toDateString() === h.toDateString() ? tr("inicio.hoje", { hora }) : `${d.toLocaleDateString(maisimI18n.local(), { day: "2-digit", month: "2-digit" })}, ${hora}`; };
             let mods, pastas = {};
             let todos;                                   // os exemplos só entram em Recentes, se foram abertos (a grade deles já está acima)
+            let vezModelos = 0;                                  // (recarrega: a lista mais nova vale; uma resposta atrasada, de antes de a conta trocar, não volta por cima)
             try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { return; }   // sem o simu: sem a seção
             try { pastas = await (await fetch("/maisim/simu/modelos/pastas")).json(); } catch (e) { /* sem o caminho */ }
             const sec = document.getElementById("circuitos"), lista = document.getElementById("lista-circ"), filtro = document.getElementById("filtro-circ");
@@ -391,7 +392,7 @@
                 `<div class="botoes"><button type="button" class="m-nao">${esc(tr("inicio.cancelar"))}</button><button type="button" class="m-sim perigo">${esc(ok)}</button></div></div>`);
                 const obs = new MutationObserver(() => { if (!f.isConnected) { obs.disconnect(); res(false); } }); obs.observe(document.body, { childList: true });
                 f.querySelector(".m-sim").onclick = () => { obs.disconnect(); fim(); res(true); }; f.querySelector(".m-sim").focus(); });
-            const recarrega = async () => { try { todos = await (await fetch("/maisim/simu/modelos")).json(); mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { /* fica a lista de antes */ } desenha(); };
+            const recarrega = async () => { const v = ++vezModelos; try { const t = await (await fetch("/maisim/simu/modelos")).json(); if (v !== vezModelos) return; todos = t; mods = todos.filter((m) => !["exemplos", "compartilhados"].includes(m.id_grupo || m.grupo)); } catch (e) { /* fica a lista de antes */ } if (v === vezModelos) desenha(); };
             const exporta = async (m) => {
                 let info, rods = [];
                 try { const r = await fetch(`/maisim/simu/msd/info?arq=${encodeURIComponent(m.arq)}`); info = await r.json(); if (!r.ok || info.erro) throw new Error(info.erro || r.status); }
