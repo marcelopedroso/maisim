@@ -107,7 +107,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const semItem = await pg.evaluate(() => !ed.catalogo.abas.some((x) => x.itens.some((i) => /CONECTOR/.test(i.id || "") || i.conector)));
   const bt = await pg.evaluate(() => { const b = $("bt-conector"), f = $("bt-fio"); return { txt: b.textContent.trim(), kbd: b.querySelector("kbd").textContent, svg: !!b.querySelector("svg"),
     titulo: b.getAttribute("title"), logo: f.nextElementSibling === b, abaixo: b.getBoundingClientRect().top >= f.getBoundingClientRect().bottom - 1 }; });
-  ok(semItem && bt.txt === "ConectorC" && bt.kbd === "C" && bt.svg && bt.logo && bt.abaixo && /^Conector \(rótulo\) · clique num borne ou num ponto de conexão e dê o nome: pontos com o mesmo nome ficam ligados \(C\)$/.test(bt.titulo) && !/PSIM/.test(bt.titulo),
+  ok(semItem && bt.txt === "ConectorC" && bt.kbd === "C" && bt.svg && bt.logo && bt.abaixo && /^Conector \(rótulo\) · clique num borne ou num ponto de conexão e dê o nome: pontos com o mesmo nome ficam ligados \(C\)( · .*Alt.*)?$/.test(bt.titulo) && !/PSIM/.test(bt.titulo),
      `o conector sai das abas e vira ferramenta abaixo do "conexão": ${JSON.stringify(bt)}`);
   const modo = () => pg.evaluate(() => ({ c: ed.conector, w: ed.fio.modo, bc: $("bt-conector").classList.contains("ativo"), bw: $("bt-fio").classList.contains("ativo") }));
   await pg.click("#bt-conector"); const m1 = await modo();

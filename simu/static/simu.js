@@ -1205,6 +1205,13 @@ function dica(ev, e) {
     const g = ev.target.closest && ev.target.closest(".el");
     const e = g && dados ? dados.folhas[folhaAtual].elementos[+g.dataset.i] : null;
     const livre = ed.ligado && !ed.colocar && !ed.fio.modo && !ed.conector && !simulando();
+    const t = livre && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !(ev.target.closest && ev.target.closest(".conector-rot, .medido")) ? terminalSob(ev) : null;
+    if (t) {                                                            // num terminal: puxa a conexão dali (Alt: um conector)
+      realcaTerminal(null);
+      if (ev.altKey) { ev.preventDefault(); conectorDoTerminal(ev); return; }   // (o campo do nome fica com o foco)
+      // (sem preventDefault: o foco sai do campo de texto para o desenho, e Esc e Backspace vêm para a conexão)
+      fioDoTerminal(t); arrasto = { x: ev.clientX, y: ev.clientY, v: Object.assign({}, ver), moveu: false, el: null, fioTerm: true }; return;
+    }
     arrasto = { x: ev.clientX, y: ev.clientY, v: Object.assign({}, ver), moveu: false,
                 el: livre && e && !ev.shiftKey ? { e, g } : null, shift: livre && ev.shiftKey,
                 ret: livre && ev.shiftKey && !e && !(ev.target.closest && ev.target.closest(".fio, .conector-rot[data-k]")) ? grade(ev) : null,
@@ -1215,6 +1222,10 @@ function dica(ev, e) {
     if (ed.fio.modo && !(arrasto && arrasto.moveu) && ev.target.closest && ev.target.closest("#svg")) { ed.fio.mouse = grade(ev); previaFio(); }
     if (ed.colocar && ed.fantasma) {                                     // fantasma do componente a pôr, na grade
       const [gx, gy] = grade(ev); ed.fantasma.style.display = ""; ed.fantasma.setAttribute("transform", `translate(${gx * G},${gy * G})`);
+    }
+    if (arrasto && arrasto.fioTerm) {                                    // puxando a conexão de um terminal: a prévia segue o mouse
+      if (Math.abs(ev.clientX - arrasto.x) + Math.abs(ev.clientY - arrasto.y) > 3) arrasto.moveu = true;
+      if (ed.fio.modo) { ed.fio.mouse = grade(ev); previaFio(); } esconde(); return;
     }
     if (arrasto) {
       const r = svg.getBoundingClientRect(), dx = (ev.clientX - arrasto.x) / r.width * ver.w, dy = (ev.clientY - arrasto.y) / r.height * ver.h;
@@ -1241,6 +1252,7 @@ function dica(ev, e) {
       }
       ver.x = arrasto.v.x - dx; ver.y = arrasto.v.y - dy; aplicaVer(); esconde(); return;
     }
+    realcaTerminal(ev.target.closest && ev.target.closest("#svg") && !ev.target.closest(".conector-rot, .medido") ? terminalSob(ev) : null);
     const g = ev.target.closest && ev.target.closest(".el");
     if (g && dados) dica(ev, dados.folhas[folhaAtual].elementos[+g.dataset.i]); else esconde();
   });
@@ -1248,6 +1260,14 @@ function dica(ev, e) {
     if (!arrasto) return;
     const a = arrasto; arrasto = null; svg.classList.remove("arrastando");
     if (a.meio) return;                                                // a roda clicada só move a tela: nada de clique
+    // a conexão puxada de um terminal: soltar depois de arrastar é o clique do W ali (num ponto de ligação termina; no vazio,
+    // vira um canto e a conexão continua); sem arrastar, ela fica começada (os cantos e o fim são cliques, como no W).
+    // Soltar fora do desenho (na paleta, no painel): desiste, sem canto escondido fora da tela
+    if (a.fioTerm) {
+      if (!a.moveu || !ed.fio.modo || !ed.fio.cantos.length) return;
+      if (!(ev.target.closest && ev.target.closest("#svg"))) { const solto = ed.fio.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }
+      cliqueFio(ev); return;
+    }
     if (a.ret) { const r = $("ret-sel"); if (r) r.remove(); if (a.moveu) selecionaRetangulo(a.ret, grade(ev)); return; }
     if (a.shift) {                                                       // Shift + clique: põe ou tira da seleção
       const fw = ev.target.closest && ev.target.closest(".fio, .conector-rot[data-k]"), g = ev.target.closest && ev.target.closest(".el, .conector-rot[data-i]");
@@ -1282,7 +1302,7 @@ function dica(ev, e) {
       if (!e || e.tipo !== "SUBCIRCUIT") return; if (!ev.detail || ev.detail < 2) return; }   // editando: duplo clique abre o SM
     if (e && e.tipo === "SUBCIRCUIT" && dados.folhas[e.uid]) abre(e.uid);
   });
-  svg.addEventListener("mouseleave", esconde);
+  svg.addEventListener("mouseleave", () => { esconde(); realcaTerminal(null); });
   svg.addEventListener("auxclick", (ev) => { if (ev.button === 1) ev.preventDefault(); });   // (no Linux, o clique do meio cola a seleção)
   // o realce dos conectores: o mouse (ou o foco do teclado) numa bandeirinha acende todas as do mesmo nome e as conexões com
   // ele (no mesmo domínio); sair apaga. Enter ou espaço numa bandeirinha com foco: o mesmo que clicar nela
@@ -1337,9 +1357,10 @@ function dica(ev, e) {
     if (ed.ligado && !ev.ctrlKey && !ev.metaKey && !ev.altKey && (ev.key === "c" || ev.key === "C")) { ev.preventDefault(); modoConector(!ed.conector); return; }
     if (ed.conector && ev.key === "Escape") { modoConector(false); return; }
     if (ed.fio.modo && ed.fio.cantos.length) {
-      if (ev.key === "Escape") { ed.fio.cantos = []; ed.fio.dom = null; previaFio(); msg(tr("simu.fio_desfeito")); return; }
+      if (ev.key === "Escape") { const solto = ed.fio.solto; largaFio(); msg(tr(solto ? "simu.fio_solto_desfeito" : "simu.fio_desfeito")); return; }
       if (ev.key === "Enter" && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); terminaFio(); return; }
-      if (ev.key === "Backspace") { ev.preventDefault(); ed.fio.cantos.pop(); if (!ed.fio.cantos.length) ed.fio.dom = null; previaFio(); return; }
+      if (ev.key === "Backspace") { ev.preventDefault(); ed.fio.cantos.pop(); if (ed.fio.cantos.length) { previaFio(); return; }
+        const solto = ed.fio.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }
     }
     if (ed.fio.modo && ev.key === "Escape") { modoFio(false); return; }
     const w = fioSelecionado();
@@ -1370,7 +1391,7 @@ function dica(ev, e) {
 // ---------------------------------------------------------------- editor: o Gecko do MaiSim aplica cada mudança e o desenho vem do estado dele
 const ed = { ligado: false, sel: null, colocar: null, catalogo: null, aba: 0, fantasma: null, fioSel: null, todos: true, lib: [], sujo: false,
   multi: new Set(), multiFios: new Set(),        // a seleção de vários (Shift): nomes dos componentes e chaves das conexões
-             fio: { modo: false, cantos: [], dom: null, mouse: null }, conector: false };
+             fio: { modo: false, cantos: [], dom: null, mouse: null, solto: false }, conector: false, conectorSolto: false };
 function msg(t, tipo = "") { $("msg").textContent = t; $("msg").className = tipo; if (tipo) anota(t, tipo);
   if (VISTA_CODIGO && tipo === "erro" && typeof poeEstado === "function") poeEstado(t, "erro"); }   // sem o cabeçalho: o erro vai para a linha do editor
 // histórico: as últimas 20 mudanças e avisos (o que passa em verde ou vermelho no topo), embaixo do painel da direita
@@ -1521,8 +1542,9 @@ function botaoDesfazer() {
   return `<button id="bt-desfazer" ${n ? "" : "disabled"} title="${escT(n ? tr("simu.t_desfaz", { ultimo: d.ultimo, n }) : tr("simu.nada_desfazer"))}">${escT(tr("simu.bt_desfazer"))}</button>`;
 }
 async function desfazer() {
+  // a conexão começada sai antes do histórico: num circuito sem nada para desfazer, Ctrl+Z também desiste dela
+  if (ed.ligado && ed.fio.modo && ed.fio.cantos.length) { const solto = ed.fio.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }
   if (!ed.ligado || !(dados && dados.desfazer && dados.desfazer.n)) { if (ed.ligado) msg(tr("simu.nada_desfazer")); return; }
-  if (ed.fio.modo && ed.fio.cantos.length) { ed.fio.cantos = []; ed.fio.dom = null; previaFio(); return; }
   msg(tr("simu.desfazendo"));
   try { const j = await api("editor/desfazer", {}); ed.sel = null; ed.fioSel = null; novoEstado(j); msg(tr("simu.desfeito", { o: j.desfeito }), "ok"); }
   catch (e) { msg(e.message, "erro"); }
@@ -1802,12 +1824,12 @@ async function coloca(ev) {
 // bandeirinha aparece sozinha. Um passo só no desfazer (editor/fio, a conexão nova com o rótulo); o nome passa pela regra do
 // rótulo (o servidor confere de novo); repetido é o que liga. Esc no campo desiste do nome; fora dele, sai da ferramenta.
 // W e C se excluem (ligar um desliga o outro), como o W e o item da paleta
-function modoConector(on) {
+function modoConector(on, quieto = false) {
   if (on && simulando()) { avisaTrava(); return; }
   if (on) { if (ed.fio.modo) modoFio(false); escolhe(null); ed.sel = null; ed.fioSel = null; mostraProps(); }
-  ed.conector = on; document.body.classList.toggle("modo-conector", on); $("bt-conector").classList.toggle("ativo", on);
+  ed.conector = on; ed.conectorSolto = false; document.body.classList.toggle("modo-conector", on); $("bt-conector").classList.toggle("ativo", on);
   if (!on) { const c = $("conector-nome"); if (c) c.remove(); }
-  msg(on ? tr("simu.modo_conector") : "");
+  if (!quieto) msg(on ? tr("simu.modo_conector") : "");
   desenha();
 }
 async function poeConector(ev) {
@@ -2761,13 +2783,56 @@ async function ligaTerminal(e, alvo, domAlvo) {
   try { novoEstado(await api("editor/fio", { cantos, dom: domT, folhas: fs, descr })); msg(tr("simu.d_ligado_por_fio", { descr }), "ok"); }
   catch (er) { msg(er.message, "erro"); }
 }
-function modoFio(on) {
+function modoFio(on, quieto = false) {
   if (on && simulando()) { avisaTrava(); return; }
   if (on) { if (ed.conector) modoConector(false); escolhe(null); ed.sel = null; ed.fioSel = null; mostraProps(); }
-  Object.assign(ed.fio, { modo: on, cantos: [], dom: null });
+  Object.assign(ed.fio, { modo: on, cantos: [], dom: null, solto: false });
   document.body.classList.toggle("modo-fio", on); $("bt-fio").classList.toggle("ativo", on);
-  msg(on ? tr("simu.modo_fio") : "");
+  if (!quieto) msg(on ? tr("simu.modo_fio") : "");
   desenha();
+}
+// a conexão desfeita (Esc, Backspace até o começo, Ctrl+Z, terminada): no W a ferramenta continua; a puxada de um terminal
+// (sem o W) sai dela, sem mexer na mensagem
+function largaFio() { const F = ed.fio; F.cantos = []; F.dom = null; if (F.solto) modoFio(false, true); else previaFio(); }
+// puxar a conexão direto de um terminal (Marcelo, 13/12: "com o mouse sobre um terminal já dá para começar a conexão, sem
+// apertar W"): sem ferramenta nenhuma, o mouse num borne de componente acende o ponto e a cruz; apertar ali é o 1º clique
+// do W naquele ponto (o domínio é o do borne: potência, controle ou térmico; a mesma prévia em L). Arrastar e soltar noutro
+// ponto de ligação termina num gesto só; soltar no vazio põe um canto ali e a conexão continua (nada se perde; Esc
+// desiste); clicar sem arrastar deixa a conexão começada, e os cantos e o fim são cliques, como no W. Terminada ou
+// desfeita, volta a não ter ferramenta. Alt + apertar no borne: o conector (C) naquele ponto, o campo do nome ali mesmo.
+// Só editando (o cadeado aberto), sem rodada, no PC (no celular o toque no borne continua selecionando a peça). O terminal
+// de um subcircuito (o TERM, por dentro) não conta: arrastá-lo é mudá-lo de lugar
+function terminalSob(ev) {
+  if (MOVEL || !dados || !ed.ligado || ed.colocar || ed.fio.modo || ed.conector || simulando() || (dados && dados.fechado)) return null;
+  const r = $("svg").getBoundingClientRect(); if (!r.width || !ver.w) return null;
+  const x = (ver.x + (ev.clientX - r.left) / r.width * ver.w) / G, y = (ver.y + (ev.clientY - r.top) / r.height * ver.h) / G;
+  const p = [Math.round(x), Math.round(y)], pxG = r.width / ver.w * G;           // pixels por passo da grade (o zoom)
+  if (Math.hypot(x - p[0], y - p[1]) > Math.min(0.45, Math.max(0.3, 8 / pxG))) return null;   // ~8 px em volta do ponto
+  if (!pontosDeLigacao().has(p.join(","))) return null;                          // (o mapa guardado: o mouse anda sem varrer a folha)
+  const f = dados.folhas[folhaAtual]; let dom = null;
+  for (const e of f.elementos) {
+    if (e.tipo === "TERM" && e.x === p[0] && e.y === p[1]) return null;
+    if (e.tipo === "TERM") continue;
+    for (const t of e.terminais || []) if (t.x === p[0] && t.y === p[1]) dom = dom || domTerm(e, t);
+  }
+  return dom ? { p, dom } : null;                     // (fora da folha de um SM: o terminaFio avisa, como no W)
+}
+function realcaTerminal(t) {
+  const svg = $("svg"), velho = document.getElementById("alvo-terminal"), k = t ? t.p.join(",") : "";
+  if (velho && velho.dataset.p === k && velho.isConnected) return;
+  if (velho) velho.remove();
+  svg.classList.toggle("sobre-terminal", !!t);
+  if (t) no("circle", { id: "alvo-terminal", "data-p": k, cx: t.p[0] * G, cy: t.p[1] * G, r: 0.4 * G, fill: "rgba(27,127,42,.22)", stroke: COR.liga, "stroke-width": 1.4, "pointer-events": "none" }, svg);
+}
+function fioDoTerminal(t) {
+  modoFio(true, true);
+  Object.assign(ed.fio, { solto: true, cantos: [t.p], dom: t.dom, mouse: t.p }); previaFio();
+  msg(tr("simu.fio_do_terminal"));
+}
+async function conectorDoTerminal(ev) {
+  modoConector(true, true); ed.conectorSolto = true;
+  await poeConector(ev);
+  if (ed.conector && ed.conectorSolto) modoConector(false, true);   // (a mensagem do conector posto, ou do erro, fica)
 }
 function emL(a, b, ant) {                          // a → b: o canto do L (horizontal primeiro, ou vertical se o trecho anterior era horizontal)
   if (a[0] === b[0] || a[1] === b[1]) return [b];
@@ -2786,11 +2851,11 @@ async function cliqueFio(ev) {
 }
 async function terminaFio() {
   const F = ed.fio, c = F.cantos;
-  if (c.length < 2) { F.cantos = []; F.dom = null; previaFio(); return; }
+  if (c.length < 2) { const solto = F.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }   // (o duplo clique no borne)
   const fim = pontosDeLigacao().get(c[c.length - 1].join(","));
   if (F.dom && fim && F.dom !== fim) { msg(tr("simu.fio_nao_termina", { dom: nomeDom(F.dom), lado: ladoDom(fim) }), "erro"); return; }
   const dom = F.dom || fim || "LK";
-  F.cantos = []; F.dom = null; previaFio();
+  largaFio();
   msg(tr("simu.ligando"));
   if (c.some(foraDaFolha)) return;
   const fs = alvos(), descr = tr("simu.d_fio", { dom: nomeDom(dom), a: c[0], b: c[c.length - 1] }) + nosSMs(fs);
@@ -2811,7 +2876,7 @@ function previaFio() {                             // o fio sendo desenhado e o 
   const velho = document.getElementById("previa-fio"); if (velho) velho.remove();
   if (!ed.fio.modo || !dados) return;
   const F = ed.fio, m = F.mouse, g = no("g", { id: "previa-fio", "pointer-events": "none" }, $("svg"));
-  const cor = F.dom === "CONTROL" ? COR.fioCT : COR.fioLK;
+  const cor = corFio(F.dom);
   if (F.cantos.length) {
     const pts = F.cantos.slice(), a = pts[pts.length - 1];
     if (m && (a[0] !== m[0] || a[1] !== m[1])) pts.push(...emL(a, m, pts[pts.length - 2]));
