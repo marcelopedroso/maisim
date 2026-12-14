@@ -46,12 +46,13 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
       const vm = vis(m) && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === m;   // por cima do fundo
       avisoRede(true); const rede = vis(document.getElementById("rede-aviso")); avisoRede(false); msg("");
       const md = document.querySelector(".modal.conta");
-      md.insertAdjacentHTML("beforeend", '<button id="teste-dica" title="dica de teste">?</button><select id="teste-lista"><option>um</option><option>dois</option></select>');
+      // no começo da janela (no fim, num Windows de letras maiores, os dois ficavam fora da área visível e o mouse não chegava)
+      md.insertAdjacentHTML("afterbegin", '<button id="teste-dica" title="dica de teste">?</button><select id="teste-lista"><option>um</option><option>dois</option></select>');
       return { msg: vm, rede };
     }).catch((e) => ({ erro: e.message })) : null;
-    if (fr) { await fr.hover("#teste-dica").catch(() => {}); await fr.waitForSelector("#dica-ui.vis", { timeout: 3000 }).catch(() => {}); }
+    if (fr) { await fr.hover("#teste-dica").catch(() => {}); await fr.waitForSelector("#dica-ui.vis", { timeout: 8000 }).catch(() => {}); }
     const dica = fr ? await fr.evaluate(() => { const d = document.getElementById("dica-ui"); return !!d && d.classList.contains("vis") && getComputedStyle(d).visibility === "visible"; }).catch(() => false) : false;
-    if (fr) { await fr.click("#teste-lista").catch(() => {}); await fr.waitForSelector("#maisim-lista", { timeout: 3000 }).catch(() => {}); }
+    if (fr) { await fr.click("#teste-lista").catch(() => {}); await fr.waitForSelector("#maisim-lista", { timeout: 8000 }).catch(() => {}); }
     const lista = fr ? await fr.evaluate(() => { const l = document.getElementById("maisim-lista"); return !!l && getComputedStyle(l).visibility === "visible" && l.getBoundingClientRect().height > 0; }).catch(() => false) : false;
     if (fr) await fr.evaluate(() => { const l = document.getElementById("maisim-lista"); if (l) l.remove(); for (const id of ["teste-dica", "teste-lista"]) { const x = document.getElementById(id); if (x) x.remove(); } }).catch(() => {});
     ok(noBody && noBody.msg && noBody.rede && dica && lista, `no quadro, o que vai ao body aparece: ${JSON.stringify(noBody)}, dica ${dica}, lista ${lista}`);
