@@ -1009,6 +1009,7 @@ maisimI18n.add({
   "simu.aba.Reluctance": { pt: "Relutância", en: "Reluctance" },
   "simu.aba.Control": { pt: "Controle", en: "Control" },
   "simu.aba.Measure": { pt: "Medição", en: "Measure" },
+  "simu.t_medicao": { pt: "os medidores: tensão, corrente, tag, máquina, temperatura e fluxo de calor", en: "the meters: voltage, current, tag, machine, temperature and heat flow" },
   "simu.aba.Digital": { pt: "Digital", en: "Digital" },
   "simu.aba.Math": { pt: "Matemática", en: "Math" },
   "simu.aba.Source/Sink": { pt: "Fontes", en: "Sources" },

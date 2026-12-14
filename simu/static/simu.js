@@ -1770,12 +1770,18 @@ const nomeAba = (a) => { const k = "simu.aba." + a; return maisimI18n.tem(k) ? t
 // a dica de um item: o nome (com o do Gecko entre parênteses, quando é outro), o tipo e, nos blocos de controle, o que ele faz
 const tituloItem = (i) => tr("simu.t_item", { nome: i.gecko && i.gecko !== i.nome ? `${i.nome} (${i.gecko})` : i.nome, typ: i.typ, dom: i.dom })
   + (i.dom === "CONTROL" && ajudaTipo(i.id) ? "\n" + ajudaTipo(i.id) : "");
+// a aba dos medidores vira o botão "Medição", fixo na linha toda embaixo do Conector (Marcelo 14/12): fora da fileira das abas
+const ABA_MEDICAO = "Measure";
 function desenhaPaleta() {
   const c = { abas: ed.catalogo.abas.concat([{ aba: "CI", itens: ed.cis || [] }, { aba: tr("simu.aba_biblioteca"), itens: ed.lib }]) }, q = $("busca").value.trim().toLowerCase();
   // a aba com tudo "oculto" (a Reluctance) não aparece; o índice das outras fica o mesmo (ed.aba)
   const vazia = (a) => a.itens.length && a.itens.every((i) => i.oculto);
   if (vazia(c.abas[ed.aba] || { itens: [] })) ed.aba = 0;
-  $("abas").innerHTML = c.abas.map((a, k) => vazia(a) ? "" : `<button data-k="${k}" data-aba="${escT(a.aba)}" class="${k === ed.aba && !q ? "ativo" : ""}">${escT(nomeAba(a.aba))}</button>`).join("");
+  const kMed = c.abas.findIndex((a) => a.aba === ABA_MEDICAO);
+  $("bt-medicao").style.display = kMed < 0 ? "none" : "";
+  $("bt-medicao").classList.toggle("ativo", kMed >= 0 && ed.aba === kMed && !q);
+  $("bt-medicao").onclick = () => { ed.aba = kMed; $("busca").value = ""; desenhaPaleta(); };
+  $("abas").innerHTML = c.abas.map((a, k) => vazia(a) || k === kMed ? "" : `<button data-k="${k}" data-aba="${escT(a.aba)}" class="${k === ed.aba && !q ? "ativo" : ""}">${escT(nomeAba(a.aba))}</button>`).join("");
   $("abas").querySelectorAll("button").forEach((b) => b.onclick = () => { ed.aba = +b.dataset.k; $("busca").value = ""; desenhaPaleta(); });
   const itens = (q ? c.abas.flatMap((a) => a.itens.map((i) => Object.assign({ aba: a.aba }, i))).filter((i) => `${i.nome} ${i.gecko || ""} ${i.id}`.toLowerCase().includes(q))
                     : c.abas[ed.aba].itens).filter((i) => i.id !== "SCOPE" && !i.oculto);   // regra do MaiSim: medidor vai para o

@@ -28,13 +28,19 @@ const FICA = ["ABCDQ", "DQABC", "TIME", "TEXT", "THYRISTOR_CONTROL", "RANDOM", "
       await pg.click(`#abas button:text-is("${a}")`); await pg.waitForTimeout(100);
       (await pg.$$eval("#itens .item", (is) => is.map((i) => i.dataset.id))).forEach((i) => ids.add(i));
     }
+    // a Medição: um botão na linha toda embaixo do Conector (14/12), fora da fileira das abas
+    await pg.click("#bt-medicao"); await pg.waitForTimeout(100);
+    const med = await pg.evaluate(() => ({ ativo: $("bt-medicao").classList.contains("ativo"), ids: [...document.querySelectorAll("#itens .item")].map((i) => i.dataset.id) }));
+    med.ids.forEach((i) => ids.add(i));
+    ok(med.ativo && ["VOLT", "AMP", "TAG"].every((i) => med.ids.includes(i)) && !abas.includes(EN ? "Measure" : "Medição"),
+      `o botão Medição mostra os medidores (${med.ids.join(", ")}) e a Medição não está na fileira das abas`);
     const fora = FORA.filter((i) => ids.has(i)), falta = FICA.filter((i) => !ids.has(i));
     ok(abas.length >= 10 && !abas.includes("Reluctance") && !fora.length, `${abas.length} abas, sem a Reluctance (${abas.join(", ")}); ${ids.size} itens: nenhum dos de fora (${fora.join(", ") || "nenhum à vista"})`);
     ok(!falta.length, `os que ficam estão lá (${FICA.join(", ")}): ${falta.length ? "faltam " + falta.join(", ") : "todos"}`);
     const busca = {};
-    await pg.click(`#abas button[data-aba="Measure"]`); await pg.waitForTimeout(100);
+    await pg.click("#bt-medicao"); await pg.waitForTimeout(100);
     const vm = await pg.$eval('#itens .item[data-id="VIEWMOT"] span', (e) => e.textContent).catch(() => "");
-    ok(vm === VM, `o VIEWMOT na aba Measure com o nome do MaiSim: "${vm}"`);
+    ok(vm === VM, `o VIEWMOT na Medição com o nome do MaiSim: "${vm}"`);
     for (const q of ["Simulink", "Java", "PMSM", "Data", "Reluct", "SM-", "LISN", "Space", QVM]) {
       await pg.fill("#busca", q); await pg.waitForTimeout(150);
       busca[q] = await pg.$$eval("#itens .item", (is) => is.map((i) => i.dataset.id));
