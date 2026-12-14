@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Fixed
+- **The page says so when MaiSim on this computer was shut down under it** (`app/public/maisim-nav.js`, `simu/static/conta.js`, `simu/static/textos_conta.js`): with MaiSim off and its window still open, every request failed and the page did not tell: the cloud list showed the browser's "Failed to fetch" and the account window still read "Signed in as…". Now, in the installed app (a launcher watching the page), two heartbeats with no answer at all put a notice at the top: "MaiSim on this computer was shut down… open MaiSim again from its icon", with **Try again**. When MaiSim is back on the same port, the notice asks to **Reload**. Nothing is shown during Update, which stops and restarts MaiSim on purpose, nor in the developer version or online, which have no launcher watching. The account window shows that MaiSim did not answer above the account it had read before, and the cloud and "Shared with me" lists say that MaiSim did not answer instead of "Failed to fetch". Test: `servidor_fora_tela`.
+
 ## [0.7.9] - 2026-12-14
 
 ### Fixed

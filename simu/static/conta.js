@@ -19,8 +19,14 @@ function contaTrocou() {
 }
 const mesmaConta = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 
+// o pedido ao servidor do MaiSim deste computador: sem resposta nenhuma (ele foi desligado; o navegador diz "Failed to
+// fetch"), o erro é "sem_servidor", com o seu texto, e não o do navegador (Marcelo, 14/12: a lista da nuvem dava "Failed to
+// fetch" e a janela ainda dizia "Conectado como…")
+async function pedeLocal(url, op) {
+  try { return await fetch(url, op); } catch (err) { throw new Error("sem_servidor"); }
+}
 async function apiConta(rota, corpo) {                  // o cabeçalho X-MaiSim: só a página do MaiSim pode pedir (ver pedido_local)
-  const r = await fetch(`conta/${rota}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
+  const r = await pedeLocal(`conta/${rota}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
   const j = await r.json().catch(() => null);
   if (!r.ok || !j) throw new Error((j && j.erro) || r.statusText);
   return j;
@@ -79,7 +85,7 @@ function desenhaJanelaConta() {
   const erro = e && e.erro ? `<p class="cla-erro" id="conta-erro">${escT(contaErro(e.erro))}</p>` : "";
   let corpo = "", botoes = "";
   if (modo === "falha") {
-    corpo = `<p class="cla-erro">${escT(tr("conta.sem_servidor", { erro: conta.falha || "?" }))}</p>`;
+    corpo = `<p class="cla-erro">${escT(conta.falha === "sem_servidor" ? tr("conta.erro_sem_servidor") : tr("conta.sem_servidor", { erro: conta.falha || "?" }))}</p>`;
   } else if (modo === "deslogada") {
     corpo = `<p>${escT(tr("conta.intro"))}</p><p class="cla-alt">${escT(tr("conta.como"))}</p>${erro}${conta.aviso ? `<p class="cla-erro" id="nuvem-aviso">${escT(conta.aviso)}</p>` : ""}`;   // (a conta saiu no meio de um envio)
     botoes = `<button id="conta-entrar" class="primario"${conta.pedindo ? " disabled" : ""}>${escT(conta.pedindo ? tr("conta.pedindo") : e.erro === "expirado" ? tr("conta.de_novo") : tr("conta.entrar"))}</button>`;
@@ -112,8 +118,10 @@ function desenhaJanelaConta() {
       <a class="botao-link" id="conta-minha" target="_blank" rel="noopener noreferrer">${escT(tr("conta.minha_conta"))} ↗</a>
       <button id="conta-sair" class="perigo"${conta.fazendo ? " disabled" : ""}>${escT(tr("conta.sair"))}</button>`;   // (não no meio de um envio)
   }
+  // a última leitura (ou ação) falhou e a janela mostra a conta lida antes: o erro em cima, para não parecer que está tudo certo
+  const falhou = modo !== "falha" && conta.falha ? `<p class="cla-erro" id="conta-falha" role="alert">${escT(contaErro(conta.falha))}</p>` : "";
   m.classList.toggle("largo", modo === "conectada");
-  m.innerHTML = `<h3>${escT(tr("conta.titulo"))}</h3><section class="cla-ia">${corpo}${botoes ? `<div class="cla-bts">${botoes}</div>` : ""}</section>
+  m.innerHTML = `<h3>${escT(tr("conta.titulo"))}</h3><section class="cla-ia">${falhou}${corpo}${botoes ? `<div class="cla-bts">${botoes}</div>` : ""}</section>
     ${modo === "conectada" ? htmlPainelNuvem() : ""}
     <div class="modal-botoes"><button class="m-ok">${escT(tr("conta.fechar"))}</button></div>`;
   // os links: pela propriedade href (nada de HTML), e só o endereço do próprio maisim.io (ou o maisim.cloud dele)
@@ -359,7 +367,7 @@ async function reabreNoEditor({ arq, ligado }) {
 // cada circuito na sua pasta (pelo id), fora dos seus: Abrir desce a versão nova e abre no editor. Pode editar: Enviar para
 // o dono (no PC é manual, como os seus) e, num conflito, as três escolhas. Tirado o acesso: a cópia daqui fica
 async function apiNuvemComp(acao, corpo) {
-  const r = await fetch(`nuvem/compartilhados${acao ? "/" + acao : ""}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
+  const r = await pedeLocal(`nuvem/compartilhados${acao ? "/" + acao : ""}`, corpo ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) } : {});
   const j = await r.json().catch(() => null);
   if (!r.ok || !j) throw new Error((j && j.erro) || r.statusText);
   return j;
