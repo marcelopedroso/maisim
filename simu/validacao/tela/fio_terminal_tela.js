@@ -1,0 +1,151 @@
+// puxar a conexão direto do terminal, sem o W (Marcelo, 13/12; instância de teste 7201): sem ferramenta, o mouse num borne
+// acende o ponto e mostra a cruz (no corpo da peça, não); arrastar de um borne a outro liga os dois num gesto só (potência
+// e controle, o domínio do borne); clicar no borne começa a conexão, os cantos e o fim são cliques (como no W); soltar no
+// vazio vira canto e a conexão continua; Esc desiste e sai da ferramenta; arrastar o corpo ainda move a peça e clicar nele
+// ainda seleciona; Alt + clique no borne põe um conector (C) ali; o cadeado fechado não puxa nada; o W continua igual
+const { chromium } = require("playwright");
+const { entraNaEdicao, caminho } = require("./_edicao");
+let falhas = 0;
+const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
+(async () => {
+  const b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
+  const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
+  const ARQ = caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/fio_terminal_teste.ipes");
+  // R.1, R.2, R.3 e R.4 em pé (os bornes 2 quadrados acima e abaixo); CONST.1 → GAIN.1 e o GAIN.2 (controle), sem conexões
+  const S = "http://localhost:7201/maisim/simu/", post = (r, c) => fetch(S + r, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((x) => x.json());
+  await post("editor/novo", { modo: "descartar" });
+  for (const a of [["R.1", 10, 10, "R"], ["R.2", 20, 10, "R"], ["R.3", 30, 10, "R"], ["R.4", 40, 10, "R"], ["CONST.1", 10, 22, "CONST"], ["GAIN.1", 30, 22, "GAIN"], ["GAIN.2", 30, 30, "GAIN"]])
+    await post("editor/cmd", { op: "CREATE", args: a });
+  const mont = await post("editor/salvar", { nome: "fio_terminal_teste", pasta: "circuitos", sobrescrever: true });
+  if (!mont.salvo) { console.log("FALHA não deu para salvar o circuito do teste", JSON.stringify(mont).slice(0, 200)); process.exit(1); }
+  await pg.goto(`${S}?modelo=${encodeURIComponent(ARQ)}`);
+  await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"].elementos.length === 7, null, { timeout: 30000 });
+  await entraNaEdicao(pg);
+  await pg.evaluate(() => { mostrar.controle = true; desenha(); ajusta(); }); await pg.waitForTimeout(300);
+
+  const bornes = await pg.evaluate(() => Object.fromEntries(dados.folhas["0"].elementos.map((e) => [e.nome, (e.terminais || []).map((t) => [t.x, t.y])])));
+  const tem = (n, x, y) => (bornes[n] || []).some((t) => t[0] === x && t[1] === y);
+  ok(tem("R.1", 10, 8) && tem("R.1", 10, 12) && tem("R.2", 20, 8) && tem("R.3", 30, 12) && tem("CONST.1", 12, 22) && tem("GAIN.1", 28, 22) && tem("GAIN.2", 31, 30),
+     `os bornes onde o teste espera: ${JSON.stringify(bornes)}`);
+  const ponto = (x, y) => pg.evaluate(([x, y]) => { const s = $("svg"), p = s.createSVGPoint(); p.x = x * G; p.y = y * G; const r = p.matrixTransform(s.getScreenCTM()); return [r.x, r.y]; }, [x, y]);
+  const nFios = () => pg.evaluate(() => dados.folhas["0"].fios.length);
+  const estado = () => pg.evaluate(() => ({ modo: ed.fio.modo, cantos: ed.fio.cantos.length, dom: ed.fio.dom, bw: $("bt-fio").classList.contains("ativo"), c: ed.conector, sel: ed.sel, msg: $("msg").textContent }));
+  const fioEntre = (a, z) => pg.evaluate(([a, z]) => { const w = dados.folhas["0"].fios.find((u) => { const p = u.pts.map((q) => q.join()); return p.includes(a.join()) && p.includes(z.join()); });
+    return w ? { dom: w.dom, pts: w.pts, rotulo: w.rotulo || "" } : null; }, [a, z]);
+  const espera = (n) => pg.waitForFunction((n) => dados.folhas["0"].fios.length === n, n, { timeout: 20000 }).then(() => pg.waitForTimeout(300)).catch(() => {});
+
+  // o mouse sobre o borne de cima do R.1: o ponto acende e a cruz; um pouco fora do ponto (perto) ainda vale; no corpo, não
+  let pt = await ponto(10, 8); await pg.mouse.move(pt[0] - 20, pt[1] - 40); await pg.mouse.move(pt[0], pt[1]); await pg.waitForTimeout(150);
+  const sobre = (x, y) => pg.evaluate(([x, y]) => { const a = document.getElementById("alvo-terminal"), el = document.elementFromPoint(x, y);
+    return { alvo: a ? a.dataset.p : "", classe: $("svg").classList.contains("sobre-terminal"), cursor: el ? getComputedStyle(el).cursor : "" }; }, [pt[0], pt[1]]);
+  const h1 = await sobre();
+  await pg.mouse.move(pt[0] + 4, pt[1] + 3); await pg.waitForTimeout(100);
+  const h2 = await pg.evaluate(() => (document.getElementById("alvo-terminal") || {}).dataset);
+  pt = await ponto(10, 10); await pg.mouse.move(pt[0], pt[1]); await pg.waitForTimeout(150);
+  const h3 = await sobre();
+  ok(h1.alvo === "10,8" && h1.classe && h1.cursor === "crosshair" && h2 && h2.p === "10,8" && !h3.alvo && !h3.classe && h3.cursor !== "crosshair",
+     `o mouse no borne acende o ponto e mostra a cruz (${JSON.stringify(h1)}); perto do ponto também; no corpo, não (${JSON.stringify(h3)})`);
+  await pg.screenshot({ path: "fio_terminal_realce.png" });
+
+  // arrastar do borne de cima do R.1 ao de cima do R.2: uma conexão de potência entre os dois, e nenhuma ferramenta depois
+  const n0 = await nFios();
+  pt = await ponto(10, 8); await pg.mouse.move(pt[0], pt[1]); await pg.mouse.down();
+  const durante = await estado();
+  let q = await ponto(20, 8); await pg.mouse.move(q[0], q[1], { steps: 10 });
+  const previa = await pg.evaluate(() => !!document.querySelector("#previa-fio polyline"));
+  await pg.mouse.up(); await espera(n0 + 1);
+  let w = await fioEntre([10, 8], [20, 8]), e = await estado();
+  ok(durante.modo && durante.dom === "LK" && previa && await nFios() === n0 + 1 && w && w.dom === "LK" && w.pts[0].join() === "10,8" && w.pts[w.pts.length - 1].join() === "20,8" && !e.modo && !e.bw,
+     `arrastar de borne a borne liga os dois num gesto (prévia durante: ${previa}): ${JSON.stringify(w)}; depois, sem ferramenta ${JSON.stringify(e)}`);
+  const nos = await pg.evaluate(() => { const no_ = (n, x, y) => { for (const [k, v] of Object.entries((dados.nos_medidos || {})["0"] || {})) if (v.some((c) => c.nome === n && c.x === x && c.y === y)) return k; return null; };
+    return [no_("R.1", 10, 8), no_("R.2", 20, 8)]; });
+  ok(!nos[0] || nos[0] === nos[1], `os dois bornes no mesmo nó (se o servidor os lista): ${JSON.stringify(nos)}`);
+
+  // controle: da saída do CONST.1 à entrada do GAIN.1, a conexão de controle
+  const n1 = await nFios();
+  pt = await ponto(12, 22); q = await ponto(28, 22);
+  await pg.mouse.move(pt[0], pt[1]); await pg.mouse.down(); await pg.mouse.move(q[0], q[1], { steps: 10 }); await pg.mouse.up(); await espera(n1 + 1);
+  w = await fioEntre([12, 22], [28, 22]);
+  ok(w && w.dom === "CONTROL", `de controle: o domínio é o do borne: ${JSON.stringify(w)}`);
+
+  // clicar no borne de baixo do R.1 começa; os cantos são cliques; o borne de baixo do R.3 termina
+  const n2 = await nFios();
+  pt = await ponto(10, 12); await pg.mouse.click(pt[0], pt[1]); await pg.waitForTimeout(600);
+  const c1 = await estado();
+  q = await ponto(10, 15); await pg.mouse.click(q[0], q[1]); await pg.waitForTimeout(600);
+  q = await ponto(30, 15); await pg.mouse.click(q[0], q[1]); await pg.waitForTimeout(600);
+  const c2 = await estado();
+  q = await ponto(30, 12); await pg.mouse.click(q[0], q[1]); await espera(n2 + 1);
+  w = await fioEntre([10, 12], [30, 12]); e = await estado();
+  ok(c1.modo && c1.cantos === 1 && c1.dom === "LK" && /conexão saindo do terminal/.test(c1.msg) && c2.modo && c2.cantos >= 3 && await nFios() === n2 + 1
+     && w && ["10,15", "30,15"].every((k) => w.pts.some((p) => p.join() === k)) && !e.modo,
+     `clique no borne começa (${JSON.stringify(c1)}), cliques nos cantos (${c2.cantos} cantos), o borne termina: ${JSON.stringify(w && w.pts.length)} pontos; depois sem ferramenta`);
+
+  // Esc desiste (sem conexão nova, sem ferramenta); soltar no vazio vira canto e a conexão continua; Backspace até o começo sai
+  const n3 = await nFios();
+  pt = await ponto(30, 8); await pg.mouse.click(pt[0], pt[1]); await pg.waitForTimeout(300);
+  const esc0 = await estado(); await pg.keyboard.press("Escape"); await pg.waitForTimeout(200); const esc1 = await estado();
+  ok(esc0.modo && !esc1.modo && !esc1.bw && esc1.cantos === 0 && esc1.msg === "conexão desfeita" && await nFios() === n3 && !(await pg.$("#previa-fio polyline")),
+     `Esc desiste: sem conexão nova e sem ferramenta (${JSON.stringify(esc1)})`);
+  await pg.waitForTimeout(600);
+  q = await ponto(34, 6); await pg.mouse.move(pt[0], pt[1]); await pg.mouse.down(); await pg.mouse.move(q[0], q[1], { steps: 8 }); await pg.mouse.up(); await pg.waitForTimeout(300);
+  const vazio = await estado();
+  await pg.keyboard.press("Backspace"); await pg.waitForTimeout(100); await pg.keyboard.press("Backspace"); await pg.waitForTimeout(100);
+  await pg.keyboard.press("Backspace"); await pg.waitForTimeout(200);
+  const bs = await estado();
+  ok(vazio.modo && vazio.cantos >= 2 && await nFios() === n3 && !bs.modo && !bs.bw && bs.msg === "conexão desfeita",
+     `soltar no vazio: a conexão continua, com o canto (${JSON.stringify(vazio)}); Backspace até o começo sai da ferramenta (${JSON.stringify(bs)})`);
+
+  // o corpo: arrastar move a peça (R.4: 40,10 → 40,16), clicar seleciona; nenhuma conexão começa
+  const n4 = await nFios();
+  pt = await ponto(40, 10); q = await ponto(40, 16);
+  await pg.mouse.move(pt[0], pt[1]); await pg.mouse.down(); const corpo0 = await estado();
+  await pg.mouse.move(q[0], q[1], { steps: 10 }); await pg.mouse.up();
+  await pg.waitForFunction(() => dados.folhas["0"].elementos.find((x) => x.nome === "R.4").y === 16, null, { timeout: 20000 }).catch(() => {});
+  const r4 = await pg.evaluate(() => { const x = dados.folhas["0"].elementos.find((u) => u.nome === "R.4"); return [x.x, x.y]; });
+  await pg.waitForTimeout(600);
+  q = await ponto(40, 16); await pg.mouse.click(q[0], q[1]); await pg.waitForTimeout(400);
+  const selec = await estado(); if (selec.sel !== "R.4") console.log("depura", JSON.stringify(await pg.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return [el && el.outerHTML.slice(0, 200), ed.sel, ed.multi.size, $("msg").textContent]; }, q)));
+  ok(!corpo0.modo && r4.join() === "40,16" && selec.sel === "R.4" && !selec.modo && await nFios() === n4,
+     `arrastar o corpo move a peça (${r4}); clicar nele seleciona (${selec.sel}); nenhuma conexão começa`);
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(200);
+
+  // Alt + clique no borne (a saída do GAIN.2): o conector ali (o campo do nome); com o nome, a conexão curta com o rótulo, de controle
+  const n5 = await nFios();
+  pt = await ponto(31, 30); await pg.mouse.move(pt[0], pt[1]);
+  await pg.keyboard.down("Alt"); await pg.mouse.down(); await pg.mouse.up(); await pg.keyboard.up("Alt");
+  const campo = await pg.waitForSelector("#conector-nome input", { timeout: 5000 }).then(() => true).catch(() => false);
+  const al = await estado();
+  if (campo) { await pg.keyboard.type("kk"); await pg.keyboard.press("Enter"); await espera(n5 + 1); }
+  const wc = await pg.evaluate(() => { const w = dados.folhas["0"].fios.find((u) => u.rotulo === "kk"); return w && [w.dom, w.pts[0]]; });
+  const al2 = await estado();
+  ok(campo && al.c && !al.modo && wc && wc[0] === "CONTROL" && wc[1].join() === "31,30" && !al2.c && !al2.modo && !(await pg.$("#conector-nome")),
+     `Alt + clique no borne: o conector ali (${JSON.stringify(wc)}); depois sem ferramenta (${JSON.stringify({ c: al2.c, w: al2.modo })})`);
+  // Alt + clique e Esc no nome: nada muda, sem ferramenta
+  const n6 = await nFios();
+  pt = await ponto(31, 22); await pg.mouse.move(pt[0], pt[1]);
+  await pg.keyboard.down("Alt"); await pg.mouse.down(); await pg.mouse.up(); await pg.keyboard.up("Alt");
+  const campo2 = await pg.waitForSelector("#conector-nome input", { timeout: 5000 }).then(() => true).catch(() => false);
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
+  ok(campo2 && await nFios() === n6 && !(await estado()).c, "Alt + clique e Esc no nome: nada criado, sem ferramenta");
+
+  // o W continua como antes: liga, clica no borne, clica no outro, termina e o W fica ligado
+  const n7 = await nFios();
+  await pg.keyboard.press("w"); pt = await ponto(20, 12); await pg.mouse.click(pt[0], pt[1]); await pg.waitForTimeout(600);
+  q = await ponto(20, 15); await pg.mouse.click(q[0], q[1]); await pg.waitForFunction((n) => dados.folhas["0"].fios.length > n, n7, { timeout: 20000 }).catch(() => {}); await pg.waitForTimeout(300);
+  const ww = await estado();
+  ok(await nFios() > n7 && await fioEntre([20, 12], [20, 15]) && ww.modo && ww.bw, `o W continua: liga e fica ligado depois (${JSON.stringify(ww)})`);
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(200);
+
+  // o cadeado fechado: o borne não acende nem puxa conexão
+  await pg.click("#bt-editar"); await pg.waitForFunction(() => !ed.ligado && !document.querySelector(".modal"), null, { timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(500);
+  const n8 = await nFios();
+  pt = await ponto(40, 14); await pg.mouse.move(pt[0] + 30, pt[1] + 30); await pg.mouse.move(pt[0], pt[1]); await pg.waitForTimeout(150);
+  const trav = await pg.evaluate(() => ({ alvo: !!document.getElementById("alvo-terminal"), classe: $("svg").classList.contains("sobre-terminal") }));
+  await pg.mouse.click(pt[0], pt[1]); await pg.waitForTimeout(300);
+  const trav2 = Object.assign(await estado(), { ligado: await pg.evaluate(() => ed.ligado), n: await nFios(), n8, modal: await pg.evaluate(() => (document.querySelector(".modal") || {}).innerText || "") });
+  ok(!trav.alvo && !trav.classe && !trav2.ligado && !trav2.modo && trav2.n === n8, `cadeado fechado: nada acende, nada começa (${JSON.stringify([trav, trav2])})`);
+
+  ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
+  await b.close(); process.exit(falhas ? 1 : 0);
+})();

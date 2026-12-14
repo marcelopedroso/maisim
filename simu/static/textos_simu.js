@@ -511,6 +511,8 @@ maisimI18n.add({
   "simu.ligando": { pt: "ligando…", en: "connecting…" },
   "simu.d_ligado_por_fio": { pt: "{descr} por uma conexão (o terminal fica na borda, como no Gecko)", en: "{descr} by a wire (the terminal stays on the edge, as in Gecko)" },
   "simu.modo_fio": { pt: "modo conexão: clique num terminal para começar · W sai", en: "wire mode: click a terminal to start · W leaves" },
+  "simu.fio_do_terminal": { pt: "conexão saindo do terminal: solte noutro terminal, ou clique nos cantos e termine num terminal ou noutra conexão · Esc desiste · Alt + clique num terminal: conector", en: "wire from the terminal: release on another terminal, or click the corners and end on a terminal or another wire · Esc gives up · Alt + click on a terminal: connector" },
+  "simu.fio_solto_desfeito": { pt: "conexão desfeita", en: "wire undone" },
   "simu.fio_comeca": { pt: "conexão: clique para pôr cantos; num terminal ou noutra conexão, termina · Enter termina · Backspace desfaz · Esc desiste", en: "wire: click to place corners; on a terminal or another wire, it ends · Enter ends · Backspace undoes · Esc gives up" },
   "simu.fio_nao_termina": { pt: "uma conexão {dom} não termina {lado}: Backspace desfaz o último canto", en: "a {dom} wire does not end {lado}: Backspace undoes the last corner" },
   "simu.d_fio": { pt: "conexão {dom}: ({a}) → ({b})", en: "{dom} wire: ({a}) → ({b})" },

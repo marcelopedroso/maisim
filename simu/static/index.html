@@ -119,6 +119,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #props .botoes { display:flex; gap:6px; margin:8px 0; } #props .aviso { color:var(--aviso2); font-size:11px; margin:4px 0; }
   .el.sel .corpo, .el.sel rect.caixa { stroke:#e8a33d !important; stroke-width:3 !important; }
   body.colocando #svg, body.modo-fio #svg, body.modo-conector #svg { cursor:crosshair; }
+  #svg.sobre-terminal, #svg.sobre-terminal .el, #svg.sobre-terminal .sub, #svg.sobre-terminal .fio { cursor:crosshair; }   /* um borne sob o mouse: a conexão sai dali */
   #bt-fio, #bt-conector { display:flex; align-items:center; gap:6px; width:100%; margin-bottom:8px; padding:5px 8px; } #bt-fio { margin-bottom:4px; }   /* o conector logo abaixo */
   #bt-fio svg, #bt-conector svg { width:30px; height:18px; } #bt-fio kbd, #bt-conector kbd { margin-left:auto; }
   #bt-fio.ativo kbd, #bt-conector.ativo kbd { background:transparent; color:#ede9fe; border-color:#a78bfa; }
