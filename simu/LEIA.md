@@ -86,7 +86,13 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
   `exemplo_inversor_meia_ponte.ipes`, `exemplo_inversor_ponte_completa.ipes` e `exemplo_inversor_trifasico.ipes` (SPWM),
   `exemplo_retificador_monofasico.ipes` (ponte com filtro capacitivo), `exemplo_retificador_trifasico.ipes` (ponte de 6
   diodos) e `exemplo_retificador_trifasico_controlado.ipes` (6 tiristores; α pela variável `$t_alfa` = α/(360·f)).
+- `exemplo_555_astavel.ipes`: o CI 555 da paleta (aba CI) num astável de ~686 Hz.
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
+
+Os CIs da paleta (aba **CI**) ficam em `ci/<id>.ipes` (o número de cada pino em `ci/ci.json`), montados por
+`validacao/ci_monta.py` a partir de peças do Gecko: são subcircuitos prontos, entregues a todo mundo com o MaiSim. A caixa
+de texto "MaiSim CI: <id>" dentro de cada um é a marca que o reconhece (`ipes.ci_da_folha`); as medidas de dentro de um CI
+não viram sinal (nem coluna do Scope nem `m[...]`). Os textos (o nome e a folha de dados) ficam em `simu.ci.<id>.*`.
 
 Os exemplos não usam subcircuitos da biblioteca (o de células em cascata, que usava o SM-HB do MMC, saiu em 22/10; a
 cópia congelada para os testes fica em `validacao/dados/`). Um exemplo não se salva por cima: o "salvar" vira "salvar como".

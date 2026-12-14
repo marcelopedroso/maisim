@@ -1,0 +1,232 @@
+"""Os CIs do MaiSim (a aba "CI" da paleta; ci/<id>.ipes, montados pelo ci_monta.py) na instância de teste (7201): o
+catálogo (/ci) com os pinos do chip; pôr o 555 (U1, U2…, reconhecido pela marca de dentro; a cópia colada é o próximo U); o 555 contra a teoria
+(astável: f ≈ 1,44/((R1 + 2·R2)·C) e a razão cíclica; o capacitor entre 1/3 e 2/3 de VCC; monoestável: 1,1·R·C; RESET
+baixo segura a saída; a corrente de repouso de ~3 mA em 5 V e ~10 mA em 15 V); as medidas de dentro fora do Scope; o
+CI continua reconhecido depois de salvar e reabrir e depois de salvar na biblioteca; o desfazer tira o CI; e o contexto
+da IA diz o CI e os pinos, sem as peças de dentro."""
+import json, os, sys, time, urllib.request
+from pathlib import Path
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _servidor import ambiente  # noqa: E402
+
+RAIZ = Path(__file__).resolve().parents[2]
+ENV = ambiente()
+B = f"http://127.0.0.1:{ENV.get('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
+DADOS = Path(ENV.get("MAISIM_DADOS", str(Path.home() / ".cache/maisim_teste")))
+CONF = Path(ENV.get("MAISIM_CLAUDE_DIR", str(DADOS / "claude-maisim")))   # onde a IA de mentira lê o cenário
+
+
+def api(rota, corpo=None):
+    req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None,
+                                 headers={"Content-Type": "application/json", "X-MaiSim": "1"})   # como a página (a IA só atende a ela)
+    try:
+        return json.loads(urllib.request.urlopen(req, timeout=600).read())
+    except urllib.error.HTTPError as e:
+        return {"ERRO": e.code, **json.loads(e.read() or b"{}")}
+
+
+falhas = total = 0
+
+
+def ok(c, t):
+    global falhas, total
+    total += 1
+    print(("OK   " if c else "FALHA"), t)
+    falhas += (not c)
+
+
+def cmd(op, *a):
+    r = api("editor/cmd", {"op": op, "args": list(a)})
+    assert not r.get("ERRO") and not r.get("erro"), (op, a, r)
+    return r
+
+
+def els(folha="0"):
+    return {e["nome"]: e for e in api("editor/estado")["folhas"][folha]["elementos"]}
+
+
+def poe_ci(x=20, y=10):
+    r = api("editor/ci", {"acao": "inserir", "id": "555", "x": x, "y": y, "folha": "0"})
+    assert "ERRO" not in r, r
+    return r["inserido"]
+
+
+def liga(nome, rotulos):
+    """Os rótulos de fora de cada pino do CI ({pino: rótulo})."""
+    for k, t in enumerate(els()[nome]["terminais"]):
+        cmd("INNODE", nome, k, rotulos.get(t["interno"], "NIX_NIX_NIX"))
+
+
+def peca(nome, tipo, a, b, x, **par):
+    cmd("CREATE", nome, x, 30, tipo)
+    for k, v in par.items():
+        cmd("SETP", nome, k, v)
+    cmd("INNODE", nome, 0, a)
+    cmd("OUTNODE", nome, 0, b)
+
+
+def volt(nome, rotulo, a, b, x):
+    cmd("CREATE", nome, x, 40, "VOLT")
+    cmd("OUTNODE", nome, 0, rotulo)
+    api("editor/mede", {"nome": nome, "tipo": "V", "no1": a, "no2": b})
+
+
+def roda(nome, dt, tfim):
+    t0 = time.time()
+    r = api("editor/rodar", {"dt": repr(dt), "tfim": repr(tfim), "nome": nome, "amostras": str(int(round(tfim / dt)))})
+    while r.get("estado") in ("preparando", "rodando", "pausada"):
+        time.sleep(0.3)
+        r = api("editor/rodada")
+    arq = r.get("arquivo", "")
+    z = np.load(arq if os.path.isabs(arq) else RAIZ / arq) if r.get("estado") == "fim" and arq else None
+    return z, time.time() - t0, r
+
+
+def bordas(t, v, nivel):
+    alto = v > nivel
+    return t[1:][alto[1:] & ~alto[:-1]], t[1:][~alto[1:] & alto[:-1]]
+
+
+VCC = 9.0
+api("editor/novo", {"modo": "descartar"})
+try:
+    # 1. o catálogo: o 555 com os 8 pinos, cada um com o número do chip
+    cis = {c["id"]: c for c in api("ci") if not c.get("erro")}
+    c = cis.get("555", {})
+    ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 9))
+       and c.get("exemplo") == "exemplos/exemplo_555_astavel.ipes" and (RAIZ / c["exemplo"]).is_file(),
+       f"/ci: o 555 com os pinos 1 a 8 ({c.get('pinos')}) iguais aos terminais de dentro ({c.get('terminais')}) e o exemplo")
+    r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
+    ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
+
+    # 2. pôr dois: U1 e U2, reconhecidos como 555; o desfazer tira o 2º
+    n1, n2 = poe_ci(), poe_ci(40, 10)
+    e = els()
+    ok(n1 == "U1" and n2 == "U2" and e["U1"].get("ci") == "555" and e["U2"].get("ci") == "555",
+       f"dois 555: {n1} e {n2}, os dois com ci = 555 ({e['U1'].get('ci')}, {e['U2'].get('ci')})")
+    d = api("editor/desfazer", {})
+    ok("U2" not in els() and "U1" in els(), f"desfazer tira o U2 ({d.get('ERRO') or 'ok'})")
+    # copiar e colar: a cópia continua sendo um 555 e ganha o próximo U (U2), não "U1_2"; desfazer a tira
+    api("editor/grupo", {"acao": "copiar", "nomes": ["U1"], "fios": [], "folha": "0"})
+    api("editor/colar", {"x": 40, "y": 10, "folha": "0"})
+    e = els()
+    ok(e.get("U2", {}).get("ci") == "555" and "U1_2" not in e, f"colado: {sorted(k for k in e if k.startswith('U'))}, a cópia um 555")
+    api("editor/desfazer", {})
+
+    # 3. astável: R1 1 kΩ, R2 10 kΩ, C 100 nF (f ≈ 686 Hz, D ≈ 52,4 %), CTRL com 10 nF, 1 kΩ de carga
+    liga("U1", {"RESET": "vcc", "VCC": "vcc", "DIS": "dis", "THR": "thr", "TRIG": "thr", "OUT": "out", "GND": "gnd", "CTRL": "ctrl"})
+    peca("U.1", "U", "vcc", "gnd", 4, uDC=VCC)
+    peca("R.1", "R", "vcc", "dis", 8, R=1e3); peca("R.2", "R", "dis", "thr", 12, R=10e3)
+    peca("C.1", "C", "thr", "gnd", 16, C=100e-9); peca("C.2", "C", "ctrl", "gnd", 20, C=10e-9); peca("R.3", "R", "out", "gnd", 24, R=1e3)
+    volt("VOLT.1", "v_C", "thr", "gnd", 30); volt("VOLT.2", "v_out", "out", "gnd", 34)
+    z, seg, r = roda("ci_astavel", 1e-6, 0.012)
+    ok(z is not None, f"o astável roda ({r.get('estado')}: {r.get('erro')}; {seg:.1f} s de relógio para 12 ms com Δt = 1 µs)")
+    if z is not None:
+        t, vo, vc = z["t"], z["v_out"], z["v_C"]
+        sobe, desce = bordas(t, vo, VCC / 2)
+        sobe = sobe[sobe > 0.004]
+        T = float(np.diff(sobe).mean())
+        desce = desce[desce > sobe[0]][:len(sobe) - 1]
+        D = float(np.mean(desce - sobe[:len(desce)])) / T
+        f0, D0 = 1.44 / (21e3 * 100e-9), 11 / 21
+        ok(abs(1 / T - f0) <= 0.03 * f0 and abs(D - D0) <= 0.02,
+           f"astável: f = {1 / T:.1f} Hz (1,44/((R1 + 2·R2)·C) = {f0:.1f}, ±3 %); razão cíclica {D:.3f} ({D0:.3f}, ±0,02)")
+        reg = t > 0.004
+        ok(abs(vc[reg].min() - VCC / 3) < 0.02 * VCC and abs(vc[reg].max() - 2 * VCC / 3) < 0.02 * VCC,
+           f"o capacitor entre {vc[reg].min():.3f} e {vc[reg].max():.3f} V (1/3 e 2/3 de VCC: {VCC / 3:.2f} e {2 * VCC / 3:.2f})")
+        alto = vo[reg].max()
+        ok(abs(alto - (VCC - 1.5) * 1e3 / 1005) < 0.05 and vo[reg].min() < 0.05,
+           f"a saída: {alto:.3f} V em nível alto ((VCC − 1,5 V) com 5 Ω e 1 kΩ: {(VCC - 1.5) * 1e3 / 1005:.3f}) e {vo[reg].min():.3f} V em nível baixo")
+        dentro = [k for k in z.files if k.startswith("U1") or k.startswith("Sub")]
+        ok(sorted(k for k in z.files if k not in ("t", "meta")) == ["v_C", "v_out"] and not dentro,
+           f"o Scope só com os sinais do circuito ({sorted(z.files)}): as medidas de dentro do CI ficam fora")
+
+    # 4. RESET no GND: a saída fica baixa
+    liga("U1", {"RESET": "gnd", "VCC": "vcc", "DIS": "dis", "THR": "thr", "TRIG": "thr", "OUT": "out", "GND": "gnd", "CTRL": "ctrl"})
+    z, _, r = roda("ci_reset", 1e-6, 0.004)
+    ok(z is not None and float(z["v_out"].max()) < 0.05, f"RESET no GND: a saída fica em {float(z['v_out'].max()) if z is not None else '?'} V")
+
+    # 5. corrente de repouso: TRIG e THR no GND (saída alta, sem carga): ~3 mA em 5 V, ~10 mA em 15 V
+    for k in ("R.1", "R.2", "C.1", "C.2", "R.3", "VOLT.1", "VOLT.2"):
+        cmd("DELETE", k)
+    liga("U1", {"RESET": "vcc", "VCC": "vcc", "DIS": "nada", "THR": "gnd", "TRIG": "gnd", "OUT": "out", "GND": "gnd", "CTRL": "ctrl"})
+    cmd("CREATE", "AMP.1", 30, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_vcc")
+    api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.1"})
+    i = {}
+    for v in (5.0, 15.0):
+        cmd("SETP", "U.1", "uDC", v)
+        z, _, _ = roda(f"ci_repouso_{int(v)}", 1e-6, 2e-4)
+        i[v] = abs(float(z["i_vcc"][-50:].mean())) * 1e3 if z is not None else 0.0
+    ok(2.7 < i[5.0] < 3.7 and 9.0 < i[15.0] < 11.0, f"corrente de repouso: {i[5.0]:.2f} mA em 5 V (~3) e {i[15.0]:.2f} mA em 15 V (~10)")
+
+    # 6. monoestável: R 10 kΩ, C 100 nF (1,1·R·C = 1,1 ms); o TRIG cai a 0 por 50 µs aos 2 ms (fonte por sinal). Na
+    # partida o TRIG ainda está em 0 V no 1º passo e o 555 dispara uma vez (o chip também): o pulso medido é o de 2 ms
+    api("editor/novo", {"modo": "descartar"})
+    poe_ci()
+    liga("U1", {"RESET": "vcc", "VCC": "vcc", "DIS": "thr", "THR": "thr", "TRIG": "trg", "OUT": "out", "GND": "gnd", "CTRL": "ctrl"})
+    peca("U.1", "U", "vcc", "gnd", 4, uDC=VCC)
+    peca("R.1", "R", "vcc", "thr", 8, R=10e3); peca("C.1", "C", "thr", "gnd", 12, C=100e-9); peca("C.2", "C", "ctrl", "gnd", 16, C=10e-9)
+    peca("R.3", "R", "out", "gnd", 24, R=1e3)          # uma carga: sem peça de verdade no nó, o Gecko recusa o voltímetro
+    peca("U.2", "U", "trg", "gnd", 20)
+    r = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "s_trg"}); assert "ERRO" not in r, r
+    # o disparo: 9 V, e 0 V de 2,00 a 2,05 ms (TIME: s_trg = 9·(t < 2 ms ou t ≥ 2,05 ms))
+    cmd("CREATE", "TIME.1", 4, 50, "TIME"); cmd("OUTNODE", "TIME.1", 0, "tempo")
+    cmd("CREATE", "SIGNAL.1", 4, 56, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "t1")
+    for k, v in (("type", 402), ("amplMAX", 0.0), ("offset", 2e-3), ("f", 50.0)):
+        cmd("SETP", "SIGNAL.1", k, v)
+    cmd("CREATE", "SIGNAL.2", 4, 60, "SIGNAL"); cmd("OUTNODE", "SIGNAL.2", 0, "t2")
+    for k, v in (("type", 402), ("amplMAX", 0.0), ("offset", 2.05e-3), ("f", 50.0)):
+        cmd("SETP", "SIGNAL.2", k, v)
+    cmd("CREATE", "GT.1", 12, 50, "GT"); cmd("INNODE", "GT.1", 0, "t1"); cmd("INNODE", "GT.1", 1, "tempo"); cmd("OUTNODE", "GT.1", 0, "antes")
+    cmd("CREATE", "GE.1", 12, 56, "GE"); cmd("INNODE", "GE.1", 0, "tempo"); cmd("INNODE", "GE.1", 1, "t2"); cmd("OUTNODE", "GE.1", 0, "depois")
+    cmd("CREATE", "OR.1", 18, 52, "OR"); cmd("INNODE", "OR.1", 0, "antes"); cmd("INNODE", "OR.1", 1, "depois"); cmd("OUTNODE", "OR.1", 0, "alto")
+    cmd("CREATE", "GAIN.1", 24, 52, "GAIN"); cmd("SETP", "GAIN.1", "r0", VCC); cmd("INNODE", "GAIN.1", 0, "alto"); cmd("OUTNODE", "GAIN.1", 0, "s_trg")
+    volt("VOLT.1", "v_out", "out", "gnd", 30); volt("VOLT.2", "v_trg", "trg", "gnd", 34)
+    z, _, r = roda("ci_mono", 1e-6, 0.005)
+    if z is not None:
+        sobe, desce = bordas(z["t"], z["v_out"], VCC / 2)
+        sobe, desce = sobe[sobe > 0.0015], desce[desce > 0.0015]
+        larg = float(desce[0] - sobe[0]) if len(sobe) and len(desce) else 0.0
+        _, cai = bordas(z["t"], z["v_trg"], VCC / 3)
+        cai = cai[cai > 0.0015]
+        atraso = float(sobe[0] - cai[0]) if len(sobe) and len(cai) else 1.0
+        ok(len(sobe) == 1 and len(desce) >= 1 and abs(larg - 1.1e-3) < 0.03 * 1.1e-3 and 0 <= atraso <= 5e-6,
+           f"monoestável: um pulso de {larg * 1e3:.3f} ms (1,1·R·C = 1,100 ms, ±3 %) que começa {atraso * 1e6:.0f} µs depois do TRIG cair (até 5 µs: poucos passos de Δt)")
+    else:
+        ok(False, f"monoestável: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+
+    # 7. salvar, reabrir e a biblioteca: o CI continua sendo um 555
+    s = api("editor/salvar", {"nome": "ci_teste", "pasta": "circuitos", "sobrescrever": True})
+    a = api("editor/abrir", {"arq": s.get("salvo", ""), "modo": "descartar"})
+    ok("ERRO" not in a and els().get("U1", {}).get("ci") == "555", f"salvo e reaberto: o U1 ainda é o 555 ({s.get('salvo')})")
+    b = api("editor/biblioteca", {"acao": "salvar", "nome": "U1", "folha": "0", "nome_lib": "ci_teste_lib", "sobrescrever": True})
+    api("editor/novo", {"modo": "descartar"})
+    i = api("editor/biblioteca", {"acao": "inserir", "nome_lib": "ci_teste_lib", "x": 10, "y": 10, "folha": "0"})
+    ok("ERRO" not in b and "ERRO" not in i and els().get(i.get("inserido"), {}).get("ci") == "555",
+       f"salvo na biblioteca e trazido de volta: {i.get('inserido')} ainda é o 555")
+    for f in (DADOS / "subcircuitos" / "ci_teste_lib.ipes", DADOS / "circuitos" / "ci_teste.ipes"):
+        f.unlink(missing_ok=True)
+
+    # 8. o contexto da IA: o CI e os pinos, sem as peças de dentro (a IA de mentira lê o CONTEXTO.md)
+    if ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"):
+        api("editor/abrir", {"arq": "exemplos/exemplo_555_astavel.ipes", "modo": "descartar"})
+        (CONF / "falso_cenario").write_text("ganho"); (CONF / "falso_logado").write_text("")
+        n0 = len((CONF / "falso_chamadas.jsonl").read_text().splitlines()) if (CONF / "falso_chamadas.jsonl").exists() else 0
+        api("claude/pedir", {"texto": "o que é o U1?", "dt": 1e-6, "tfim": 0.002})
+        for _ in range(120):
+            if not api("claude/pedido").get("andamento"):
+                break
+            time.sleep(0.5)
+        # a pasta do pedido: a da chamada que a IA de mentira registrou (a última com o CONTEXTO.md)
+        novas = [json.loads(x) for x in (CONF / "falso_chamadas.jsonl").read_text().splitlines()[n0:]]
+        ctx = next((Path(c["cwd"]) / "CONTEXTO.md" for c in reversed(novas) if (Path(c["cwd"]) / "CONTEXTO.md").exists()), None)
+        txt = ctx.read_text() if ctx else ""
+        ok("555" in txt and "RESET, VCC, DIS, THR, TRIG, OUT, GND, CTRL" in txt and "R_div1" not in txt and "CMP_thr" not in txt,
+           f"o CONTEXTO.md diz o CI 555 e a ordem dos pinos, sem as peças de dentro ({ctx})")
+finally:
+    api("editor/novo", {"modo": "descartar"})
+
+print(f"\n{total - falhas}/{total}")
+raise SystemExit(1 if falhas else 0)

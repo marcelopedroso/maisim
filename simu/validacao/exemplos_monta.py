@@ -542,10 +542,35 @@ def pmsm():
     return dict(dt=1e-6, tfim=0.12, amostras=12000)
 
 
+def ci_555_astavel():
+    """O 555 astável (a categoria CI da paleta, ci/555.ipes): VCC 9 V, R1 1 kΩ, R2 10 kΩ, C 100 nF, CTRL com 10 nF para o
+    GND e 1 kΩ de carga na saída. f ≈ 1,44/((R1 + 2·R2)·C) ≈ 686 Hz, razão cíclica (R1 + R2)/(R1 + 2·R2) ≈ 52 %; o
+    capacitor vai de 1/3 a 2/3 de VCC (3 a 6 V). Os pinos do bloco (8 × 5 em (20, 10)): RESET (22, 9) e VCC (26, 9) em
+    cima, DIS (19, 11), THR (19, 12) e TRIG (19, 13) à esquerda, OUT (28, 12) à direita, GND (22, 15) e CTRL (26, 15)
+    embaixo."""
+    ok(api("editor/ci", {"acao": "inserir", "id": "555", "x": 20, "y": 10, "folha": "0"}), "555")
+    pinos = {t["interno"]: (t["x"], t["y"]) for t in els()["U1"]["terminais"]}
+    assert pinos == {"RESET": (22, 9), "VCC": (26, 9), "DIS": (19, 11), "THR": (19, 12), "TRIG": (19, 13), "OUT": (28, 12),
+                     "GND": (22, 15), "CTRL": (26, 15)}, pinos
+    poe("U.1", 4, 12, "U", 503, type=401, uDC=9.0)
+    poe("R.1", 14, 8, "R", 503, R=1e3); poe("R.2", 14, 13, "R", 503, R=10e3)
+    poe("C.1", 17, 17, "C", 503, C=100e-9); poe("C.2", 26, 18, "C", 503, C=10e-9); poe("R.3", 32, 16, "R", 503, R=1e3)
+    # só os rótulos que os medidores usam (thr, out, gnd), como nos outros exemplos; o resto é fio
+    fio("", (4, 10), (4, 6), (26, 6), (26, 9))
+    fio("", (22, 6), (22, 9))
+    fio("", (14, 10), (14, 11)); fio("", (14, 11), (19, 11))
+    fio("", (19, 12), (17, 12), (17, 13)); fio("", (17, 13), (19, 13)); fio("thr", (17, 13), (17, 15)); fio("", (14, 15), (17, 15))
+    fio("out", (28, 12), (32, 12), (32, 14))
+    fio("", (26, 15), (26, 16))
+    fio("gnd", (4, 14), (4, 21), (32, 21), (32, 18)); fio("", (17, 19), (17, 21)); fio("", (22, 15), (22, 21)); fio("", (26, 20), (26, 21))
+    mede("VOLT.1", 38, 8, "v_C", no1="thr", no2="gnd"); mede("VOLT.2", 38, 12, "v_out", no1="out", no2="gnd")
+    return dict(dt=1e-6, tfim=0.01, amostras=10000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel}
 
 
 def monta(nome):

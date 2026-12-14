@@ -325,6 +325,19 @@ def _bruto(corpo, d):
                         and x.split(" ", 1)[0] not in ligados))
 
 
+MARCA_CI = re.compile(r"MaiSim CI: ([A-Za-z0-9_\-]{1,40})\Z")
+
+
+def ci_da_folha(elementos):
+    """O id do CI do MaiSim cuja folha é esta (a caixa de texto "MaiSim CI: <id>" que o ci_monta.py grava dentro dele), ou
+    None. A marca vai junto ao copiar, colar, salvar na biblioteca e exportar: o CI continua sendo reconhecido."""
+    for e in elementos:
+        m = e.get("id_gecko") == "TEXT" and MARCA_CI.match(e.get("titulo") or "")
+        if m:
+            return m.group(1)
+    return None
+
+
 def monta(caminho):
     """Folhas prontas para desenhar: {"folhas": {id: {"nome", "tamanho", "elementos", "fios"}}, "principal": "0", "encaixe": …}."""
     elementos, fios, extra = le(caminho)
@@ -413,6 +426,9 @@ def monta(caminho):
         if fid in subs:                                  # a folha de um SM tem tamanho fixo (o Gecko encosta na borda o que passa dela)
             par = subs[fid]["par"]
             folhas[fid]["tamanho"] = [int(par.get("worksheetSizeX", 60)), int(par.get("worksheetSizeY", 20))]
+            ci = ci_da_folha(els)
+            if ci:                                       # um CI do MaiSim (ci/<id>.ipes): a folha e o bloco dele levam o id
+                folhas[fid]["ci"] = subs[fid]["ci"] = ci
     # encaixe: pontas de fio que caem num terminal ou noutro fio (conferência do desenho)
     alvo = {}
     for e in elementos:

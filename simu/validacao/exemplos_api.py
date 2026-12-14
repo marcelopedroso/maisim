@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 19 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 19 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 20 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 20 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -74,7 +74,10 @@ try:
         ("motor_cc", "n_MDC1", 1500.0, 0.01), ("pmsm", "n_PMSM1", 2000.0, 0.01),
         # os dois com o controle todo em blocos (sem Python, v0.3.1): o buck na referência do último degrau (30 V) e o motor
         # CC na do último degrau de velocidade (1500 rpm); o resto (os degraus, a comparação com o motor_cc) logo abaixo
-        ("buck_pi_blocos", "v_o", 30.0, 0.02), ("motor_cc_blocos", "n_MDC1", 1500.0, 0.01)]
+        ("buck_pi_blocos", "v_o", 30.0, 0.02), ("motor_cc_blocos", "n_MDC1", 1500.0, 0.01),
+        # o 555 astável (o CI da paleta): f ≈ 1,44/((R1 + 2·R2)·C) com 1 kΩ, 10 kΩ e 100 nF; o modelo dá ~1 % abaixo (na
+        # descarga, a corrente de R1 passa pela chave do DIS e o pino 7 fica em ~0,09 V, como no chip)
+        ("555_astavel", "frequência de v_out", 1.44 / (21e3 * 100e-9), 0.03)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -86,7 +89,11 @@ try:
         if z is None:
             ok(False, f"{nome}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})"); continue
         t = z["t"]; zs[nome] = z
-        if sinal.startswith("fundamental"):
+        if sinal.startswith("frequência"):             # pelas subidas da saída na janela final (5 ms)
+            v = z[sinal.split()[-1]]; alto = v > 0.5 * float(v.max())
+            sobe = t[1:][alto[1:] & ~alto[:-1]]; sobe = sobe[sobe >= t[-1] - 0.005]
+            x = 1 / float(np.diff(sobe).mean()) if len(sobe) > 1 else 0.0
+        elif sinal.startswith("fundamental"):
             m = t >= t[-1] - 3 / 60; v, tt = z[sinal.split()[-1]][m], t[m]
             x = float(np.hypot(2 * np.mean(v * np.cos(2 * np.pi * 60 * tt)), 2 * np.mean(v * np.sin(2 * np.pi * 60 * tt))))
         else:
