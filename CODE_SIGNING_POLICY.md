@@ -48,6 +48,10 @@ the person installing or operating it, with this exception:
 
 - **Update check.** At start and every 6 hours, MaiSim asks GitHub's public API for this repository's releases (an
   anonymous request with no data about you or your circuits) to tell you when a new version exists.
+  - **It can be turned off:** the **Check for new versions automatically** option, on the Windows installer's
+    **Privacy and updates** page (shown whenever someone runs the installer, updates included), in the update window
+    (click the version under the MaiSim logo) and on the phone. Turned off, MaiSim only checks when you click
+    **Check now**.
   - Downloading the new version only happens when you click **Update**.
   - Without internet, it stays quiet.
 
@@ -86,6 +90,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 **Privacidade:** o programa não manda informação para outros sistemas, a não ser quando a pessoa que o usa pede. A
 exceção é a **procura de versão nova**:
 - na partida e a cada 6 horas, ele consulta a API pública do GitHub, sem nenhum dado seu nem dos seus circuitos;
+- **dá para desligar:** a opção **Procurar versões novas sozinho**, na página **Privacidade e atualizações** do
+  instalador do Windows (aparece sempre que alguém roda o instalador, atualizações também), na janela de atualização
+  (clique na versão, sob a marca do MaiSim) e no celular. Desligada, o MaiSim só procura quando você clica em
+  **Procurar agora**;
 - baixar a versão nova só acontece quando você clica em **Atualizar**.
 
 Só quando você pede:
