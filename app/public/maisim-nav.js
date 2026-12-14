@@ -353,6 +353,37 @@
   window.addEventListener("storage", (e) => { if (e.key === "maisim-ia-logados") { if (document.hidden) loginMudou = true; else situacaoIA(true); } });   // login noutra aba
   if (midiaEscura) midiaEscura.addEventListener("change", aplicaTema);
   window.addEventListener("storage", (e) => { if (e.key === "maisim-tema") aplicaTema(); });   // outra aba do MaiSim trocou o tema
+  // a janela da conta (vista=conta) ou das contas da IA (vista=contas) por cima da página de agora (Marcelo, 13/12: o clique
+  // na nuvem da página inicial ia ao editor, que abria o último circuito atrás da janela). O simu, num quadro transparente
+  // sobre a página toda, mostra só a janela, sem abrir circuito; ele avisa (postMessage) quando ela está pronta, quando fecha
+  // e quando algo nela precisa do editor (abrir um compartilhado, pedir à IA): aí esta página vai ao editor. Sem resposta em
+  // 20 s (o simu fora do ar), o de antes: o editor com a janela aberta
+  function janelaAqui(vista, origem) {
+    if (document.getElementById("maisim-janela")) return;
+    const f = document.createElement("iframe"); f.id = "maisim-janela";
+    f.title = tr(vista === "conta" ? "nav.conta" : "nav.ia");
+    f.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;margin:0;padding:0;z-index:2147483000;background:transparent;opacity:0;color-scheme:normal";
+    f.dataset.vista = vista;
+    let pronta = false;
+    const antes = `/maisim/simu/?${vista}=1`;
+    const fecha = (focar) => {
+      clearTimeout(prazo); window.removeEventListener("message", ouve); document.removeEventListener("keydown", tecla, true);
+      f.remove(); situacaoConta(); situacaoIA(true);
+      if (focar && origem && origem.isConnected) origem.focus();
+    };
+    const ouve = (ev) => {
+      if (ev.origin !== location.origin || ev.source !== f.contentWindow) return;
+      const m = ev.data || {}; if (m.maisim !== "janela") return;
+      if (m.tipo === "pronta") { pronta = true; f.style.opacity = "1"; try { f.contentWindow.focus(); } catch (er) { /* ok */ } }
+      else if (m.tipo === "fechada") fecha(true);
+      else if (m.tipo === "ir" && typeof m.url === "string" && m.url.startsWith("/maisim/simu/")) { fecha(false); window.maisimNavegando = Date.now(); location.href = m.url; }
+    };
+    const tecla = (ev) => { if (ev.key === "Escape" && !pronta) { ev.preventDefault(); fecha(true); } };   // ainda abrindo: o Esc desiste
+    const prazo = setTimeout(() => { if (!pronta) { fecha(false); window.maisimNavegando = Date.now(); location.href = antes; } }, 20000);
+    window.addEventListener("message", ouve); document.addEventListener("keydown", tecla, true);
+    f.src = `/maisim/simu/?vista=${vista}&janela=1`;
+    document.body.appendChild(f);
+  }
   function montar() {
     if (document.getElementById("maisim-nav")) return;
     if (!document.getElementById("maisim-nav-css")) { const s = document.createElement("style"); s.id = "maisim-nav-css"; s.textContent = css; document.head.appendChild(s); }
@@ -378,12 +409,13 @@
     const bl = nav.querySelector(".lingua");             // PT/EN: mostra o idioma de agora; o clique troca pelo outro, em todas as janelas
     bl.addEventListener("click", () => { if (trocaLingua()) I().muda(I().lingua() === "pt" ? "en" : "pt"); });
     if (comEscala()) { nav.querySelector(".mais").addEventListener("click", () => mudaEscala(1)); nav.querySelector(".menos").addEventListener("click", () => mudaEscala(-1)); }
-    nav.querySelector(".item.ia").addEventListener("click", (e) => {   // no simu: a janela das contas na hora
-      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || typeof window.abreJanelaClaude !== "function") return;
-      e.preventDefault(); window.abreJanelaClaude(); });
-    nav.querySelector(".item.conta").addEventListener("click", (e) => {   // no simu: a janela da conta na hora
-      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || typeof window.abreJanelaConta !== "function") return;
-      e.preventDefault(); window.abreJanelaConta(); });
+    // a IA e a conta: no simu, a janela na hora; nas outras páginas, a mesma janela por cima desta (janelaAqui), sem ir ao editor
+    nav.querySelector(".item.ia").addEventListener("click", (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault(); if (typeof window.abreJanelaClaude === "function") window.abreJanelaClaude(); else janelaAqui("contas", e.currentTarget); });
+    nav.querySelector(".item.conta").addEventListener("click", (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault(); if (typeof window.abreJanelaConta === "function") window.abreJanelaConta(); else janelaAqui("conta", e.currentTarget); });
     nav.querySelector(".versao").addEventListener("click", abreAtualizacao);
     nav.querySelector(".atalhos").addEventListener("click", abreAtalhos);
     nav.querySelector(".tema").addEventListener("click", () => {

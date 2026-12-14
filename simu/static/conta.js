@@ -315,6 +315,8 @@ async function acaoNuvem(acao, nome) {
   // pelo fechar do editor (que pergunta pelas mudanças não salvas, como ao abrir outro), baixa e abre de novo por cima, no
   // mesmo modo (editando ou não). Cancelado no meio: nada é baixado e o circuito fica como estava
   let reabre = null;
+  // sobre outra página (sem o editor aqui): o editor abre com esta janela, e o Baixar é feito de lá
+  if (acao === "baixar" && c && c.aberto && typeof VISTA_JANELA !== "undefined" && VISTA_JANELA) { vaiAoEditor("/maisim/simu/?conta=1"); return; }
   if (acao === "baixar" && c && c.aberto && typeof fechaCircuito === "function") {
     if (!(await confirma(escT(tr("nuvem.aberto_titulo", { nome })), escT(tr("nuvem.aberto_texto")), escT(tr("nuvem.aberto_bt"))))) return;
     if (trocou()) return avisaTroca();
@@ -406,6 +408,12 @@ function htmlComp() {
 async function acaoComp(acao, id) {
   const c = conta.comp && conta.comp.circuitos.find((x) => x.id === id); if (!c) return;
   if (acao === "remover" && !(await confirma(escT(tr("nuvem.comp_remover_titulo", { nome: c.nome })), escT(tr("nuvem.comp_remover_texto")), escT(tr("nuvem.comp_remover")), true))) return;
+  if (acao === "abrir" && typeof VISTA_JANELA !== "undefined" && VISTA_JANELA) {   // sobre outra página: desce aqui e a página vai ao editor
+    conta.fazendo = { acao, id }; conta.aviso = ""; desenhaJanelaConta();
+    try { const r = await apiNuvemComp("abrir", { id }); vaiAoEditor(`/maisim/simu/?modelo=${encodeURIComponent(r.arq)}`); }
+    catch (err) { conta.fazendo = null; conta.aviso = tr("nuvem.falhou_em", { nome: c.nome, erro: typeof compErro === "function" ? compErro(err.message) : nuvemErro(err.message) }); desenhaJanelaConta(); }
+    return;
+  }
   if (acao === "abrir") {                                // a versão nova desce (se aqui nada mudou) e o editor abre
     fechaJanelaConta();
     if (typeof abreCompartilhado === "function") await abreCompartilhado(id);
@@ -417,6 +425,7 @@ async function acaoComp(acao, id) {
       extra: [{ rotulo: escT(tr("simu.comp_duas")), valor: "duas" }, { rotulo: escT(tr("simu.comp_nuvem")), valor: "nuvem" }] });
     if (!r) return;
     const escolha = r._botao || "minha";
+    if (c.aberto && escolha !== "minha" && typeof VISTA_JANELA !== "undefined" && VISTA_JANELA) { vaiAoEditor("/maisim/simu/?conta=1"); return; }   // aberto no editor: lá
     if (c.aberto && escolha !== "minha" && typeof resolveCompartilhado === "function") { fechaJanelaConta(); await resolveCompartilhado(id, escolha, c.dono); return; }
     acao = "resolver"; c.escolha = escolha;
   }
@@ -436,10 +445,12 @@ async function acaoComp(acao, id) {
 }
 
 function fechaJanelaConta() {
+  const estava = !!conta.janela;
   if (conta.janela) { conta.janela.remove(); conta.janela = null; }
   conta.desenhado = ""; conta.nuvem = null; conta.nuvemFalha = ""; conta.aviso = ""; conta.resumo = null;
   conta.comp = null; conta.compFalha = "";
   removeEventListener("keydown", teclaJanelaConta, true);
+  if (estava && typeof janelaFechou === "function") janelaFechou("conta");   // sobre outra página: o quadro sai
 }
 function teclaJanelaConta(ev) {
   const fundos = document.querySelectorAll(".modal-fundo");

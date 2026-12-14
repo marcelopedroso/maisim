@@ -135,9 +135,11 @@ function acompanhaClaude() {
 }
 
 function fechaJanelaClaude() {
+  const estava = !!cla.janela;
   if (cla.janela) { cla.janela.remove(); cla.janela = null; }
   cla.aviso = ""; cla.desenhado = "";
   removeEventListener("keydown", teclaJanelaClaude, true);
+  if (estava && typeof janelaFechou === "function") janelaFechou("contas");   // sobre outra página: o quadro sai
 }
 function teclaJanelaClaude(ev) {
   const fundos = document.querySelectorAll(".modal-fundo");
@@ -217,7 +219,8 @@ function desenhaJanelaClaude() {
   on("cla-sair", async () => { if (!(await confirma(escT(tr("ia.sair_titulo", { nome: "Claude" })), escT(tr("ia.sair_texto", { nome: "Claude" })), escT(tr("ia.sair")), true))) return;
     cla.aviso = ""; try { cla.estado = await apiClaude("sair", {}); } catch (err) { cla.aviso = err.message; } atualizaClaude(); });
   on("cla-enviar", enviaCodigoClaude);
-  on("cla-pedir", () => { fechaJanelaClaude(); mostraDoca("controle"); ccAbre(true); });
+  on("cla-pedir", () => { if (typeof VISTA_JANELA !== "undefined" && VISTA_JANELA) { vaiAoEditor("/maisim/simu/?ia=1"); return; }   // sobre outra página: a conversa é no editor
+    fechaJanelaClaude(); mostraDoca("controle"); ccAbre(true); });
   on("cla-uso-atualiza", () => carregaUsoClaude(true));
   if (modo === "logado" && aberta && !cla.uso && !cla.lendoUso) carregaUsoClaude();
   for (const a of outrasIAs())                           // o saldo de uma IA de chave conectada: aparece junto da chave

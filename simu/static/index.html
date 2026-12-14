@@ -174,6 +174,14 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   body.vista-codigo #paleta, body.vista-codigo #tela, body.vista-codigo #props, body.vista-codigo .aba-borda, body.vista-codigo #g-ver, body.vista-codigo #g-sim,
   body.vista-codigo #g-scope, body.vista-codigo #trilha, body.vista-codigo #bt-novo, body.vista-codigo #bt-editar,
   body.vista-codigo #info { display:none !important; }
+  /* a janela da conta ou das contas da IA sobre outra página (vista=conta|contas, num quadro transparente): só ela, sem o
+     editor atrás (escondido, não tirado: os símbolos SVG que as janelas usam continuam valendo) */
+  html.vista-janela, body.vista-janela { background:transparent !important; }
+  body.vista-janela > * { visibility:hidden !important; } body.vista-janela > .modal-fundo { visibility:visible !important; }
+  .modal-fundo .modal:focus { outline:none; }
+  /* "+ Novo circuito": enquanto o nome é pedido, a folha em branco atrás (o circuito de antes volta se cancelar) */
+  body.pedindo-novo #svg > *, body.pedindo-novo #faixa-sm, body.pedindo-novo #vazio, body.pedindo-novo #props > *,
+  body.pedindo-novo #trilha, body.pedindo-novo #info { visibility:hidden !important; }
   body.vista-codigo header { display:none !important; }   /* só o código, sem o cabeçalho (o trilho some na janela aberta por ele: janela=1) */
   body.vista-codigo #painel-scope { display:flex !important; top:0 !important; }   /* as larguras: o distribui(), só com o Controle (e a IA) */
   /* na janela do circuito, com a janela do código aberta: um lugar só editando o código */
