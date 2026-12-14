@@ -46,8 +46,9 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 This program will not transfer any information to other networked systems unless specifically requested by the user or
 the person installing or operating it, with this exception:
 
-- **Update check.** At start and every 6 hours, MaiSim asks GitHub's public API for this repository's releases (an
-  anonymous request with no data about you or your circuits) to tell you when a new version exists.
+- **Update check.** At start and every 6 hours, MaiSim asks GitHub's public API for this repository's releases to tell
+  you when a new version exists. The request carries no account, file or circuit data (only the `User-Agent: MaiSim`
+  header); like any connection, it shows GitHub your IP address and the time of the request.
   - **It can be turned off:** the **Check for new versions automatically** option, on the Windows installer's
     **Privacy and updates** page (shown whenever someone runs the installer, updates included), in the update window
     (click the version under the MaiSim logo) and on the phone. Turned off, MaiSim only checks when you click
@@ -89,7 +90,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 **Privacidade:** o programa não manda informação para outros sistemas, a não ser quando a pessoa que o usa pede. A
 exceção é a **procura de versão nova**:
-- na partida e a cada 6 horas, ele consulta a API pública do GitHub, sem nenhum dado seu nem dos seus circuitos;
+- na partida e a cada 6 horas, ele consulta a API pública do GitHub. O pedido não leva conta, arquivo nem circuito
+  (só o cabeçalho `User-Agent: MaiSim`); como toda conexão, mostra ao GitHub o seu endereço IP e a hora do pedido;
 - **dá para desligar:** a opção **Procurar versões novas sozinho**, na página **Privacidade e atualizações** do
   instalador do Windows (aparece sempre que alguém roda o instalador, atualizações também), na janela de atualização
   (clique na versão, sob a marca do MaiSim) e no celular. Desligada, o MaiSim só procura quando você clica em
