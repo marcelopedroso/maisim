@@ -256,7 +256,9 @@ try:
         return roda(nome, 1e-7, tfim)
 
     z, seg, r = sg3525(15.0, "gnd", "ci_sg3525", 0.02)
-    ok(z is not None, f"o SG3525 roda ({r.get('estado')}: {r.get('erro')}; {seg:.1f} s de relógio para 20 ms com Δt = 0,1 µs)")
+    ok(z is not None and not r.get("avisos"),
+       f"o SG3525 roda sem aviso ({r.get('estado')}: {r.get('erro')}; avisos {r.get('avisos')}; {seg:.1f} s de relógio para 20 ms com Δt = 0,1 µs): "
+       "a corrente do RT, medida e usada dentro do CI, não vira o aviso do sinal da corrente de fonte")
     if z is not None:
         t = z["t"]; reg = t > 0.015
         f0 = 1 / (10e-9 * (0.7 * 10e3 + 3 * 100))

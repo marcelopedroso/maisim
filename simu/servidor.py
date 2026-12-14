@@ -3246,6 +3246,8 @@ def gerador_no_gecko(r):
     dentro a corrente vale com o sinal do Gecko, o oposto do que o MaiSim mostra (sentido_gerador)."""
     avisos = []
     for fl, e in em_fonte_de_tensao(r).values():
+        if fl.get("ci"):                                  # dentro de um CI do MaiSim: o modelo já conta com o sinal do Gecko
+            continue
         rot = e["saidas"][0] if e["saidas"] else ""
         usam = sorted(x["nome"] for x in fl["elementos"] if rot and x["dom"] == "CONTROL" and rot in x["entradas"])
         if usam:
