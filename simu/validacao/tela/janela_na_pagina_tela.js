@@ -50,9 +50,13 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
       md.insertAdjacentHTML("afterbegin", '<button id="teste-dica" title="dica de teste">?</button><select id="teste-lista"><option>um</option><option>dois</option></select>');
       return { msg: vm, rede };
     }).catch((e) => ({ erro: e.message })) : null;
-    if (fr) { await fr.hover("#teste-dica").catch(() => {}); await fr.waitForSelector("#dica-ui.vis", { timeout: 8000 }).catch(() => {}); }
+    // os eventos vão direto aos elementos: o mouse do Playwright erra o alvo dentro do quadro quando a página de fora tem
+    // escala (o zoom de um teste anterior fica nos dados do Windows); o que se confere aqui é que o que vai ao body aparece
+    if (fr) { await fr.evaluate(() => document.getElementById("teste-dica").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }))).catch(() => {});
+      await fr.waitForSelector("#dica-ui.vis", { timeout: 8000 }).catch(() => {}); }
     const dica = fr ? await fr.evaluate(() => { const d = document.getElementById("dica-ui"); return !!d && d.classList.contains("vis") && getComputedStyle(d).visibility === "visible"; }).catch(() => false) : false;
-    if (fr) { await fr.click("#teste-lista").catch(() => {}); await fr.waitForSelector("#maisim-lista", { timeout: 8000 }).catch(() => {}); }
+    if (fr) { await fr.evaluate(() => document.getElementById("teste-lista").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))).catch(() => {});
+      await fr.waitForSelector("#maisim-lista", { timeout: 8000 }).catch(() => {}); }
     const lista = fr ? await fr.evaluate(() => { const l = document.getElementById("maisim-lista"); return !!l && getComputedStyle(l).visibility === "visible" && l.getBoundingClientRect().height > 0; }).catch(() => false) : false;
     if (fr) await fr.evaluate(() => { const l = document.getElementById("maisim-lista"); if (l) l.remove(); for (const id of ["teste-dica", "teste-lista"]) { const x = document.getElementById(id); if (x) x.remove(); } }).catch(() => {});
     ok(noBody && noBody.msg && noBody.rede && dica && lista, `no quadro, o que vai ao body aparece: ${JSON.stringify(noBody)}, dica ${dica}, lista ${lista}`);
