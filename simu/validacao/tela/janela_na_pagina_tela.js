@@ -45,9 +45,10 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
       msg("mensagem de teste", "ok"); const m = document.getElementById("msg"), r = m.getBoundingClientRect();
       const vm = vis(m) && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === m;   // por cima do fundo
       avisoRede(true); const rede = vis(document.getElementById("rede-aviso")); avisoRede(false); msg("");
-      const md = document.querySelector(".modal.conta");
-      // no começo da janela (no fim, num Windows de letras maiores, os dois ficavam fora da área visível e o mouse não chegava)
-      md.insertAdjacentHTML("afterbegin", '<button id="teste-dica" title="dica de teste">?</button><select id="teste-lista"><option>um</option><option>dois</option></select>');
+      // num quadro de janela próprio (a janela da conta se redesenha quando a consulta à conta termina, e levaria junto o
+      // que se pusesse nela: no Windows a consulta demora e o teste perdia os dois)
+      document.body.insertAdjacentHTML("beforeend", '<div class="modal-fundo" id="teste-quadro" style="background:none;pointer-events:none"><div class="modal" style="pointer-events:auto">'
+        + '<button id="teste-dica" title="dica de teste">?</button><select id="teste-lista"><option>um</option><option>dois</option></select></div></div>');
       return { msg: vm, rede };
     }).catch((e) => ({ erro: e.message })) : null;
     // os eventos vão direto aos elementos: o mouse do Playwright erra o alvo dentro do quadro quando a página de fora tem
@@ -58,7 +59,7 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
     if (fr) { await fr.evaluate(() => document.getElementById("teste-lista").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))).catch(() => {});
       await fr.waitForSelector("#maisim-lista", { timeout: 8000 }).catch(() => {}); }
     const lista = fr ? await fr.evaluate(() => { const l = document.getElementById("maisim-lista"); return !!l && getComputedStyle(l).visibility === "visible" && l.getBoundingClientRect().height > 0; }).catch(() => false) : false;
-    if (fr) await fr.evaluate(() => { const l = document.getElementById("maisim-lista"); if (l) l.remove(); for (const id of ["teste-dica", "teste-lista"]) { const x = document.getElementById(id); if (x) x.remove(); } }).catch(() => {});
+    if (fr) await fr.evaluate(() => { const l = document.getElementById("maisim-lista"); if (l) l.remove(); for (const id of ["teste-quadro"]) { const x = document.getElementById(id); if (x) x.remove(); } }).catch(() => {});
     ok(noBody && noBody.msg && noBody.rede && dica && lista, `no quadro, o que vai ao body aparece: ${JSON.stringify(noBody)}, dica ${dica}, lista ${lista}`);
 
     // o teclado: a página de fora inerte (o Tab não sai do quadro para ela); o Esc com o foco fora do quadro também fecha
