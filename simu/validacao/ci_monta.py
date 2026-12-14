@@ -3,7 +3,7 @@ chip, guardado em ci/<id>.ipes e entregue a todo mundo com o MaiSim. Plano: ~/ma
 
 Na instância de teste (7201): monta o CI dentro de um SUBCIRCUIT, salva na biblioteca de teste e, com --ci, copia para
 ci/ do repositório, com a marca que identifica o CI (uma caixa de texto "MaiSim CI: <id>" dentro da folha dele).
-    python3 ci_monta.py [555] [SG3525] [PC817] [--ci]
+    python3 ci_monta.py [555] [SG3525] [PC817] [TL431] [--ci]
 
 O 555 (modelo comportamental, a partir do diagrama de blocos do datasheet; texto e desenho nossos):
 - divisor interno de 3 × 5 kΩ entre VCC e GND: o pino CTRL (5) é o nó de 2/3 de VCC; o nó de baixo, 1/3;
@@ -30,6 +30,11 @@ O PC817 (optoacoplador; os dois lados sem nó em comum):
 - fototransistor (C 4, E 3): fonte de corrente do C para o E com a corrente do LED por um atraso de primeira ordem de 2 µs
   (CTR de 100 %); na saturação, um diodo do E para o C (tensão de condução −0,2 V) segura o VCE em ~0,2 V;
 - 100 MΩ entre C e E; 5·10¹⁰ Ω de isolamento entre K e E (cada lado pode ter o seu terra).
+O TL431 (referência ajustável, regulador shunt; TO-92: 1 REF, 2 A, 3 K):
+- referência interna de 2,495 V · 1,001 sobre o A; REF com 1,25 MΩ para o A (~2 µA);
+- amplificador: o amp-op do Gecko (60 dB, polo em 100 kHz, saída de −20 a 40 V), resolvido com o circuito;
+- saída: diodo do K para a saída do amplificador com 200 Ω (só puxa corrente; ~0,2 Ω de impedância dinâmica com o ganho
+  do laço); diodo do A para o K.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -321,6 +326,34 @@ def ci_pc817():
     confere_rotulos()
 
 
+def ci_tl431():
+    """O TL431 (TO-92: 1 REF, 2 A, 3 K): referência ajustável (regulador shunt). Bloco 4 × 4, folha 40 × 40 (o pino fica em
+    ⌊x/10⌋, ⌊y/10⌋): o K em cima, o A embaixo, o REF à esquerda, como no símbolo."""
+    sub_grande(4, 4, 40, 40)
+    P = dict(sx=40, sy=40)
+    pino("K", 20, 3, "k", **P); pino("REF", 3, 20, "ref", **P); pino("A", 20, 37, "a", **P)
+    # a referência interna sobre o anodo: 2,495 V · 1,001 (o ganho de 60 dB do amplificador deixa 1/1001 de erro: assim o
+    # REF fica em 2,495 V regulando) e a corrente de entrada do REF (~2 µA com 2,5 V)
+    peca("U_vr", 8, 28, "U", ("vr", "a"), 503, type=401, uDC=2.495 * 1.001)
+    peca("R_ref", 12, 28, "R", ("ref", "a"), 503, R=1.25e6)
+    # o amplificador: o amp-op do Gecko (resolvido com o circuito), 60 dB (o ganho em baixa frequência do chip) e polo em
+    # 100 kHz: saindo do corte ele volta em ~4 µs, como o chip. O polo de ~1 kHz do chip fica de fora: num RC de entrada ou
+    # no próprio amp-op, ele faria a saída levar décimos de ms para sair do corte (e o amp-op do Gecko tem ~10 MΩ de
+    # entrada, que dividiriam com o RC). O REF acima de 2,495 V baixa a saída, até −20 V (100 mA pelos 200 Ω abaixo)
+    cmd("CREATE", f"{SUB}#EA", 20, 20, "OP-AMP")
+    for k, v in (("gain", 1e3), ("fp", 2 * math.pi * 1e5), ("U_max", 40.0 * 1.01), ("U_min", -20.0 * 1.01), ("rIN", 10e6), ("rOUT", 1.0)):
+        cmd("SETP", f"{SUB}#EA", k, v)
+    cmd("INNODE", f"{SUB}#EA", 0, "vr"); cmd("INNODE", f"{SUB}#EA", 1, "ref")
+    cmd("OUTNODE", f"{SUB}#EA", 0, "o"); cmd("OUTNODE", f"{SUB}#EA", 1, "a")
+    # a saída do chip só puxa corrente (do K para o A): um diodo do K para a saída do amplificador, com 200 Ω (o ganho de
+    # 1000 do laço os divide na impedância dinâmica de ~0,2 Ω do chip; 5 A/V de transcondutância); com o REF abaixo da
+    # referência a saída sobe e o diodo abre (o K fica solto, com 100 MΩ de fuga). O diodo do A para o K, como no chip: o
+    # K não desce mais de ~0,7 V abaixo do A
+    peca("D_k", 30, 12, "D", ("k", "o"), 503, uF=0.0, rON=200.0, rOFF=1e8)
+    peca("D_inv", 34, 12, "D", ("a", "k"), 503, uF=0.7, rON=1.0, rOFF=1e8)
+    confere_rotulos()
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -331,7 +364,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431}
 
 
 def marca(caminho, ident):

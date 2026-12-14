@@ -108,6 +108,10 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 5))
        and c.get("exemplo") == "exemplos/exemplo_pc817_isolado.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o PC817 com os pinos 1 a 4 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
+    c = cis.get("TL431", {})
+    ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 4))
+       and c.get("exemplo") == "exemplos/exemplo_tl431_shunt.ipes" and (RAIZ / c["exemplo"]).is_file(),
+       f"/ci: o TL431 com os pinos 1 a 3 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -351,6 +355,50 @@ try:
            f"PC817, como chave: saída invertida, {baixo:.3f} V com o LED aceso (saturado, ~0,2) e {alto:.3f} V apagado; atraso {liga_ * 1e6:.1f} µs para ligar e {desl * 1e6:.1f} µs para desligar")
     else:
         ok(False, f"PC817, chave: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+
+    # 11. o TL431: a fonte sobe e desce de 8 a 16 V (triangular de 250 Hz) com 1 kΩ até o K. REF no K: o K em 2,495 V
+    # (±0,5 %) e a impedância dinâmica de ~0,2 Ω; com o divisor 10 kΩ / 10 kΩ, 2,495·2 + 2 µA·10 kΩ; com o REF no A, desligado
+    # (nenhuma corrente); e a partida: regulando em menos de 50 µs
+    def tl431(nome, ref):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="TL431")
+        liga(u, {"K": "k", "REF": ref, "A": "gnd"})
+        cmd("CREATE", "SIGNAL.1", 4, 50, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_s")
+        for k, v in (("type", 403), ("amplMAX", 4.0), ("offset", 12.0), ("f", 250.0)):
+            cmd("SETP", "SIGNAL.1", k, v)
+        peca("U.1", "U", "vs", "gnd", 4)
+        r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_s"}); assert "ERRO" not in r_, r_
+        peca("R.1", "R", "vs", "k", 8, R=1e3)
+        if ref == "ref":
+            peca("R.2", "R", "k", "ref", 12, R=10e3); peca("R.3", "R", "ref", "gnd", 16, R=10e3)
+        volt("VOLT.1", "v_k", "k", "gnd", 50)
+        cmd("CREATE", "AMP.1", 54, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_r")
+        api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "R.1"})
+        return roda(nome, 1e-7, 4e-3)
+
+    z, seg, r = tl431("ci_tl431_shunt", "k")
+    if z is not None:
+        t, vk, ir = z["t"], z["v_k"], z["i_r"]
+        m = t > 0.1e-3
+        zd = float(np.polyfit(ir[m], vk[m], 1)[0])
+        ok(not r.get("avisos") and abs(float(vk[m].mean()) - 2.495) < 0.0125 and 0.1 < zd < 0.4,
+           f"TL431, REF no K: o K de {vk[m].min():.4f} a {vk[m].max():.4f} V (2,495 ±0,5 %) com {ir[m].min() * 1e3:.1f} a {ir[m].max() * 1e3:.1f} mA; impedância dinâmica {zd:.2f} Ω (~0,2); sem aviso")
+        pronto = t[np.argmax((np.abs(vk - 2.495) < 0.01) & (t > 0))]
+        ok(pronto < 50e-6 and float(np.abs(vk[t > pronto] - 2.495).max()) < 0.01, f"TL431, partida: regulando aos {pronto * 1e6:.0f} µs (menos de 50) e sem sair mais")
+    else:
+        ok(False, f"TL431, REF no K: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = tl431("ci_tl431_divisor", "ref")
+    if z is not None:
+        vk = z["v_k"][z["t"] > 0.1e-3]; alvo = 2.495 * 2 + 2e-6 * 10e3
+        ok(abs(float(vk.mean()) - alvo) < 0.005 * alvo, f"TL431, divisor 10 kΩ / 10 kΩ: o K em {vk.min():.4f} a {vk.max():.4f} V (2,495·2 + 2 µA·10 kΩ = {alvo:.3f}, ±0,5 %)")
+    else:
+        ok(False, f"TL431, divisor: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = tl431("ci_tl431_desligado", "gnd")
+    if z is not None:
+        m = z["t"] > 0.1e-3
+        ok(float(np.abs(z["i_r"][m]).max()) < 1e-6, f"TL431, REF no A: desligado, até {float(np.abs(z['i_r'][m]).max()) * 1e6:.3f} µA pelo K (o K segue a fonte)")
+    else:
+        ok(False, f"TL431, desligado: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
 finally:
     api("editor/novo", {"modo": "descartar"})
 

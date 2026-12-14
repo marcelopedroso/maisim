@@ -659,10 +659,40 @@ def ci_pc817_isolado():
     return dict(dt=0.1e-6, tfim=1e-3, amostras=10000)
 
 
+def ci_tl431_shunt():
+    """O TL431 (aba CI da paleta) como regulador de 5 V: a fonte sobe e desce de 8 a 16 V (triangular de 250 Hz), 470 Ω até
+    o K, o divisor 10 kΩ / 10 kΩ do K para o REF (V = 2,495·(1 + 10/10) + 2 µA·10 kΩ ≈ 5,01 V) e 1 kΩ de carga. O TL431
+    puxa o que sobra: de ~1 a ~18 mA. O bloco 4 × 4 em (24, 12): K (26, 11) em cima, REF (23, 14) à esquerda, A (26, 16)
+    embaixo; o REF vai ao divisor pelo rótulo ref."""
+    ok(api("editor/ci", {"acao": "inserir", "id": "TL431", "x": 24, "y": 12, "folha": "0"}), "TL431")
+    pinos = {t["interno"]: (t["x"], t["y"]) for t in els()["U1"]["terminais"]}
+    assert pinos == {"K": (26, 11), "REF": (23, 14), "A": (26, 16)}, pinos
+    poe("U.1", 4, 15, "U", 503); poe("R.1", 14, 9, "R", 503, R=470.0)
+    ok(api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_s"}), "U.1")
+    poe("R.2", 32, 13, "R", 503, R=10e3); poe("R.3", 32, 19, "R", 503, R=10e3); poe("R.4", 38, 13, "R", 503, R=1e3)
+    fio("vs", (4, 13), (4, 7), (14, 7))
+    # o K sobe antes de seguir para o divisor e a carga (o nome U1 fica no canto de cima do bloco, longe do fio); o REF
+    # sai por um toco com o rótulo na ponta, longe do número do pino
+    fio("k", (14, 11), (26, 11)); fio("", (26, 11), (26, 9), (32, 9), (32, 11)); fio("", (32, 9), (38, 9), (38, 11))
+    fio("ref", (32, 15), (32, 17)); fio("ref", (23, 14), (20, 14))
+    fio("gnd", (4, 17), (4, 23), (26, 23)); fio("", (26, 23), (32, 23)); fio("", (32, 23), (38, 23))
+    fio("", (26, 16), (26, 23)); fio("", (32, 21), (32, 23)); fio("", (38, 15), (38, 23))
+    # a fonte: triangular de 8 a 16 V
+    sinal("SIGNAL.1", 4, 28, "SIGNAL", saida="u_s", type=403, amplMAX=4.0, offset=12.0, f=250.0)
+    mede("VOLT.1", 46, 6, "v_s", no1="vs", no2="gnd"); mede("VOLT.2", 46, 10, "v_k", no1="k", no2="gnd")
+    mede("AMP.1", 46, 14, "i_R1", componente="R.1"); mede("AMP.2", 46, 18, "i_div", componente="R.2"); mede("AMP.3", 46, 22, "i_carga", componente="R.4")
+    # a corrente do TL431: a que chega pelo R.1 menos a do divisor e a da carga
+    sinal("SUB.1", 54, 16, "SUB", saida="i_x", entradas=("i_R1", "i_div"))
+    sinal("SUB.2", 60, 18, "SUB", saida="i_K", entradas=("i_x", "i_carga"))
+    for canal, sinal_, comp in (("v_s", "+", "U.1"), ("v_s", "-", "U.1"), ("v_k", "+", "R.4"), ("v_k", "-", "R.4")):
+        ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
+    return dict(dt=1e-6, tfim=4e-3, amostras=4000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt}
 
 
 def monta(nome):
