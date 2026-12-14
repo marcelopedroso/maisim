@@ -87,6 +87,8 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
   `exemplo_retificador_monofasico.ipes` (ponte com filtro capacitivo), `exemplo_retificador_trifasico.ipes` (ponte de 6
   diodos) e `exemplo_retificador_trifasico_controlado.ipes` (6 tiristores; α pela variável `$t_alfa` = α/(360·f)).
 - `exemplo_555_astavel.ipes`: o CI 555 da paleta (aba CI) num astável de ~686 Hz.
+- `exemplo_sg3525_buck.ipes`: o CI SG3525 da paleta regulando um buck de 24 V para 12 V (~47 kHz), com partida suave e
+  degrau de carga aos 20 ms.
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 
 Os CIs da paleta (aba **CI**) ficam em `ci/<id>.ipes` (o número de cada pino em `ci/ci.json`), montados por

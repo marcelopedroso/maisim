@@ -1019,7 +1019,7 @@ function desenha() {
         if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
         if (mostrar.rotulos && t.rotulo && !(e.ci && rotVisto.has(t.rotulo))) {
           rotVisto.add(t.rotulo);
-          const po = t.lado === "e" ? [t.x - 0.3, t.y - 0.45] : [t.x + 0.3, t.y - 0.45];
+          const po = t.lado === "e" ? [t.x - 0.3, t.y - 0.45] : t.lado === "b" ? [t.x + 0.3, t.y + 0.9] : [t.x + 0.3, t.y - 0.45];   // embaixo: abaixo do borne, fora do bloco
           rotBorne(e, i, t, t.rotulo, po[0], po[1], { "text-anchor": t.lado === "e" ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, ["e", "d", "c"].includes(t.lado) ? t.lado : "b");
         }
       }

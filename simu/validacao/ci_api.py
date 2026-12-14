@@ -3,7 +3,9 @@ catálogo (/ci) com os pinos do chip; pôr o 555 (U1, U2…, reconhecido pela ma
 (astável: f ≈ 1,44/((R1 + 2·R2)·C) e a razão cíclica; o capacitor entre 1/3 e 2/3 de VCC; monoestável: 1,1·R·C; RESET
 baixo segura a saída; a corrente de repouso de ~3 mA em 5 V e ~10 mA em 15 V); as medidas de dentro fora do Scope; o
 CI continua reconhecido depois de salvar e reabrir e depois de salvar na biblioteca; o desfazer tira o CI; e o contexto
-da IA diz o CI e os pinos, sem as peças de dentro."""
+da IA diz o CI e os pinos, sem as peças de dentro. O SG3525 contra a teoria: o oscilador (f ≈ 1/(CT·(0,7·RT + 3·RD)), o CT
+entre 0,9 e 3,3 V), o VREF de 5,1 V, as saídas A e B alternadas na metade da frequência e a largura do pulso pelo COMP, a
+subida do SS (50 µA/C), o SYNC puxando o oscilador, o SD e a subtensão desligando as saídas."""
 import json, os, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
@@ -47,8 +49,8 @@ def els(folha="0"):
     return {e["nome"]: e for e in api("editor/estado")["folhas"][folha]["elementos"]}
 
 
-def poe_ci(x=20, y=10):
-    r = api("editor/ci", {"acao": "inserir", "id": "555", "x": x, "y": y, "folha": "0"})
+def poe_ci(x=20, y=10, id_="555"):
+    r = api("editor/ci", {"acao": "inserir", "id": id_, "x": x, "y": y, "folha": "0"})
     assert "ERRO" not in r, r
     return r["inserido"]
 
@@ -98,6 +100,10 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 9))
        and c.get("exemplo") == "exemplos/exemplo_555_astavel.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o 555 com os pinos 1 a 8 ({c.get('pinos')}) iguais aos terminais de dentro ({c.get('terminais')}) e o exemplo")
+    c = cis.get("SG3525", {})
+    ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 17))
+       and c.get("exemplo") == "exemplos/exemplo_sg3525_buck.ipes" and (RAIZ / c["exemplo"]).is_file(),
+       f"/ci: o SG3525 com os pinos 1 a 16 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -225,6 +231,69 @@ try:
         txt = ctx.read_text() if ctx else ""
         ok("555" in txt and "RESET, VCC, DIS, THR, TRIG, OUT, GND, CTRL" in txt and "R_div1" not in txt and "CMP_thr" not in txt,
            f"o CONTEXTO.md diz o CI 555 e a ordem dos pinos, sem as peças de dentro ({ctx})")
+
+    # 9. o SG3525: RT 10 kΩ, CT 10 nF, RD 100 Ω (f ≈ 1/(CT·(0,7·RT + 3·RD)) = 13,7 kHz), SS 100 nF (500 V/s), o amplificador
+    # de erro como seguidor de 2,1 V (VREF·7/17 no NI, INV no COMP), as saídas com 1 kΩ, o OSC com 10 kΩ
+    def sg3525(vin, sd, nome, tfim, sync=False):
+        api("editor/novo", {"modo": "descartar"})
+        poe_ci(id_="SG3525")
+        liga("U1", {"INV": "comp", "NI": "ref", "COMP": "comp", "SS": "ss", "SD": sd, "SYNC": "sync" if sync else "gnd", "VREF": "vref", "OSC": "osc",
+                    "OUTA": "outa", "OUTB": "outb", "VIN": "vin", "VC": "vin", "RT": "rt", "CT": "ct", "DIS": "dis", "GND": "gnd"})
+        peca("U.1", "U", "vin", "gnd", 2, uDC=vin)
+        peca("R.1", "R", "rt", "gnd", 6, R=10e3); peca("C.1", "C", "ct", "gnd", 8, C=10e-9); peca("R.2", "R", "ct", "dis", 10, R=100.0)
+        peca("C.2", "C", "ss", "gnd", 12, C=100e-9); peca("R.3", "R", "vref", "ref", 14, R=10e3); peca("R.4", "R", "ref", "gnd", 16, R=7e3)
+        peca("R.5", "R", "outa", "gnd", 18, R=1e3); peca("R.6", "R", "outb", "gnd", 20, R=1e3); peca("R.7", "R", "osc", "gnd", 22, R=10e3)
+        peca("R.8", "R", "comp", "gnd", 24, R=10e6)       # uma peça de verdade no nó do COMP: sem ela, o Gecko recusa o voltímetro
+        if sync:                                          # pulsos de 5 V a 20 kHz (5 % do período) no SYNC, por uma fonte por sinal
+            peca("U.9", "U", "sync", "gnd", 26); peca("R.9", "R", "sync", "gnd", 28, R=10e3)
+            r = api("editor/fonte_sinal", {"nome": "U.9", "sinal": "s_sync"}); assert "ERRO" not in r, r
+            cmd("CREATE", "SIGNAL.9", 4, 60, "SIGNAL"); cmd("OUTNODE", "SIGNAL.9", 0, "q")
+            for k, v in (("type", 404), ("f", 20e3), ("d", 0.05), ("phase", 0.0)):
+                cmd("SETP", "SIGNAL.9", k, v)
+            cmd("CREATE", "GAIN.9", 10, 60, "GAIN"); cmd("SETP", "GAIN.9", "r0", 5.0); cmd("INNODE", "GAIN.9", 0, "q"); cmd("OUTNODE", "GAIN.9", 0, "s_sync")
+        for i, (n, a) in enumerate((("v_ct", "ct"), ("v_a", "outa"), ("v_b", "outb"), ("v_ss", "ss"), ("v_comp", "comp"), ("v_osc", "osc"), ("v_ref", "vref"))):
+            volt(f"VOLT.{i + 1}", n, a, "gnd", 30 + 4 * i)
+        return roda(nome, 1e-7, tfim)
+
+    z, seg, r = sg3525(15.0, "gnd", "ci_sg3525", 0.02)
+    ok(z is not None, f"o SG3525 roda ({r.get('estado')}: {r.get('erro')}; {seg:.1f} s de relógio para 20 ms com Δt = 0,1 µs)")
+    if z is not None:
+        t = z["t"]; reg = t > 0.015
+        f0 = 1 / (10e-9 * (0.7 * 10e3 + 3 * 100))
+        sobe, _ = bordas(t[reg], z["v_osc"][reg], 1.8)
+        fo = 1 / float(np.diff(sobe).mean())
+        ct = z["v_ct"][reg]
+        ok(abs(fo - f0) <= 0.03 * f0 and abs(ct.min() - 0.9) < 0.05 and abs(ct.max() - 3.3) < 0.05,
+           f"SG3525, oscilador: f = {fo:.0f} Hz (1/(CT·(0,7·RT + 3·RD)) = {f0:.0f}, ±3 %); o CT de {ct.min():.3f} a {ct.max():.3f} V (0,9 e 3,3)")
+        vref, vc = float(z["v_ref"][reg].mean()), float(z["v_comp"][reg].mean())
+        ok(abs(vref - 5.1) < 0.05 and abs(vc - 5.1 * 7 / 17) < 0.02,
+           f"SG3525: VREF = {vref:.3f} V (5,1); o amplificador de erro seguidor dá {vc:.3f} V no COMP ({5.1 * 7 / 17:.3f})")
+        a, b = z["v_a"][reg] > 6, z["v_b"][reg] > 6
+        fa, fb = (1 / float(np.diff(bordas(t[reg], z[k][reg], 6)[0]).mean()) for k in ("v_a", "v_b"))
+        d0 = (vc - 0.9) / 2.4 * 0.7 * 10e3 / (0.7 * 10e3 + 3 * 100) / 2     # por saída: a rampa até o COMP, um ciclo em dois
+        alto = float(z["v_a"][reg].max())
+        ok(not (a & b).any() and abs(fa - f0 / 2) <= 0.03 * f0 / 2 and abs(fb - f0 / 2) <= 0.03 * f0 / 2
+           and abs(a.mean() - d0) < 0.02 and abs(b.mean() - d0) < 0.02 and abs(alto - 13.5 * 1e3 / 1004) < 0.1,
+           f"SG3525, saídas: A e B nunca juntas, {fa:.0f} e {fb:.0f} Hz (f/2 = {f0 / 2:.0f}); ligadas {a.mean():.3f} e {b.mean():.3f} "
+           f"do tempo (pelo COMP: {d0:.3f}, ±0,02); nível alto {alto:.2f} V ((VC − 1,5 V) com 4 Ω e 1 kΩ: {13.5 * 1e3 / 1004:.2f})")
+        m = (z["v_ss"] > 1) & (z["v_ss"] < 4)
+        incl = float(np.polyfit(t[m], z["v_ss"][m], 1)[0]) if m.sum() > 10 else 0.0
+        ok(abs(incl - 500) < 25, f"SG3525, partida suave: o SS sobe {incl:.0f} V/s (50 µA/100 nF = 500, ±5 %)")
+    # SYNC: pulsos de 20 kHz num oscilador que sozinho dá 13,7 kHz → o relógio segue os pulsos; cada saída a 10 kHz
+    z, _, r = sg3525(15.0, "gnd", "ci_sg3525_sync", 0.006, sync=True)
+    if z is not None:
+        reg = z["t"] > 0.003
+        fo, fa = (1 / float(np.diff(bordas(z["t"][reg], z[k][reg], n)[0]).mean()) for k, n in (("v_osc", 1.8), ("v_a", 6)))
+        ok(abs(fo - 20e3) < 100 and abs(fa - 10e3) < 50, f"SG3525, SYNC a 20 kHz: o oscilador em {fo:.0f} Hz e a saída A em {fa:.0f} Hz (20 e 10 kHz)")
+    else:
+        ok(False, f"SG3525, SYNC: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # SD no VREF: as saídas desligadas e o SS preso em 0; VIN de 6 V (abaixo da subtensão): as saídas desligadas
+    z, _, r = sg3525(15.0, "vref", "ci_sg3525_sd", 0.003)
+    ok(z is not None and float(np.maximum(z["v_a"], z["v_b"]).max()) < 0.1 and float(z["v_ss"].max()) < 0.1,
+       f"SG3525, SD no VREF: saídas até {float(np.maximum(z['v_a'], z['v_b']).max()) if z is not None else 9:.3f} V, SS até {float(z['v_ss'].max()) if z is not None else 9:.3f} V (desde o 1º passo)")
+    z, _, r = sg3525(6.0, "gnd", "ci_sg3525_uv", 0.003)
+    ok(z is not None and float(np.maximum(z["v_a"], z["v_b"]).max()) < 0.1 and abs(float(z["v_ref"][-100:].mean()) - 4.0) < 0.05,
+       f"SG3525, VIN de 6 V (subtensão): saídas até {float(np.maximum(z['v_a'], z['v_b']).max()) if z is not None else 9:.3f} V; VREF {float(z['v_ref'][-100:].mean()) if z is not None else 0:.3f} V (VIN − 2 V)")
 finally:
     api("editor/novo", {"modo": "descartar"})
 

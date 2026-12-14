@@ -567,10 +567,68 @@ def ci_555_astavel():
     return dict(dt=1e-6, tfim=0.01, amostras=10000)
 
 
+def ci_sg3525_buck():
+    """O SG3525 (aba CI da paleta) num buck em malha fechada: 24 V → 12 V, 2 A. O oscilador: RT 27 kΩ, CT 1 nF, RD 470 Ω
+    (f ≈ 1/(CT·(0,7·RT + 3·RD)) ≈ 49 kHz); as saídas A e B juntas (um OU no controle, como dois diodos num circuito de
+    verdade) acionam a chave na frequência do oscilador. A referência: o VREF (5,1 V) dividido por 2 no NI, com 470 nF (a
+    referência sobe devagar e o integrador não satura na partida); a realimentação: 37 kΩ / 10 kΩ no INV (V_o = 2,55·(1 +
+    37/10) ≈ 12 V); a compensação tipo II entre COMP e INV (2,2 kΩ + 220 nF, com 1 nF em paralelo); partida suave com 47 nF;
+    aos 20 ms a carga dobra (6 → 3 Ω)."""
+    buck_planta()
+    for nome, k, v in (("U.1", "uDC", 24.0), ("L.1", "L", 220e-6), ("R.1", "R", 6.0)):
+        cmd("SETP", nome, k, v)
+    ok(api("editor/ci", {"acao": "inserir", "id": "SG3525", "x": 36, "y": 22, "folha": "0"}), "SG3525")
+    u = els()["U1"]
+    pinos = {t["interno"]: (t["x"], t["y"]) for t in u["terminais"]}
+    assert pinos == {"INV": (35, 23), "NI": (35, 24), "COMP": (35, 25), "SS": (35, 26), "SD": (35, 27), "SYNC": (35, 28), "VREF": (46, 23),
+                     "OSC": (46, 24), "OUTA": (46, 26), "OUTB": (46, 27), "VIN": (38, 21), "VC": (43, 21), "RT": (37, 30), "CT": (39, 30),
+                     "DIS": (41, 30), "GND": (44, 30)}, pinos
+    rot = {"INV": "fb", "NI": "ref", "COMP": "comp", "SS": "ss", "SD": "gnd", "SYNC": "gnd", "VREF": "vref", "OUTA": "ga", "OUTB": "gb"}
+    for k, t in enumerate(u["terminais"]):
+        if t["interno"] in rot:
+            cmd("INNODE", "U1", k, rot[t["interno"]])
+
+    def liga(nome, a, b):
+        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+    # o oscilador, embaixo do CI (os pinos ficam a 2 casas: os componentes descem e se afastam): RT, CT e o RD do DIS ao CT
+    poe("R.2", 35, 35, "R", 503, R=27e3); poe("C.2", 39, 35, "C", 503, C=1e-9); poe("R.3", 43, 35, "R", 503, R=470.0)
+    fio("", (37, 30), (37, 31), (35, 31), (35, 33)); fio("ct", (39, 33), (39, 30)); fio("", (41, 30), (41, 31), (43, 31), (43, 33))
+    cmd("OUTNODE", "R.3", 0, "ct")
+    fio("gnd", (35, 37), (39, 37)); fio("gnd", (44, 30), (44, 32))
+    fio("vin", (38, 21), (38, 19), (43, 19), (43, 21))
+    # realimentação, compensação tipo II e partida suave, à esquerda
+    poe("R.4", 18, 28, "R", 503, R=37e3); liga("R.4", "o", "fb")
+    poe("R.5", 18, 36, "R", 503, R=10e3); liga("R.5", "fb", "gnd")
+    poe("C.3", 22, 28, "C", 503, C=1e-9); liga("C.3", "comp", "fb")
+    poe("R.6", 26, 28, "R", 503, R=2.2e3); liga("R.6", "comp", "x_c")
+    poe("C.4", 26, 36, "C", 503, C=220e-9); liga("C.4", "x_c", "fb")
+    poe("C.5", 30, 36, "C", 503, C=47e-9); liga("C.5", "ss", "gnd")
+    # a referência (VREF / 2) e as cargas das saídas (as portas das chaves), à direita
+    poe("R.7", 50, 28, "R", 503, R=10e3); liga("R.7", "vref", "ref")
+    poe("R.8", 50, 36, "R", 503, R=10e3); liga("R.8", "ref", "gnd")
+    poe("C.6", 46, 36, "C", 503, C=470e-9); liga("C.6", "ref", "gnd")     # a referência sobe devagar (τ ≈ 2,4 ms): sem sobressinal na partida
+    poe("R.9", 54, 28, "R", 503, R=1e3); liga("R.9", "ga", "gnd")
+    poe("R.10", 58, 28, "R", 503, R=1e3); liga("R.10", "gb", "gnd")
+    # o degrau de carga: aos 20 ms a S.2 põe mais 6 Ω na saída
+    poe("S.2", 28, 8, "S", 503); poe("R.11", 28, 12, "R", 503, R=6.0)
+    fio("o", (24, 6), (28, 6)); fio("gnd", (24, 14), (28, 14))
+    # o acionamento: A ou B acima de 5 V liga a chave (o papel de dois diodos e de um driver)
+    mede("VOLT.1", 64, 6, "v_ga", no1="ga", no2="gnd"); mede("VOLT.2", 64, 10, "v_gb", no1="gb", no2="gnd")
+    sinal("SIGNAL.1", 64, 14, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 70, 6, "GT", saida="g_a", entradas=("v_ga", "limiar")); sinal("GT.2", 70, 10, "GT", saida="g_b", entradas=("v_gb", "limiar"))
+    sinal("OR.1", 76, 8, "OR", saida="g", entradas=("g_a", "g_b")); gate("GATE.1", 82, 8, "g", "S.1")
+    sinal("SIGNAL.2", 64, 20, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=25.0, d=0.5, phase=180.0)
+    gate("GATE.2", 70, 20, "carga", "S.2")
+    mede("VOLT.3", 64, 26, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 30, "i_L", componente="L.1")
+    mede("VOLT.4", 64, 34, "v_comp", no1="comp", no2="gnd"); mede("VOLT.5", 64, 38, "v_ss", no1="ss", no2="gnd")
+    mede("VOLT.6", 64, 42, "v_ct", no1="ct", no2="gnd")
+    return dict(dt=0.1e-6, tfim=0.03, amostras=30000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck}
 
 
 def monta(nome):
