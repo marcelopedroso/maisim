@@ -689,10 +689,66 @@ def ci_tl431_shunt():
     return dict(dt=1e-6, tfim=4e-3, amostras=4000)
 
 
+def ci_uc3843_boost():
+    """O UC3843 (aba CI da paleta) num boost em modo corrente: 12 V → 20 V, 0,5 A, e aos 10 ms a carga dobra (40 → 20 Ω).
+    O oscilador: RT 10 kΩ do VREF ao RTCT e CT 2,2 nF (f ≈ 1,72/(RT·CT) ≈ 78 kHz). A corrente da chave no shunt de 0,33 Ω
+    (o limite de 1 V no ISENSE: ~3 A), com um filtro RC de 1 kΩ / 470 pF; a realimentação 39 kΩ / 5,6 kΩ no VFB (V_o =
+    2,5·(1 + 39/5,6) ≈ 19,9 V) e a compensação tipo II entre COMP e VFB (62 kΩ + 10 nF, com 220 pF em paralelo). O VCC
+    vem da própria entrada (acima dos 8,4 V do UVLO). O capacitor de saída parte de 12 V, a tensão que ele tem com a
+    entrada ligada e a chave parada (sem o pico do LC da entrada, que não é do CI)."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=12.0)
+    poe("L.1", 8, 6, "L", 502, L=100e-6); poe("D.1", 16, 6, "D", 502)
+    poe("S.1", 12, 10, "S", 503); poe("R.1", 12, 16, "R", 503, R=0.33)
+    poe("C.1", 20, 10, "C", 503, C=100e-6); cmd("SETP", "C.1", "uC(0)", 12.0)
+    poe("R.2", 24, 10, "R", 503, R=40.0)
+    poe("S.2", 28, 8, "S", 503); poe("R.3", 28, 12, "R", 503, R=40.0)
+    fio("vin", (4, 8), (4, 6), (6, 6)); fio("sw", (10, 6), (14, 6)); fio("", (12, 8), (12, 6))
+    fio("cs", (12, 12), (12, 14))
+    fio("o", (18, 6), (28, 6)); fio("", (20, 8), (20, 6)); fio("", (24, 8), (24, 6))
+    fio("gnd", (4, 12), (4, 20), (28, 20), (28, 14)); fio("", (12, 18), (12, 20)); fio("", (20, 12), (20, 20)); fio("", (24, 12), (24, 20))
+    ok(api("editor/ci", {"acao": "inserir", "id": "UC3843", "x": 44, "y": 26, "folha": "0"}), "UC3843")
+    u = els()["U1"]
+    pinos = {t["interno"]: (t["x"], t["y"]) for t in u["terminais"]}
+    assert pinos == {"COMP": (43, 27), "VFB": (43, 28), "ISENSE": (43, 29), "RTCT": (43, 30), "VREF": (52, 27), "VCC": (52, 28),
+                     "OUTPUT": (52, 29), "GND": (52, 30)}, pinos
+    rot = {"COMP": "comp", "VFB": "fb", "ISENSE": "is", "RTCT": "ct", "VREF": "vref", "VCC": "vin", "OUTPUT": "g", "GND": "gnd"}
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U1", k, rot[t["interno"]])
+
+    def liga(nome, a, b):
+        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+    # à esquerda do CI: a realimentação e a compensação (em cima), o filtro do ISENSE e o oscilador (embaixo)
+    poe("R.4", 14, 30, "R", 503, R=39e3); liga("R.4", "o", "fb")
+    poe("R.5", 19, 30, "R", 503, R=5.6e3); liga("R.5", "fb", "gnd")
+    poe("R.6", 24, 30, "R", 503, R=62e3); liga("R.6", "comp", "x_c")
+    poe("C.2", 29, 30, "C", 503, C=10e-9); liga("C.2", "x_c", "fb")
+    poe("C.3", 34, 30, "C", 503, C=220e-12); liga("C.3", "comp", "fb")
+    poe("R.7", 14, 38, "R", 503, R=1e3); liga("R.7", "cs", "is")
+    poe("C.4", 19, 38, "C", 503, C=470e-12); liga("C.4", "is", "gnd")
+    poe("R.8", 24, 38, "R", 503, R=10e3); liga("R.8", "vref", "ct")
+    poe("C.5", 29, 38, "C", 503, C=2.2e-9); liga("C.5", "ct", "gnd")
+    # à direita: a carga da saída do CI (a porta da chave)
+    poe("R.9", 58, 30, "R", 503, R=10e3); liga("R.9", "g", "gnd")
+    # o acionamento: o OUTPUT acima de 5 V liga a chave (o papel do driver e do MOSFET); o degrau de carga aos 10 ms
+    mede("VOLT.1", 64, 6, "v_g", no1="g", no2="gnd")
+    sinal("SIGNAL.1", 64, 10, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 74, 8, "GT", saida="g_s", entradas=("v_g", "limiar")); gate("GATE.1", 82, 8, "g_s", "S.1")
+    sinal("SIGNAL.2", 64, 16, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
+    gate("GATE.2", 74, 16, "carga", "S.2")
+    mede("VOLT.2", 64, 22, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 26, "i_L", componente="L.1")
+    mede("VOLT.3", 64, 30, "v_comp", no1="comp", no2="gnd"); mede("VOLT.4", 64, 34, "v_cs", no1="cs", no2="gnd")
+    mede("VOLT.5", 64, 38, "v_ct", no1="ct", no2="gnd")
+    for canal, sinal_, comp in (("v_g", "+", "R.9"), ("v_g", "-", "R.9"), ("v_o", "+", "R.2"), ("v_o", "-", "R.2"),
+                                ("v_cs", "+", "R.1"), ("v_cs", "-", "R.1"), ("v_ct", "+", "C.5"), ("v_ct", "-", "C.5"),
+                                ("v_comp", "+", "C.3"), ("v_comp", "-", "R.5")):
+        ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
+    return dict(dt=0.1e-6, tfim=0.02, amostras=20000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost}
 
 
 def monta(nome):

@@ -92,6 +92,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_pc817_isolado.ipes`: o CI PC817 da paleta (optoacoplador) passando uma onda quadrada de 10 kHz para um lado
   isolado, com terra próprio.
 - `exemplo_tl431_shunt.ipes`: o CI TL431 da paleta como regulador shunt de 5 V, com a fonte variando de 8 a 16 V.
+- `exemplo_uc3843_boost.ipes`: o CI UC3843 da paleta num boost em modo corrente, 12 → 20 V, com um degrau de carga.
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 
 Os CIs da paleta (aba **CI**) ficam em `ci/<id>.ipes` (o número de cada pino em `ci/ci.json`), montados por

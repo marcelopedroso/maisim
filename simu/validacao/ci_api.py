@@ -112,6 +112,10 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 4))
        and c.get("exemplo") == "exemplos/exemplo_tl431_shunt.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o TL431 com os pinos 1 a 3 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
+    c = cis.get("UC3843", {})
+    ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 9))
+       and c.get("exemplo") == "exemplos/exemplo_uc3843_boost.ipes" and (RAIZ / c["exemplo"]).is_file(),
+       f"/ci: o UC3843 com os pinos 1 a 8 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -399,6 +403,60 @@ try:
         ok(float(np.abs(z["i_r"][m]).max()) < 1e-6, f"TL431, REF no A: desligado, até {float(np.abs(z['i_r'][m]).max()) * 1e6:.3f} µA pelo K (o K segue a fonte)")
     else:
         ok(False, f"TL431, desligado: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+
+    # 12. o UC3843 sozinho: RT 10 kΩ do VREF ao RTCT, CT 2,2 nF, 1 kΩ na saída, o VFB e o ISENSE em fontes fixas. Com o VFB
+    # em 0 (o COMP em cima) e o ISENSE em 0: f = 1,72/(RT·CT) (±5 %), ciclo de 90 a 100 %, VREF 5,0 V; o ISENSE em 1,2 V
+    # (acima do limite de 1 V) ou o VFB em 2,6 V (o COMP embaixo): saída parada; o VCC numa triangular de 0 a 12 V: liga com
+    # 8,4 V e desliga com 7,6 V, com ~0,5 mA antes de ligar
+    def uc3843(nome, vfb, isense, uvlo=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="UC3843")
+        liga(u, {"COMP": "comp", "VFB": "vfb", "ISENSE": "is", "RTCT": "ct", "GND": "gnd", "OUTPUT": "out", "VCC": "vcc", "VREF": "vref"})
+        peca("R.1", "R", "vref", "ct", 8, R=10e3); peca("C.1", "C", "ct", "gnd", 12, C=2.2e-9)
+        peca("R.2", "R", "out", "gnd", 16, R=1e3); peca("R.3", "R", "comp", "gnd", 20, R=10e6)
+        if uvlo:
+            cmd("CREATE", "SIGNAL.1", 4, 50, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_vcc")
+            for k, v in (("type", 403), ("amplMAX", 6.0), ("offset", 6.0), ("f", 250.0)):
+                cmd("SETP", "SIGNAL.1", k, v)
+            peca("U.1", "U", "vcc", "gnd", 4)
+            r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_vcc"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=15.0)
+        peca("U.2", "U", "vfb", "gnd", 24, type=401, uDC=vfb); peca("U.3", "U", "is", "gnd", 28, type=401, uDC=isense)
+        volt("VOLT.1", "v_out", "out", "gnd", 50); volt("VOLT.2", "v_vref", "vref", "gnd", 54); volt("VOLT.3", "v_vcc", "vcc", "gnd", 58)
+        cmd("CREATE", "AMP.1", 62, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_vcc")
+        api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.1"})
+        return roda(nome, 5e-8, 4e-3 if uvlo else 0.5e-3)
+
+    z, seg, r = uc3843("ci_uc3843_livre", 0.0, 0.0)
+    if z is not None:
+        t, vo = z["t"], z["v_out"]
+        m = t > 0.1e-3
+        sub = np.where((vo[:-1] < 6) & (vo[1:] >= 6) & m[1:])[0]
+        f = (len(sub) - 1) / (t[sub[-1]] - t[sub[0]]) if len(sub) > 2 else 0.0
+        alvo = 1.72 / (10e3 * 2.2e-9); duty = float(np.mean(vo[m] > 6))
+        ok(not r.get("avisos") and abs(f / alvo - 1) < 0.05 and 0.9 < duty < 1.0 and abs(float(z["v_vref"][m].mean()) - 5.0) < 0.02
+           and float(vo[m].max()) > 13,
+           f"UC3843, solto: {f / 1e3:.1f} kHz (1,72/(RT·CT) = {alvo / 1e3:.1f}, ±5 %), ciclo {duty:.3f} (0,9 a 1), VREF {float(z['v_vref'][m].mean()):.3f} V, saída até {float(vo[m].max()):.2f} V (VCC − 1,5); sem aviso")
+    else:
+        ok(False, f"UC3843, solto: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    for nome, vfb, isense, txt in (("ci_uc3843_limite", 0.0, 1.2, "o ISENSE em 1,2 V (acima do limite de 1 V)"),
+                                   ("ci_uc3843_fb_alto", 2.6, 0.0, "o VFB em 2,6 V (o COMP embaixo)")):
+        z, seg, r = uc3843(nome, vfb, isense)
+        if z is not None:
+            m = z["t"] > 0.1e-3
+            ok(float(z["v_out"][m].max()) < 0.5, f"UC3843, {txt}: a saída parada (até {float(z['v_out'][m].max()):.3f} V)")
+        else:
+            ok(False, f"UC3843, {txt}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = uc3843("ci_uc3843_uvlo", 0.0, 0.0, uvlo=True)
+    if z is not None:
+        t, vo, vv, vr = z["t"], z["v_out"], z["v_vcc"], z["v_vref"]
+        liga_ = int(np.argmax(vr > 2.5)); desl = liga_ + int(np.argmax(vr[liga_:] < 2.5))
+        antes = float(np.abs(z["i_vcc"][(t > 0.5e-3) & (vv < 7.0) & (vr < 1)]).max())
+        ok(abs(float(vv[liga_]) - 8.4) < 0.05 and abs(float(vv[desl]) - 7.6) < 0.05 and 0.1e-3 < antes < 0.6e-3 and float(vo[:liga_ - 2].max()) < 0.5,
+           f"UC3843, UVLO: liga com {float(vv[liga_]):.2f} V (8,4) e desliga com {float(vv[desl]):.2f} V (7,6); {antes * 1e3:.2f} mA antes de ligar (até 0,5); saída parada antes (o VREF, uma fonte que segue o controle, sobe um passo depois)")
+    else:
+        ok(False, f"UC3843, UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
 finally:
     api("editor/novo", {"modo": "descartar"})
 

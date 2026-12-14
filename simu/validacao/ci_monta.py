@@ -35,6 +35,13 @@ O TL431 (referência ajustável, regulador shunt; TO-92: 1 REF, 2 A, 3 K):
 - amplificador: o amp-op do Gecko (60 dB, polo em 100 kHz, saída de −20 a 40 V), resolvido com o circuito;
 - saída: diodo do K para a saída do amplificador com 200 Ω (só puxa corrente; ~0,2 Ω de impedância dinâmica com o ganho
   do laço); diodo do A para o K.
+O UC3843 (controlador PWM em modo corrente; DIP-8: 1 COMP, 2 VFB, 3 ISENSE, 4 RT/CT, 5 GND, 6 OUTPUT, 7 VCC, 8 VREF):
+- VREF de 5,0 V ligado pelo UVLO (8,4 / 7,6 V, com histerese); consumo de 30 kΩ mais ~11 mA ligado;
+- oscilador: o RT carrega o CT do VREF; de 2,8 V a chave descarrega até 1,2 V no tempo de ~8,3 mA (saída desligada);
+- amplificador de erro: o amp-op do Gecko (90 dB, polo em 30 kHz, saída de 0,7 a 6,2 V) com o NI em 2,5 V; o COMP
+  fornece ~1 mA (5,6 kΩ) e puxa mais (diodo com 1 kΩ);
+- a saída liga no fim da descarga e desliga (trava até o próximo ciclo) quando o ISENSE passa de (V_COMP − 1,4)/3, no
+  máximo 1 V; totem-pole com 1,5 V de queda em cima.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -354,6 +361,97 @@ def ci_tl431():
     confere_rotulos()
 
 
+def ci_uc3843():
+    """O UC3843 (DIP-8): controlador PWM em modo corrente, uma saída. Bloco 8 × 6, folha 80 × 60 (o pino fica em ⌊x/10⌋,
+    ⌊y/10⌋), com os pinos na ordem do chip: à esquerda 1 COMP, 2 VFB, 3 ISENSE, 4 RTCT (o RT/CT do chip); à direita 8 VREF, 7 VCC, 6 OUTPUT,
+    5 GND."""
+    sub_grande(8, 6, 80, 60)
+    P = dict(sx=80, sy=60)
+    pino("COMP", 3, 15, "comp", **P); pino("VFB", 3, 25, "vfb", **P); pino("ISENSE", 3, 35, "isense", **P); pino("RTCT", 3, 45, "rtct", **P)
+    pino("VREF", 77, 15, "vref", **P); pino("VCC", 77, 25, "vcc", **P); pino("OUTPUT", 77, 35, "out", **P); pino("GND", 77, 45, "gnd", **P)
+    # consumo: ~0,5 mA abaixo do UVLO (a partida por um resistor) e ~11 mA ligado
+    peca("R_q", 8, 8, "R", ("vcc", "gnd"), 503, R=30e3)
+    peca("S_q", 12, 8, "S", ("vcc", "q"), 503, rON=1.0, rOFF=1e8)
+    peca("R_q2", 16, 8, "R", ("q", "gnd"), 503, R=1.4e3)
+    # a referência de 5,0 V: só com o VCC acima do UVLO (como no chip), com ~1 Ω de saída
+    peca("U_ref", 8, 14, "U", ("vref_i", "gnd"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "U_ref", "sinal": "u_ref", "folhas": [folha()]}), "U_ref")
+    peca("R_ref", 12, 14, "R", ("vref_i", "vref"), 503, R=1.0)
+    # o oscilador: o RT (de fora) carrega o CT do VREF; no pico (2,8 V) o chip descarrega o CT até o vale (1,2 V), com a
+    # saída desligada. A descarga: uma chave para U_DESC com RD (o tempo de uma descarga de ~8,3 mA, a do chip; mais
+    # devagar perto do vale, para o CT não passar do vale num passo)
+    peca("S_dis", 8, 20, "S", ("rtct", "desc"), 503, rON=RD_UC, rOFF=1e8)
+    peca("U_desc", 12, 20, "U", ("desc", "gnd"), 503, type=401, uDC=V_DESC_UC)
+    peca("R_is", 16, 20, "R", ("isense", "gnd"), 503, R=10e6)
+    # o amplificador de erro: o amp-op do Gecko (resolvido com o circuito) com o NI numa referência interna de 2,5 V,
+    # 90 dB, saída de 0,7 a 6,2 V; a saída fornece ~1 mA (5,6 kΩ) e puxa mais (um diodo com 1 kΩ), como no chip, onde um
+    # optoacoplador no COMP manda no PWM. O polo fica em 30 kHz (e não nos ~30 Hz do chip): no amp-op do Gecko o limite
+    # da saída vem antes do polo, e com 30 Hz a saída levava ~10 ms para sair de um limite; com 30 kHz, ~5 µs. Quem
+    # manda na malha é a compensação de fora
+    peca("U_ea", 8, 26, "U", ("ni_i", "gnd"), 503, type=401, uDC=2.5)
+    cmd("CREATE", f"{SUB}#EA", 16, 32, "OP-AMP")
+    for k, v in (("gain", 10 ** 4.5), ("fp", 2 * math.pi * 30e3), ("U_max", 6.2 * 1.01), ("U_min", 0.7 * 1.01), ("rIN", 10e6), ("rOUT", 1.0)):
+        cmd("SETP", f"{SUB}#EA", k, v)
+    cmd("INNODE", f"{SUB}#EA", 0, "ni_i"); cmd("INNODE", f"{SUB}#EA", 1, "vfb")
+    cmd("OUTNODE", f"{SUB}#EA", 0, "ea"); cmd("OUTNODE", f"{SUB}#EA", 1, "gnd")
+    peca("R_ea", 22, 26, "R", ("ea", "comp"), 503, R=5.6e3)
+    peca("D_ea", 22, 32, "D", ("comp", "ea"), 503, uF=0.0, rON=1e3, rOFF=1e8)
+    # a saída totem-pole: em cima uma chave do VCC e um diodo de 1,5 V (a queda do Darlington), embaixo uma chave para o GND
+    peca("S_h", 22, 8, "S", ("vcc", "x"), 503, rON=2.0, rOFF=1e8)
+    peca("D_h", 26, 8, "D", ("x", "out"), 503, uF=1.5, rON=2.0, rOFF=1e8)
+    peca("S_l", 30, 8, "S", ("out", "gnd"), 503, rON=5.0, rOFF=1e8)
+    # o controle, em colunas de 7 e linhas de 4: medidas e referências
+    volt("V_vcc", 36, 6, "v_vcc", "vcc", "gnd"); volt("V_ct", 36, 10, "v_ct", "rtct", "gnd")
+    volt("V_comp", 36, 14, "v_comp", "comp", "gnd"); volt("V_is", 36, 18, "v_is", "isense", "gnd")
+    for nome, y, rot, v in (("REF_pk", 22, "ref_pk", 2.8), ("REF_vl", 26, "ref_vl", 1.2), ("REF_on", 30, "ref_on", 8.4),
+                            ("REF_off", 34, "ref_off", 7.6), ("REF_2d", 38, "ref_2d", 1.4), ("REF_1", 42, "ref_1", 1.0)):
+        bloco(nome, 36, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    # comparadores
+    bloco("CMP_pk", 43, 6, "GT", saida="pk", entradas=("v_ct", "ref_pk"))
+    bloco("CMP_vl", 43, 10, "GT", saida="vl", entradas=("ref_vl", "v_ct"))
+    bloco("CMP_on", 43, 14, "GT", saida="uvon", entradas=("v_vcc", "ref_on"))
+    bloco("CMP_off", 43, 18, "GT", saida="uvoff", entradas=("ref_off", "v_vcc"))
+    # o limiar da corrente: (COMP − 2 diodos)/3, no máximo 1 V
+    bloco("SUB_th", 43, 22, "SUB", saida="th1", entradas=("v_comp", "ref_2d"))
+    bloco("GAIN_th", 43, 26, "GAIN", saida="th2", entradas=("th1",), r0=1.0 / 3.0)
+    bloco("MIN_th", 43, 30, "MIN", saida="vth", entradas=("th2", "ref_1"))
+    bloco("CMP_is", 43, 34, "GE", saida="ioff", entradas=("v_is", "vth"))   # ≥: com o COMP lá embaixo, desligada
+    # o UVLO com histerese: liga acima de 8,4 V, desliga abaixo de 7,6 V
+    bloco("NOT_off", 50, 6, "NOT", saida="nuvoff", entradas=("uvoff",))
+    bloco("AND_uvh", 50, 10, "AND", saida="uvh", entradas=("uv", "nuvoff"))
+    bloco("OR_uv", 50, 14, "OR", saida="uv", entradas=("uvon", "uvh"))
+    bloco("GAIN_ref", 50, 18, "GAIN", saida="u_ref", entradas=("uv",), r0=5.0)
+    bloco("GAIN_q", 50, 22, "GATE", entradas=("uv",))
+    ok(api("editor/mede", {"nome": "GAIN_q", "tipo": "G", "componente": "S_q", "folhas": [folha()]}), "GAIN_q")
+    # o relógio (a descarga do CT): liga no pico, desliga no vale
+    bloco("NOT_vl", 57, 6, "NOT", saida="nvl", entradas=("vl",))
+    bloco("AND_hold", 57, 10, "AND", saida="hold", entradas=("clk", "nvl"))
+    bloco("OR_clk", 57, 14, "OR", saida="clk", entradas=("pk", "hold"))
+    bloco("NOT_clk", 57, 18, "NOT", saida="nclk", entradas=("clk",))
+    bloco("GATE_dis", 57, 22, "GATE", entradas=("clk",))
+    ok(api("editor/mede", {"nome": "GATE_dis", "tipo": "G", "componente": "S_dis", "folhas": [folha()]}), "GATE_dis")
+    # a trava do PWM: a corrente passou do limiar, a saída fica desligada até o próximo ciclo
+    bloco("AND_plh", 64, 6, "AND", saida="plh", entradas=("pl", "nclk"))
+    bloco("OR_pl", 64, 10, "OR", saida="pl", entradas=("ioff", "plh"))
+    bloco("NOT_pl", 64, 14, "NOT", saida="npl", entradas=("pl",))
+    bloco("NOT_io", 64, 18, "NOT", saida="nio", entradas=("ioff",))   # o 1º passo, antes da trava valer (como no SG3525)
+    # a saída: fora da descarga, sem a trava, com o VCC acima do UVLO
+    bloco("AND_o1", 71, 6, "AND", saida="o1", entradas=("nclk", "npl"))
+    bloco("AND_o2", 71, 10, "AND", saida="o2", entradas=("uv", "nio"))
+    bloco("AND_o", 71, 14, "AND", saida="o", entradas=("o1", "o2"))
+    bloco("NOT_o", 71, 18, "NOT", saida="no", entradas=("o",))
+    for nome, y, ent, chave in (("GATE_h", 22, "o", "S_h"), ("GATE_l", 26, "no", "S_l")):
+        bloco(nome, 71, y, "GATE", entradas=(ent,))
+        ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave, "folhas": [folha()]}), nome)
+    confere_rotulos()
+
+
+# a descarga do UC3843: a chave para U_DESC com RD leva o CT de 2,8 a 1,2 V no tempo de 8,3 mA constantes:
+# RD·CT·ln((2,8 − U_DESC)/(1,2 − U_DESC)) = 1,6·CT/8,3 mA
+V_DESC_UC = 1.0
+RD_UC = 1.6 / 8.3e-3 / math.log((2.8 - V_DESC_UC) / (1.2 - V_DESC_UC))
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -364,7 +462,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843}
 
 
 def marca(caminho, ident):
