@@ -1,0 +1,9 @@
+{
+ "titulos": {
+  "SG3525 — buck em malha fechada": "SG3525 — closed-loop buck",
+  "Tensão de saída v_o (V)": "Output voltage v_o (V)",
+  "Corrente no indutor i_L (A)": "Inductor current i_L (A)",
+  "Rampa do CT, COMP e partida suave (V)": "CT ramp, COMP and soft start (V)",
+  "Saídas A e B (V)": "Outputs A and B (V)"
+ }
+}

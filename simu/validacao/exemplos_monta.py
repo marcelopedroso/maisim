@@ -583,7 +583,7 @@ def ci_sg3525_buck():
     assert pinos == {"INV": (35, 23), "NI": (35, 24), "COMP": (35, 25), "SS": (35, 26), "SD": (35, 27), "SYNC": (35, 28), "VREF": (46, 23),
                      "OSC": (46, 24), "OUTA": (46, 26), "OUTB": (46, 27), "VIN": (38, 21), "VC": (43, 21), "RT": (37, 30), "CT": (39, 30),
                      "DIS": (41, 30), "GND": (44, 30)}, pinos
-    rot = {"INV": "fb", "NI": "ref", "COMP": "comp", "SS": "ss", "SD": "gnd", "SYNC": "gnd", "VREF": "vref", "OUTA": "ga", "OUTB": "gb"}
+    rot = {"INV": "fb", "NI": "ref", "COMP": "comp", "SS": "ss", "SD": "gnd", "SYNC": "gnd", "VREF": "vref", "OUTA": "ga", "OUTB": "gb", "CT": "ct"}
     for k, t in enumerate(u["terminais"]):
         if t["interno"] in rot:
             cmd("INNODE", "U1", k, rot[t["interno"]])
@@ -591,37 +591,42 @@ def ci_sg3525_buck():
     def liga(nome, a, b):
         cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
     # o oscilador, embaixo do CI (os pinos ficam a 2 casas: os componentes descem e se afastam): RT, CT e o RD do DIS ao CT
-    poe("R.2", 35, 35, "R", 503, R=27e3); poe("C.2", 39, 35, "C", 503, C=1e-9); poe("R.3", 43, 35, "R", 503, R=470.0)
-    fio("", (37, 30), (37, 31), (35, 31), (35, 33)); fio("ct", (39, 33), (39, 30)); fio("", (41, 30), (41, 31), (43, 31), (43, 33))
+    poe("R.2", 34, 35, "R", 503, R=27e3); poe("C.2", 39, 35, "C", 503, C=1e-9); poe("R.3", 43, 35, "R", 503, R=470.0)
+    fio("", (37, 30), (37, 31), (34, 31), (34, 33)); fio("", (39, 33), (39, 30)); fio("", (41, 30), (41, 31), (43, 31), (43, 33))
     cmd("OUTNODE", "R.3", 0, "ct")
-    fio("gnd", (35, 37), (39, 37)); fio("gnd", (44, 30), (44, 32))
+    fio("gnd", (34, 37), (39, 37)); fio("gnd", (44, 30), (44, 32))
     fio("vin", (38, 21), (38, 19), (43, 19), (43, 21))
     # realimentação, compensação tipo II e partida suave, à esquerda
-    poe("R.4", 18, 28, "R", 503, R=37e3); liga("R.4", "o", "fb")
-    poe("R.5", 18, 36, "R", 503, R=10e3); liga("R.5", "fb", "gnd")
-    poe("C.3", 22, 28, "C", 503, C=1e-9); liga("C.3", "comp", "fb")
-    poe("R.6", 26, 28, "R", 503, R=2.2e3); liga("R.6", "comp", "x_c")
-    poe("C.4", 26, 36, "C", 503, C=220e-9); liga("C.4", "x_c", "fb")
-    poe("C.5", 30, 36, "C", 503, C=47e-9); liga("C.5", "ss", "gnd")
+    poe("R.4", 13, 28, "R", 503, R=37e3); liga("R.4", "o", "fb")
+    poe("R.5", 13, 36, "R", 503, R=10e3); liga("R.5", "fb", "gnd")
+    poe("C.3", 18, 28, "C", 503, C=1e-9); liga("C.3", "comp", "fb")
+    poe("R.6", 23, 28, "R", 503, R=2.2e3); liga("R.6", "comp", "x_c")
+    poe("C.4", 23, 36, "C", 503, C=220e-9); liga("C.4", "x_c", "fb")
+    poe("C.5", 28, 36, "C", 503, C=47e-9); liga("C.5", "ss", "gnd")
     # a referência (VREF / 2) e as cargas das saídas (as portas das chaves), à direita
-    poe("R.7", 50, 28, "R", 503, R=10e3); liga("R.7", "vref", "ref")
-    poe("R.8", 50, 36, "R", 503, R=10e3); liga("R.8", "ref", "gnd")
-    poe("C.6", 46, 36, "C", 503, C=470e-9); liga("C.6", "ref", "gnd")     # a referência sobe devagar (τ ≈ 2,4 ms): sem sobressinal na partida
-    poe("R.9", 54, 28, "R", 503, R=1e3); liga("R.9", "ga", "gnd")
-    poe("R.10", 58, 28, "R", 503, R=1e3); liga("R.10", "gb", "gnd")
+    poe("R.7", 52, 28, "R", 503, R=10e3); liga("R.7", "vref", "ref")
+    poe("R.8", 52, 36, "R", 503, R=10e3); liga("R.8", "ref", "gnd")
+    poe("C.6", 47, 36, "C", 503, C=470e-9); liga("C.6", "ref", "gnd")     # a referência sobe devagar (τ ≈ 2,4 ms): sem sobressinal na partida
+    poe("R.9", 57, 28, "R", 503, R=1e3); liga("R.9", "ga", "gnd")
+    poe("R.10", 62, 28, "R", 503, R=1e3); liga("R.10", "gb", "gnd")
     # o degrau de carga: aos 20 ms a S.2 põe mais 6 Ω na saída
     poe("S.2", 28, 8, "S", 503); poe("R.11", 28, 12, "R", 503, R=6.0)
     fio("o", (24, 6), (28, 6)); fio("gnd", (24, 14), (28, 14))
     # o acionamento: A ou B acima de 5 V liga a chave (o papel de dois diodos e de um driver)
-    mede("VOLT.1", 64, 6, "v_ga", no1="ga", no2="gnd"); mede("VOLT.2", 64, 10, "v_gb", no1="gb", no2="gnd")
-    sinal("SIGNAL.1", 64, 14, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
-    sinal("GT.1", 70, 6, "GT", saida="g_a", entradas=("v_ga", "limiar")); sinal("GT.2", 70, 10, "GT", saida="g_b", entradas=("v_gb", "limiar"))
-    sinal("OR.1", 76, 8, "OR", saida="g", entradas=("g_a", "g_b")); gate("GATE.1", 82, 8, "g", "S.1")
-    sinal("SIGNAL.2", 64, 20, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=25.0, d=0.5, phase=180.0)
-    gate("GATE.2", 70, 20, "carga", "S.2")
-    mede("VOLT.3", 64, 26, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 30, "i_L", componente="L.1")
-    mede("VOLT.4", 64, 34, "v_comp", no1="comp", no2="gnd"); mede("VOLT.5", 64, 38, "v_ss", no1="ss", no2="gnd")
-    mede("VOLT.6", 64, 42, "v_ct", no1="ct", no2="gnd")
+    mede("VOLT.1", 68, 6, "v_ga", no1="ga", no2="gnd"); mede("VOLT.2", 68, 10, "v_gb", no1="gb", no2="gnd")
+    sinal("SIGNAL.1", 68, 14, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 78, 6, "GT", saida="g_a", entradas=("v_ga", "limiar")); sinal("GT.2", 78, 10, "GT", saida="g_b", entradas=("v_gb", "limiar"))
+    sinal("OR.1", 84, 8, "OR", saida="g", entradas=("g_a", "g_b")); gate("GATE.1", 90, 8, "g", "S.1")
+    sinal("SIGNAL.2", 68, 20, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=25.0, d=0.5, phase=180.0)
+    gate("GATE.2", 78, 20, "carga", "S.2")
+    mede("VOLT.3", 68, 26, "v_o", no1="o", no2="gnd"); mede("AMP.1", 68, 30, "i_L", componente="L.1")
+    mede("VOLT.4", 68, 34, "v_comp", no1="comp", no2="gnd"); mede("VOLT.5", 68, 38, "v_ss", no1="ss", no2="gnd")
+    mede("VOLT.6", 68, 42, "v_ct", no1="ct", no2="gnd")
+    # as pontas de prova nos próprios componentes (senão a marca vai no 1º ponto do nó: o V− de v_ga cairia no terra do buck
+    # e o V+ de v_ct dentro do CI)
+    for canal, sinal_, comp in (("v_ga", "+", "R.9"), ("v_ga", "-", "R.9"), ("v_gb", "+", "R.10"), ("v_gb", "-", "R.10"),
+                                ("v_o", "+", "R.1"), ("v_o", "-", "R.1"), ("v_ct", "+", "R.3"), ("v_ct", "-", "C.2")):
+        ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
     return dict(dt=0.1e-6, tfim=0.03, amostras=30000)
 
 
