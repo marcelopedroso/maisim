@@ -1171,6 +1171,7 @@ $("aba-props").onclick = () => { paineis.props = !paineis.props; aplicaPaineis()
 function mostraPainelProps() { if (paineis.props) { paineis.props = false; aplicaPaineis(); } }   // o painel recolhido volta
 aplicaPaineis();
 function abre(fid) {                                 // entrar ou sair de uma folha: a seleção (e o painel dela) fica para trás
+  if (dados && dados.folhas[fid] && dados.folhas[fid].ci) return;   // um CI do MaiSim é caixa-preta: a folha de dados conta o que ele faz
   folhaAtual = fid; ed.sel = null; ed.fioSel = null; ed.multi.clear(); ed.multiFios.clear(); esconde(); desenha(); ajusta(); if (ed.ligado) mostraProps(); }
 
 // ---------------------------------------------------------------- dica ao passar o mouse
@@ -1198,7 +1199,7 @@ function dica(ev, e) {
   if (e.tipo === "FLOW" && e.mede[0]) linhas.unshift(txt(tr("simu.h_mede"), `${e.mede[0]} · ${tr("simu.perda_" + (PERDAS_FLOW.includes(e.losscomp) ? e.losscomp : "total"))}`));
   if (e.entradas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no1" : "simu.dica_entradas"), e.entradas.map((s) => s || "·").join(", ")));
   if (e.saidas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no2" : "simu.dica_saidas"), e.saidas.map((s) => s || "·").join(", ")));
-  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr("simu.dica_abre_sm")));
+  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
   const d = $("dica");
   d.innerHTML = `<b>${escT(e.nome)}</b> <span class="t">· ${escT(nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
   d.style.display = "block";
@@ -1316,9 +1317,9 @@ function dica(ev, e) {
     const g = ev.target.closest && ev.target.closest(".el");
     const e = g ? dados.folhas[folhaAtual].elementos[+g.dataset.i] : null;
     const ja = e && ed.sel === e.nome && !ed.multi.size;              // clicar de novo no selecionado: abre o painel da direita
-    if (ed.ligado) { seleciona(e); if (ja && !(e.tipo === "SUBCIRCUIT" && ev.detail >= 2)) mostraPainelProps();
-      if (!e || e.tipo !== "SUBCIRCUIT") return; if (!ev.detail || ev.detail < 2) return; }   // editando: duplo clique abre o SM
-    if (e && e.tipo === "SUBCIRCUIT" && dados.folhas[e.uid]) abre(e.uid);
+    if (ed.ligado) { seleciona(e); if (ja && !(e.tipo === "SUBCIRCUIT" && !e.ci && ev.detail >= 2)) mostraPainelProps();
+      if (!e || e.tipo !== "SUBCIRCUIT" || e.ci) return; if (!ev.detail || ev.detail < 2) return; }   // editando: duplo clique abre o SM (o CI não abre)
+    if (e && e.tipo === "SUBCIRCUIT" && !e.ci && dados.folhas[e.uid]) abre(e.uid);
   });
   svg.addEventListener("mouseleave", () => { esconde(); realcaTerminal(null); });
   svg.addEventListener("auxclick", (ev) => { if (ev.button === 1) ev.preventDefault(); });   // (no Linux, o clique do meio cola a seleção)
@@ -2077,7 +2078,7 @@ async function montaProps() {
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
     ${e.tipo !== "TERM" ? `<label class="p-desat" title="${escT(tr(e.tipo === "SUBCIRCUIT" ? "simu.t_desat_sub" : "simu.t_desat"))}"><input type="checkbox" id="p-desat" ${e.ativo === false ? "checked" : ""}> ${escT(tr("simu.desativado"))}${e.curto ? ` <small>${escT(tr("simu.curto_gecko"))}</small>` : ""}</label>` : ""}
     ${e.ci ? folhaDeDados(e.ci) : ""}
-    ${e.tipo === "SUBCIRCUIT" ? `<div class="botoes"><button id="p-lib" title="${escT(tr("simu.t_p_lib"))}">${escT(tr("simu.p_lib"))}</button></div>
+    ${e.tipo === "SUBCIRCUIT" ? `${e.ci ? "" : `<div class="botoes"><button id="p-lib" title="${escT(tr("simu.t_p_lib"))}">${escT(tr("simu.p_lib"))}</button></div>`}
       <h4>${escT(tr("simu.h_bloco"))}</h4><label><span>${escT(tr("simu.p_larg_alt"))}</span><input id="p-bloco" value="${e.tamanho[0]} × ${e.tamanho[1]}" title="${escT(tr("simu.t_p_bloco"))}"></label>
       <div class="aviso">${resumoBornes(e)}</div>
       ${naFolhaPrincipal() ? caixaIguais(e) : ""}
@@ -3786,7 +3787,7 @@ if (MOVEL) (() => {
     if (e && bts && !bts.querySelector("#mv-mover") && ed.ligado && !simulando()) {
       const b = document.createElement("button"); b.id = "mv-mover"; b.type = "button"; b.textContent = tr("simu.mv_mover");
       b.onclick = () => comecaAMover(e); bts.prepend(b); }
-    if (e && e.tipo === "SUBCIRCUIT" && dados.folhas[e.uid] && bts && !bts.querySelector("#mv-abre-sub")) {   // entrar no subcircuito: no PC é o duplo clique,
+    if (e && e.tipo === "SUBCIRCUIT" && !e.ci && dados.folhas[e.uid] && bts && !bts.querySelector("#mv-abre-sub")) {   // entrar no subcircuito: no PC é o duplo clique,
       const b = document.createElement("button"); b.id = "mv-abre-sub"; b.type = "button"; b.textContent = tr("simu.mv_abre_sub");   // que no celular não chega (o 1º toque abre o painel)
       b.onclick = () => { fechaProps(); abre(e.uid); }; bts.prepend(b); }
   };

@@ -62,6 +62,16 @@ const EN = process.env.MAISIM_TESTE_LINGUA === "en";
     await pg.evaluate(() => { seleciona(null); seleciona(dados.folhas["0"].elementos.find((x) => x.ci === "555")); }); await pg.waitForTimeout(300);
     ok(await pg.evaluate(() => $("p-folha-ci") && $("p-folha-ci").open), "a folha de dados continua aberta ao escolher o CI de novo");
 
+    // 3b. caixa-preta: o duplo clique no CI não abre a folha de dentro (nem pelo abre(), nem com botão "Abrir"), a gaveta não
+    // oferece salvar na biblioteca e a dica diz que ele é fechado e onde está o que ele faz
+    await pg.mouse.dblclick(c[0], c[1]); await pg.waitForTimeout(400);
+    const cx = await pg.evaluate(() => { const e = dados.folhas["0"].elementos.find((x) => x.ci === "555"); abre(e.uid);
+      return { folha: folhaAtual, lib: !!$("p-lib"), abreSub: !!$("mv-abre-sub"), dica: maisimI18n.tem("simu.dica_ci_fechado") }; });
+    await pg.mouse.move(c[0], c[1]); await pg.waitForTimeout(400);
+    const dica = await pg.evaluate(() => $("dica").style.display !== "none" ? $("dica").textContent : "");
+    ok(cx.folha === "0" && !cx.lib && !cx.abreSub && dica.includes(EN ? "Closed IC" : "CI fechado"),
+      `caixa-preta: depois do duplo clique e do abre() a folha continua a principal (${cx.folha}), sem "salvar na biblioteca" (${cx.lib}) nem "Abrir" (${cx.abreSub}); a dica: "${dica.slice(0, 120)}"`);
+
     // 4. o exemplo: abre o exemplo do astável (com o U1, um 555)
     await pg.click("#p-ci-exemplo");
     const m = await pg.$(".modal .m-extra, .modal .m-ok"); if (m) await m.click();       // as mudanças não salvas: descartar

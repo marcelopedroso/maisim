@@ -131,6 +131,7 @@ maisimI18n.add({
   "simu.dica_saidas": { pt: "saídas", en: "outputs" },
   "simu.dica_terminais": { pt: "terminais", en: "terminals" },
   "simu.dica_abre_sm": { pt: "clique para abrir a folha de dentro", en: "click to open the sheet inside" },
+  "simu.dica_ci_fechado": { pt: "CI fechado: o que ele faz está na folha de dados (clique para ver)", en: "Closed IC: what it does is in the datasheet (click to see it)" },
   // o que vai para o histórico (e o desfazer)
   "simu.d_movido": { pt: "movido {nome}", en: "moved {nome}" },
   "simu.mv_mover": { pt: "Mover", en: "Move" }, "simu.mv_abre_sub": { pt: "Abrir", en: "Open" },
