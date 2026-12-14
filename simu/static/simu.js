@@ -2382,9 +2382,12 @@ if (!VISTA_JANELA) (async () => { try { const j = await api("editor/rodada"); si
   if (j.estado === "rodando" || j.estado === "pausada") acompanha(j); } catch (e) { /* sem rodada */ } })();
 // enquanto o nome é pedido (e a pergunta das mudanças não salvas do de antes), a folha em branco atrás, não o circuito de
 // antes (Marcelo, 13/12); cancelado, ele volta como estava
+// (quem pede a folha em branco conta: o ?novo=1 do começo e cada Novo aberto; ela volta quando o último termina)
+let pedindoNovo = 0, novoDaUrl = false;
+function folhaEmBranco(mais) { pedindoNovo = Math.max(0, pedindoNovo + mais); document.body.classList.toggle("pedindo-novo", pedindoNovo > 0); }
 async function novoCircuito() {
-  const ja = document.body.classList.contains("pedindo-novo"); document.body.classList.add("pedindo-novo");
-  try { return await novoCircuitoJa(); } finally { if (!ja) document.body.classList.remove("pedindo-novo"); }
+  folhaEmBranco(1);
+  try { return await novoCircuitoJa(); } finally { folhaEmBranco(-1); }
 }
 async function novoCircuitoJa() {
   const usados = new Set([...document.querySelectorAll("#sel-modelo option")].map((o) => o.textContent.replace(/\.ipes$/, "").split("/").pop()));
@@ -3535,7 +3538,7 @@ $("sel-modelo").onchange = async (e) => {
     return;
   }
   // "+ Novo circuito" (?novo=1): enquanto o nome é pedido, a folha em branco atrás (não o circuito de antes; cancelando, ele volta)
-  if (!VISTA_CODIGO && new URLSearchParams(location.search).has("novo")) document.body.classList.add("pedindo-novo");
+  if (!VISTA_CODIGO && new URLSearchParams(location.search).has("novo")) { novoDaUrl = true; folhaEmBranco(1); }
   const lst = await api("modelos");
   const sel = $("sel-modelo");
   preencheModelos(lst);
@@ -3570,11 +3573,22 @@ $("sel-modelo").onchange = async (e) => {
   }
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("conta")) {    // a nuvem do trilho, de outra página: a conta aberta
     const q = new URLSearchParams(location.search); q.delete("conta"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
-    if (typeof abreJanelaConta === "function") abreJanelaConta();
+    // o Baixar ou o Resolver de um circuito aberto no editor, pedido na janela sobre outra página (?no_editor=nome): é
+    // feito daqui (o editor fecha e abre o circuito); a janela diz para clicar de novo
+    const noEditor = (new URLSearchParams(location.search).get("no_editor") || "").slice(0, 200);
+    if (typeof abreJanelaConta === "function") abreJanelaConta().then(() => {   // (depois de ler a conta: a troca de conta limpa o aviso)
+      if (noEditor && conta.janela) { conta.aviso = tr("nuvem.no_editor_de_novo", { nome: noEditor }); conta.desenhado = ""; desenhaJanelaConta(); } }, () => {});
+  }
+  if (new URLSearchParams(location.search).has("no_editor")) {
+    const q = new URLSearchParams(location.search); q.delete("no_editor"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+  }
+  if (new URLSearchParams(location.search).has("espera")) {   // o compartilhado aberto pela janela sobre outra página: a versão nova espera
+    const q = new URLSearchParams(location.search); q.delete("espera"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+    msg(tr("simu.comp_nova_espera"));
   }
   if (pedeNovo) {                                       // "+ Novo circuito" na página inicial (Marcelo, 22/10)
     const q = new URLSearchParams(location.search); q.delete("novo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
-    try { await ACOES.novo(); } finally { document.body.classList.remove("pedindo-novo"); }
+    try { await ACOES.novo(); } finally { if (novoDaUrl) { novoDaUrl = false; folhaEmBranco(-1); } }
   }
   if (new URLSearchParams(location.search).has("ia")) {       // o "pedir à IA" da janela das contas aberta sobre outra página
     const q = new URLSearchParams(location.search); q.delete("ia"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
@@ -3590,7 +3604,7 @@ $("sel-modelo").onchange = async (e) => {
     ola(); setInterval(ola, 3000); document.addEventListener("visibilitychange", ola);
     addEventListener("pagehide", () => { saiu = true; avisa("codigo-fechado"); });   // o nome fica (o "ir para lá" a traz de volta)
   }
-})().finally(() => document.body.classList.remove("pedindo-novo"));   // (uma falha no caminho não deixa a folha escondida)
+})().finally(() => { if (novoDaUrl) { novoDaUrl = false; folhaEmBranco(-1); } });   // (uma falha no caminho não deixa a folha escondida; um Novo aberto à mão no meio fica com a dele)
 // o título da janela do código: o circuito a que ela está ligada (sem o cabeçalho, é onde aparece)
 function tituloCodigo() { if (VISTA_CODIGO) document.title = tr("simu.titulo_codigo_de", { arq: ($("sel-modelo").value || "").split("/").pop() || tr("simu.sem_circuito") }); }
 // o que vem da outra janela

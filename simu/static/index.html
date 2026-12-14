@@ -177,11 +177,21 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   /* a janela da conta ou das contas da IA sobre outra página (vista=conta|contas, num quadro transparente): só ela, sem o
      editor atrás (escondido, não tirado: os símbolos SVG que as janelas usam continuam valendo) */
   html.vista-janela, body.vista-janela { background:transparent !important; }
-  body.vista-janela > * { visibility:hidden !important; } body.vista-janela > .modal-fundo { visibility:visible !important; }
+  body.vista-janela > * { visibility:hidden !important; }
+  /* o que as janelas põem no body continua à vista: a lista dos campos de escolha (#maisim-lista), as dicas (#dica-ui), a
+     faixa "sem conexão" (#rede-aviso, acima do fundo escurecido); e as mensagens (msg()), sem o cabeçalho, embaixo */
+  body.vista-janela > :is(.modal-fundo, #maisim-lista, #dica-ui, #rede-aviso) { visibility:visible !important; }
+  body.vista-janela #rede-aviso { z-index:101; top:8px; }
+  body.vista-janela header { z-index:101; }
+  body.vista-janela #msg:not(:empty) { visibility:visible !important; position:fixed; left:50%; bottom:18px; transform:translateX(-50%);
+    max-width:min(640px, calc(100vw - 32px)); padding:7px 12px; border-radius:8px; background:var(--cartao); border:1px solid var(--borda);
+    box-shadow:0 6px 20px var(--sombra); white-space:normal; }
   .modal-fundo .modal:focus { outline:none; }
-  /* "+ Novo circuito": enquanto o nome é pedido, a folha em branco atrás (o circuito de antes volta se cancelar) */
+  /* "+ Novo circuito": enquanto o nome é pedido, a folha em branco atrás (o circuito de antes volta se cancelar), sem o
+     Controle, o Scope e a conversa da IA dele */
   body.pedindo-novo #svg > *, body.pedindo-novo #faixa-sm, body.pedindo-novo #vazio, body.pedindo-novo #props > *,
-  body.pedindo-novo #trilha, body.pedindo-novo #info { visibility:hidden !important; }
+  body.pedindo-novo #trilha, body.pedindo-novo #info, body.pedindo-novo #painel-scope .col-corpo,
+  body.pedindo-novo #gaveta-ia #cc-msgs { visibility:hidden !important; }
   body.vista-codigo header { display:none !important; }   /* só o código, sem o cabeçalho (o trilho some na janela aberta por ele: janela=1) */
   body.vista-codigo #painel-scope { display:flex !important; top:0 !important; }   /* as larguras: o distribui(), só com o Controle (e a IA) */
   /* na janela do circuito, com a janela do código aberta: um lugar só editando o código */

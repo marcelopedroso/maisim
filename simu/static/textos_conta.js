@@ -86,6 +86,8 @@ maisimI18n.add({
   "nuvem.aberto_texto": { pt: "Para baixar a versão da nuvem, o MaiSim fecha o circuito, baixa e abre de novo, já com a versão nova. Se houver mudanças não salvas, ele pergunta antes.",
     en: "To download the cloud version, MaiSim closes the circuit, downloads it and opens it again with the new version. If there are unsaved changes, it asks first." },
   "nuvem.aberto_bt": { pt: "Fechar, baixar e abrir", en: "Close, download and open" },
+  "nuvem.no_editor_de_novo": { pt: "{nome} está aberto no editor, e por isso o editor abriu: clique de novo em Baixar (ou em Resolver…, em Compartilhados comigo) para continuar.",
+    en: "{nome} is open in the editor, so the editor opened: click Download again (or Resolve…, under Shared with me) to continue." },
   "nuvem.aberto_cancelado": { pt: "{nome} continua aberto no editor: nada foi baixado.", en: "{nome} is still open in the editor: nothing was downloaded." },
   "nuvem.enviar": { pt: "Enviar", en: "Upload" },
   "nuvem.baixar": { pt: "Baixar", en: "Download" },
