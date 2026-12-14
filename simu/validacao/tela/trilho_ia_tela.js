@@ -1,6 +1,6 @@
 // a IA no pé do trilho (instância de teste 7200 → 7201), pedido de Marcelo em 23/10: o ícone com a situação (a bolinha verde
-// e "IA: Claude conectado" quando alguma IA está conectada; "nenhuma conectada" sem); o clique, de outra página, leva ao
-// simu com a janela das contas aberta (?contas=1, que sai do endereço); no simu, abre a janela na hora, sem trocar de página
+// e "IA: Claude conectado" quando alguma IA está conectada; "nenhuma conectada" sem); o clique, de outra página, abre a
+// janela das contas por cima dela (sem ir ao editor); no simu, abre a janela na hora, sem trocar de página
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path"), { execSync } = require("child_process");
 let falhas = 0;
@@ -21,10 +21,16 @@ const situacao = (pg) => pg.evaluate(() => { const a = document.querySelector("#
     await pg.reload(); await pg.waitForFunction(() => document.querySelector("#maisim-nav .item.ia.conectada"), null, { timeout: 15000 }).catch(() => {});
     const s1 = await situacao(pg);
     ok(!s0.verde && /nenhuma conectada/.test(s0.rot) && s1.verde && /Claude conectado/.test(s1.rot), `a situação: "${s0.rot}" → "${s1.rot}" (com a bolinha verde)`);
-    await pg.click("#maisim-nav .item.ia"); await pg.waitForURL(/\/maisim\/simu\//);
-    const modal = await pg.waitForSelector(".modal.cla", { timeout: 30000 }).then(() => true).catch(() => false);
-    ok(modal && !/contas=/.test(pg.url()), `da página inicial: o simu com a janela das contas aberta (e o endereço sem o ?contas: ${pg.url().replace(/^.*\/maisim/, "/maisim")})`);
-    await pg.click(".modal.cla .m-ok"); await pg.waitForTimeout(300);
+    // (13/12: de outra página, a janela abre por cima dela, num quadro, sem ir ao editor: janela_na_pagina_tela)
+    await pg.click("#maisim-nav .item.ia");
+    const quadro = await pg.waitForFunction(() => { const f = document.getElementById("maisim-janela"); return f && f.style.opacity === "1"; }, null, { timeout: 30000 }).then(() => true, () => false);
+    const fq = pg.frames().find((f) => /\/maisim\/simu\/\?vista=contas/.test(f.url()));
+    const modal = fq ? await fq.waitForSelector(".modal.cla", { timeout: 15000 }).then(() => true, () => false) : false;
+    ok(quadro && modal && pg.url() === "http://localhost:7200/", `da página inicial: a janela das contas por cima dela, sem ir ao editor (${pg.url()})`);
+    if (fq) await fq.click(".modal.cla .m-ok").catch(() => {});
+    await pg.waitForFunction(() => !document.getElementById("maisim-janela"), null, { timeout: 5000 }).catch(() => {});
+    await pg.goto("http://localhost:7200/maisim/simu/"); await pg.waitForFunction(() => typeof dados !== "undefined" && dados, null, { timeout: 30000 }).catch(() => {});
+    await pg.waitForSelector("#maisim-nav .item.ia"); await pg.waitForTimeout(500);
     const antes = pg.url(); await pg.click("#maisim-nav .item.ia");
     const modal2 = await pg.waitForSelector(".modal.cla", { timeout: 10000 }).then(() => true).catch(() => false);
     ok(modal2 && pg.url() === antes, "no simu: a janela abre na hora, sem trocar de página");

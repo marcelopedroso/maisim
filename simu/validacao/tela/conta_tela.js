@@ -75,13 +75,16 @@ const aprova = () => { for (const p of Object.values(falso.pedidos)) p.ok = true
     ok(fs.existsSync(ARQ) && JSON.parse(fs.readFileSync(ARQ, "utf8")).chave === CHAVE, "a chave fica no servidor deste computador (.nuvem/conta.json)");
     await (await pg.$(".modal.conta")).screenshot({ path: "conta_conectada.png" });
 
-    // a nuvem no trilho (a página inicial, com o trilho): a bolinha verde e o e-mail; o clique abre o simu com a janela da conta
+    // a nuvem no trilho (a página inicial, com o trilho): a bolinha verde e o e-mail; o clique abre a janela da conta ali mesmo
     const H = await ctx.newPage(); await H.goto("http://localhost:7200/");
     await H.waitForFunction(() => { const x = document.querySelector("#maisim-nav .item.conta"); return x && !x.hidden && x.classList.contains("conectada"); }, null, { timeout: 15000 }).catch(() => {});
     const tri = await H.evaluate(() => { const x = document.querySelector("#maisim-nav .item.conta"); return x && { vis: !x.hidden, ok: x.classList.contains("conectada"), rot: x.dataset.rotulo, href: x.getAttribute("href") }; });
     ok(tri && tri.vis && tri.ok && /Conta MaiSim: ana@exemplo\.com/.test(tri.rot) && tri.href === "/maisim/simu/?conta=1", `a nuvem no trilho: a bolinha verde e o e-mail (${tri && tri.rot})`);
-    await H.click("#maisim-nav .item.conta"); await H.waitForSelector(".modal.conta #conta-quem", { timeout: 30000 }).catch(() => {});
-    ok(!!(await H.$(".modal.conta #conta-quem")), "o clique na nuvem do trilho abre o simu com a janela da conta");
+    await H.click("#maisim-nav .item.conta");   // (13/12: por cima da página inicial, num quadro, sem ir ao editor)
+    await H.waitForFunction(() => { const f = document.getElementById("maisim-janela"); return f && f.style.opacity === "1"; }, null, { timeout: 30000 }).catch(() => {});
+    const HQ = H.frames().find((f) => /\/maisim\/simu\/\?vista=conta/.test(f.url()));
+    const quem = HQ ? await HQ.waitForSelector(".modal.conta #conta-quem", { timeout: 30000 }).then(() => true, () => false) : false;
+    ok(quem && H.url() === "http://localhost:7200/", "o clique na nuvem do trilho abre a janela da conta por cima da página inicial");
     await H.screenshot({ path: "conta_trilho.png", clip: { x: 0, y: 0, width: 520, height: 950 } });
     await H.close();
 

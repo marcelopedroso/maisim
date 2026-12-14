@@ -30,6 +30,15 @@ if (VISTA_CODIGO) document.body.classList.add("vista-codigo");
 // o celular (/movel.html): esta página dentro da casca de abas, ?movel=1 (o bloco no fim do arquivo)
 const MOVEL = new URLSearchParams(location.search).get("movel") === "1";
 if (MOVEL) document.body.classList.add("movel", "vm-circuito");
+// a janela da conta (vista=conta) ou das contas da IA (vista=contas) sobre outra página (o trilho, fora do editor; Marcelo,
+// 13/12: "por que abriu este circuito?"): o maisim-nav.js põe esta página num quadro transparente por cima da página de
+// agora, e aqui só a janela aparece — nenhum circuito é aberto. Fechada a janela, o quadro sai (postMessage ao de fora);
+// o que precisa do editor (abrir um compartilhado, pedir à IA) leva a página de fora ao editor
+const VISTA_JANELA = (() => { const v = new URLSearchParams(location.search).get("vista"); return v === "conta" || v === "contas" ? v : ""; })();
+if (VISTA_JANELA) { document.documentElement.classList.add("vista-janela"); document.body.classList.add("vista-janela"); }
+function avisaFora(m) { if (VISTA_JANELA) try { parent.postMessage(Object.assign({ maisim: "janela" }, m), location.origin); } catch (e) { /* sem a página de fora */ } }
+function janelaFechou(qual) { if (VISTA_JANELA === qual) avisaFora({ tipo: "fechada" }); }
+const vaiAoEditor = (url) => avisaFora({ tipo: "ir", url });   // a página de fora vai ao editor (o quadro sai junto)
 const canal = typeof BroadcastChannel === "function" ? new BroadcastChannel("maisim-simu") : null;
 const EU = Math.random().toString(36).slice(2);
 function avisa(tipo, extra = {}) { if (canal) try { canal.postMessage(Object.assign({ tipo, de: EU, codigo: VISTA_CODIGO }, extra)); } catch (e) { /* ok */ } }
@@ -2369,9 +2378,18 @@ $("bt-editar").onclick = async () => {
   await liga(!ed.ligado);
   try { localStorage.setItem("maisim-simu-travado", ed.ligado ? "0" : "1"); } catch (e) { /* vale até recarregar */ }
 };
-(async () => { try { const j = await api("editor/rodada"); sim.ultimo = j.arquivo || j.ultimo || null;
+if (!VISTA_JANELA) (async () => { try { const j = await api("editor/rodada"); sim.ultimo = j.arquivo || j.ultimo || null;
   if (j.estado === "rodando" || j.estado === "pausada") acompanha(j); } catch (e) { /* sem rodada */ } })();
+// enquanto o nome é pedido (e a pergunta das mudanças não salvas do de antes), a folha em branco atrás, não o circuito de
+// antes (Marcelo, 13/12); cancelado, ele volta como estava
+// (quem pede a folha em branco conta: o ?novo=1 do começo e cada Novo aberto; ela volta quando o último termina)
+let pedindoNovo = 0, novoDaUrl = false;
+function folhaEmBranco(mais) { pedindoNovo = Math.max(0, pedindoNovo + mais); document.body.classList.toggle("pedindo-novo", pedindoNovo > 0); }
 async function novoCircuito() {
+  folhaEmBranco(1);
+  try { return await novoCircuitoJa(); } finally { folhaEmBranco(-1); }
+}
+async function novoCircuitoJa() {
   const usados = new Set([...document.querySelectorAll("#sel-modelo option")].map((o) => o.textContent.replace(/\.ipes$/, "").split("/").pop()));
   let k = 1; while (usados.has(`circuito_${k}`)) k++;
   const r = await modal({ titulo: escT(tr("simu.m_novo_circuito")), texto: escT(tr("simu.m_novo_circuito_t")), ok: escT(tr("simu.criar")),
@@ -3509,6 +3527,18 @@ $("sel-modelo").onchange = async (e) => {
   ed.ligado ? liga(true) : carrega(e.target.value);
 };
 (async () => {
+  if (VISTA_JANELA) {                                    // só a janela (a conta ou as contas da IA), sem abrir circuito nenhum
+    if (document.readyState === "loading") await new Promise((ok) => document.addEventListener("DOMContentLoaded", ok, { once: true }));   // o conta.js e o claude.js vêm depois deste
+    if (VISTA_JANELA === "conta" && typeof abreJanelaConta === "function") abreJanelaConta();
+    else if (VISTA_JANELA === "contas" && typeof abreJanelaClaude === "function") abreJanelaClaude();
+    else { avisaFora({ tipo: "fechada" }); return; }
+    const m = document.querySelector(".modal-fundo:last-of-type .modal");   // o foco na janela: o Esc e o Tab valem nela
+    if (m) { m.tabIndex = -1; m.focus(); }
+    avisaFora({ tipo: "pronta" });
+    return;
+  }
+  // "+ Novo circuito" (?novo=1): enquanto o nome é pedido, a folha em branco atrás (não o circuito de antes; cancelando, ele volta)
+  if (!VISTA_CODIGO && new URLSearchParams(location.search).has("novo")) { novoDaUrl = true; folhaEmBranco(1); }
   const lst = await api("modelos");
   const sel = $("sel-modelo");
   preencheModelos(lst);
@@ -3543,11 +3573,26 @@ $("sel-modelo").onchange = async (e) => {
   }
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("conta")) {    // a nuvem do trilho, de outra página: a conta aberta
     const q = new URLSearchParams(location.search); q.delete("conta"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
-    if (typeof abreJanelaConta === "function") abreJanelaConta();
+    // o Baixar ou o Resolver de um circuito aberto no editor, pedido na janela sobre outra página (?no_editor=nome): é
+    // feito daqui (o editor fecha e abre o circuito); a janela diz para clicar de novo
+    const noEditor = (new URLSearchParams(location.search).get("no_editor") || "").slice(0, 200);
+    if (typeof abreJanelaConta === "function") abreJanelaConta().then(() => {   // (depois de ler a conta: a troca de conta limpa o aviso)
+      if (noEditor && conta.janela) { conta.aviso = tr("nuvem.no_editor_de_novo", { nome: noEditor }); conta.desenhado = ""; desenhaJanelaConta(); } }, () => {});
+  }
+  if (new URLSearchParams(location.search).has("no_editor")) {
+    const q = new URLSearchParams(location.search); q.delete("no_editor"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+  }
+  if (new URLSearchParams(location.search).has("espera")) {   // o compartilhado aberto pela janela sobre outra página: a versão nova espera
+    const q = new URLSearchParams(location.search); q.delete("espera"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+    msg(tr("simu.comp_nova_espera"));
   }
   if (pedeNovo) {                                       // "+ Novo circuito" na página inicial (Marcelo, 22/10)
     const q = new URLSearchParams(location.search); q.delete("novo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
-    await ACOES.novo();
+    try { await ACOES.novo(); } finally { if (novoDaUrl) { novoDaUrl = false; folhaEmBranco(-1); } }
+  }
+  if (new URLSearchParams(location.search).has("ia")) {       // o "pedir à IA" da janela das contas aberta sobre outra página
+    const q = new URLSearchParams(location.search); q.delete("ia"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+    if (typeof ccAbre === "function") { mostraDoca("controle"); ccAbre(true); }
   }
   if (VISTA_CODIGO) {                                    // a janela do código: o painel do controle e o aviso de que está aberta
     $("titulo-pagina").textContent = tr("simu.titulo_codigo"); tituloCodigo();
@@ -3559,7 +3604,7 @@ $("sel-modelo").onchange = async (e) => {
     ola(); setInterval(ola, 3000); document.addEventListener("visibilitychange", ola);
     addEventListener("pagehide", () => { saiu = true; avisa("codigo-fechado"); });   // o nome fica (o "ir para lá" a traz de volta)
   }
-})();
+})().finally(() => { if (novoDaUrl) { novoDaUrl = false; folhaEmBranco(-1); } });   // (uma falha no caminho não deixa a folha escondida; um Novo aberto à mão no meio fica com a dele)
 // o título da janela do código: o circuito a que ela está ligada (sem o cabeçalho, é onde aparece)
 function tituloCodigo() { if (VISTA_CODIGO) document.title = tr("simu.titulo_codigo_de", { arq: ($("sel-modelo").value || "").split("/").pop() || tr("simu.sem_circuito") }); }
 // o que vem da outra janela
@@ -3599,7 +3644,7 @@ async function circuitoMudou(m) {                       // a outra janela mudou 
   } catch (e) { /* fica o de antes */ }
 }
 if (canal) canal.onmessage = async (ev) => {
-  const m = ev.data || {}; if (m.de === EU) return;
+  const m = ev.data || {}; if (m.de === EU || VISTA_JANELA) return;   // (a janela da conta sobre outra página não tem circuito)
   if (m.tipo === "controle" && typeof sincronizaControle === "function") sincronizaControle();
   else if (m.tipo === "circuito") circuitoMudou(m);
   else if (m.tipo === "rodada") { if (sim.estado !== "rodando" && sim.estado !== "pausada") try { acompanha(await api("editor/rodada")); } catch (e) { /* ok */ } }
