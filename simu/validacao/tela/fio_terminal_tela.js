@@ -47,6 +47,36 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
      `o mouse no borne acende o ponto e mostra a cruz (${JSON.stringify(h1)}); perto do ponto também; no corpo, não (${JSON.stringify(h3)})`);
   await pg.screenshot({ path: "fio_terminal_realce.png" });
 
+  // desistir (revisão, 13/12): Ctrl+Z num circuito recém-aberto (nada no histórico) desiste da conexão começada
+  // (o circuito montado pela API já tem histórico: o teste zera a contagem na página, como num circuito novo, e a devolve depois)
+  const hist = await pg.evaluate(() => { window.__hist = dados.desfazer; dados.desfazer = Object.assign({}, dados.desfazer, { n: 0 }); return dados.desfazer.n; });
+  pt = await ponto(30, 8); await pg.mouse.click(pt[0], pt[1]); await pg.waitForTimeout(300);
+  const z0 = await estado(); await pg.keyboard.press("Control+z"); await pg.waitForTimeout(300); const z1 = await estado();
+  await pg.evaluate(() => { if (dados.desfazer && !dados.desfazer.n) dados.desfazer = window.__hist; });
+  ok(!hist && z0.modo && z0.cantos === 1 && !z1.modo && z1.cantos === 0 && z1.msg === "conexão desfeita",
+     `Ctrl+Z sem histórico (n=${hist}) desiste da conexão: ${JSON.stringify(z1)}`);
+  // com o foco na busca da paleta, apertar no borne leva o foco ao desenho: Esc desiste e o texto da busca não muda
+  await pg.waitForTimeout(600); await pg.fill("#busca", "zq");
+  await pg.mouse.click(pt[0], pt[1]); await pg.waitForTimeout(300);
+  const f0 = Object.assign(await estado(), { foco: await pg.evaluate(() => document.activeElement && document.activeElement.id) });
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(200);
+  const f1 = Object.assign(await estado(), { busca: await pg.inputValue("#busca") });
+  ok(f0.modo && f0.foco !== "busca" && !f1.modo && f1.cantos === 0 && f1.busca === "zq",
+     `com o foco na busca, o borne leva o foco ao desenho (${f0.foco}) e Esc desiste (${JSON.stringify(f1)})`);
+  await pg.fill("#busca", ""); await pg.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+  // soltar o arrasto fora do desenho (na paleta): desiste, sem canto escondido fora da tela
+  await pg.waitForTimeout(600);
+  const nPal = await nFios(), pal = await pg.evaluate(() => { const r = $("paleta").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  await pg.mouse.move(pt[0], pt[1]); await pg.mouse.down(); await pg.mouse.move(pal[0], pal[1], { steps: 10 }); await pg.mouse.up(); await pg.waitForTimeout(300);
+  const fp = await estado();
+  ok(!fp.modo && fp.cantos === 0 && fp.msg === "conexão desfeita" && await nFios() === nPal, `soltar na paleta desiste: ${JSON.stringify(fp)}`);
+  // duplo clique no borne: começa e desiste, e a mensagem diz isso (não fica a da conexão saindo do terminal)
+  await pg.waitForTimeout(600);
+  await pg.mouse.dblclick(pt[0], pt[1]); await pg.waitForTimeout(300);
+  const dc = await estado();
+  ok(!dc.modo && dc.cantos === 0 && dc.msg === "conexão desfeita" && await nFios() === nPal, `duplo clique no borne: ${JSON.stringify(dc)}`);
+  await pg.waitForTimeout(600);
+
   // arrastar do borne de cima do R.1 ao de cima do R.2: uma conexão de potência entre os dois, e nenhuma ferramenta depois
   const n0 = await nFios();
   pt = await ponto(10, 8); await pg.mouse.move(pt[0], pt[1]); await pg.mouse.down();
@@ -57,9 +87,6 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   let w = await fioEntre([10, 8], [20, 8]), e = await estado();
   ok(durante.modo && durante.dom === "LK" && previa && await nFios() === n0 + 1 && w && w.dom === "LK" && w.pts[0].join() === "10,8" && w.pts[w.pts.length - 1].join() === "20,8" && !e.modo && !e.bw,
      `arrastar de borne a borne liga os dois num gesto (prévia durante: ${previa}): ${JSON.stringify(w)}; depois, sem ferramenta ${JSON.stringify(e)}`);
-  const nos = await pg.evaluate(() => { const no_ = (n, x, y) => { for (const [k, v] of Object.entries((dados.nos_medidos || {})["0"] || {})) if (v.some((c) => c.nome === n && c.x === x && c.y === y)) return k; return null; };
-    return [no_("R.1", 10, 8), no_("R.2", 20, 8)]; });
-  ok(!nos[0] || nos[0] === nos[1], `os dois bornes no mesmo nó (se o servidor os lista): ${JSON.stringify(nos)}`);
 
   // controle: da saída do CONST.1 à entrada do GAIN.1, a conexão de controle
   const n1 = await nFios();

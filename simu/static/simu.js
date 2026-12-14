@@ -1207,8 +1207,9 @@ function dica(ev, e) {
     const livre = ed.ligado && !ed.colocar && !ed.fio.modo && !ed.conector && !simulando();
     const t = livre && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !(ev.target.closest && ev.target.closest(".conector-rot, .medido")) ? terminalSob(ev) : null;
     if (t) {                                                            // num terminal: puxa a conexão dali (Alt: um conector)
-      ev.preventDefault(); realcaTerminal(null);
-      if (ev.altKey) { conectorDoTerminal(ev); return; }
+      realcaTerminal(null);
+      if (ev.altKey) { ev.preventDefault(); conectorDoTerminal(ev); return; }   // (o campo do nome fica com o foco)
+      // (sem preventDefault: o foco sai do campo de texto para o desenho, e Esc e Backspace vêm para a conexão)
       fioDoTerminal(t); arrasto = { x: ev.clientX, y: ev.clientY, v: Object.assign({}, ver), moveu: false, el: null, fioTerm: true }; return;
     }
     arrasto = { x: ev.clientX, y: ev.clientY, v: Object.assign({}, ver), moveu: false,
@@ -1260,8 +1261,13 @@ function dica(ev, e) {
     const a = arrasto; arrasto = null; svg.classList.remove("arrastando");
     if (a.meio) return;                                                // a roda clicada só move a tela: nada de clique
     // a conexão puxada de um terminal: soltar depois de arrastar é o clique do W ali (num ponto de ligação termina; no vazio,
-    // vira um canto e a conexão continua); sem arrastar, ela fica começada (os cantos e o fim são cliques, como no W)
-    if (a.fioTerm) { if (a.moveu && ed.fio.modo && ed.fio.cantos.length) cliqueFio(ev); return; }
+    // vira um canto e a conexão continua); sem arrastar, ela fica começada (os cantos e o fim são cliques, como no W).
+    // Soltar fora do desenho (na paleta, no painel): desiste, sem canto escondido fora da tela
+    if (a.fioTerm) {
+      if (!a.moveu || !ed.fio.modo || !ed.fio.cantos.length) return;
+      if (!(ev.target.closest && ev.target.closest("#svg"))) { const solto = ed.fio.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }
+      cliqueFio(ev); return;
+    }
     if (a.ret) { const r = $("ret-sel"); if (r) r.remove(); if (a.moveu) selecionaRetangulo(a.ret, grade(ev)); return; }
     if (a.shift) {                                                       // Shift + clique: põe ou tira da seleção
       const fw = ev.target.closest && ev.target.closest(".fio, .conector-rot[data-k]"), g = ev.target.closest && ev.target.closest(".el, .conector-rot[data-i]");
@@ -1536,8 +1542,9 @@ function botaoDesfazer() {
   return `<button id="bt-desfazer" ${n ? "" : "disabled"} title="${escT(n ? tr("simu.t_desfaz", { ultimo: d.ultimo, n }) : tr("simu.nada_desfazer"))}">${escT(tr("simu.bt_desfazer"))}</button>`;
 }
 async function desfazer() {
+  // a conexão começada sai antes do histórico: num circuito sem nada para desfazer, Ctrl+Z também desiste dela
+  if (ed.ligado && ed.fio.modo && ed.fio.cantos.length) { const solto = ed.fio.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }
   if (!ed.ligado || !(dados && dados.desfazer && dados.desfazer.n)) { if (ed.ligado) msg(tr("simu.nada_desfazer")); return; }
-  if (ed.fio.modo && ed.fio.cantos.length) { const solto = ed.fio.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }
   msg(tr("simu.desfazendo"));
   try { const j = await api("editor/desfazer", {}); ed.sel = null; ed.fioSel = null; novoEstado(j); msg(tr("simu.desfeito", { o: j.desfeito }), "ok"); }
   catch (e) { msg(e.message, "erro"); }
@@ -2844,7 +2851,7 @@ async function cliqueFio(ev) {
 }
 async function terminaFio() {
   const F = ed.fio, c = F.cantos;
-  if (c.length < 2) { largaFio(); return; }
+  if (c.length < 2) { const solto = F.solto; largaFio(); if (solto) msg(tr("simu.fio_solto_desfeito")); return; }   // (o duplo clique no borne)
   const fim = pontosDeLigacao().get(c[c.length - 1].join(","));
   if (F.dom && fim && F.dom !== fim) { msg(tr("simu.fio_nao_termina", { dom: nomeDom(F.dom), lado: ladoDom(fim) }), "erro"); return; }
   const dom = F.dom || fim || "LK";
