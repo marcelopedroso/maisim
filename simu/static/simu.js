@@ -916,6 +916,8 @@ function desenha() {
     if (!ptsFio.has(q) && ptsTerm.get(q) < 2) bandeiras.push({ x: t.x, y: t.y, nome, lado, dom: domTerm(e, t), at: { "data-i": i } });
     else if (!naBandeira(domTerm(e, t), q, nome)) rotulo(camRot, x, y, nome, at);
   };
+  // os pinos dos CIs do MaiSim: o rótulo de um fio vai para a outra ponta (junto do pino fica o número dele)
+  const pinoCI = new Set(f.elementos.filter((x) => x.ci).flatMap((x) => (x.terminais || []).map((t) => `${t.x},${t.y}`)));
   f.fios.forEach((w, k) => {
     if (w.dom === "CONTROL" && !mostrar.controle) return;
     const pts = w.pts.map(P).join(" "), sel = ed.fioSel === chaveFio(w) || ed.multiFios.has(chaveFio(w));
@@ -926,8 +928,9 @@ function desenha() {
       const pontas = w.pts.length > 1 ? [false, true] : [false], soltas = pontas.filter((fim) => solta(fim ? w.pts[w.pts.length - 1] : w.pts[0]));
       soltas.forEach((fim) => { const p = fim ? w.pts[w.pts.length - 1] : w.pts[0];
         bandeiras.push({ x: p[0], y: p[1], nome: w.rotulo, lado: ladoPonta(w.pts, fim), dom: w.dom, at: { "data-k": k } }); });
-      if (!soltas.length && !naBandeira(w.dom, w.pts[0].join(","), w.rotulo))                 // ligada dos dois lados (e sem bandeirinha na rede): o texto
-        rotulo(camRot, w.pts[0][0] + 0.2, w.pts[0][1] - 0.45, w.rotulo, { fill: COR.rot, "font-size": 0.55 * G });
+      const p0 = pinoCI.has(w.pts[0].join(",")) && w.pts.length > 1 ? w.pts[w.pts.length - 1] : w.pts[0];
+      if (!soltas.length && !naBandeira(w.dom, p0.join(","), w.rotulo))                 // ligada dos dois lados (e sem bandeirinha na rede): o texto
+        rotulo(camRot, p0[0] + 0.2, p0[1] - 0.45, w.rotulo, { fill: COR.rot, "font-size": 0.55 * G });
     }
     if (mostrar.medicoes && w.rotulo && medidos.V.has(w.rotulo) && !nosMarcados.has(w.rotulo)) { nosMarcados.add(w.rotulo); marcas.push([w.pts[0][0], w.pts[0][1] - 0.5, medidos.V.get(w.rotulo)]); }
   });

@@ -3,7 +3,7 @@ chip, guardado em ci/<id>.ipes e entregue a todo mundo com o MaiSim. Plano: ~/ma
 
 Na instância de teste (7201): monta o CI dentro de um SUBCIRCUIT, salva na biblioteca de teste e, com --ci, copia para
 ci/ do repositório, com a marca que identifica o CI (uma caixa de texto "MaiSim CI: <id>" dentro da folha dele).
-    python3 ci_monta.py [555] [SG3525] [--ci]
+    python3 ci_monta.py [555] [SG3525] [PC817] [--ci]
 
 O 555 (modelo comportamental, a partir do diagrama de blocos do datasheet; texto e desenho nossos):
 - divisor interno de 3 × 5 kΩ entre VCC e GND: o pino CTRL (5) é o nó de 2/3 de VCC; o nó de baixo, 1/3;
@@ -25,6 +25,11 @@ O SG3525 (controlador PWM de tensão; modelo comportamental a partir do diagrama
   VIN abaixo de 7 V desligam as saídas e descarregam o SS (50 µA de carga);
 - flip-flop T: o COUNTER do Gecko contando as subidas do relógio; as saídas A (11) e B (14) alternam;
 - saídas totem-pole: chave do VC (13) e diodo de 1,5 V em cima, chave de 4 Ω para o GND embaixo.
+O PC817 (optoacoplador; os dois lados sem nó em comum):
+- LED (A 1, K 2): diodo de 1,05 V com 7,5 Ω; a corrente dele medida;
+- fototransistor (C 4, E 3): fonte de corrente do C para o E com a corrente do LED por um atraso de primeira ordem de 2 µs
+  (CTR de 100 %); na saturação, um diodo do E para o C (tensão de condução −0,2 V) segura o VCE em ~0,2 V;
+- 100 MΩ entre C e E; 5·10¹⁰ Ω de isolamento entre K e E (cada lado pode ter o seu terra).
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -292,6 +297,30 @@ K_ESPELHO = (V_PICO - V_VALE) / 0.7 / V_RT
 V_DESC = (math.e ** 3 * V_VALE - V_PICO) / (math.e ** 3 - 1)     # ≈ 0,774 V: ln((3,3 − V_DESC)/(0,9 − V_DESC)) = 3
 
 
+def ci_pc817():
+    """O PC817 (DIP-4): optoacoplador, um LED e um fototransistor sem nó em comum. Bloco 6 × 4, folha 60 × 40 (o pino fica
+    em ⌊x/10⌋, ⌊y/10⌋): à esquerda o LED (A em cima, K embaixo), à direita o transistor (C em cima, E embaixo), com os
+    números do chip (1 A, 2 K, 3 E, 4 C)."""
+    sub_grande(6, 4, 60, 40)
+    P = dict(sx=60, sy=40)
+    pino("A", 3, 15, "a", **P); pino("K", 3, 35, "k", **P)
+    pino("C", 57, 15, "c", **P); pino("E", 57, 35, "e", **P)
+    # o LED: 1,05 V e 7,5 Ω (1,2 V com 20 mA)
+    peca("D_led", 12, 15, "D", ("a", "k"), 503, uF=1.05, rON=7.5, rOFF=1e8)
+    # o transistor: a corrente do LED, atrasada (o polo de ~80 kHz do fototransistor) e vezes o CTR, do C para o E; na
+    # saturação um diodo do E para o C segura o VCE em 0,2 V e leva o que sobra da corrente
+    peca("I_c", 40, 15, "I", ("c", "e"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_c", "sinal": "i_c", "folhas": [folha()]}), "I_c")
+    peca("D_sat", 46, 15, "D", ("e", "c"), 503, uF=-0.2, rON=0.5, rOFF=1e8)
+    peca("R_ce", 52, 15, "R", ("c", "e"), 503, R=100e6)
+    # o isolamento entre os dois lados (5·10¹⁰ Ω, como na folha de dados): sem ele, um lado sem terra próprio ficaria solto
+    peca("R_iso", 30, 30, "R", ("k", "e"), 503, R=5e10)
+    bloco("A_led", 16, 22, "AMP", saida="i_f")
+    ok(api("editor/mede", {"nome": "A_led", "tipo": "I", "componente": "D_led", "folhas": [folha()]}), "A_led")
+    bloco("PT1_c", 24, 22, "PT1", saida="i_c", entradas=("i_f",), T=2e-6)
+    confere_rotulos()
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -302,7 +331,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817}
 
 
 def marca(caminho, ident):

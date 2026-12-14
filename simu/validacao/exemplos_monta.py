@@ -630,10 +630,39 @@ def ci_sg3525_buck():
     return dict(dt=0.1e-6, tfim=0.03, amostras=30000)
 
 
+def ci_pc817_isolado():
+    """O PC817 (aba CI da paleta) passando um sinal de 10 kHz entre dois lados isolados, cada um com o seu terra: 0/5 V com
+    330 Ω no LED (IF ≈ 11,7 mA); do outro lado 5 V com 1 kΩ de pull-up no coletor (pede 4,8 mA, menos que CTR·IF: o
+    transistor satura). A saída é o sinal invertido, de 0,2 a 5 V, alguns µs atrasada. O bloco 6 × 4 em (20, 10): A (19, 11)
+    e K (19, 13) à esquerda, C (26, 11) e E (26, 13) à direita."""
+    ok(api("editor/ci", {"acao": "inserir", "id": "PC817", "x": 20, "y": 10, "folha": "0"}), "PC817")
+    pinos = {t["interno"]: (t["x"], t["y"]) for t in els()["U1"]["terminais"]}
+    assert pinos == {"A": (19, 11), "K": (19, 13), "C": (26, 11), "E": (26, 13)}, pinos
+    # o lado do LED: a fonte de sinal, 330 Ω e o terra "gnd"
+    poe("U.1", 6, 13, "U", 503); poe("R.1", 12, 9, "R", 503, R=330.0)
+    ok(api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_in"}), "U.1")
+    fio("vin", (6, 11), (6, 7), (12, 7)); fio("", (12, 11), (19, 11))
+    fio("", (19, 13), (16, 13), (16, 17)); fio("gnd", (6, 15), (6, 17), (16, 17))     # (os rótulos longe dos pinos do CI: lá ficam os números)
+    # o lado do transistor: 5 V, 1 kΩ de pull-up e o terra "gnd2", sem ligação com o "gnd"
+    poe("U.2", 40, 13, "U", 503, type=401, uDC=5.0); poe("R.2", 32, 9, "R", 503, R=1e3)
+    fio("vcc", (32, 7), (40, 7), (40, 11)); fio("c", (32, 11), (26, 11))
+    fio("gnd2", (40, 15), (40, 17), (29, 17), (29, 13), (26, 13))
+    # a onda quadrada de 0/5 V, 10 kHz: 0,5 contra uma triangular de 0 a 1, vezes 5
+    sinal("CONST.1", 4, 24, "CONST", saida="d", const=0.5)
+    sinal("SIGNAL.1", 4, 29, "SIGNAL", saida="tri", type=403, amplMAX=0.5, offset=0.5, f=10e3)
+    sinal("GE.1", 12, 26, "GE", saida="q", entradas=("d", "tri"))
+    sinal("GAIN.1", 18, 26, "GAIN", saida="u_in", entradas=("q",), r0=5.0)
+    mede("VOLT.1", 48, 6, "v_in", no1="vin", no2="gnd"); mede("AMP.1", 48, 10, "i_F", componente="R.1")
+    mede("VOLT.2", 48, 14, "v_out", no1="c", no2="gnd2"); mede("AMP.2", 48, 18, "i_C", componente="R.2")
+    for canal, sinal_, comp in (("v_in", "+", "U.1"), ("v_in", "-", "U.1"), ("v_out", "+", "R.2"), ("v_out", "-", "U.2")):
+        ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
+    return dict(dt=0.1e-6, tfim=1e-3, amostras=10000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado}
 
 
 def monta(nome):

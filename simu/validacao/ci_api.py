@@ -104,6 +104,10 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 17))
        and c.get("exemplo") == "exemplos/exemplo_sg3525_buck.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o SG3525 com os pinos 1 a 16 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
+    c = cis.get("PC817", {})
+    ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 5))
+       and c.get("exemplo") == "exemplos/exemplo_pc817_isolado.ipes" and (RAIZ / c["exemplo"]).is_file(),
+       f"/ci: o PC817 com os pinos 1 a 4 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -296,6 +300,57 @@ try:
     z, _, r = sg3525(6.0, "gnd", "ci_sg3525_uv", 0.003)
     ok(z is not None and float(np.maximum(z["v_a"], z["v_b"]).max()) < 0.1 and abs(float(z["v_ref"][-100:].mean()) - 4.0) < 0.05,
        f"SG3525, VIN de 6 V (subtensão): saídas até {float(np.maximum(z['v_a'], z['v_b']).max()) if z is not None else 9:.3f} V; VREF {float(z['v_ref'][-100:].mean()) if z is not None else 0:.3f} V (VIN − 2 V)")
+
+    # 10. o PC817, cada lado com o seu terra (gnd e gnd2, sem ligação entre eles): na região linear (IF de 2 mA, 100 Ω até
+    # 10 V) IC = CTR·IF com o CTR de 100 %, VF = 1,05 V + 7,5 Ω·IF e a subida de 10 a 90 % em ~4 µs (o polo de ~80 kHz);
+    # como chave (0/5 V com 330 Ω no LED, 1 kΩ de pull-up a 5 V) o transistor satura em ~0,2 V e a saída sai invertida
+    def pc817(nome, linear):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="PC817")
+        liga(u, {"A": "a", "K": "gnd", "C": "c", "E": "gnd2"})
+        cmd("CREATE", "SIGNAL.1", 4, 50, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "tri")
+        for k, v in (("type", 403), ("amplMAX", 0.5), ("offset", 0.5), ("f", 50.0 if linear else 10e3)):
+            cmd("SETP", "SIGNAL.1", k, v)
+        cmd("CREATE", "SIGNAL.2", 4, 56, "SIGNAL"); cmd("OUTNODE", "SIGNAL.2", 0, "meio")      # um nível fixo sem CONST (um CONST vira atuação)
+        for k, v in (("type", 402), ("amplMAX", 0.0), ("offset", 0.5 if not linear else 0.5025), ("f", 50.0)):
+            cmd("SETP", "SIGNAL.2", k, v)
+        cmd("CREATE", "GE.1", 12, 52, "GE"); cmd("INNODE", "GE.1", 0, "meio" if not linear else "tri"); cmd("INNODE", "GE.1", 1, "tri" if not linear else "meio"); cmd("OUTNODE", "GE.1", 0, "q")
+        cmd("CREATE", "GAIN.1", 18, 52, "GAIN"); cmd("SETP", "GAIN.1", "r0", 5.0); cmd("INNODE", "GAIN.1", 0, "q"); cmd("OUTNODE", "GAIN.1", 0, "u_in")
+        peca("U.1", "U", "vin", "gnd", 4)
+        ok_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_in"}); assert "ERRO" not in ok_, ok_
+        peca("R.1", "R", "vin", "a", 8, R=(5 - 1.065) / 2e-3 if linear else 330.0)
+        peca("U.2", "U", "vcc", "gnd2", 40, type=401, uDC=10.0 if linear else 5.0)
+        peca("R.2", "R", "vcc", "c", 44, R=100.0 if linear else 1e3)
+        volt("VOLT.1", "v_in", "vin", "gnd", 50); volt("VOLT.2", "v_ce", "c", "gnd2", 54); volt("VOLT.3", "v_led", "a", "gnd", 58)
+        for k, (n, comp) in enumerate((("i_f", "R.1"), ("i_c", "R.2"))):
+            cmd("CREATE", f"AMP.{k + 1}", 62 + 4 * k, 40, "AMP"); cmd("OUTNODE", f"AMP.{k + 1}", 0, n)
+            api("editor/mede", {"nome": f"AMP.{k + 1}", "tipo": "I", "componente": comp})
+        return roda(nome, 0.1e-6, 60e-6 if linear else 0.3e-3)
+
+    z, seg, r = pc817("ci_pc817_linear", True)
+    if z is not None:
+        t, i_f, ic = z["t"], z["i_f"], z["i_c"]
+        f_, c_ = float(i_f[-1]), float(ic[-1])
+        ic = np.where(t > 1e-6, ic, 0.0)              # (o instante 0 é o estado inicial, antes de qualquer passo)
+        sobe = t[ic > 0.1 * c_][0], t[ic > 0.9 * c_][0]
+        ok(not r.get("avisos") and abs(c_ / f_ - 1) < 0.02 and abs(float(z["v_led"][-1]) - (1.05 + 7.5 * f_)) < 0.01 and abs(float(z["v_ce"][-1]) - (10 - 100 * c_)) < 0.01,
+           f"PC817, linear (terras separados): IF {f_ * 1e3:.3f} mA, IC {c_ * 1e3:.3f} mA (CTR {c_ / f_:.3f}, 1,00 ±2 %); VF {float(z['v_led'][-1]):.3f} V (1,05 + 7,5·IF = {1.05 + 7.5 * f_:.3f}); VCE {float(z['v_ce'][-1]):.3f} V; sem aviso")
+        ok(3.5e-6 < sobe[1] - sobe[0] < 4.6e-6, f"PC817, resposta: subida de 10 a 90 % em {(sobe[1] - sobe[0]) * 1e6:.2f} µs (2,2·τ = 4,4 com τ = 2 µs, o polo de ~80 kHz)")
+    else:
+        ok(False, f"PC817, linear: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = pc817("ci_pc817_chave", False)
+    if z is not None:
+        t, vi, vo = z["t"], z["v_in"], z["v_ce"]
+        on = vi > 2.5
+        baixo, alto = float(vo[on][-50:].mean()), float(vo[~on][-50:].mean())
+        prox = lambda a, ds: min([d for d in ds if d >= a], default=np.inf)
+        s1, d1 = bordas(t, vi, 2.5)
+        s2, d2 = bordas(t, vo, 2.5)
+        liga_, desl = max(prox(a, d2) - a for a in s1), max(prox(a, s2) - a for a in d1)
+        ok(abs(baixo - 0.2) < 0.02 and abs(alto - 5.0) < 0.01 and liga_ < 2e-6 and 2e-6 < desl < 5e-6,
+           f"PC817, como chave: saída invertida, {baixo:.3f} V com o LED aceso (saturado, ~0,2) e {alto:.3f} V apagado; atraso {liga_ * 1e6:.1f} µs para ligar e {desl * 1e6:.1f} µs para desligar")
+    else:
+        ok(False, f"PC817, chave: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
 finally:
     api("editor/novo", {"modo": "descartar"})
 

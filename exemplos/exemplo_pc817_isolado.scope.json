@@ -1,0 +1,24 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "PC817 — sinal isolado"
+  },
+  {
+   "titulo": "Entrada v_in e saída isolada v_out (V)",
+   "sinais": [
+    "v_in",
+    "v_out"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente do LED i_F e do coletor i_C (A)",
+   "sinais": [
+    "i_F",
+    "i_C"
+   ],
+   "largura": 1
+  }
+ ]
+}

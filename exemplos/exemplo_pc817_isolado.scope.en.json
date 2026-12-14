@@ -1,0 +1,7 @@
+{
+ "titulos": {
+  "PC817 — sinal isolado": "PC817 — isolated signal",
+  "Entrada v_in e saída isolada v_out (V)": "Input v_in and isolated output v_out (V)",
+  "Corrente do LED i_F e do coletor i_C (A)": "LED current i_F and collector current i_C (A)"
+ }
+}
