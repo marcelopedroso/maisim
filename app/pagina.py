@@ -43,15 +43,17 @@ TIPOS = {".js": "text/javascript; charset=utf-8", ".html": "text/html; charset=u
          ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2"}
 # o sinal de vida das páginas: id da página → (hora do último sinal, situação); "ultimo" (o último sinal de qualquer uma) e
 # "fechou" (o último aviso de que uma fechou). Uma página conta como aberta até PRAZO[situação] sem sinal: à vista, 45 s (o
-# sinal vem a cada 15 s); escondida (janela minimizada, outra aba), o Chrome espaça os relógios para 1 por minuto: 3 min;
-# congelada (o Chrome a pôs para dormir: sem relógio nenhum), 24 h — ela não diz nada até voltar ou fechar
+# sinal vem a cada 15 s); escondida (janela minimizada, atrás de outras, outra aba) ou congelada, 24 h: só sai quando avisa
+# que fechou (o pagehide). Escondida, o Chrome espaça os relógios (1 por minuto, medido no Windows) e às vezes a deixa calada
+# por mais tempo: o prazo de 3 min de antes desligou o MaiSim com a janela aberta (Marcelo, 14/12, 08:17: a página ficou na
+# tela sem servidor, e a nuvem dava "Failed to fetch")
 # "vigia": a última pergunta do lançador (--abrir); a resposta do sinal diz à página se fechar desliga o MaiSim
 VIVAS, VIDA, VIDA_TRAVA = {}, {"ultimo": None, "fechou": None}, threading.Lock()
 VIGIA = {"t": 0.0}
 # as que já avisaram que fecharam (id → hora): um sinal atrasado delas (o da troca para escondida, que o navegador manda
 # junto com o aviso de fechar, às vezes chega depois dele) não as reabre; guardadas 10 min
 FECHADAS = {}
-PRAZO = {"visivel": 45, "oculta": 180, "congelada": 86400}
+PRAZO = {"visivel": 45, "oculta": 86400, "congelada": 86400}
 
 
 def sinal_de_vida(q):

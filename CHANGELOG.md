@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Fixed
+- **MaiSim no longer shuts down while its window is open but hidden** (`app/pagina.py`): the installed app (Windows installer, AppImage, the Linux launcher) turns MaiSim off when its window closes, and a page that stayed silent for 3 minutes while hidden counted as closed. Chrome slows the timers of a hidden window (one heartbeat a minute, measured on Windows) and sometimes keeps it silent for longer, so MaiSim was turned off with the window still open: the page stayed on screen with no server behind it, and every request failed ("Failed to fetch"; the account window still showed "Signed in as…" and the cloud list could not load). A hidden or frozen page now counts as open until it says it closed (the `pagehide` notice, sent when the window really closes), up to 24 h; a visible page that goes silent still counts as closed after 45 s. Test: `pagina_vida_offline`.
+
 ## [0.7.8] - 2026-12-14
 
 ### Added
