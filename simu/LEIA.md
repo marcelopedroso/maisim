@@ -98,6 +98,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_lm317_ajustavel.ipes`: o CI LM317 da paleta numa fonte ajustável de 7,56 V, com o limite de corrente segurando um quase curto.
 - `exemplo_tlp250_igbt.ipes`: o CI TLP250 da paleta acionando o IGBT de um chopper de 100 V, com o comando isolado.
 - `exemplo_ir2104_meia_ponte.ipes`: o CI IR2104 da paleta num buck síncrono de 48 V, com um PWM só e o tempo morto do chip.
+- `exemplo_tc4420_boost.ipes`: o CI TC4420 da paleta acionando o MOSFET de um boost de 12 V a partir de um PWM de 3,3 V.
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 

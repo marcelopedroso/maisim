@@ -839,6 +839,33 @@ def ci_ir2104_meia_ponte():
     return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
 
 
+def ci_tc4420_boost():
+    """O TC4420 (aba CI da paleta) acionando o MOSFET de um boost de 12 V para ~24 V a 100 kHz, a partir de um PWM de 3,3 V
+    (d = 0,5). O VDD vem da própria entrada (12 V); a porta: 2,2 Ω e 4,7 nF (a chave liga com a porta acima de 4 V). O
+    boost: 100 µH, diodo, 22 µF e 24 Ω."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=12.0); _liga("U.1", "vin", "gnd")
+    poe("L.1", 10, 6, "L", 503, L=100e-6); _liga("L.1", "vin", "sw")
+    poe("S.1", 16, 12, "S", 503); _liga("S.1", "sw", "gnd")
+    poe("D.1", 22, 6, "D", 503); _liga("D.1", "sw", "o")
+    poe("C.1", 28, 12, "C", 503, C=22e-6); _liga("C.1", "o", "gnd")
+    poe("R.1", 32, 12, "R", 503, R=24.0); _liga("R.1", "o", "gnd")
+    _ci_regulador("TC4420", 44, 24, {"IN": "in", "GND": "gnd", "VDD": "vin", "OUT": "out"})
+    poe("U.2", 30, 26, "U", 503); _liga("U.2", "in", "gnd")
+    sinal("CONST.1", 4, 36, "CONST", saida="d", const=0.5)
+    sinal("SIGNAL.1", 4, 42, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=100e3)
+    sinal("GT.1", 14, 36, "GT", saida="pwm", entradas=("d", "portadora"))
+    sinal("GAIN.1", 22, 36, "GAIN", saida="u_in", entradas=("pwm",), r0=3.3)
+    ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_in"}), "U.2")
+    poe("R.2", 56, 26, "R", 503, R=2.2); _liga("R.2", "out", "g")
+    poe("C.2", 60, 26, "C", 503, C=4.7e-9); _liga("C.2", "g", "gnd")
+    mede("VOLT.1", 4, 50, "v_in", no1="in", no2="gnd"); mede("VOLT.2", 14, 50, "v_g", no1="g", no2="gnd")
+    mede("VOLT.3", 24, 50, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 34, 50, "v_o", no1="o", no2="gnd")
+    mede("AMP.1", 44, 50, "i_L", componente="L.1")
+    sinal("SIGNAL.2", 54, 50, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.2", 64, 50, "GT", saida="g_s", entradas=("v_g", "vth")); gate("GATE.1", 74, 50, "g_s", "S.1")
+    return dict(dt=0.02e-6, tfim=8e-3, amostras=20000)
+
+
 def _ci_regulador(ident, x, y, rot):
     """Põe o regulador da aba CI e liga os pinos por rótulos."""
     ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x, "y": y, "folha": "0"}), ident)
@@ -962,7 +989,7 @@ def ci_tlp250_igbt():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost}
 
 
 def monta(nome):

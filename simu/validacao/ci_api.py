@@ -135,6 +135,9 @@ try:
     c = cis.get("IR2104", {})
     ok(c.get("pinos") == {"VCC": 1, "IN": 2, "SD": 3, "COM": 4, "LO": 5, "VS": 6, "HO": 7, "VB": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_ir2104_meia_ponte.ipes",
        f"/ci: o IR2104 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    c = cis.get("TC4420", {})
+    ok(c.get("pinos") == {"VDD": 8, "IN": 2, "GND": 4, "OUT": 6} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tc4420_boost.ipes",
+       f"/ci: o TC4420 com os pinos do chip ({c.get('pinos')}), os repetidos de fora, e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -709,6 +712,28 @@ try:
            f"IR2104 com o VCC subindo e descendo: liga com {lig} V (8,9) e para com {des} V (8,2), em janelas de 50 µs")
     else:
         ok(False, f"IR2104 UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 18. o TC4420: IN numa quadrada de 0/3,3 V a 500 kHz, VDD 12 V, porta de 2,2 Ω + 4,7 nF, passo de 1 ns: a saída segue
+    # ~55 ns depois e a porta sobe (10 a 90 %) em ~2,2·4,7 Ω·4,7 nF ≈ 49 ns
+    api("editor/novo", {"modo": "descartar"})
+    u = poe_ci(id_="TC4420")
+    liga(u, {"IN": "in", "GND": "gnd", "VDD": "vdd", "OUT": "out"})
+    cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_in")
+    for kk, v in dict(type=404, amplMAX=3.3, offset=0.0, f=500e3, d=0.5).items():
+        cmd("SETP", "SIGNAL.1", kk, v)
+    peca("U.1", "U", "in", "gnd", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_in"}); assert "ERRO" not in r_, r_
+    peca("U.2", "U", "vdd", "gnd", 8, type=401, uDC=12.0); peca("R.1", "R", "out", "g", 12, R=2.2); peca("C.1", "C", "g", "gnd", 16, C=4.7e-9)
+    volt("VOLT.1", "v_in", "in", "gnd", 50); volt("VOLT.2", "v_out", "out", "gnd", 54); volt("VOLT.3", "v_g", "g", "gnd", 58)
+    z, seg, r = roda("ci_tc4420", 1e-9, 20e-6)
+    if z is not None:
+        t, vi, vo, vg = z["t"], z["v_in"] > 1.65, z["v_out"], z["v_g"]
+        su = np.where(vi[1:] & ~vi[:-1] & (t[1:] > 2e-6))[0] + 1; de = np.where(~vi[1:] & vi[:-1] & (t[1:] > 2e-6))[0] + 1
+        at_l = float(np.mean([(t[k + int(np.argmax(vo[k:] > 6))] - t[k]) * 1e9 for k in su]))
+        at_d = float(np.mean([(t[k + int(np.argmax(vo[k:] < 6))] - t[k]) * 1e9 for k in de]))
+        sob = float(np.mean([(t[k + int(np.argmax(vg[k:] > 10.8))] - t[k + int(np.argmax(vg[k:] > 1.2))]) * 1e9 for k in su]))
+        ok(not r.get("avisos") and len(su) > 5 and abs(at_l - 55) < 8 and abs(at_d - 55) < 8 and abs(sob - 49) < 6 and abs(float(vg.max()) - 12) < 0.05,
+           f"TC4420 com 3,3 V na entrada: a saída segue {at_l:.0f} / {at_d:.0f} ns depois (55), a porta vai de {float(vg.min()):.2f} a {float(vg.max()):.2f} V e sobe em {sob:.0f} ns (2,2·4,7 Ω·4,7 nF = 49)")
+    else:
+        ok(False, f"TC4420: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
