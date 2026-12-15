@@ -1126,6 +1126,46 @@ def ci_tl494_buck():
         ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
     return dict(dt=0.2e-6, tfim=0.03, amostras=15000)
 
+def ci_lm2596_buck():
+    """O LM2596-ADJ (aba CI da paleta) nas condições da resposta a degrau de carga da folha de dados: 20 V para 5 V,
+    L 33 µH, C 220 µF com 50 mΩ de ESR, diodo Schottky. A saída programada por R1 = 1 kΩ (FB ao GND) e R2 = 3,09 kΩ (da
+    saída ao FB): V_o = 1,23·(1 + 3,09/1) ≈ 5,03 V. O ON/OFF vem de um sinal lógico de 5 V: desligado até 1 ms, depois
+    em 0 V (ligado). A carga: 10 Ω (0,5 A) e, aos 6 ms, mais 3,33 Ω em paralelo (2 A)."""
+    ok(api("editor/ci", {"acao": "inserir", "id": "LM2596-ADJ", "x": 40, "y": 24, "folha": "0"}), "LM2596-ADJ")
+    u = els()["U1"]
+    rot = {"VIN": "vin", "OUTPUT": "sw", "GND": "gnd", "FB": "fb", "ONOFF": "on"}
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U1", k, rot[t["interno"]])
+
+    def liga(nome, a, b):
+        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+    # em cima, a potência: a entrada, o diodo, o filtro (com o ESR), a carga e o degrau
+    poe("U.1", 4, 8, "U", 503, type=401, uDC=20.0); liga("U.1", "vin", "gnd")
+    poe("D.1", 9, 8, "D", 503, uF=0.4, rON=0.03); liga("D.1", "gnd", "sw")
+    poe("L.1", 14, 8, "L", 503, L=33e-6); liga("L.1", "sw", "o")
+    poe("C.1", 19, 8, "C", 503, C=220e-6); liga("C.1", "o", "ce")
+    poe("R.1", 24, 8, "R", 503, R=0.05); liga("R.1", "ce", "gnd")
+    poe("R.2", 29, 8, "R", 503, R=10.0); liga("R.2", "o", "gnd")
+    poe("S.1", 34, 8, "S", 503); liga("S.1", "o", "x")
+    poe("R.3", 39, 8, "R", 503, R=10.0 / 3); liga("R.3", "x", "gnd")
+    # o divisor do FB e o ON/OFF (uma fonte controlada pelo sinal lógico)
+    poe("R.4", 54, 22, "R", 503, R=3.09e3); liga("R.4", "o", "fb")
+    poe("R.5", 54, 30, "R", 503, R=1e3); liga("R.5", "fb", "gnd")
+    poe("U.2", 30, 26, "U", 503); liga("U.2", "on", "gnd")
+    ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_on"}), "U.2")
+    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="liga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.95, phase=18.0)
+    sinal("NOT.1", 14, 40, "NOT", saida="desliga", entradas=("liga",))
+    sinal("GAIN.1", 22, 40, "GAIN", saida="u_on", entradas=("desliga",), r0=5.0)
+    sinal("SIGNAL.2", 4, 46, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.2, phase=108.0)
+    gate("GATE.1", 14, 46, "carga", "S.1")
+    mede("VOLT.1", 64, 40, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 44, "i_L", componente="L.1")
+    mede("VOLT.2", 64, 48, "v_sw", no1="sw", no2="gnd"); mede("VOLT.3", 64, 52, "v_on", no1="on", no2="gnd")
+    for canal, sinal_, comp in (("v_o", "+", "R.2"), ("v_o", "-", "R.2"), ("v_sw", "+", "D.1"), ("v_sw", "-", "D.1"),
+                                ("v_on", "+", "U.2"), ("v_on", "-", "U.2")):
+        ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
+    return dict(dt=0.05e-6, tfim=0.01, amostras=20000)
+
+
 def ci_tca785_ponte():
     """O TCA785 (aba CI da paleta) disparando uma ponte monofásica de quatro tiristores: 127 V, 60 Hz, carga RL (10 Ω e
     100 mH). O chip se sincroniza com a rede por 1 MΩ no VSYNC; R9 = 60,4 kΩ e C10 = 47 nF dão uma rampa de ~1200 V/s (de
@@ -1200,7 +1240,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck}
 
 
 def monta(nome):

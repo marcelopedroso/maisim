@@ -162,6 +162,10 @@ try:
                           "OUTCTRL": 13, "REF": 14, "2IN-": 15, "2IN+": 16}
        and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tl494_buck.ipes",
        f"/ci: o TL494 com os 16 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    for ident in ("LM2596-ADJ", "LM2596-3V3", "LM2596-5V", "LM2596-12V"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"VIN": 1, "OUTPUT": 2, "GND": 3, "FB": 4, "ONOFF": 5} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
+           and c.get("exemplo") == ("exemplos/exemplo_lm2596_buck.ipes" if ident == "LM2596-ADJ" else None), f"/ci: o {ident} com os 5 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -1096,6 +1100,82 @@ try:
            f"a saída como seguidor de emissor (1 kΩ ao GND): {float(zs['v_e1'].max()):.3f} V com 15 V no coletor")
     else:
         ok(False, f"TL494, VCC / seguidor: uma rodada não terminou ({r6.get('estado')}: {r6.get('erro')})")
+    # 26. o LM2596: um buck com L 33 µH, C 220 µF (50 mΩ de ESR) e um diodo Schottky; o ajustável com R1 1 kΩ e R2 3,01 kΩ
+    # (1,23·4,01 = 4,93 V), a carga de 10 Ω e, aos 6 ms, mais 3,33 Ω em paralelo (0,5 → 2 A)
+    def lm2596(nome, ident="LM2596-ADJ", vin=12.0, vo=None, L=33e-6, onoff=None, curto=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"VIN": "vin", "OUTPUT": "sw", "GND": "gnd", "FB": "fb" if ident == "LM2596-ADJ" else "o", "ONOFF": "on"})
+        r1, r2 = ((vo or 5.0) / 0.5, (vo or 5.0) / 1.5) if vo else (10.0, 10.0 / 3)
+        peca("U.1", "U", "vin", "gnd", 4, type=401, uDC=vin)
+        peca("L.1", "L", "sw", "o", 8, L=L); peca("D.1", "D", "gnd", "sw", 12, uF=0.4, rON=0.03, rOFF=1e8)
+        peca("C.1", "C", "o", "ce", 16, C=220e-6); peca("R.1", "R", "ce", "gnd", 20, R=0.05)
+        peca("R.2", "R", "o", "gnd", 24, R=r1)
+        peca("S.1", "S", "o", "x", 28); peca("R.3", "R", "x", "gnd", 32, R=0.05 if curto else r2)
+        if ident == "LM2596-ADJ":
+            peca("R.4", "R", "fb", "gnd", 36, R=1e3); peca("R.5", "R", "o", "fb", 40, R=3.01e3)
+        if onoff is None:
+            peca("R.6", "R", "on", "gnd", 44, R=1.0)
+        else:
+            peca("U.2", "U", "on", "gnd", 44, type=401, uDC=onoff)
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "deg")
+        for kk, v in dict(type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=108.0).items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        cmd("CREATE", "GATE.1", 12, 55, "GATE"); cmd("INNODE", "GATE.1", 0, "deg"); api("editor/mede", {"nome": "GATE.1", "tipo": "G", "componente": "S.1"})
+        volt("VOLT.1", "v_o", "o", "gnd", 50); volt("VOLT.2", "v_sw", "sw", "gnd", 56)
+        cmd("CREATE", "AMP.1", 62, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_L"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "L.1"})
+        cmd("CREATE", "AMP.2", 68, 40, "AMP"); cmd("OUTNODE", "AMP.2", 0, "i_in"); api("editor/mede", {"nome": "AMP.2", "tipo": "I", "componente": "U.1"})
+        return roda(nome, 0.05e-6, 10e-3)
+
+    def janela(z, k, a, b):
+        m = (z["t"] >= a) & (z["t"] < b); return z[k][m]
+
+    def comuta(z, a, b):
+        """A frequência e o pulso do OUTPUT (acima de 2 V) na janela."""
+        m = (z["t"] >= a) & (z["t"] < b); on = z["v_sw"][m] > 2; tm = z["t"][m]
+        sob = np.where(on[1:] & ~on[:-1])[0]
+        return (1 / float(np.mean(np.diff(tm[sob]))) if len(sob) > 2 else 0.0), float(on.mean())
+
+    z, seg, r = lm2596("ci_lm2596")
+    if z is not None:
+        v1, v2, dip = janela(z, "v_o", 4e-3, 6e-3), janela(z, "v_o", 8e-3, 10e-3), float(janela(z, "v_o", 6e-3, 6.3e-3).min())
+        il = janela(z, "i_L", 4e-3, 6e-3); f, d = comuta(z, 4e-3, 6e-3); pico = float(janela(z, "v_o", 0, 2e-3).max())
+        ok(abs(float(v1.mean()) - 4.932) < 0.01 and abs(float(v2.mean()) - 4.932) < 0.01 and 140e3 < f < 155e3 and 0.55 < float(il.max() - il.min()) < 0.7
+           and 4.75 < dip < 4.9 and abs(float(janela(z, "v_o", 6.4e-3, 7e-3).mean()) - 4.932) < 0.01 and pico < 5.4,
+           f"LM2596-ADJ, 12 → 1,23·(1 + 3,01) = 4,93 V: {float(v1.mean()):.3f} V com 0,5 A e {float(v2.mean()):.3f} V com 2 A; {f / 1e3:.0f} kHz (150 típicos), "
+           f"pulso {d:.1%}; ondulação de {float(il.max() - il.min()):.2f} A no indutor (0,62 A na conta da folha); o degrau de 0,5 → 2 A: "
+           f"mínimo {dip:.3f} V, de volta em ~0,3 ms; na partida, até {pico:.2f} V")
+    else:
+        ok(False, f"LM2596-ADJ: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    res = {}
+    for vin in (7.0, 40.0):
+        z, seg, r = lm2596(f"ci_lm2596_{int(vin)}v", vin=vin)
+        res[vin] = (float(janela(z, "v_o", 8e-3, 10e-3).mean()), float(np.ptp(janela(z, "v_o", 8e-3, 10e-3)))) if z is not None else None
+    z, seg, r = lm2596("ci_lm2596_queda", vin=5.5)
+    res["queda"] = (comuta(z, 8e-3, 10e-3)[1], float(janela(z, "v_o", 8e-3, 10e-3).mean())) if z is not None else None
+    if None not in res.values():
+        ok(all(abs(res[v][0] - 4.932) < 0.03 and res[v][1] < 0.08 for v in (7.0, 40.0)) and res["queda"][0] == 1.0 and 4.3 < res["queda"][1] < 4.6,
+           f"LM2596-ADJ com 2 A: com 7 V na entrada, {res[7.0][0]:.3f} V ({res[7.0][1] * 1e3:.0f} mV de ondulação); com 40 V, {res[40.0][0]:.3f} V "
+           f"({res[40.0][1] * 1e3:.0f} mV); com 5,5 V, a chave sempre ligada ({res['queda'][0]:.0%}) e {res['queda'][1]:.2f} V (5,5 − 1,16 V da chave − a queda no indutor)")
+    else:
+        ok(False, f"LM2596-ADJ, entrada: uma rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    zc, seg, rc = lm2596("ci_lm2596_curto", curto=True); zf, seg, rf = lm2596("ci_lm2596_off", onoff=2.0); zn, seg, rn = lm2596("ci_lm2596_on", onoff=1.0)
+    if None not in (zc, zf, zn):
+        ilc, iin = janela(zc, "i_L", 8e-3, 10e-3), abs(float(janela(zc, "i_in", 8e-3, 10e-3).mean()))
+        ok(abs(float(ilc.max()) - 4.5) < 0.1 and float(janela(zc, "v_o", 8e-3, 10e-3).mean()) < 0.5 and iin < 0.5 and float(zf["v_o"].max()) < 0.01
+           and abs(abs(float(zf["i_in"][-1])) - 80e-6) < 10e-6 and abs(float(zn["v_o"][-1]) - 4.932) < 0.03,
+           f"LM2596-ADJ: em curto (0,05 Ω), {float(ilc.max()):.2f} A de pico (o limite de 4,5 A), {float(janela(zc, 'v_o', 8e-3, 10e-3).mean()):.2f} V e {iin:.2f} A médios da entrada; "
+           f"ON/OFF em 2 V: desligado, {abs(float(zf['i_in'][-1])) * 1e6:.0f} µA da entrada (80 típicos); ON/OFF em 1 V: ligado, {float(zn['v_o'][-1]):.3f} V")
+    else:
+        ok(False, f"LM2596-ADJ, curto e ON/OFF: uma rodada não terminou ({rc.get('estado')}: {rc.get('erro')})")
+    for ident, vo, vin, L in (("LM2596-3V3", 3.3, 12.0, 33e-6), ("LM2596-5V", 5.0, 12.0, 33e-6), ("LM2596-12V", 12.0, 24.0, 68e-6)):
+        z, seg, r = lm2596(f"ci_{ident.lower().replace('-', '_')}", ident=ident, vin=vin, vo=vo, L=L)
+        if z is not None:
+            v1, v2 = float(janela(z, "v_o", 4e-3, 6e-3).mean()), float(janela(z, "v_o", 8e-3, 10e-3).mean())
+            ok(abs(v1 - vo) < 0.01 * vo and abs(v2 - vo) < 0.01 * vo,
+               f"{ident}, {vin:.0f} V na entrada: {v1:.3f} V com 0,5 A e {v2:.3f} V com 2 A ({vo} V; o FB direto na saída)")
+        else:
+            ok(False, f"{ident}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

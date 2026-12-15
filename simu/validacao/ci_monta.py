@@ -1217,7 +1217,115 @@ def ci_tl494():
     confere_rotulos()
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494}
+# o LM2596: referência de 1,23 V; rampa interna de 0 a 1 V em 150 kHz; o amplificador de erro é uma transcondutância
+# (GM_LM, corrente até ±I_EA_LM) numa rede RC por dentro (R_C_LM em série com C_C_LM, C_P_LM em paralelo; a compensação do
+# chip não é publicada: valores escolhidos para o projeto típico da folha); a chave Darlington com 0,8 V + 0,12 Ω (1,16 V com
+# 3 A); limite de 4,5 A de pico, ciclo a ciclo
+V_REF_LM = 1.23
+F_OSC_LM = 150e3
+C_OSC_LM = 1e-9
+GM_LM = 1e-3
+I_EA_LM = 200e-6
+R_C_LM = 10e3
+C_C_LM = 16e-9
+C_P_LM = 330e-12
+I_LIM_LM = 4.5
+
+
+def lm2596(vout=None):
+    """O LM2596 (TO-220 de 5 pinos: 1 VIN, 2 OUTPUT, 3 GND, 4 FB, 5 ON/OFF): regulador buck de 3 A com a chave dentro,
+    150 kHz. vout None é o ajustável (o FB direto no amplificador de erro); 3,3, 5 ou 12 são as versões fixas (o FB vai a
+    um divisor de dentro, 1 kΩ embaixo). Bloco 6 × 4, folha 60 × 40: à esquerda VIN e ON/OFF, à direita OUTPUT e FB,
+    embaixo GND."""
+    sub_grande(6, 4, 60, 40)
+    P = dict(sx=60, sy=40)
+    pino("VIN", 3, 15, "vin", **P); pino("ONOFF", 3, 25, "onoff", **P)
+    pino("OUTPUT", 57, 15, "out", **P); pino("FB", 57, 25, "fb", **P)
+    pino("GND", 30, 37, "gnd", **P)
+    # consumo: ~80 µA desligado (ON/OFF alto), ~5 mA ligado (com 12 V)
+    peca("R_qs", 6, 6, "R", ("vin", "gnd"), 503, R=150e3)
+    peca("S_q", 10, 6, "S", ("vin", "q"), 503, rON=1.0, rOFF=1e9); peca("R_q", 14, 6, "R", ("q", "gnd"), 503, R=2.4e3)
+    peca("R_onoff", 6, 12, "R", ("onoff", "gnd"), 503, R=500e3)
+    # a chave: 0,8 V + 0,12 Ω
+    peca("S_sw", 18, 6, "S", ("vin", "x"), 503, rON=1e-3, rOFF=1e9)
+    peca("D_sw", 22, 6, "D", ("x", "out"), 503, uF=0.8, rON=0.12, rOFF=1e9)
+    # o FB: o ajustável direto (10 nA de entrada); o fixo por um divisor de dentro
+    if vout is None:
+        peca("R_fb", 26, 6, "R", ("fb", "gnd"), 503, R=100e6)
+        fbi = "fb"
+    else:
+        peca("R_ft", 26, 6, "R", ("fb", "fbi"), 503, R=1e3 * (vout / V_REF_LM - 1)); peca("R_fbb", 30, 6, "R", ("fbi", "gnd"), 503, R=1e3)
+        fbi = "fbi"
+    # o oscilador: 150 µA num capacitor de 1 nF de dentro (0 a 1 V em 1/150 kHz), descarregado ao chegar a 1 V
+    peca("I_osc", 6, 18, "I", ("gnd", "osc"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_osc", "sinal": "i_osc", "folhas": [folha()]}), "I_osc")
+    peca("C_osc", 10, 18, "C", ("osc", "gnd"), 503, C=C_OSC_LM)
+    peca("S_osc", 14, 18, "S", ("osc", "gnd"), 503, rON=5.0, rOFF=1e9)
+    # o amplificador de erro: uma corrente gm·(1,23 − FB) na rede de compensação, presa entre 0 e 1,1 V (logo acima da
+    # rampa: com mais, ela subia na partida, no limite de corrente, e a saída passava ~12% do alvo)
+    peca("I_ea", 18, 18, "I", ("gnd", "comp"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_ea", "sinal": "i_ea", "folhas": [folha()]}), "I_ea")
+    peca("R_c", 22, 18, "R", ("comp", "cz"), 503, R=R_C_LM); peca("C_c", 26, 18, "C", ("cz", "gnd"), 503, C=C_C_LM)
+    peca("C_p", 30, 18, "C", ("comp", "gnd"), 503, C=C_P_LM)
+    peca("U_h", 34, 18, "U", ("vh", "gnd"), 503, type=401, uDC=1.1)
+    peca("D_hi", 38, 18, "D", ("comp", "vh"), 503, uF=0.0, rON=1.0, rOFF=1e12)
+    peca("D_lo", 42, 18, "D", ("gnd", "comp"), 503, uF=0.0, rON=1.0, rOFF=1e12)
+    # o controle, em colunas de 7 e linhas de 4
+    volt("V_fb", 6, 26, "v_fbi", fbi, "gnd"); volt("V_osc", 6, 30, "v_osc", "osc", "gnd"); volt("V_comp", 6, 34, "v_comp", "comp", "gnd")
+    volt("V_onoff", 13, 26, "v_onoff", "onoff", "gnd")
+    bloco("A_sw", 13, 30, "AMP", saida="i_sw")
+    ok(api("editor/mede", {"nome": "A_sw", "tipo": "I", "componente": "D_sw", "folhas": [folha()]}), "A_sw")
+    for nome, x, y, rot, v in (("REF_v", 20, 26, "ref_v", V_REF_LM), ("REF_pk", 20, 30, "ref_pk", 1.0), ("REF_vl", 20, 34, "ref_vl", 0.02),
+                               ("REF_on", 27, 26, "ref_on", 1.3), ("REF_lim", 27, 30, "ref_lim", I_LIM_LM),
+                               ("REF_osc", 27, 34, "i_osc", C_OSC_LM * 1.0 * F_OSC_LM)):
+        bloco(nome, x, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    bloco("SUB_e", 34, 26, "SUB", saida="e", entradas=("ref_v", "v_fbi"))
+    bloco("GAIN_e", 34, 30, "GAIN", saida="ie1", entradas=("e",), r0=GM_LM)
+    bloco("LIM_e", 34, 34, "LIMIT", saida="ie2", entradas=("ie1",), min=-I_EA_LM, max=I_EA_LM)
+    bloco("CMP_pk", 41, 26, "GE", saida="pk", entradas=("v_osc", "ref_pk"))
+    bloco("CMP_vl", 41, 30, "GT", saida="vl", entradas=("ref_vl", "v_osc"))
+    bloco("CMP_on", 41, 34, "GT", saida="en", entradas=("ref_on", "v_onoff"))
+    bloco("NOT_vl", 48, 26, "NOT", saida="nvl", entradas=("vl",))
+    bloco("AND_hold", 48, 30, "AND", saida="hold", entradas=("clk", "nvl"))
+    bloco("OR_clk", 48, 34, "OR", saida="clk", entradas=("pk", "hold"))
+    bloco("GATE_osc", 55, 26, "GATE", entradas=("clk",))
+    ok(api("editor/mede", {"nome": "GATE_osc", "tipo": "G", "componente": "S_osc", "folhas": [folha()]}), "GATE_osc")
+    bloco("GATE_q", 55, 30, "GATE", entradas=("en",))
+    ok(api("editor/mede", {"nome": "GATE_q", "tipo": "G", "componente": "S_q", "folhas": [folha()]}), "GATE_q")
+    # a corrente do amplificador só com o regulador ligado (desligado, a rede descarrega pelo D_lo... e pelo zero dela)
+    bloco("MUL_ea", 34, 38, "MUL", saida="i_ea", entradas=("ie2", "en"))
+    # o PWM: liga com o COMP acima da rampa e sem o limite de corrente (travado até o próximo ciclo); com o COMP no teto
+    # (acima da rampa toda), 100% (a queda: a entrada perto da saída)
+    bloco("CMP_pwm", 41, 38, "GT", saida="pwm", entradas=("v_comp", "v_osc"))
+    bloco("CMP_lim", 48, 38, "GT", saida="ilim", entradas=("i_sw", "ref_lim"))
+    bloco("NOT_clk", 20, 38, "NOT", saida="nclk", entradas=("clk",))
+    bloco("AND_lh", 27, 38, "AND", saida="lh", entradas=("lim", "nclk"))
+    bloco("OR_lim", 13, 38, "OR", saida="lim", entradas=("ilim", "lh"))
+    bloco("NOT_lim", 6, 38, "NOT", saida="nlim", entradas=("lim",))
+    bloco("AND_2", 55, 38, "AND", saida="g2", entradas=("pwm", "nlim"))
+    bloco("AND_3", 52, 22, "AND", saida="g3", entradas=("g2", "en"))
+    bloco("GATE_sw", 45, 22, "GATE", entradas=("g3",))
+    ok(api("editor/mede", {"nome": "GATE_sw", "tipo": "G", "componente": "S_sw", "folhas": [folha()]}), "GATE_sw")
+    confere_rotulos()
+
+
+def ci_lm2596_adj():
+    lm2596(None)
+
+
+def ci_lm2596_33():
+    lm2596(3.3)
+
+
+def ci_lm2596_50():
+    lm2596(5.0)
+
+
+def ci_lm2596_12():
+    lm2596(12.0)
+
+
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12}
 
 
 def marca(caminho, ident):

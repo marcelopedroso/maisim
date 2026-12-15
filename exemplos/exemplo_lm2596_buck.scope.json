@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "LM2596 — buck de 20 V para 5 V com degrau de carga"
+  },
+  {
+   "titulo": "Tensão de saída v_o (V)",
+   "sinais": [
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no indutor i_L (A)",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "OUTPUT v_sw e ON/OFF v_on (V)",
+   "sinais": [
+    "v_sw",
+    "v_on"
+   ],
+   "largura": 1
+  }
+ ]
+}

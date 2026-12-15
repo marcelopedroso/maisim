@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "LM2596 — buck de 20 V para 5 V com degrau de carga": "LM2596 — 20 V to 5 V buck with a load step",
+  "Tensão de saída v_o (V)": "Output voltage v_o (V)",
+  "Corrente no indutor i_L (A)": "Inductor current i_L (A)",
+  "OUTPUT v_sw e ON/OFF v_on (V)": "OUTPUT v_sw and ON/OFF v_on (V)"
+ }
+}
