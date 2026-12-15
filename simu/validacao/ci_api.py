@@ -138,6 +138,10 @@ try:
     c = cis.get("TC4420", {})
     ok(c.get("pinos") == {"VDD": 8, "IN": 2, "GND": 4, "OUT": 6} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tc4420_boost.ipes",
        f"/ci: o TC4420 com os pinos do chip ({c.get('pinos')}), os repetidos de fora, e o exemplo ({c.get('exemplo')})")
+    for ident in ("LM358", "LM393"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"1OUT": 1, "1IN-": 2, "1IN+": 3, "GND": 4, "2IN+": 5, "2IN-": 6, "2OUT": 7, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_lm358_lm393_corrente.ipes",
+           f"/ci: o {ident} com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -734,6 +738,71 @@ try:
            f"TC4420 com 3,3 V na entrada: a saída segue {at_l:.0f} / {at_d:.0f} ns depois (55), a porta vai de {float(vg.min()):.2f} a {float(vg.max()):.2f} V e sobe em {sob:.0f} ns (2,2·4,7 Ω·4,7 nF = 49)")
     else:
         ok(False, f"TC4420: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 19. o LM358 com 12 V, o amp-op 1 em não inversor (o amp-op 2 em seguidor de 0 V): ganho 11 com 0,5 ± 0,2 V a 1 kHz (e
+    # com passo de 1 µs); 1,0 ± 1,5 V satura entre 0 e 10,5 V; ganho 101 a 10 kHz cai para ~71 (a banda de 1 MHz); um seguidor
+    # num degrau de 0 a 5 V sobe a 0,3 V/µs
+    def lm358(nome, modo, dt=1e-7):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="LM358")
+        liga(u, {"1IN+": "p", "1IN-": "m", "2IN+": "gnd", "2IN-": "o2", "VCC": "vcc", "1OUT": "o", "2OUT": "o2", "GND": "gnd"})
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=12.0)
+        par = {"ganho": dict(type=402, amplMAX=0.2, offset=0.5, f=1e3), "sat": dict(type=402, amplMAX=1.5, offset=1.0, f=1e3),
+               "banda": dict(type=402, amplMAX=0.02, offset=0.05, f=10e3), "slew": dict(type=404, amplMAX=5.0, offset=0.0, f=10e3, d=0.5)}[modo]
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_in")
+        for kk, v in par.items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        if modo == "slew":
+            peca("R.2", "R", "o", "m", 12, R=1.0)
+        else:
+            peca("R.1", "R", "m", "gnd", 8, R=1e3 if modo == "banda" else 10e3); peca("R.2", "R", "o", "m", 12, R=100e3)
+        peca("U.2", "U", "p", "gnd", 16); r_ = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_in"}); assert "ERRO" not in r_, r_
+        peca("R.3", "R", "o", "gnd", 20, R=10e3)
+        volt("VOLT.1", "v_o", "o", "gnd", 50); volt("VOLT.2", "v_p", "p", "gnd", 54)
+        return roda(nome, dt, 3e-3 if modo in ("ganho", "sat") else 0.5e-3)
+    for nome, modo, dt in (("ci_lm358_ganho", "ganho", 1e-7), ("ci_lm358_ganho_1us", "ganho", 1e-6)):
+        z, seg, r = lm358(nome, modo, dt)
+        if z is not None:
+            m = z["t"] > 2e-3; g = float(np.polyfit(z["v_p"][m], z["v_o"][m], 1)[0])
+            ok(not r.get("avisos") and abs(g - 11 / (1 + 11 / 1e5)) < 0.002, f"LM358 não inversor (10 kΩ e 100 kΩ), passo de {dt * 1e6:g} µs: ganho {g:.4f} (11 com 100 dB: 10,9988)")
+        else:
+            ok(False, f"LM358 {modo}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = lm358("ci_lm358_sat", "sat")
+    ok(z is not None and abs(float(z["v_o"].max()) - 10.5) < 0.01 and float(z["v_o"][z["t"] > 1e-3].min()) < 0.005,
+       f"LM358 saturando com 12 V: a saída vai de {float(z['v_o'][z['t'] > 1e-3].min()) if z is not None else None:.4f} a {float(z['v_o'].max()) if z is not None else None:.4f} V (0 e VCC − 1,5 = 10,5)")
+    z, seg, r = lm358("ci_lm358_banda", "banda")
+    if z is not None:
+        m = z["t"] > 0.3e-3; g = float((z["v_o"][m].max() - z["v_o"][m].min()) / (z["v_p"][m].max() - z["v_p"][m].min()))
+        ok(abs(g - 101 / 2 ** 0.5) < 6, f"LM358 com ganho 101 a 10 kHz: {g:.1f} (a banda de 1 MHz põe o polo em ~9,9 kHz: 101/√2 = 71,4)")
+    else:
+        ok(False, f"LM358 banda: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = lm358("ci_lm358_slew", "slew")
+    if z is not None:
+        t, vo = z["t"], z["v_o"]; k = np.where(np.diff(t) > 0)[0]; d = np.diff(vo)[k] / np.diff(t)[k] / 1e6
+        ok(abs(float(d.max()) - 0.3) < 0.02 and abs(float(d.min()) + 0.3) < 0.02 and abs(float(vo.max()) - 5) < 0.01,
+           f"LM358 seguidor num degrau de 0 a 5 V: sobe a {float(d.max()):.3f} V/µs e desce a {float(d.min()):.3f} V/µs (0,3), sem sobressinal ({float(vo.max()):.4f} V)")
+    else:
+        ok(False, f"LM358 slew: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 20. o LM393 com 5 V: a entrada + numa senoide de 2,5 ± 1 V a 10 kHz, a − em 2,5 V, 10 kΩ de pull-up ao 5 V; o comparador 2
+    # com a + no 5 V (saída solta, puxada)
+    api("editor/novo", {"modo": "descartar"})
+    u = poe_ci(id_="LM393")
+    liga(u, {"1IN+": "p", "1IN-": "ref", "2IN+": "vcc", "2IN-": "ref", "VCC": "vcc", "1OUT": "o", "2OUT": "o2", "GND": "gnd"})
+    peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("U.3", "U", "ref", "gnd", 8, type=401, uDC=2.5)
+    cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_in")
+    for kk, v in dict(type=402, amplMAX=1.0, offset=2.5, f=10e3).items():
+        cmd("SETP", "SIGNAL.1", kk, v)
+    peca("U.2", "U", "p", "gnd", 12); r_ = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_in"}); assert "ERRO" not in r_, r_
+    peca("R.1", "R", "vcc", "o", 16, R=10e3); peca("R.2", "R", "vcc", "o2", 20, R=10e3)
+    volt("VOLT.1", "v_o", "o", "gnd", 50); volt("VOLT.2", "v_p", "p", "gnd", 54); volt("VOLT.3", "v_o2", "o2", "gnd", 58)
+    z, seg, r = roda("ci_lm393", 1e-8, 0.3e-3)
+    if z is not None:
+        t, vp, vo = z["t"], z["v_p"], z["v_o"]; m = t > 20e-6; ac = vp > 2.5; sai = vo > 2.5
+        cr = np.where((ac[1:] != ac[:-1]) & m[1:])[0] + 1
+        at = float(np.mean([(t[k + int(np.argmax(sai[k:] == ac[k]))] - t[k]) * 1e6 for k in cr]))
+        ok(not r.get("avisos") and len(cr) > 4 and abs(at - 0.3) < 0.03 and abs(float(vo[m].min()) - 5 * 60 / 10060) < 0.005 and abs(float(vo.max()) - 5) < 0.01 and float(z["v_o2"][m].min()) > 4.99,
+           f"LM393: a saída segue a comparação {at:.3f} µs depois (0,3), vai de {float(vo[m].min()):.4f} V (60 Ω contra 10 kΩ: 0,030) a {float(vo.max()):.3f} V; a saída solta fica no pull-up ({float(z['v_o2'][m].min()):.3f} V)")
+    else:
+        ok(False, f"LM393: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

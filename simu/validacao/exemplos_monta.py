@@ -866,6 +866,34 @@ def ci_tc4420_boost():
     return dict(dt=0.02e-6, tfim=8e-3, amostras=20000)
 
 
+def ci_lm358_lm393_corrente():
+    """Condicionamento de sinal com dois CIs da paleta: a corrente de uma carga (uma triangular de 0 a 2 A, 200 Hz) passa
+    por um shunt de 0,1 Ω; o LM358 amplifica a queda por 21 (não inversor, 10 kΩ e 200 kΩ: 2,1 V/A) e o LM393 compara com
+    2,5 V (um divisor do 5 V): acima de ~1,19 A o alarme (coletor aberto com 10 kΩ ao 5 V) vai a 0. Os dois CIs com 12 V."""
+    poe("I.1", 4, 10, "I", 503); _liga("I.1", "gnd", "s")
+    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="i_ref", type=403, amplMAX=1.0, offset=1.0, f=200.0)
+    ok(api("editor/fonte_sinal", {"nome": "I.1", "sinal": "i_ref"}), "I.1")
+    poe("R.1", 10, 10, "R", 503, R=0.1); _liga("R.1", "s", "gnd")
+    poe("U.1", 16, 10, "U", 503, type=401, uDC=12.0); _liga("U.1", "vcc", "gnd")
+    poe("U.2", 22, 10, "U", 503, type=401, uDC=5.0); _liga("U.2", "v5", "gnd")
+    _ci_regulador("LM358", 40, 6, {"1IN+": "s", "1IN-": "fb", "1OUT": "amp", "2IN+": "gnd", "2IN-": "x2", "2OUT": "x2", "VCC": "vcc", "GND": "gnd"})
+    poe("R.2", 30, 22, "R", 503, R=10e3); _liga("R.2", "fb", "gnd")
+    poe("R.3", 34, 22, "R", 503, R=200e3); _liga("R.3", "amp", "fb")
+    poe("R.4", 38, 22, "R", 503, R=10e3); _liga("R.4", "x2", "gnd")
+    ok(api("editor/ci", {"acao": "inserir", "id": "LM393", "x": 60, "y": 6, "folha": "0"}), "LM393")
+    u = els()["U2"]
+    rot = {"1IN+": "ref", "1IN-": "amp", "1OUT": "alarme", "2IN+": "gnd", "2IN-": "v5", "2OUT": "x3", "VCC": "vcc", "GND": "gnd"}
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U2", k, rot[t["interno"]])
+    poe("R.5", 50, 22, "R", 503, R=10e3); _liga("R.5", "v5", "ref")
+    poe("R.6", 54, 22, "R", 503, R=10e3); _liga("R.6", "ref", "gnd")
+    poe("R.7", 58, 22, "R", 503, R=10e3); _liga("R.7", "v5", "alarme")
+    poe("R.8", 62, 22, "R", 503, R=10e3); _liga("R.8", "v5", "x3")
+    mede("AMP.1", 4, 46, "i_carga", componente="R.1"); mede("VOLT.1", 14, 46, "v_amp", no1="amp", no2="gnd")
+    mede("VOLT.2", 24, 46, "v_ref", no1="ref", no2="gnd"); mede("VOLT.3", 34, 46, "v_alarme", no1="alarme", no2="gnd")
+    return dict(dt=1e-6, tfim=20e-3, amostras=20000)
+
+
 def _ci_regulador(ident, x, y, rot):
     """Põe o regulador da aba CI e liga os pinos por rótulos."""
     ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x, "y": y, "folha": "0"}), ident)
@@ -989,7 +1017,7 @@ def ci_tlp250_igbt():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente}
 
 
 def monta(nome):

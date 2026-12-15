@@ -63,6 +63,8 @@ depois (bloco DELAY, parâmetro T); saída por duas chaves de 8 Ω; 5·10¹⁰ �
 O IR2104 (DIP-8: 1 VCC, 2 IN, 3 SD, 4 COM, 5 LO, 6 VS, 7 HO, 8 VB): entradas contra 1,9 V; IN atrasado 150 ns e cada saída
 só liga com o seu lado pedido há 520 ns (o tempo morto); UVLO do VCC 8,9/8,2 V; SD ativo em 0; saídas 70 Ω/42 Ω.
 O TC4420 (DIP-8: VDD 1/8, IN 2, GND 4/5, OUT 6/7): entrada contra 1,6 V, saída 55 ns depois por duas chaves de 2,5 Ω.
+O LM358 (amp_op()): ganho 10⁵ referido à entrada −, polo de 10 Hz fora (1 GΩ, 16 pF, preso entre GND e VCC − 1,5 V por
+diodos) e um seguidor; o LM393: comparador de controle, 0,3 µs, chave de 60 Ω em coletor aberto.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -592,6 +594,69 @@ def ci_tc4420():
     confere_rotulos()
 
 
+def amp_op(n, mais, menos, saida, x, y):
+    """Um amp-op do LM358 (o n-ésimo, com os rótulos dos seus pinos), sem o amp-op do Gecko sozinho: ele tem 10 MΩ entre a
+    entrada − e a referência da saída (uma fuga na malha de realimentação) e o limite antes do polo (saturado, a saída anda
+    U_max/τ, ~1 V/ms com o polo de 10 Hz). Aqui:
+    - A1: ganho 10⁵, polo rápido, limite ±4800 V, a saída referida à própria entrada − (a fuga de 10 MΩ fica em curto);
+    - o polo dominante fora dele: 1 GΩ e 16 pF (10 Hz; banda de 10⁵·10 Hz = 1 MHz; a 4800 V/16 ms = 0,3 V/µs de slew), com
+      diodos que prendem o nó entre o GND e o VCC − 1,5 V (a excursão da saída do chip);
+    - A2: um seguidor rápido (10 MHz) que leva esse nó à saída sem carregá-lo."""
+    a1, c, vh = f"a1_{n}", f"c_{n}", "vh"
+    cmd("CREATE", f"{SUB}#A1_{n}", x, y, "OP-AMP")
+    for k, v in (("gain", 1e5), ("fp", 2 * math.pi * 1e7), ("U_max", 4800.0 * 1.01), ("U_min", -4800.0 * 1.01), ("rIN", 1e9), ("rOUT", 1.0)):
+        cmd("SETP", f"{SUB}#A1_{n}", k, v)
+    cmd("INNODE", f"{SUB}#A1_{n}", 0, mais); cmd("INNODE", f"{SUB}#A1_{n}", 1, menos)
+    cmd("OUTNODE", f"{SUB}#A1_{n}", 0, a1); cmd("OUTNODE", f"{SUB}#A1_{n}", 1, menos)
+    peca(f"R_p{n}", x - 12, y + 30, "R", (a1, c), 503, R=1e9)
+    peca(f"C_p{n}", x - 8, y + 30, "C", (c, "gnd"), 503, C=16e-12)
+    peca(f"D_lo{n}", x - 4, y + 30, "D", ("gnd", c), 503, uF=0.0, rON=1.0, rOFF=1e12)
+    peca(f"D_hi{n}", x, y + 30, "D", (c, vh), 503, uF=0.0, rON=1.0, rOFF=1e12)
+    cmd("CREATE", f"{SUB}#A2_{n}", x + 14, y, "OP-AMP")
+    for k, v in (("gain", 1e4), ("fp", 2 * math.pi * 1e3), ("U_max", 1e3 * 1.01), ("U_min", -1e3 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
+        cmd("SETP", f"{SUB}#A2_{n}", k, v)
+    cmd("INNODE", f"{SUB}#A2_{n}", 0, c); cmd("INNODE", f"{SUB}#A2_{n}", 1, saida)
+    cmd("OUTNODE", f"{SUB}#A2_{n}", 0, saida); cmd("OUTNODE", f"{SUB}#A2_{n}", 1, "gnd")
+
+
+def ci_lm358():
+    """O LM358 (DIP-8: 1 1OUT, 2 1IN−, 3 1IN+, 4 GND, 5 2IN+, 6 2IN−, 7 2OUT, 8 VCC): dois amp-ops de fonte simples. Bloco
+    8 × 6, folha 80 × 60: à esquerda as entradas, à direita VCC, as saídas e GND."""
+    sub_grande(8, 6, 80, 60)
+    P = dict(sx=80, sy=60)
+    pino("1IN+", 3, 15, "p1", **P); pino("1IN-", 3, 25, "m1", **P); pino("2IN+", 3, 35, "p2", **P); pino("2IN-", 3, 45, "m2", **P)
+    pino("VCC", 77, 15, "vcc", **P); pino("1OUT", 77, 25, "o1", **P); pino("2OUT", 77, 35, "o2", **P); pino("GND", 77, 45, "gnd", **P)
+    # o teto da saída (VCC − 1,5 V) e o consumo (~0,7 mA com 5 V nos dois)
+    peca("U_h", 60, 50, "U", ("vcc", "vh"), 503, type=401, uDC=1.5)
+    peca("R_q", 64, 50, "R", ("vcc", "gnd"), 503, R=7e3)
+    amp_op(1, "p1", "m1", "o1", 22, 8)
+    amp_op(2, "p2", "m2", "o2", 50, 8)
+    confere_rotulos()
+
+
+def ci_lm393():
+    """O LM393 (DIP-8: 1 1OUT, 2 1IN−, 3 1IN+, 4 GND, 5 2IN+, 6 2IN−, 7 2OUT, 8 VCC): dois comparadores com saída em coletor
+    aberto. Bloco 8 × 6, folha 80 × 60, como o LM358."""
+    sub_grande(8, 6, 80, 60)
+    P = dict(sx=80, sy=60)
+    pino("1IN+", 3, 15, "p1", **P); pino("1IN-", 3, 25, "m1", **P); pino("2IN+", 3, 35, "p2", **P); pino("2IN-", 3, 45, "m2", **P)
+    pino("VCC", 77, 15, "vcc", **P); pino("1OUT", 77, 25, "o1", **P); pino("2OUT", 77, 35, "o2", **P); pino("GND", 77, 45, "gnd", **P)
+    # consumo (~0,4 mA com 5 V) e as entradas (alta impedância: 10 GΩ ao GND só para não ficarem soltas)
+    peca("R_q", 8, 8, "R", ("vcc", "gnd"), 503, R=12e3)
+    for k, r in enumerate(("p1", "m1", "p2", "m2")):
+        peca(f"R_{r}", 12 + 4 * k, 8, "R", (r, "gnd"), 503, R=1e10)
+    # cada saída: uma chave de 60 Ω do OUT ao GND (~0,25 V com 4 mA), fechada com a entrada + abaixo da −, 0,3 µs depois
+    # (o tempo de resposta com sinal grande; com poucos mV acima do limiar o chip leva ~1,3 µs)
+    for n, y in ((1, 6), (2, 22)):
+        peca(f"S_o{n}", 34 + 8 * (n - 1), 50, "S", (f"o{n}", "gnd"), 503, rON=60.0, rOFF=1e9)
+        volt(f"V_p{n}", 36, y, f"v_p{n}", f"p{n}", "gnd"); volt(f"V_m{n}", 36, y + 4, f"v_m{n}", f"m{n}", "gnd")
+        bloco(f"CMP_{n}", 43, y, "GT", saida=f"lo{n}", entradas=(f"v_m{n}", f"v_p{n}"))
+        bloco(f"DLY_{n}", 50, y, "DELAY", saida=f"g{n}", entradas=(f"lo{n}",), T=0.3e-6)
+        bloco(f"GATE_{n}", 57, y, "GATE", entradas=(f"g{n}",))
+        ok(api("editor/mede", {"nome": f"GATE_{n}", "tipo": "G", "componente": f"S_o{n}", "folhas": [folha()]}), f"GATE_{n}")
+    confere_rotulos()
+
+
 G_REG = 3e3   # o ganho do amplificador de erro dos reguladores
 
 
@@ -805,7 +870,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393}
 
 
 def marca(caminho, ident):

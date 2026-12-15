@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "LM358 + LM393 — medir corrente e dar alarme"
+  },
+  {
+   "titulo": "Corrente na carga i_carga (A)",
+   "sinais": [
+    "i_carga"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída do LM358 v_amp e referência v_ref (V)",
+   "sinais": [
+    "v_amp",
+    "v_ref"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Alarme do LM393 v_alarme (V)",
+   "sinais": [
+    "v_alarme"
+   ],
+   "largura": 1
+  }
+ ]
+}

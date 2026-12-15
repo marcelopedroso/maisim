@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "LM358 + LM393 — medir corrente e dar alarme": "LM358 + LM393 — sensing current and raising an alarm",
+  "Corrente na carga i_carga (A)": "Load current i_carga (A)",
+  "Saída do LM358 v_amp e referência v_ref (V)": "LM358 output v_amp and reference v_ref (V)",
+  "Alarme do LM393 v_alarme (V)": "LM393 alarm v_alarme (V)"
+ }
+}
