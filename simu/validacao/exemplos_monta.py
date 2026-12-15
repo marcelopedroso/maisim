@@ -1097,10 +1097,48 @@ def ci_tca785_ponte():
     return dict(dt=1e-6, tfim=0.08, amostras=16000)
 
 
+def ci_moc_triac():
+    """O MOC3021 e o MOC3041 (aba CI da paleta) acionando dois TRIACs de potência na rede de 127 V, 60 Hz, cada um com uma
+    carga de 50 Ω. O lado do microcontrolador (5 V por 220 Ω em cada LED: ~17 mA, acima dos 15 mA garantidos) tem o
+    terra próprio; o sinal liga aos 4,2 ms, no pico da rede. O MOC3021 dispara na hora (a corrente da carga pula para
+    ~3,6 A); o MOC3041 espera a próxima passagem por zero (8,3 ms) e liga sem degrau. Cada TRIAC de potência: dois
+    tiristores em antiparalelo; 180 Ω entre o MT2 dele e o do MOC (a corrente de porta) e 47 Ω no lugar da porta: ele
+    conduz com mais de 30 mA (1,4 V nos 47 Ω)."""
+    poe("U.1", 4, 10, "U", 503, type=402, uMAX=179.6, f=60.0, phase=0.0); _liga("U.1", "ac", "n")
+    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="sq", type=404, amplMAX=5.0, offset=0.0, f=1.0, d=0.5)
+    sinal("DELAY.1", 12, 40, "DELAY", saida="u_led", entradas=("sq",), T=4.2e-3)
+    poe("U.2", 4, 26, "U", 503); _liga("U.2", "p", "k")
+    ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_led"}), "U.2")
+    for j, (ident, x0) in enumerate((("MOC3021", 14), ("MOC3041", 46)), start=1):
+        poe(f"R.{j}", x0, 6, "R", 503, R=50.0); _liga(f"R.{j}", "ac", f"m{j}")
+        poe(f"THYR.{2 * j - 1}", x0 + 6, 12, "THYR", 501); _liga(f"THYR.{2 * j - 1}", f"m{j}", "n")
+        poe(f"THYR.{2 * j}", x0 + 10, 12, "THYR", 501); _liga(f"THYR.{2 * j}", "n", f"m{j}")
+        poe(f"R.{2 + j}", x0 + 16, 6, "R", 503, R=180.0); _liga(f"R.{2 + j}", f"m{j}", f"o{j}")
+        poe(f"R.{4 + j}", x0 + 20, 12, "R", 503, R=47.0); _liga(f"R.{4 + j}", f"g{j}", "n")
+        poe(f"R.{6 + j}", x0, 26, "R", 503, R=220.0); _liga(f"R.{6 + j}", "p", f"a{j}")
+        ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x0 + 8, "y": 22, "folha": "0"}), ident)
+        u = f"U{j}"; e = els()[u]; rot = {"A": f"a{j}", "K": "k", "MT2": f"o{j}", "MT1": f"g{j}"}
+        assert e.get("ci") == ident and sorted(t["interno"] for t in e["terminais"]) == sorted(rot), e
+        for k, t in enumerate(e["terminais"]):
+            cmd("INNODE", u, k, rot[t["interno"]])
+        num = ident[3:]
+        mede(f"AMP.{j}", 4 + 10 * (j - 1), 34, f"i_{num}", componente=f"R.{j}")
+        mede(f"VOLT.{j}", 24 + 10 * (j - 1), 34, f"v_g{j}", no1=f"g{j}", no2="n")
+        yy = 44 + 8 * (j - 1)
+        sinal(f"SIGNAL.{2 * j}", 4, yy, "SIGNAL", saida=f"lim{j}", type=402, amplMAX=0.0, offset=1.4, f=50.0)
+        sinal(f"SIGNAL.{2 * j + 1}", 4, yy + 4, "SIGNAL", saida=f"mlim{j}", type=402, amplMAX=0.0, offset=-1.4, f=50.0)
+        sinal(f"GT.{2 * j - 1}", 12, yy, "GT", saida=f"gp{j}", entradas=(f"v_g{j}", f"lim{j}"))
+        sinal(f"GT.{2 * j}", 12, yy + 4, "GT", saida=f"gn{j}", entradas=(f"mlim{j}", f"v_g{j}"))
+        sinal(f"OR.{j}", 20, yy, "OR", saida=f"g_triac{j}", entradas=(f"gp{j}", f"gn{j}"))
+        gate(f"GATE.{2 * j - 1}", 28, yy, f"g_triac{j}", f"THYR.{2 * j - 1}"); gate(f"GATE.{2 * j}", 34, yy, f"g_triac{j}", f"THYR.{2 * j}")
+    mede("VOLT.3", 44, 34, "v_ac", no1="ac", no2="n"); mede("VOLT.4", 54, 34, "v_led", no1="p", no2="k")
+    return dict(dt=1e-6, tfim=0.05, amostras=10000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac}
 
 
 def monta(nome):

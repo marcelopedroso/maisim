@@ -73,6 +73,9 @@ O TCA785 (DIP-16, controle de fase): VSYNC preso por dois diodos, a meia onda pe
 chave de 1 Ω leva o C10 a 0,225 V por 80 µs; o R9 preso em 3,1 V e a corrente dele · 1,1 carrega o C10 do VS (teto VS − 2 V
 por diodo); a rampa passando do V11 dispara Q2 (meia onda positiva) ou Q1 (negativa) até o C12 (+ ~48 pF de dentro, ~4 µA)
 chegar a 2,5 V; I, L, Q1N, Q2N, QU e QZ em blocos; Q1 e Q2 por 2 Ω de VS − 2 V, os de coletor aberto por 200 Ω.
+O MOC3021 e o MOC3041 (moc30xx(); DIP-6: 1 A, 2 K, 4 MT1, 6 MT2): LED de 1,15 ou 1,25 V; o TRIAC em dois tiristores
+antiparalelos (1,0 V + 8 Ω, 10 MΩ desligado), com a porta liberada pela corrente do LED acima de 8 mA; o MOC3041 só com
+menos de 5 V entre MT2 e MT1 (o detector de zero); 5·10¹⁰ Ω de isolamento.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -1070,6 +1073,47 @@ def ci_tca785():
     confere_rotulos()
 
 
+def moc30xx(zero, vf, ron_led):
+    """O MOC3021 (disparo a qualquer momento) e o MOC3041 (só perto do zero): optoacoplador com saída TRIAC (DIP-6: 1 A,
+    2 K, 4 MT1, 6 MT2; 3 e 5 sem ligação). Bloco 6 × 4, folha 60 × 40: à esquerda o LED, à direita MT2 e MT1."""
+    sub_grande(6, 4, 60, 40)
+    P = dict(sx=60, sy=40)
+    pino("A", 3, 15, "a", **P); pino("K", 3, 35, "k", **P)
+    pino("MT2", 57, 15, "mt2", **P); pino("MT1", 57, 35, "mt1", **P)
+    # o LED (VF da folha de dados) e o isolamento entre os lados
+    peca("D_led", 10, 15, "D", ("a", "k"), 503, uF=vf, rON=ron_led, rOFF=1e8)
+    peca("R_iso", 10, 30, "R", ("k", "mt1"), 503, R=5e10)
+    # o TRIAC: dois tiristores em antiparalelo, 1,0 V + 8 Ω (1,8 V com 100 mA, o VTM típico); desligados, os 10 MΩ do
+    # tiristor do Gecko (com mais, ele não dispara numa tensão alternada)
+    peca("T_a", 40, 15, "THYR", ("mt2", "mt1"), 503, uF=1.0, rON=8.0)
+    peca("T_b", 46, 15, "THYR", ("mt1", "mt2"), 503, uF=1.0, rON=8.0)
+    # o controle: a corrente do LED acima de ~8 mA (o típico; o chip garante o disparo até 15 mA) libera a porta dos dois
+    bloco("A_led", 18, 6, "AMP", saida="i_f")
+    ok(api("editor/mede", {"nome": "A_led", "tipo": "I", "componente": "D_led", "folhas": [folha()]}), "A_led")
+    bloco("REF_if", 18, 10, "SIGNAL", saida="if_th", type=402, amplMAX=0.0, offset=8e-3, f=50.0)
+    bloco("CMP_if", 25, 6, "GT", saida="led", entradas=("i_f", "if_th"))
+    g = "led"
+    if zero:
+        # o MOC3041: só dispara com menos de ~5 V entre MT2 e MT1 (o detector de zero; até 20 V na folha de dados)
+        volt("V_mt", 18, 14, "v_mt", "mt2", "mt1")
+        bloco("REF_vih", 18, 18, "SIGNAL", saida="vih", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+        bloco("REF_mvih", 18, 22, "SIGNAL", saida="mvih", type=402, amplMAX=0.0, offset=-5.0, f=50.0)
+        bloco("CMP_hi", 25, 10, "GT", saida="hi", entradas=("v_mt", "vih"))
+        bloco("CMP_lo", 25, 14, "GT", saida="lo", entradas=("mvih", "v_mt"))
+        bloco("OR_fora", 25, 18, "OR", saida="fora", entradas=("hi", "lo"))
+        bloco("NOT_fora", 25, 22, "NOT", saida="perto", entradas=("fora",))
+        bloco("AND_g", 32, 6, "AND", saida="g", entradas=("led", "perto"))
+        g = "g"
+    for nome, y, t in (("GATE_a", 26, "T_a"), ("GATE_b", 30, "T_b")):
+        bloco(nome, 32, y, "GATE", entradas=(g,))
+        ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": t, "folhas": [folha()]}), nome)
+    confere_rotulos()
+
+
+def ci_moc3021(): moc30xx(False, 1.0, 15.0)      # VF 1,15 V com 10 mA
+def ci_moc3041(): moc30xx(True, 1.05, 6.7)       # VF 1,25 V com 30 mA
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -1080,7 +1124,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041}
 
 
 def marca(caminho, ident):

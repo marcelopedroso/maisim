@@ -153,6 +153,10 @@ try:
     ok(c.get("pinos") == {"GND": 1, "Q2N": 2, "QU": 3, "Q1N": 4, "VSYNC": 5, "I": 6, "QZ": 7, "VREF": 8, "R9": 9, "C10": 10, "V11": 11, "C12": 12, "L": 13, "Q1": 14, "Q2": 15, "VS": 16}
        and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tca785_ponte.ipes",
        f"/ci: o TCA785 com os 16 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    for ident in ("MOC3021", "MOC3041"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"A": 1, "K": 2, "MT1": 4, "MT2": 6} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
+           and c.get("exemplo") == "exemplos/exemplo_moc_triac.ipes", f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -959,6 +963,55 @@ try:
     z, seg, r = tca("ci_tca785_i", inibe=True)
     ok(z is not None and float(z["v_q1"].max()) < 0.1 and float(z["v_q2"].max()) < 0.1 and float(z["v_q1n"].min()) > 14.9 and float(z["v_qz"].min()) > 14.9 and float(z["v_qu"].min()) < 1,
        f"TCA785 com o I no GND: Q1, Q2, Q1N, Q2N e QZ parados ({float(z['v_q2'].max()) if z is not None else float('nan'):.2f} V); o QU segue")
+    # 24. o MOC3021 e o MOC3041. Em CC (o LED de 5 V por R_led, com terra próprio, aceso aos 4,2 ms; o MOC3021 com 100 V
+    # por 1 kΩ entre MT2 e MT1, o MOC3041 com 4 V por 22 Ω, dentro da janela do zero): com ~17 mA no LED o TRIAC conduz com
+    # 1,8 V (o VTM típico com 100 mA); com 7 mA não, com 9 mA sim (o limiar típico de 8 mA); o MOC3041 com 100 V não liga.
+    # Na rede de 127 V (50 Ω, o LED aceso aos 4,2 ms, no pico): o MOC3021 conduz na hora; o MOC3041 espera o zero
+    def moc(nome, ident, r_led=220.0, ca=False, vdc=None):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"A": "a", "K": "k", "MT2": "o", "MT1": "gnd"})
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "sq")
+        for kk, v in dict(type=404, amplMAX=5.0, offset=0.0, f=1.0, d=0.5).items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        cmd("CREATE", "DELAY.1", 12, 55, "DELAY"); cmd("INNODE", "DELAY.1", 0, "sq"); cmd("OUTNODE", "DELAY.1", 0, "u_led"); cmd("SETP", "DELAY.1", "T", 4.2e-3)
+        peca("U.1", "U", "p", "k", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_led"}); assert "ERRO" not in r_, r_
+        peca("R.1", "R", "p", "a", 8, R=r_led)
+        if ca:
+            peca("U.2", "U", "ac", "gnd", 12, type=402, uMAX=179.6, f=60.0, phase=0.0); peca("R.2", "R", "ac", "o", 16, R=50.0)
+        else:
+            vdc = vdc or (4.0 if ident == "MOC3041" else 100.0)
+            peca("U.2", "U", "ac", "gnd", 12, type=401, uDC=vdc); peca("R.2", "R", "ac", "o", 16, R=1e3 if vdc > 50 else 22.0)
+        volt("VOLT.1", "v_led", "a", "k", 50); volt("VOLT.2", "v_mt", "o", "gnd", 56); volt("VOLT.3", "v_ac", "ac", "gnd", 62)
+        cmd("CREATE", "AMP.1", 68, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_mt"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "R.2"})
+        cmd("CREATE", "AMP.2", 74, 40, "AMP"); cmd("OUTNODE", "AMP.2", 0, "i_led"); api("editor/mede", {"nome": "AMP.2", "tipo": "I", "componente": "R.1"})
+        return roda(nome, 1e-6, 0.03 if ca else 6e-3)
+    for ident, vf, i_vf in (("MOC3021", 1.15, 10e-3), ("MOC3041", 1.25, 30e-3)):
+        z, seg, r = moc(f"ci_{ident.lower()}", ident)
+        z7, seg, r7 = moc(f"ci_{ident.lower()}_7ma", ident, r_led=(5.0 - 1.1) / 7e-3)
+        z9, seg, r9 = moc(f"ci_{ident.lower()}_9ma", ident, r_led=(5.0 - 1.1) / 9e-3)
+        zf, seg, rf = moc(f"ci_{ident.lower()}_vf", ident, r_led=(5.0 - vf) / i_vf)
+        zh = moc("ci_moc3041_100v", ident, vdc=100.0)[0] if ident == "MOC3041" else z
+        if None not in (z, z7, z9, zf, zh):
+            v0 = float(z["v_ac"][-1])
+            ok(abs(float(z["v_mt"][-1]) - 1.79) < 0.03 and abs(float(z["i_mt"][-1]) - 0.1) < 0.005 and float(z["v_mt"][3000]) > v0 - 0.1
+               and float(z7["v_mt"][-1]) > v0 - 0.1 and float(z9["v_mt"][-1]) < 2 and abs(float(zf["v_led"][-1]) - vf) < 0.01 and (ident != "MOC3041" or float(zh["v_mt"][-1]) > 99),
+               f"{ident} em CC ({v0:.0f} V): antes do LED {float(z['v_mt'][3000]):.1f} V; com o LED, {float(z['v_mt'][-1]):.3f} V com {float(z['i_mt'][-1]) * 1e3:.1f} mA (VTM 1,8 V com 100 mA); "
+               f"7 mA no LED: {float(z7['v_mt'][-1]):.1f} V (não dispara), 9 mA: {float(z9['v_mt'][-1]):.2f} V (dispara); VF {float(zf['v_led'][-1]):.3f} V com {i_vf * 1e3:.0f} mA ({vf}); "
+               + (f"com 100 V: {float(zh['v_mt'][-1]):.1f} V (fora da janela do zero: não liga)" if ident == "MOC3041" else "liga com qualquer tensão"))
+        else:
+            ok(False, f"{ident} em CC: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    za, seg, ra = moc("ci_moc3021_ca", "MOC3021", ca=True); zb, seg, rb = moc("ci_moc3041_ca", "MOC3041", ca=True)
+    if za is not None and zb is not None:
+        t = za["t"]; ia = int(np.argmax(np.abs(za["i_mt"]) > 0.1)); ib = int(np.argmax(np.abs(zb["i_mt"]) > 0.1))
+        m = t >= t[-1] - 1 / 60
+        efa, efb = (float(np.sqrt(np.mean(z_["i_mt"][m] ** 2))) for z_ in (za, zb))
+        ok(abs(t[ia] - 4.2e-3) < 20e-6 and abs(float(za["v_ac"][ia])) > 179 and 8.34e-3 < t[ib] < 8.6e-3 and abs(float(zb["v_ac"][ib])) < 20
+           and abs(efa - 2.17) < 0.03 and abs(efb - 2.17) < 0.03,
+           f"na rede, LED aos 4,2 ms: o MOC3021 conduz em {t[ia] * 1e3:.3f} ms com a rede em {float(za['v_ac'][ia]):.0f} V; o MOC3041 espera o zero e conduz em {t[ib] * 1e3:.3f} ms, "
+           f"com {float(zb['v_ac'][ib]):.1f} V (menos de 20 V); depois, {efa:.3f} e {efb:.3f} A eficazes (127 V / (50 + 8 Ω) menos 1 V do TRIAC de saída)")
+    else:
+        ok(False, f"MOC na rede: a rodada não terminou ({ra.get('estado')}: {ra.get('erro')} / {rb.get('estado')}: {rb.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
