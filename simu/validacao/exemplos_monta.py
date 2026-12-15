@@ -801,6 +801,44 @@ def ci_ir2110_meia_ponte():
     return dict(dt=0.05e-6, tfim=4e-3, amostras=20000)
 
 
+def ci_ir2104_meia_ponte():
+    """O IR2104 (aba CI da paleta) acionando uma meia ponte com um PWM só: um buck síncrono de 48 V para ~24 V a 50 kHz,
+    com bootstrap. O tempo morto vem de dentro do chip (~520 ns). O IN: a portadora (0 a 1) contra d = 0,5, em 0/5 V; o SD
+    num 5 V (ativo em 0). O resto como o do IR2110: bootstrap de 1 µF pelo diodo a partir do VCC (15 V), portas de 22 Ω e
+    6,8 nF (a chave liga com a porta acima de 4 V), chaves com diodo em antiparalelo; a carga: 220 µH, 47 µF e 4 Ω."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=48.0)
+    poe("S.1", 12, 8, "S", 503); poe("D.1", 16, 8, "D", 501)
+    poe("S.2", 12, 14, "S", 503); poe("D.2", 16, 14, "D", 501)
+    poe("L.1", 22, 11, "L", 502, L=220e-6); poe("C.1", 26, 14, "C", 503, C=47e-6); poe("R.1", 30, 14, "R", 503, R=4.0)
+    fio("vin", (4, 8), (4, 4), (16, 4), (16, 6)); fio("", (12, 6), (12, 4))
+    fio("sw", (12, 10), (12, 11), (16, 11), (16, 10)); fio("", (12, 11), (12, 12)); fio("", (16, 11), (16, 12)); fio("", (16, 11), (20, 11))
+    fio("o", (24, 11), (30, 11), (30, 12)); fio("", (26, 11), (26, 12))
+    fio("gnd", (4, 12), (4, 18), (30, 18), (30, 16)); fio("", (12, 16), (12, 18)); fio("", (16, 16), (16, 18)); fio("", (26, 16), (26, 18))
+    _ci_regulador("IR2104", 44, 24, {"VCC": "vcc", "IN": "in", "SD": "sd", "COM": "gnd", "VB": "vb", "HO": "ho", "VS": "sw", "LO": "lo"})
+
+    def liga(nome, a, b):
+        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+    poe("U.2", 20, 32, "U", 503, type=401, uDC=15.0); liga("U.2", "vcc", "gnd")
+    poe("U.3", 25, 32, "U", 503, type=401, uDC=5.0); liga("U.3", "sd", "gnd")
+    poe("U.4", 30, 32, "U", 503); liga("U.4", "in", "gnd"); ok(api("editor/fonte_sinal", {"nome": "U.4", "sinal": "u_in"}), "U.4")
+    poe("D.3", 60, 32, "D", 503); liga("D.3", "vcc", "vb")
+    poe("C.2", 65, 32, "C", 503, C=1e-6); liga("C.2", "vb", "sw")
+    poe("R.2", 70, 28, "R", 503, R=22.0); liga("R.2", "ho", "gh"); poe("C.3", 70, 36, "C", 503, C=6.8e-9); liga("C.3", "gh", "sw")
+    poe("R.3", 75, 28, "R", 503, R=22.0); liga("R.3", "lo", "gl"); poe("C.4", 75, 36, "C", 503, C=6.8e-9); liga("C.4", "gl", "gnd")
+    sinal("CONST.1", 4, 44, "CONST", saida="d", const=0.5)
+    sinal("SIGNAL.1", 4, 50, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=50e3)
+    sinal("GT.1", 14, 44, "GT", saida="pwm", entradas=("d", "portadora"))
+    sinal("GAIN.1", 22, 44, "GAIN", saida="u_in", entradas=("pwm",), r0=5.0)
+    mede("VOLT.1", 84, 6, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 84, 10, "v_gl", no1="gl", no2="gnd")
+    sinal("SIGNAL.3", 84, 14, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.3", 94, 6, "GT", saida="g_h", entradas=("v_gh", "vth")); sinal("GT.4", 94, 10, "GT", saida="g_l", entradas=("v_gl", "vth"))
+    gate("GATE.1", 102, 6, "g_h", "S.1"); gate("GATE.2", 102, 10, "g_l", "S.2")
+    mede("VOLT.3", 84, 20, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 84, 24, "v_bs", no1="vb", no2="sw")
+    mede("VOLT.5", 84, 28, "v_o", no1="o", no2="gnd"); mede("AMP.1", 84, 32, "i_L", componente="L.1")
+    mede("VOLT.6", 84, 36, "v_in", no1="in", no2="gnd")
+    return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
+
+
 def _ci_regulador(ident, x, y, rot):
     """Põe o regulador da aba CI e liga os pinos por rótulos."""
     ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x, "y": y, "folha": "0"}), ident)
@@ -924,7 +962,7 @@ def ci_tlp250_igbt():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte}
 
 
 def monta(nome):

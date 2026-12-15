@@ -132,6 +132,9 @@ try:
     c = cis.get("TLP250", {})
     ok(c.get("pinos") == {"A": 2, "K": 3, "GND": 5, "VO": 6, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tlp250_igbt.ipes",
        f"/ci: o TLP250 com os pinos do chip ({c.get('pinos')}), o 1, o 4 e o 7 de fora, e o exemplo ({c.get('exemplo')})")
+    c = cis.get("IR2104", {})
+    ok(c.get("pinos") == {"VCC": 1, "IN": 2, "SD": 3, "COM": 4, "LO": 5, "VS": 6, "HO": 7, "VB": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_ir2104_meia_ponte.ipes",
+       f"/ci: o IR2104 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -656,6 +659,56 @@ try:
         ok(False, f"TLP250: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = tlp250("ci_tlp250_fraco", 3300.0)
     ok(z is not None and float(z["v_vo"].max()) < 0.1, f"TLP250 com ~1 mA no LED (abaixo do limiar): a saída fica em 0 ({float(z['v_vo'].max()) if z is not None else None})")
+    # 17. o IR2104: IN numa quadrada de 0/5 V a 20 kHz, VBS 15 V fixo, 1 kΩ em cada saída. Com SD em 5 V cada saída liga
+    # ~670 ns depois do IN (150 + 520 de tempo morto) e desliga ~150 ns depois, nunca as duas juntas; SD em 0 para as duas;
+    # VS em 300 V: a alta flutua; o VCC numa triangular de 0 a 12 V: liga em 8,9 V subindo e para em 8,2 V descendo
+    def ir2104(nome, sd=5.0, vs=0.0, rampa=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="IR2104")
+        liga(u, {"VCC": "vcc", "IN": "in", "SD": "sd", "COM": "gnd", "VB": "vb", "HO": "ho", "VS": "vs", "LO": "lo"})
+        for k, (nome_s, par) in enumerate((("u_in", dict(type=404, amplMAX=5.0, offset=0.0, f=20e3, d=0.5)), ("u_v", dict(type=403, amplMAX=6.0, offset=6.0, f=250.0)))):
+            cmd("CREATE", f"SIGNAL.{k + 1}", 4 + 12 * k, 55, "SIGNAL"); cmd("OUTNODE", f"SIGNAL.{k + 1}", 0, nome_s)
+            for kk, v in par.items():
+                cmd("SETP", f"SIGNAL.{k + 1}", kk, v)
+        peca("U.1", "U", "in", "gnd", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_in"}); assert "ERRO" not in r_, r_
+        if rampa:
+            peca("U.2", "U", "vcc", "gnd", 8); r_ = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_v"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.2", "U", "vcc", "gnd", 8, type=401, uDC=15.0)
+        peca("U.3", "U", "vb", "vs", 12, type=401, uDC=15.0); peca("U.4", "U", "vs", "gnd", 16, type=401, uDC=vs)
+        peca("U.5", "U", "sd", "gnd", 20, type=401, uDC=sd)
+        peca("R.1", "R", "ho", "vs", 24, R=1e3); peca("R.2", "R", "lo", "gnd", 28, R=1e3)
+        volt("VOLT.1", "v_ho", "ho", "vs", 50); volt("VOLT.2", "v_lo", "lo", "gnd", 54); volt("VOLT.3", "v_in", "in", "gnd", 58)
+        volt("VOLT.4", "v_cc", "vcc", "gnd", 62); volt("VOLT.5", "v_hs", "ho", "gnd", 66)
+        return roda(nome, 5e-8 if rampa else 1e-8, 4e-3 if rampa else 0.2e-3)
+
+    def ir4_tempos(z):
+        t = z["t"]; vi, ho, lo = z["v_in"] > 2.5, z["v_ho"] > 7.5, z["v_lo"] > 7.5
+        su = np.where(vi[1:] & ~vi[:-1] & (t[1:] > 20e-6))[0] + 1; de = np.where(~vi[1:] & vi[:-1] & (t[1:] > 20e-6))[0] + 1
+        def at(ks, y, val):
+            return float(np.mean([(t[k + int(np.argmax(y[k:] == val))] - t[k]) * 1e9 for k in ks]))
+        return at(su, lo, False), at(su, ho, True), at(de, ho, False), at(de, lo, True), int((ho & lo).sum()), len(su)
+    for nome, kw, txt in (("ci_ir2104", {}, "com o VS no terra"), ("ci_ir2104_flutua", dict(vs=300.0), "com o VS em 300 V (a alta flutua)")):
+        z, seg, r = ir2104(nome, **kw)
+        if z is not None:
+            lo_d, ho_l, ho_d, lo_l, juntos, n = ir4_tempos(z)
+            alto = float(z["v_hs"].max()) - kw.get("vs", 0.0)
+            ok(not r.get("avisos") and n > 2 and all(abs(x - 670) < 30 for x in (ho_l, lo_l)) and all(abs(x - 150) < 30 for x in (lo_d, ho_d)) and juntos == 0 and abs(alto - 15e3 / 1070) < 0.05,
+               f"IR2104 {txt}: o HO liga {ho_l:.0f} ns e o LO {lo_l:.0f} ns depois do IN (150 + 520 de tempo morto), desligam em {ho_d:.0f} / {lo_d:.0f} ns (150); juntos em {juntos} passos; HO {alto:.2f} V acima do VS (15 V por 70 Ω em 1 kΩ: 14,02)")
+        else:
+            ok(False, f"IR2104 {txt}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = ir2104("ci_ir2104_sd", sd=0.0)
+    ok(z is not None and float(z["v_ho"].max()) < 0.1 and float(z["v_lo"].max()) < 0.1, f"IR2104 com o SD em 0: as duas saídas paradas ({float(z['v_ho'].max()) if z is not None else None}, {float(z['v_lo'].max()) if z is not None else None})")
+    z, seg, r = ir2104("ci_ir2104_uvlo", rampa=True)
+    if z is not None:
+        t, vc = z["t"], z["v_cc"]; on = (z["v_lo"] > 4) | (z["v_ho"] > 4); n = int(round(50e-6 / (t[1] - t[0])))
+        a = on[:len(on) // n * n].reshape(-1, n).any(1); v = vc[:len(on) // n * n].reshape(-1, n)
+        ks = np.where(a[1:] != a[:-1])[0] + 1
+        lig = [float(v[i].min()) for i in ks if a[i]]; des = [float(v[i - 1].min()) for i in ks if not a[i]]
+        ok(len(lig) == 1 and len(des) == 1 and abs(lig[0] - 8.9) < 0.35 and abs(des[0] - 8.2) < 0.35,
+           f"IR2104 com o VCC subindo e descendo: liga com {lig} V (8,9) e para com {des} V (8,2), em janelas de 50 µs")
+    else:
+        ok(False, f"IR2104 UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

@@ -1,0 +1,33 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "IR2104 — meia ponte com um PWM só"
+  },
+  {
+   "titulo": "PWM v_in e portas v_gh e v_gl (V)",
+   "sinais": [
+    "v_in",
+    "v_gh",
+    "v_gl"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Nó da chave v_sw e bootstrap v_bs (V)",
+   "sinais": [
+    "v_sw",
+    "v_bs"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída v_o (V) e corrente no indutor i_L (A)",
+   "sinais": [
+    "v_o",
+    "i_L"
+   ],
+   "largura": 1
+  }
+ ]
+}

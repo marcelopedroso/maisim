@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "IR2104 — meia ponte com um PWM só": "IR2104 — half bridge from a single PWM",
+  "PWM v_in e portas v_gh e v_gl (V)": "PWM v_in and gates v_gh and v_gl (V)",
+  "Nó da chave v_sw e bootstrap v_bs (V)": "Switch node v_sw and bootstrap v_bs (V)",
+  "Saída v_o (V) e corrente no indutor i_L (A)": "Output v_o (V) and inductor current i_L (A)"
+ }
+}

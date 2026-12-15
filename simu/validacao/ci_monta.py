@@ -60,6 +60,8 @@ Os 74HC (DIP-14, VCC no 14, GND no 7; ci_74()): 74HC00 NAND, 74HC02 NOR, 74HC04 
 - saídas: duas chaves de 50 Ω (VCC e GND).
 O TLP250 (DIP-8: 2 A, 3 K, 5 GND, 6 VO, 8 VCC): LED 1,45 V/12 Ω; a corrente medida acima de 1,5 mA liga a saída 0,15 µs
 depois (bloco DELAY, parâmetro T); saída por duas chaves de 8 Ω; 5·10¹⁰ Ω de isolamento.
+O IR2104 (DIP-8: 1 VCC, 2 IN, 3 SD, 4 COM, 5 LO, 6 VS, 7 HO, 8 VB): entradas contra 1,9 V; IN atrasado 150 ns e cada saída
+só liga com o seu lado pedido há 520 ns (o tempo morto); UVLO do VCC 8,9/8,2 V; SD ativo em 0; saídas 70 Ω/42 Ω.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -520,6 +522,51 @@ def ci_ir2110():
     confere_rotulos()
 
 
+def ci_ir2104():
+    """O IR2104 (DIP-8: 1 VCC, 2 IN, 3 SD, 4 COM, 5 LO, 6 VS, 7 HO, 8 VB): driver de meia ponte com uma entrada só e tempo
+    morto interno; uma saída alta flutuante (bootstrap) e uma baixa. Bloco 8 × 5, folha 80 × 50: à esquerda VCC, IN, SD e COM,
+    à direita VB, HO, VS e LO. O SD é ativo em 0 (o chip escreve SD com barra)."""
+    sub_grande(8, 5, 80, 50)
+    P = dict(sx=80, sy=50)
+    pino("VCC", 3, 15, "vcc", **P); pino("IN", 3, 25, "in", **P); pino("SD", 3, 35, "sd", **P); pino("COM", 3, 45, "com", **P)
+    pino("VB", 77, 15, "vb", **P); pino("HO", 77, 25, "ho", **P); pino("VS", 77, 35, "vs", **P); pino("LO", 77, 45, "lo", **P)
+    # consumo (~30 µA no VBS, ~150 µA no VCC com 15 V) e as entradas com ~3 µA para o COM (soltas valem 0: o SD solto desliga)
+    peca("R_bs", 8, 8, "R", ("vb", "vs"), 503, R=500e3); peca("R_cc", 12, 8, "R", ("vcc", "com"), 503, R=100e3)
+    peca("R_in", 16, 8, "R", ("in", "com"), 503, R=1.7e6); peca("R_sd", 20, 8, "R", ("sd", "com"), 503, R=1.7e6)
+    # as saídas: ~210 mA para cima (70 Ω com 15 V) e ~360 mA para baixo (42 Ω), como no chip
+    peca("S_hh", 24, 8, "S", ("vb", "ho"), 503, rON=70.0, rOFF=1e8); peca("S_hl", 28, 8, "S", ("ho", "vs"), 503, rON=42.0, rOFF=1e8)
+    peca("S_lh", 24, 14, "S", ("vcc", "lo"), 503, rON=70.0, rOFF=1e8); peca("S_ll", 28, 14, "S", ("lo", "com"), 503, rON=42.0, rOFF=1e8)
+    volt("V_vcc", 36, 6, "v_vcc", "vcc", "com"); volt("V_in", 36, 10, "v_in", "in", "com"); volt("V_sd", 36, 14, "v_sd", "sd", "com")
+    for nome, y, rot, v in (("REF_th", 18, "th", 1.9), ("REF_on", 22, "ref_on", 8.9), ("REF_off", 26, "ref_off", 8.2)):
+        bloco(nome, 36, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    # as entradas (TTL: 1 acima de 3 V, 0 abaixo de 0,8 V no chip): o modelo vira em 1,9 V, sem depender do VCC
+    bloco("CMP_in", 43, 6, "GT", saida="in1", entradas=("v_in", "th"))
+    bloco("CMP_sd", 43, 10, "GT", saida="sd1", entradas=("v_sd", "th"))
+    # UVLO do VCC com histerese: liga acima de 8,9 V, desliga abaixo de 8,2 V
+    bloco("CMP_on", 43, 14, "GT", saida="ccon", entradas=("v_vcc", "ref_on"))
+    bloco("CMP_off", 43, 18, "GT", saida="ccoff", entradas=("ref_off", "v_vcc"))
+    bloco("NOT_off", 50, 14, "NOT", saida="nccoff", entradas=("ccoff",))
+    bloco("AND_uv", 50, 18, "AND", saida="cch", entradas=("uv", "nccoff"))
+    bloco("OR_uv", 57, 14, "OR", saida="uv", entradas=("ccon", "cch"))
+    # o atraso de desligar (~150 ns) e o tempo morto (~520 ns): cada saída só liga se o seu lado já estava pedido há 520 ns
+    # (liga ~670 ns depois do IN, desliga ~150 ns depois)
+    bloco("DLY_in", 50, 6, "DELAY", saida="ind", entradas=("in1",), T=150e-9)
+    bloco("NOT_in", 50, 10, "NOT", saida="nind", entradas=("ind",))
+    bloco("DLY_h", 57, 6, "DELAY", saida="indd", entradas=("ind",), T=520e-9)
+    bloco("DLY_l", 57, 10, "DELAY", saida="nindd", entradas=("nind",), T=520e-9)
+    bloco("AND_ok", 57, 18, "AND", saida="ok1", entradas=("uv", "sd1"))
+    bloco("AND_h1", 64, 6, "AND", saida="h1", entradas=("ind", "indd"))
+    bloco("AND_l1", 64, 10, "AND", saida="l1", entradas=("nind", "nindd"))
+    bloco("AND_h", 64, 14, "AND", saida="h", entradas=("h1", "ok1"))
+    bloco("AND_l", 64, 18, "AND", saida="l", entradas=("l1", "ok1"))
+    bloco("NOT_h", 64, 22, "NOT", saida="nh", entradas=("h",))
+    bloco("NOT_l", 64, 26, "NOT", saida="nl", entradas=("l",))
+    for nome, y, ent, chave in (("GATE_hh", 22, "h", "S_hh"), ("GATE_hl", 26, "nh", "S_hl"), ("GATE_lh", 30, "l", "S_lh"), ("GATE_ll", 34, "nl", "S_ll")):
+        bloco(nome, 57, y, "GATE", entradas=(ent,))
+        ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave, "folhas": [folha()]}), nome)
+    confere_rotulos()
+
+
 G_REG = 3e3   # o ganho do amplificador de erro dos reguladores
 
 
@@ -733,7 +780,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104}
 
 
 def marca(caminho, ident):
