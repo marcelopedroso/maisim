@@ -142,6 +142,11 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"1OUT": 1, "1IN-": 2, "1IN+": 3, "GND": 4, "2IN+": 5, "2IN-": 6, "2OUT": 7, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_lm358_lm393_corrente.ipes",
            f"/ci: o {ident} com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    for ident, pinos in (("LM324", {"1OUT": 1, "1IN-": 2, "1IN+": 3, "VCC": 4, "2IN+": 5, "2IN-": 6, "2OUT": 7, "3OUT": 8, "3IN-": 9, "3IN+": 10, "GND": 11, "4IN+": 12, "4IN-": 13, "4OUT": 14}),
+                         ("LM339", {"1OUT": 1, "2OUT": 2, "VCC": 3, "2IN-": 4, "2IN+": 5, "1IN-": 6, "1IN+": 7, "3IN-": 8, "3IN+": 9, "4IN-": 10, "4IN+": 11, "GND": 12, "4OUT": 13, "3OUT": 14})):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == pinos and sorted(c.get("terminais", [])) == sorted(pinos) and c.get("exemplo") == "exemplos/exemplo_lm324_lm339_pwm.ipes",
+           f"/ci: o {ident} com os 14 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     for ident in ("ACS712-05B", "ACS712-20A", "ACS712-30A"):
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"IP+": 1, "IP-": 3, "GND": 5, "FILTER": 6, "VIOUT": 7, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == ("exemplos/exemplo_acs712_chopper.ipes" if ident == "ACS712-20A" else None),
@@ -1312,6 +1317,92 @@ try:
            f"({101 / 2 ** 0.5:.1f}, 3 dB abaixo) e {fo - fi:.1f}° (−45): a banda de 3 MHz")
     else:
         ok(False, f"TL072 slew e banda: uma rodada não terminou ({r.get('estado')}: {r.get('erro')}; {rb.get('erro')})")
+    # 29. o LM324 com ±15 V (VCC e GND nos trilhos), 10 kΩ de carga: o amp-op n inversor (10 kΩ e 100 kΩ: −10), os outros três
+    # seguidores no terra; cada um dos quatro com 1 V a 1 kHz dá −10 e 180°; com 2 V satura em 13,5 V e no GND; um seguidor
+    # numa quadrada de ±10 V anda 0,5 V/µs; o ganho 101 cai 3 dB em ~12 kHz (1,2 MHz). O LM339 com 5 V e os pull-ups de
+    # 10 kΩ numa fonte à parte: o comparador 1 com a senoide de 2,5 ± 1 V na + e 2,5 V na −, o 2 com as entradas trocadas, o 3
+    # com a + no VCC (saída solta) e o 4 com a + no GND (saída baixa); 0,8 mA do VCC
+    def lm324(nome, n=1, sinal=None, inv=None, nao_inv=None, tfim=3e-3, dt=1e-7):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="LM324")
+        p_, m_ = ("gnd", "m") if inv else ("s", "m") if nao_inv else ("s", "o")
+        rot = {"VCC": "vp", "GND": "vn"}
+        for k in range(1, 5):
+            rot.update({f"{k}IN+": p_, f"{k}IN-": m_, f"{k}OUT": "o"} if k == n else {f"{k}IN+": "gnd", f"{k}IN-": f"o{k}", f"{k}OUT": f"o{k}"})
+        liga(u, rot)
+        peca("U.1", "U", "vp", "gnd", 4, type=401, uDC=15.0); peca("U.2", "U", "gnd", "vn", 8, type=401, uDC=15.0)
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_s")
+        for kk, v in sinal.items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        peca("U.3", "U", "s", "gnd", 12); r_ = api("editor/fonte_sinal", {"nome": "U.3", "sinal": "u_s"}); assert "ERRO" not in r_, r_
+        if inv:
+            peca("R.1", "R", "s", "m", 16, R=10e3); peca("R.2", "R", "m", "o", 20, R=inv * 10e3)
+        elif nao_inv:
+            peca("R.1", "R", "m", "gnd", 16, R=1e3); peca("R.2", "R", "m", "o", 20, R=(nao_inv - 1) * 1e3)
+        peca("R.3", "R", "o", "gnd", 24, R=10e3)
+        volt("VOLT.1", "v_s", "s", "gnd", 50); volt("VOLT.2", "v_o", "o", "gnd", 54)
+        cmd("CREATE", "AMP.1", 62, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_p"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.1"})
+        return roda(nome, dt, tfim)
+    res = []
+    for n in range(1, 5):
+        z, seg, r = lm324(f"ci_lm324_inv{n}", n=n, sinal=dict(type=402, amplMAX=1.0, offset=0.0, f=1e3), inv=10)
+        if z is None:
+            res.append(None); continue
+        (ao, fo), (ai, fi) = harm(z, "v_o", 1e3, 1e-3), harm(z, "v_s", 1e3, 1e-3)
+        res.append((ao / ai, abs(fo - fi), abs(float(np.mean(z["i_p"][z["t"] >= 1e-3])))))
+    ok(None not in res and all(abs(g - 10 / (1 + 11 / 1e5)) < 0.005 and abs(f_ - 180) < 1 for g, f_, _ in res) and abs(res[0][2] - 30 / (5 / 0.7e-3)) < 0.1e-3,
+       f"LM324 inversor (10 kΩ e 100 kΩ), 1 V a 1 kHz, amp-op 1 a 4: ganhos {[round(x[0], 4) for x in res if x]} (10 com 100 dB: 9,9989) e "
+       f"fases {[round(x[1], 1) for x in res if x]}° (180); {res[0][2] * 1e3 if res[0] else 0:.2f} mA da fonte (o resistor de 7,1 kΩ: 0,7 mA com 5 V, 4,2 com 30)")
+    z, seg, r = lm324("ci_lm324_sat", sinal=dict(type=402, amplMAX=2.0, offset=0.0, f=1e3), inv=10)
+    vs = z["v_o"][z["t"] >= 0.5e-3] if z is not None else np.zeros(1)
+    ok(z is not None and abs(float(vs.max()) - 13.5) < 0.05 and abs(float(vs.min()) + 15) < 0.02,
+       f"LM324 com 2 V: satura em {float(vs.max()):.2f} V (VCC − 1,5 = 13,5) e {float(vs.min()):.2f} V (o GND, −15)")
+    z, seg, r = lm324("ci_lm324_slew", sinal=dict(type=404, amplMAX=20.0, offset=-10.0, f=5e3, d=0.5), tfim=0.4e-3, dt=5e-8)
+    zb, seg, rb = lm324("ci_lm324_banda", sinal=dict(type=402, amplMAX=0.01, offset=0.0, f=12e3), nao_inv=101, tfim=1e-3, dt=5e-8)
+    if None not in (z, zb):
+        t = z["t"]; v = z["v_o"]; m = t > 0.1e-3; t, v = t[m], v[m]
+        def rampa(sobe):
+            ks = np.where((v[1:] > 0) & (v[:-1] <= 0))[0] if sobe else np.where((v[1:] < 0) & (v[:-1] >= 0))[0]
+            k = int(ks[0]); a_ = v < -8 if sobe else v > 8; b_ = v > 8 if sobe else v < -8
+            i0 = k - int(np.argmax(a_[k::-1])); i1 = k + int(np.argmax(b_[k:]))
+            return 16 / float(t[i1] - t[i0]) / 1e6
+        su, de = rampa(True), rampa(False)
+        (ao, fo), (ai, fi) = harm(zb, "v_o", 12e3, 0.3e-3), harm(zb, "v_s", 12e3, 0.3e-3)
+        ok(abs(su - 0.5) < 0.03 and abs(de - 0.5) < 0.03 and abs(ao / ai - 101 / 2 ** 0.5) < 6,
+           f"LM324 seguidor numa quadrada de ±10 V: sobe a {su:.2f} V/µs e desce a {de:.2f} (0,5); não inversor 101 com 12 kHz: ganho {ao / ai:.1f} "
+           f"({101 / 2 ** 0.5:.1f}, 3 dB abaixo: a banda de 1,2 MHz) e {fo - fi:.1f}°")
+    else:
+        ok(False, f"LM324 slew e banda: uma rodada não terminou ({r.get('estado')}: {r.get('erro')}; {rb.get('erro')})")
+    api("editor/novo", {"modo": "descartar"})
+    u = poe_ci(id_="LM339")
+    liga(u, {"1IN+": "p", "1IN-": "ref", "2IN+": "ref", "2IN-": "p", "3IN+": "vcc", "3IN-": "ref", "4IN+": "gnd", "4IN-": "ref",
+             "1OUT": "o1", "2OUT": "o2", "3OUT": "o3", "4OUT": "o4", "VCC": "vcc", "GND": "gnd"})
+    peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("U.3", "U", "ref", "gnd", 8, type=401, uDC=2.5)
+    peca("U.4", "U", "vpu", "gnd", 10, type=401, uDC=5.0)
+    cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_in")
+    for kk, v in dict(type=402, amplMAX=1.0, offset=2.5, f=10e3).items():
+        cmd("SETP", "SIGNAL.1", kk, v)
+    peca("U.2", "U", "p", "gnd", 12); r_ = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_in"}); assert "ERRO" not in r_, r_
+    for k in range(1, 5):
+        peca(f"R.{k}", "R", "vpu", f"o{k}", 12 + 4 * k, R=10e3)
+        volt(f"VOLT.{k}", f"v_o{k}", f"o{k}", "gnd", 46 + 4 * k)
+    volt("VOLT.5", "v_p", "p", "gnd", 70)
+    cmd("CREATE", "AMP.1", 78, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_cc"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.1"})
+    z, seg, r = roda("ci_lm339", 1e-8, 0.3e-3)
+    if z is not None:
+        t, vp = z["t"], z["v_p"]; m = t > 20e-6; ac = vp > 2.5; baixo = 5 * 37.5 / 10037.5
+        cr = np.where((ac[1:] != ac[:-1]) & m[1:])[0] + 1
+        def atraso(vo, alto):
+            sai = vo > 2.5
+            return float(np.mean([(t[k + int(np.argmax(sai[k:] == (ac[k] == alto)))] - t[k]) * 1e6 for k in cr]))
+        at1, at2 = atraso(z["v_o1"], True), atraso(z["v_o2"], False); icc = abs(float(np.mean(z["i_cc"][m])))
+        ok(not r.get("avisos") and len(cr) > 4 and abs(at1 - 0.3) < 0.03 and abs(at2 - 0.3) < 0.03 and all(abs(float(z[k][m].min()) - baixo) < 0.002 for k in ("v_o1", "v_o2", "v_o4"))
+           and abs(float(z["v_o1"].max()) - 5) < 0.01 and float(z["v_o3"][m].min()) > 4.99 and float(z["v_o4"][m].max()) < 0.03 and abs(icc - 0.8e-3) < 0.02e-3,
+           f"LM339: os comparadores 1 e 2 seguem a comparação {at1:.3f} / {at2:.3f} µs depois (0,3), em fases opostas; a saída baixa fica em "
+           f"{float(z['v_o1'][m].min()):.4f} V (37,5 Ω contra 10 kΩ: {baixo:.4f}); o 3 fica solto ({float(z['v_o3'][m].min()):.3f} V) e o 4 baixo "
+           f"({float(z['v_o4'][m].max()):.4f} V); {icc * 1e3:.2f} mA do VCC (0,8)")
+    else:
+        ok(False, f"LM339: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

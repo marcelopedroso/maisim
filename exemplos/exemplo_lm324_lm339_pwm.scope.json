@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "LM324 e LM339 — PWM analógico com triângulo e filtro"
+  },
+  {
+   "titulo": "Triângulo v_tri e a referência v_ref (V)",
+   "sinais": [
+    "v_tri",
+    "v_ref"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "PWM v_pwm (V)",
+   "sinais": [
+    "v_pwm"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Média filtrada v_media (V)",
+   "sinais": [
+    "v_media"
+   ],
+   "largura": 1
+  }
+ ]
+}

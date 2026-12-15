@@ -1447,7 +1447,57 @@ def ci_tl082():
     tl07x()
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082}
+# o LM324 (a folha da TI SLOS066AE, o LM324 sem letra): o mesmo amp-op do LM358, mais rápido: 1,2 MHz de banda e 0,5 V/µs,
+# ganho de 100 V/mV, a saída até o VCC − 1,5 V e 0,7 mA no chip todo com 5 V
+C_P_324 = 1 / (2 * math.pi * 12.0 * 1e9)     # o polo de 12 Hz: 10⁵ · 12 Hz = 1,2 MHz
+U_LIM_324 = 0.5e6 * 1e9 * C_P_324            # 0,5 V/µs = U / (1 GΩ · C)
+
+
+def ci_lm324():
+    """O LM324 (DIP-14: 1 1OUT, 2 1IN−, 3 1IN+, 4 VCC, 5 2IN+, 6 2IN−, 7 2OUT, 8 3OUT, 9 3IN−, 10 3IN+, 11 GND, 12 4IN+,
+    13 4IN−, 14 4OUT): quatro amp-ops de fonte simples. Bloco 8 × 10, folha 80 × 100: à esquerda as oito entradas, à direita
+    o VCC, as quatro saídas e o GND."""
+    sub_grande(8, 10, 80, 100)
+    P = dict(sx=80, sy=100)
+    for n in range(1, 5):
+        pino(f"{n}IN+", 3, 20 * n - 5, f"p{n}", **P); pino(f"{n}IN-", 3, 20 * n + 5, f"m{n}", **P)
+        pino(f"{n}OUT", 77, 10 * n + 15, f"o{n}", **P)
+    pino("VCC", 77, 15, "vcc", **P); pino("GND", 77, 65, "gnd", **P)
+    peca("U_h", 66, 92, "U", ("vcc", "vh"), 503, type=401, uDC=1.5)
+    peca("R_q", 70, 92, "R", ("vcc", "gnd"), 503, R=5.0 / 0.7e-3)
+    for n, (x, y) in enumerate(((22, 8), (50, 8), (22, 50), (50, 50)), 1):
+        amp_op(n, f"p{n}", f"m{n}", f"o{n}", x, y, c_p=C_P_324, u_lim=U_LIM_324)
+    confere_rotulos()
+
+
+def ci_lm339():
+    """O LM339 (DIP-14, a numeração da TI: 1 1OUT, 2 2OUT, 3 VCC, 4 2IN−, 5 2IN+, 6 1IN−, 7 1IN+, 8 3IN−, 9 3IN+, 10 4IN−,
+    11 4IN+, 12 GND, 13 4OUT, 14 3OUT; outros fabricantes trocam os nomes dos canais 1 e 2, mas os pinos são os mesmos):
+    quatro comparadores com saída em coletor aberto, como o LM393. Bloco 8 × 10, folha 80 × 100."""
+    sub_grande(8, 10, 80, 100)
+    P = dict(sx=80, sy=100)
+    for n in range(1, 5):
+        pino(f"{n}IN+", 3, 20 * n - 5, f"p{n}", **P); pino(f"{n}IN-", 3, 20 * n + 5, f"m{n}", **P)
+        pino(f"{n}OUT", 77, 10 * n + 15, f"o{n}", **P)
+    pino("VCC", 77, 15, "vcc", **P); pino("GND", 77, 65, "gnd", **P)
+    # consumo (0,8 mA com 5 V nos quatro) e as entradas (10 GΩ ao GND só para não ficarem soltas)
+    peca("R_q", 8, 8, "R", ("vcc", "gnd"), 503, R=5.0 / 0.8e-3)
+    for k, r in enumerate(f"{t}{n}" for n in range(1, 5) for t in "pm"):
+        peca(f"R_{r}", 8 + 4 * k, 92, "R", (r, "gnd"), 503, R=1e10)
+    # cada saída: uma chave de 37,5 Ω do OUT ao GND (150 mV com 4 mA), fechada com a entrada + abaixo da −, 0,3 µs depois
+    # (o tempo de resposta com sinal grande; com 5 mV de sobretensão o chip leva ~1,3 µs)
+    for n in range(1, 5):
+        y = 18 * n - 10
+        peca(f"S_o{n}", 46 + 6 * (n - 1), 92, "S", (f"o{n}", "gnd"), 503, rON=37.5, rOFF=1e9)
+        volt(f"V_p{n}", 36, y, f"v_p{n}", f"p{n}", "gnd"); volt(f"V_m{n}", 36, y + 4, f"v_m{n}", f"m{n}", "gnd")
+        bloco(f"CMP_{n}", 43, y, "GT", saida=f"lo{n}", entradas=(f"v_m{n}", f"v_p{n}"))
+        bloco(f"DLY_{n}", 50, y, "DELAY", saida=f"g{n}", entradas=(f"lo{n}",), T=0.3e-6)
+        bloco(f"GATE_{n}", 57, y, "GATE", entradas=(f"g{n}",))
+        ok(api("editor/mede", {"nome": f"GATE_{n}", "tipo": "G", "componente": f"S_o{n}", "folhas": [folha()]}), f"GATE_{n}")
+    confere_rotulos()
+
+
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339}
 
 
 def marca(caminho, ident):

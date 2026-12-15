@@ -952,6 +952,34 @@ def ci_tl072_filtro():
     return dict(dt=0.5e-6, tfim=60e-3, amostras=20000)
 
 
+def ci_lm324_lm339_pwm():
+    """Um modulador PWM analógico com dois CIs da paleta, numa fonte só de 12 V: o LM339 (comparador 1, com histerese) e o
+    LM324 (amp-op 1, integrador de 100 kΩ e 4,7 nF) formam um oscilador de onda triangular de 3 a 9 V e ~1 kHz; o comparador
+    2 compara o triângulo com 7,2 V (um divisor) e dá um PWM de ~70 %; o amp-op 2 é um passa-baixas Sallen-Key de 2ª ordem
+    de ~100 Hz (10 kΩ, 220 nF e 100 nF) que devolve a média do PWM. O amp-op 4 segura a meia fonte (6 V) do divisor; o
+    amp-op 3 e os comparadores 3 e 4 sobram, com as entradas presas, como se faz no chip."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=12.0); _liga("U.1", "vcc", "gnd")
+    poe("R.1", 10, 6, "R", 503, R=10e3); _liga("R.1", "vcc", "h"); poe("R.2", 10, 14, "R", 503, R=10e3); _liga("R.2", "h", "gnd")
+    poe("R.3", 16, 6, "R", 503, R=100e3); _liga("R.3", "sq", "n1"); poe("C.1", 16, 14, "C", 503, C=4.7e-9); _liga("C.1", "n1", "tri")
+    poe("R.4", 22, 6, "R", 503, R=10e3); _liga("R.4", "tri", "sp"); poe("R.5", 22, 14, "R", 503, R=20e3); _liga("R.5", "sq", "sp")
+    poe("R.6", 28, 6, "R", 503, R=1e3); _liga("R.6", "vcc", "sq")
+    poe("R.7", 34, 6, "R", 503, R=10e3); _liga("R.7", "vcc", "r"); poe("R.8", 34, 14, "R", 503, R=15e3); _liga("R.8", "r", "gnd")
+    poe("R.9", 40, 6, "R", 503, R=1e3); _liga("R.9", "vcc", "pwm")
+    poe("R.10", 46, 6, "R", 503, R=10e3); _liga("R.10", "pwm", "a"); poe("R.11", 50, 6, "R", 503, R=10e3); _liga("R.11", "a", "b")
+    poe("C.2", 46, 14, "C", 503, C=220e-9); _liga("C.2", "a", "media"); poe("C.3", 50, 14, "C", 503, C=100e-9); _liga("C.3", "b", "gnd")
+    _ci_regulador("LM324", 30, 26, {"1IN+": "vm", "1IN-": "n1", "1OUT": "tri", "2IN+": "b", "2IN-": "media", "2OUT": "media",
+                                    "3IN+": "vm", "3IN-": "x3", "3OUT": "x3", "4IN+": "h", "4IN-": "vm", "4OUT": "vm", "VCC": "vcc", "GND": "gnd"})
+    ok(api("editor/ci", {"acao": "inserir", "id": "LM339", "x": 48, "y": 26, "folha": "0"}), "LM339")
+    u = els()["U2"]
+    rot = {"1IN+": "sp", "1IN-": "vm", "1OUT": "sq", "2IN+": "r", "2IN-": "tri", "2OUT": "pwm", "3IN+": "gnd", "3IN-": "vm",
+           "3OUT": "gnd", "4IN+": "gnd", "4IN-": "vm", "4OUT": "gnd", "VCC": "vcc", "GND": "gnd"}
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U2", k, rot[t["interno"]])
+    mede("VOLT.1", 4, 44, "v_tri", no1="tri", no2="gnd"); mede("VOLT.2", 14, 44, "v_ref", no1="r", no2="gnd")
+    mede("VOLT.3", 24, 44, "v_pwm", no1="pwm", no2="gnd"); mede("VOLT.4", 34, 44, "v_media", no1="media", no2="gnd")
+    return dict(dt=1e-6, tfim=30e-3, amostras=20000)
+
+
 def ci_acs712_chopper():
     """O ACS712-20A (aba CI da paleta) medindo a corrente de um chopper de 24 V a 20 kHz numa carga RL (4 Ω e 1 mH, com diodo
     de roda livre). O caminho da corrente fica entre a fonte e a carga, isolado do lado do sensor (5 V). 10 nF no FILTER
@@ -1298,7 +1326,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm}
 
 
 def monta(nome):
