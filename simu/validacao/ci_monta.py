@@ -395,8 +395,10 @@ def ci_tl431():
     confere_rotulos()
 
 
-def ci_uc3843():
-    """O UC3843 (DIP-8): controlador PWM em modo corrente, uma saída. Bloco 8 × 6, folha 80 × 60 (o pino fica em ⌊x/10⌋,
+def uc384x(v_on=8.4, v_off=7.6, metade=False):
+    """O UC3842/3/4/5 (DIP-8): controlador PWM em modo corrente, uma saída. v_on / v_off: o UVLO (16 / 10 V no UC3842 e no
+    UC3844, 8,4 / 7,6 V no UC3843 e no UC3845); metade: o flip-flop de dentro do UC3844 e do UC3845, que deixa a saída ligar
+    só em ciclos alternados do oscilador (a saída em metade da frequência, até 50 %). Bloco 8 × 6, folha 80 × 60 (o pino fica em ⌊x/10⌋,
     ⌊y/10⌋), com os pinos na ordem do chip: à esquerda 1 COMP, 2 VFB, 3 ISENSE, 4 RTCT (o RT/CT do chip); à direita 8 VREF, 7 VCC, 6 OUTPUT,
     5 GND."""
     sub_grande(8, 6, 80, 60)
@@ -430,6 +432,10 @@ def ci_uc3843():
     cmd("OUTNODE", f"{SUB}#EA", 0, "ea"); cmd("OUTNODE", f"{SUB}#EA", 1, "gnd")
     peca("R_ea", 22, 26, "R", ("ea", "comp"), 503, R=5.6e3)
     peca("D_ea", 22, 32, "D", ("comp", "ea"), 503, uF=0.0, rON=1e3, rOFF=1e8)
+    # o teto do COMP: um diodo para 6,2 V. O amp-op do Gecko passa do limite nos primeiros µs depois de ligar (com 2,5 V de
+    # erro na entrada, a saída chega a centenas de volts antes de o limite pegar); sem o diodo o COMP mostrava esse pico
+    peca("U_cl", 8, 44, "U", ("vcl", "gnd"), 503, type=401, uDC=6.2)
+    peca("D_cl", 12, 44, "D", ("comp", "vcl"), 503, uF=0.0, rON=1.0, rOFF=1e8)
     # a saída totem-pole: em cima uma chave do VCC e um diodo de 1,5 V (a queda do Darlington), embaixo uma chave para o GND
     peca("S_h", 22, 8, "S", ("vcc", "x"), 503, rON=2.0, rOFF=1e8)
     peca("D_h", 26, 8, "D", ("x", "out"), 503, uF=1.5, rON=2.0, rOFF=1e8)
@@ -437,8 +443,8 @@ def ci_uc3843():
     # o controle, em colunas de 7 e linhas de 4: medidas e referências
     volt("V_vcc", 36, 6, "v_vcc", "vcc", "gnd"); volt("V_ct", 36, 10, "v_ct", "rtct", "gnd")
     volt("V_comp", 36, 14, "v_comp", "comp", "gnd"); volt("V_is", 36, 18, "v_is", "isense", "gnd")
-    for nome, y, rot, v in (("REF_pk", 22, "ref_pk", 2.8), ("REF_vl", 26, "ref_vl", 1.2), ("REF_on", 30, "ref_on", 8.4),
-                            ("REF_off", 34, "ref_off", 7.6), ("REF_2d", 38, "ref_2d", 1.4), ("REF_1", 42, "ref_1", 1.0)):
+    for nome, y, rot, v in (("REF_pk", 22, "ref_pk", 2.8), ("REF_vl", 26, "ref_vl", 1.2), ("REF_on", 30, "ref_on", v_on),
+                            ("REF_off", 34, "ref_off", v_off), ("REF_2d", 38, "ref_2d", 1.4), ("REF_1", 42, "ref_1", 1.0)):
         bloco(nome, 36, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
     # comparadores
     bloco("CMP_pk", 43, 6, "GT", saida="pk", entradas=("v_ct", "ref_pk"))
@@ -472,12 +478,39 @@ def ci_uc3843():
     # a saída: fora da descarga, sem a trava, com o VCC acima do UVLO
     bloco("AND_o1", 71, 6, "AND", saida="o1", entradas=("nclk", "npl"))
     bloco("AND_o2", 71, 10, "AND", saida="o2", entradas=("uv", "nio"))
-    bloco("AND_o", 71, 14, "AND", saida="o", entradas=("o1", "o2"))
+    if metade:
+        # o flip-flop: conta as subidas do relógio e zera ao chegar em 2 (como no SG3525); a saída só no ciclo em que a conta
+        # vale 1
+        for nome, y, rot, v in (("REF_meio", 46, "ref_meio", 0.5), ("REF_1e5", 50, "ref_1e5", 1.5)):
+            bloco(nome, 36, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+        bloco("CNT", 57, 26, "COUNTER", saida="cnt", entradas=("clk", "rcnt"))
+        bloco("CMP_c1", 57, 30, "GT", saida="k1", entradas=("cnt", "ref_meio"))
+        bloco("CMP_c2", 57, 34, "GT", saida="k2", entradas=("ref_1e5", "cnt"))
+        bloco("CMP_rc", 64, 22, "GT", saida="rcnt", entradas=("cnt", "ref_1e5"))
+        bloco("AND_s", 64, 26, "AND", saida="s", entradas=("k1", "k2"))
+        bloco("AND_t", 64, 30, "AND", saida="o1t", entradas=("o1", "s"))
+    bloco("AND_o", 71, 14, "AND", saida="o", entradas=("o1t" if metade else "o1", "o2"))
     bloco("NOT_o", 71, 18, "NOT", saida="no", entradas=("o",))
     for nome, y, ent, chave in (("GATE_h", 22, "o", "S_h"), ("GATE_l", 26, "no", "S_l")):
         bloco(nome, 71, y, "GATE", entradas=(ent,))
         ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave, "folhas": [folha()]}), nome)
     confere_rotulos()
+
+
+def ci_uc3843():
+    uc384x()
+
+
+def ci_uc3842():
+    uc384x(16.0, 10.0)
+
+
+def ci_uc3844():
+    uc384x(16.0, 10.0, metade=True)
+
+
+def ci_uc3845():
+    uc384x(8.4, 7.6, metade=True)
 
 
 # a descarga do UC3843: a chave para U_DESC com RD leva o CT de 2,8 a 1,2 V no tempo de 8,3 mA constantes:
@@ -1527,7 +1560,7 @@ def ci_lm339():
     confere_rotulos()
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845}
 
 
 def marca(caminho, ident):

@@ -745,6 +745,54 @@ def ci_uc3843_boost():
     return dict(dt=0.1e-6, tfim=0.02, amostras=20000)
 
 
+def ci_uc3844_flyback():
+    """O UC3844 (aba CI da paleta) num flyback isolado de 48 V para 12 V, 1 A, com a realimentação de sempre: o TL431 no
+    secundário e o PC817 trazendo o erro ao primário. O transformador: o ideal do Gecko (2 : 1) com 500 µH de indutância
+    magnetizante em paralelo no primário (a energia que o flyback guarda); o secundário tem o seu terra, ligado ao do
+    primário só por 10 MΩ (o isolamento). O oscilador: RT 10 kΩ e CT 2,2 nF (78 kHz), a saída em metade (39 kHz, até 50 %:
+    o flip-flop do UC3844). A corrente da chave num shunt de 0,33 Ω (o limite de 1 V: 3 A), com 1 kΩ / 470 pF. O VFB no terra
+    (o amplificador de erro em cima) e o fototransistor do PC817 puxando o COMP para baixo (com 1 nF do COMP ao terra). No secundário, o TL431 com o
+    divisor 38,3 kΩ / 10 kΩ (V_o = 2,495·(1 + 38,3/10) ≈ 12,05 V) e a compensação 4,7 kΩ + 10 nF do K ao REF; o LED do PC817
+    com 1 kΩ do V_o e 1 kΩ em paralelo (a corrente mínima do TL431). O VCC do chip: uma fonte de 18 V (o papel do
+    enrolamento auxiliar). Aos 10 ms a carga dobra (12 → 6 Ω)."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=48.0); _liga("U.1", "vin", "gnd")
+    poe("L.1", 10, 10, "L", 503, L=500e-6); _liga("L.1", "vin", "d")
+    poe("TR.1", 16, 10, "Trans", 503, n1=2.0, n2=1.0)
+    cmd("INNODE", "TR.1", 1, "vin"); cmd("INNODE", "TR.1", 0, "d"); cmd("OUTNODE", "TR.1", 1, "gnd2"); cmd("OUTNODE", "TR.1", 0, "sa")
+    poe("S.1", 10, 18, "S", 503); _liga("S.1", "d", "cs"); poe("R.1", 10, 24, "R", 503, R=0.33); _liga("R.1", "cs", "gnd")
+    poe("D.1", 22, 6, "D", 503); _liga("D.1", "sa", "o")
+    poe("C.1", 26, 10, "C", 503, C=220e-6); _liga("C.1", "o", "gnd2")
+    poe("R.2", 30, 10, "R", 503, R=12.0); _liga("R.2", "o", "gnd2")
+    poe("S.2", 34, 8, "S", 503); _liga("S.2", "o", "x"); poe("R.3", 34, 14, "R", 503, R=12.0); _liga("R.3", "x", "gnd2")
+    poe("R.4", 20, 20, "R", 503, R=10e6); _liga("R.4", "gnd2", "gnd")
+    # o secundário: o TL431 e o LED do PC817
+    poe("R.5", 40, 6, "R", 503, R=38.3e3); _liga("R.5", "o", "ref")
+    poe("R.6", 40, 12, "R", 503, R=10e3); _liga("R.6", "ref", "gnd2")
+    poe("R.7", 44, 6, "R", 503, R=4.7e3); _liga("R.7", "k", "kc"); poe("C.2", 44, 12, "C", 503, C=10e-9); _liga("C.2", "kc", "ref")
+    poe("R.8", 48, 6, "R", 503, R=1e3); _liga("R.8", "o", "la"); poe("R.9", 48, 12, "R", 503, R=1e3); _liga("R.9", "la", "k")
+    ok(api("editor/ci", {"acao": "inserir", "id": "TL431", "x": 54, "y": 8, "folha": "0"}), "TL431")
+    ok(api("editor/ci", {"acao": "inserir", "id": "PC817", "x": 54, "y": 20, "folha": "0"}), "PC817")
+    ok(api("editor/ci", {"acao": "inserir", "id": "UC3844", "x": 30, "y": 30, "folha": "0"}), "UC3844")
+    for u, rot in (("U1", {"REF": "ref", "A": "gnd2", "K": "k"}), ("U2", {"A": "la", "K": "k", "C": "comp", "E": "gnd"}),
+                   ("U3", {"COMP": "comp", "VFB": "gnd", "ISENSE": "is", "RTCT": "ct", "VREF": "vref", "VCC": "vcc", "OUTPUT": "g", "GND": "gnd"})):
+        for k, t in enumerate(els()[u]["terminais"]):
+            cmd("INNODE", u, k, rot[t["interno"]])
+    poe("U.2", 4, 30, "U", 503, type=401, uDC=18.0); _liga("U.2", "vcc", "gnd")
+    poe("R.10", 10, 34, "R", 503, R=10e3); _liga("R.10", "vref", "ct"); poe("C.3", 10, 40, "C", 503, C=2.2e-9); _liga("C.3", "ct", "gnd")
+    poe("R.11", 16, 34, "R", 503, R=1e3); _liga("R.11", "cs", "is"); poe("C.4", 16, 40, "C", 503, C=470e-12); _liga("C.4", "is", "gnd")
+    poe("R.12", 44, 34, "R", 503, R=10e3); _liga("R.12", "g", "gnd")
+    poe("C.5", 22, 34, "C", 503, C=1e-9); _liga("C.5", "comp", "gnd")
+    # o acionamento: o OUTPUT acima de 5 V liga a chave (o papel do MOSFET); o degrau de carga aos 10 ms
+    mede("VOLT.1", 4, 48, "v_g", no1="g", no2="gnd")
+    sinal("SIGNAL.1", 14, 48, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 24, 48, "GT", saida="g_s", entradas=("v_g", "limiar")); gate("GATE.1", 32, 48, "g_s", "S.1")
+    sinal("SIGNAL.2", 14, 54, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
+    gate("GATE.2", 24, 54, "carga", "S.2")
+    mede("VOLT.2", 40, 48, "v_o", no1="o", no2="gnd2"); mede("VOLT.3", 50, 48, "v_d", no1="d", no2="gnd")
+    mede("VOLT.4", 40, 54, "v_comp", no1="comp", no2="gnd"); mede("AMP.1", 50, 54, "i_Lm", componente="L.1")
+    return dict(dt=0.1e-6, tfim=0.02, amostras=20000)
+
+
 def ci_ir2110_meia_ponte():
     """O IR2110 (aba CI da paleta) acionando uma meia ponte: um buck síncrono de 48 V para ~24 V a 50 kHz, com bootstrap.
     A lógica (VDD 5 V): HIN e LIN de um PWM com d = 0,5 e ~0,5 µs de tempo morto em cada borda (a portadora triangular contra
@@ -1352,7 +1400,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback}
 
 
 def monta(nome):

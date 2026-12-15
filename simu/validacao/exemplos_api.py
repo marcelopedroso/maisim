@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 42 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 42 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 43 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 43 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -120,7 +120,9 @@ try:
         # o LM339 e o LM324 no oscilador de triângulo: cada rampa leva R·C (100 kΩ · 4,7 nF) para ir de um limiar ao outro
         ("lm324_lm339_pwm", "frequência v_pwm", 1 / (2 * 100e3 * 4.7e-9), 0.02),
         # a fonte simétrica: o 7815 no trilho de cima (e o LM337 no de baixo, conferido abaixo)
-        ("reguladores_simetrica", "v_o_mais", 15.0, 0.01)]
+        ("reguladores_simetrica", "v_o_mais", 15.0, 0.01),
+        # o flyback do UC3844: o TL431 regula o secundário em 2,495·(1 + 38,3/10) pelo PC817
+        ("uc3844_flyback", "v_o", 2.495 * (1 + 38.3 / 10), 0.01)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -151,6 +153,13 @@ try:
             ia, ib = (int(np.argmax(np.abs(z[k]) > 0.1)) for k in ("i_3021", "i_3041"))
             ok(abs(t[ia] - 4.2e-3) < 20e-6 and abs(float(z["i_3021"][ia])) > 3 and 8.34e-3 < t[ib] < 8.6e-3 and abs(float(z["i_3041"][ib])) < 0.5,
                f"moc_triac: o MOC3021 liga a carga em {t[ia] * 1e3:.3f} ms com {float(z['i_3021'][ia]):.2f} A (no pico); o MOC3041 em {t[ib] * 1e3:.3f} ms com {float(z['i_3041'][ib]):.2f} A (logo depois do zero)")
+        if nome == "uc3844_flyback":                    # metade da frequência do oscilador, até 50 %, e o laço parado depois do degrau
+            m = t >= t[-1] - 0.005; g = z["v_g"][m] > 5; on = float(g.mean())
+            sob = t[m][1:][g[1:] & ~g[:-1]]; fs = 1 / float(np.diff(sob).mean()) if len(sob) > 2 else 0.0
+            pc = float(np.ptp(z["v_comp"][m])); queda = float(z["v_o"][(t > 0.01) & (t < 0.012)].min())
+            ok(abs(fs / (1.72 / (10e3 * 2.2e-9) / 2) - 1) < 0.07 and 0.25 < on < 0.5 and pc < 0.5 and queda > 11.5,
+               f"uc3844_flyback: a chave em {fs / 1e3:.1f} kHz (metade de 1,72/(RT·CT) = {1.72 / (10e3 * 2.2e-9) / 2e3:.1f}), ligada {on * 100:.1f} % (até 50); "
+               f"o COMP parado depois do degrau ({pc:.2f} V de pico a pico); a saída cai só a {queda:.2f} V quando a carga dobra")
         if nome == "reguladores_simetrica":             # o LM337: −1,25·(1 + 1300/120) − 65 µA·1,3 kΩ, sem a ondulação dos trilhos
             m = t >= t[-1] - 0.005; vn, on_ = float(z["v_o_menos"][m].mean()), float(np.ptp(z["v_o_menos"][m]))
             alvo_n = -(1.25 * (1 + 1300 / 120) + 65e-6 * 1300); oi = float(np.ptp(z["v_menos"][t >= t[-1] - 2 / 60]))

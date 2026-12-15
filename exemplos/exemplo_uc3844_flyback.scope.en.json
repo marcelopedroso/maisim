@@ -1,0 +1,9 @@
+{
+ "titulos": {
+  "UC3844 — flyback isolado de 48 V para 12 V": "UC3844 — isolated 48 V to 12 V flyback",
+  "Saída v_o (V)": "Output v_o (V)",
+  "Porta v_g e dreno v_d (V)": "Gate v_g and drain v_d (V)",
+  "Corrente magnetizante i_Lm (A)": "Magnetizing current i_Lm (A)",
+  "COMP v_comp (V)": "COMP v_comp (V)"
+ }
+}

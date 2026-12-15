@@ -112,6 +112,11 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 4))
        and c.get("exemplo") == "exemplos/exemplo_tl431_shunt.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o TL431 com os pinos 1 a 3 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
+    for ident in ("UC3842", "UC3844", "UC3845"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"COMP": 1, "VFB": 2, "ISENSE": 3, "RTCT": 4, "GND": 5, "OUTPUT": 6, "VCC": 7, "VREF": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
+           and c.get("exemplo") == ("exemplos/exemplo_uc3844_flyback.ipes" if ident == "UC3844" else None),
+           f"/ci: o {ident} com os pinos 1 a 8 do UC3843 e o exemplo ({c.get('exemplo')})")
     c = cis.get("UC3843", {})
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 9))
        and c.get("exemplo") == "exemplos/exemplo_uc3843_boost.ipes" and (RAIZ / c["exemplo"]).is_file(),
@@ -1441,6 +1446,52 @@ try:
            f"{ident}, {a_ + 7:.1f} V e {a_ / 0.5:.1f} Ω: {vn:.4f} V ({vo_ideal:.3f} ±0,5 %), parado (ondulação {ond * 1e3:.2f} mV), sem pico na partida (máximo {pico:.3f} V); "
            f"linha: {dl * 1e3:.1f} mV de {a_ + 3:.1f} a {a_ + 20:.1f} V; com 1 A e {a_ + 1:.1f} V na entrada, {a_ + 1 - vq:.2f} V de queda ({queda}); "
            f"limite: {il:.2f} A ({a_ / 4:.2f} Ω) e {ic:.2f} A em curto (~{ilim})")
+    # 31. o UC3842, o UC3844 e o UC3845 como o UC3843 do 12: solto (o VFB e o ISENSE em 0), o oscilador em 1,72/(RT·CT) e a
+    # saída nele (UC3842) ou em metade dele, até 50 % (UC3844 e UC3845: o flip-flop de dentro); o VCC numa triangular de 0 a
+    # 20 V: liga com 16 V e desliga com 10 V (UC3842 e UC3844) ou com 8,4 e 7,6 V (UC3845), com ~0,5 mA antes de ligar; o
+    # COMP (só 10 MΩ ao terra) não passa de ~6,2 V ao ligar
+    def uc384(nome, ident, uvlo=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"COMP": "comp", "VFB": "vfb", "ISENSE": "is", "RTCT": "ct", "GND": "gnd", "OUTPUT": "out", "VCC": "vcc", "VREF": "vref"})
+        peca("R.1", "R", "vref", "ct", 8, R=10e3); peca("C.1", "C", "ct", "gnd", 12, C=2.2e-9)
+        peca("R.2", "R", "out", "gnd", 16, R=1e3); peca("R.3", "R", "comp", "gnd", 20, R=10e6)
+        if uvlo:
+            cmd("CREATE", "SIGNAL.1", 4, 50, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_vcc")
+            for k, v in (("type", 403), ("amplMAX", 10.0), ("offset", 10.0), ("f", 250.0)):
+                cmd("SETP", "SIGNAL.1", k, v)
+            peca("U.1", "U", "vcc", "gnd", 4)
+            r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_vcc"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=18.0)
+        peca("U.2", "U", "vfb", "gnd", 24, type=401, uDC=0.0); peca("U.3", "U", "is", "gnd", 28, type=401, uDC=0.0)
+        volt("VOLT.1", "v_out", "out", "gnd", 50); volt("VOLT.2", "v_vref", "vref", "gnd", 54); volt("VOLT.3", "v_vcc", "vcc", "gnd", 58)
+        volt("VOLT.4", "v_comp", "comp", "gnd", 66)
+        cmd("CREATE", "AMP.1", 62, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_vcc")
+        api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.1"})
+        return roda(nome, 5e-8, 4e-3 if uvlo else 0.5e-3)
+    for ident, metade, v_on, v_off in (("UC3842", False, 16.0, 10.0), ("UC3844", True, 16.0, 10.0), ("UC3845", True, 8.4, 7.6)):
+        z, seg, r = uc384(f"ci_{ident.lower()}_livre", ident)
+        zu, seg, ru = uc384(f"ci_{ident.lower()}_uvlo", ident, uvlo=True)
+        if None in (z, zu):
+            ok(False, f"{ident}: uma rodada não terminou ({r.get('estado')}: {r.get('erro')}; {ru.get('erro')})"); continue
+        t, vo = z["t"], z["v_out"]; m = t > 0.1e-3
+        sub = np.where((vo[:-1] < 6) & (vo[1:] >= 6) & m[1:])[0]
+        f = (len(sub) - 1) / (t[sub[-1]] - t[sub[0]]) if len(sub) > 2 else 0.0
+        alvo = 1.72 / (10e3 * 2.2e-9) / (2 if metade else 1); duty = float(np.mean(vo[m] > 6))
+        t, vo, vv, vr = zu["t"], zu["v_out"], zu["v_vcc"], zu["v_vref"]
+        # a triangular parte do meio (10 V, subindo): o UC3845 já liga no início; vale a última subida e a primeira descida
+        sobe = np.where((vr[:-1] < 2.5) & (vr[1:] >= 2.5))[0] + 1; desce = np.where((vr[:-1] >= 2.5) & (vr[1:] < 2.5))[0] + 1
+        liga_ = int(sobe[-1]) if len(sobe) else 0; desl = int(desce[0]) if len(desce) else 0
+        ligado = vr >= 2.5                              # o VREF segue o controle um passo depois: folga de 3 amostras
+        perto = np.convolve(ligado.astype(float), np.ones(7), mode="same") > 0
+        parado = (t > 0.5e-3) & (vr < 1) & ~perto
+        antes = float(np.abs(zu["i_vcc"][parado & (vv < v_on - 0.5)]).max())
+        ok(not r.get("avisos") and abs(f / alvo - 1) < 0.05 and ((0.45 < duty <= 0.5) if metade else (0.9 < duty < 1.0)) and abs(float(z["v_vref"][m].mean()) - 5.0) < 0.02
+           and abs(float(vv[liga_]) - v_on) < 0.1 and abs(float(vv[desl]) - v_off) < 0.1 and 0.1e-3 < antes < 1e-3 and float(vo[parado].max()) < 0.5
+           and float(z["v_comp"].max()) < 8,
+           f"{ident}: o COMP até {float(z['v_comp'].max()):.2f} V ao ligar (o teto de 6,2 V; sem o diodo, centenas de volts); a saída em {f / 1e3:.1f} kHz ({alvo / 1e3:.1f}: 1,72/(RT·CT){' / 2' if metade else ''}), ciclo {duty:.3f} ({'até 0,5' if metade else '0,9 a 1'}), VREF {float(z['v_vref'][m].mean()):.3f} V; "
+           f"liga com {float(vv[liga_]):.2f} V ({v_on}) e desliga com {float(vv[desl]):.2f} V ({v_off}); {antes * 1e3:.2f} mA antes de ligar (até 1), a saída parada fora dele")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
