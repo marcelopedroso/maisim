@@ -146,6 +146,9 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"IP+": 1, "IP-": 3, "GND": 5, "FILTER": 6, "VIOUT": 7, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == ("exemplos/exemplo_acs712_chopper.ipes" if ident == "ACS712-20A" else None),
            f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    c = cis.get("AMC1301", {})
+    ok(c.get("pinos") == {"VDD1": 1, "INP": 2, "INN": 3, "GND1": 4, "GND2": 5, "OUTN": 6, "OUTP": 7, "VDD2": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_amc1301_shunt.ipes",
+           f"/ci: o AMC1301 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -842,6 +845,44 @@ try:
             ok(abs(tt - tau * 1e6) < 0.15 * tau * 1e6, f"ACS712 num degrau de 5 A{' com 10 nF no FILTER' if cf else ''}: 63 % em {tt:.2f} µs (1,7 kΩ · {(1.17e-9 + (cf or 0)) * 1e9:.2f} nF = {tau * 1e6:.2f} µs)")
         else:
             ok(False, f"ACS712 degrau: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 22. o AMC1301: o lado de entrada (GND1, INN) numa quadrada de 0 a 300 V a 20 kHz, INP = INN + uma senoide de ±200 mV a
+    # 1 kHz (ou ±400 mV: corta), VDD1 e VDD2 de 5 V, 10 kΩ em cada saída. OUTP − OUTN = 8,2 · v_in, em torno de 1,39 V, sem
+    # nada do salto de 300 V; o degrau chega à metade ~1,6 µs depois
+    def amc(nome, amp, forma="seno"):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="AMC1301")
+        liga(u, {"VDD1": "vdd1", "INP": "inp", "INN": "g1", "GND1": "g1", "VDD2": "vdd2", "OUTP": "op", "OUTN": "on", "GND2": "gnd"})
+        for k_, (nome_s, par) in enumerate((("u_cm", dict(type=404, amplMAX=300.0, offset=0.0, f=20e3, d=0.5)),
+                                            ("u_in", dict(type=402, amplMAX=amp, offset=0.0, f=1e3) if forma == "seno" else dict(type=404, amplMAX=amp, offset=0.0, f=10e3, d=0.5)))):
+            cmd("CREATE", f"SIGNAL.{k_ + 1}", 4 + 12 * k_, 55, "SIGNAL"); cmd("OUTNODE", f"SIGNAL.{k_ + 1}", 0, nome_s)
+            for kk, v in par.items():
+                cmd("SETP", f"SIGNAL.{k_ + 1}", kk, v)
+        peca("U.1", "U", "g1", "gnd", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_cm"}); assert "ERRO" not in r_, r_
+        peca("U.2", "U", "inp", "g1", 8); r_ = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_in"}); assert "ERRO" not in r_, r_
+        peca("U.3", "U", "vdd1", "g1", 12, type=401, uDC=5.0); peca("U.4", "U", "vdd2", "gnd", 16, type=401, uDC=5.0)
+        peca("R.1", "R", "op", "gnd", 20, R=10e3); peca("R.2", "R", "on", "gnd", 24, R=10e3)
+        volt("VOLT.1", "v_op", "op", "gnd", 50); volt("VOLT.2", "v_on", "on", "gnd", 54); volt("VOLT.3", "v_in", "inp", "g1", 58)
+        return roda(nome, 1e-7, 3e-3 if forma == "seno" else 0.2e-3)
+    z, seg, r = amc("ci_amc1301", 0.2)
+    if z is not None:
+        t = z["t"]; m = t > 1e-3; d = z["v_op"] - z["v_on"]; cm = (z["v_op"] + z["v_on"]) / 2
+        # a saída atrasada de ~1,6 µs: compara com a entrada 16 amostras antes
+        g, b = np.polyfit(z["v_in"][:-16][m[16:]], d[16:][m[16:]], 1)
+        ok(not r.get("avisos") and abs(g - 8.2) < 0.08 and abs(b) < 0.005 and abs(float(cm[m].mean()) - 1.39) < 0.005 and float(cm[m].max() - cm[m].min()) < 0.01,
+           f"AMC1301 com o lado de entrada pulando de 0 a 300 V: OUTP − OUTN = {g:.3f} · v_in {b:+.4f} (8,2), em torno de {float(cm[m].mean()):.4f} V (1,39), o modo comum variando {float(cm[m].max() - cm[m].min()) * 1e3:.2f} mV")
+    else:
+        ok(False, f"AMC1301: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = amc("ci_amc1301_corta", 0.4)
+    ok(z is not None and abs(float((z["v_op"] - z["v_on"]).max()) - 2.49) < 0.01 and abs(float((z["v_op"] - z["v_on"]).min()) + 2.49) < 0.01,
+       f"AMC1301 com ±400 mV na entrada: a saída corta em {float((z['v_op'] - z['v_on']).min()) if z is not None else None:.3f} e {float((z['v_op'] - z['v_on']).max()) if z is not None else None:.3f} V (±2,49)")
+    z, seg, r = amc("ci_amc1301_degrau", 0.2, "degrau")
+    if z is not None:
+        t = z["t"]; d = z["v_op"] - z["v_on"]; vi = z["v_in"]
+        su = np.where((vi[1:] > 0.1) & (vi[:-1] < 0.1) & (t[1:] > 20e-6))[0] + 1
+        at = float(np.mean([(t[k + int(np.argmax(d[k:] > 0.82))] - t[k]) * 1e6 for k in su]))
+        ok(len(su) > 0 and abs(at - 1.6) < 0.15, f"AMC1301 num degrau de 200 mV: metade da saída em {at:.2f} µs (~1,6 no chip: 0,8 µs de atraso, o RC de 0,8 µs e o passo da medida)")
+    else:
+        ok(False, f"AMC1301 degrau: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

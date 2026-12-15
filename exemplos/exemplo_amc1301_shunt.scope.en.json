@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "AMC1301 — shunt isolado no nó da chave": "AMC1301 — isolated shunt on the switch node",
+  "Corrente na carga i_carga e a lida pelo AMC1301 i_medida (A)": "Load current i_carga and the one read by the AMC1301 i_medida (A)",
+  "Nó da chave v_sw (V): o lado de entrada sobe e desce": "Switch node v_sw (V): the input side moves up and down",
+  "Saídas OUTP v_outp e OUTN v_outn (V)": "Outputs OUTP v_outp and OUTN v_outn (V)"
+ }
+}

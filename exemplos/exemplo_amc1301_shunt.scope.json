@@ -1,0 +1,31 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "AMC1301 — shunt isolado no nó da chave"
+  },
+  {
+   "titulo": "Corrente na carga i_carga e a lida pelo AMC1301 i_medida (A)",
+   "sinais": [
+    "i_carga",
+    "i_medida"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Nó da chave v_sw (V): o lado de entrada sobe e desce",
+   "sinais": [
+    "v_sw"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saídas OUTP v_outp e OUTN v_outn (V)",
+   "sinais": [
+    "v_outp",
+    "v_outn"
+   ],
+   "largura": 1
+  }
+ ]
+}

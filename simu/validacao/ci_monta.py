@@ -67,6 +67,8 @@ O LM358 (amp_op()): ganho 10⁵ referido à entrada −, polo de 10 Hz fora (1 G
 diodos) e um seguidor; o LM393: comparador de controle, 0,3 µs, chave de 60 Ω em coletor aberto.
 O ACS712 (acs712(): 05B 185 mV/A, 20A 100 mV/A, 30A 66 mV/A): 1,2 mΩ isolado; VCC·(0,5 + S·I/5) numa fonte controlada,
 1,7 kΩ ao FILTER com ~1,2 nF (80 kHz) e um seguidor até o VIOUT.
+O AMC1301: 8,2 · (INP − INN) num bloco, cortado em ±2,49 V, 0,8 µs de atraso, metade para cada saída em torno de 1,39 V,
+cada uma por fonte controlada, RC de 200 kHz e seguidor; 22 kΩ de entrada, 10 GΩ entre GND1 e GND2.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -704,6 +706,45 @@ def ci_acs712_30a():
     acs712(0.066)
 
 
+def ci_amc1301():
+    """O AMC1301 (SOIC-8: 1 VDD1, 2 INP, 3 INN, 4 GND1, 5 GND2, 6 OUTN, 7 OUTP, 8 VDD2): amplificador isolado para shunt,
+    ganho 8,2, saída diferencial em torno de 1,39 V. Bloco 8 × 5, folha 80 × 50: à esquerda o lado do shunt (VDD1, INP, INN,
+    GND1), à direita o lado do ADC (VDD2, OUTP, OUTN, GND2)."""
+    sub_grande(8, 5, 80, 50)
+    P = dict(sx=80, sy=50)
+    pino("VDD1", 3, 15, "vdd1", **P); pino("INP", 3, 25, "inp", **P); pino("INN", 3, 35, "inn", **P); pino("GND1", 3, 45, "gnd1", **P)
+    pino("VDD2", 77, 15, "vdd2", **P); pino("OUTP", 77, 25, "outp", **P); pino("OUTN", 77, 35, "outn", **P); pino("GND2", 77, 45, "gnd2", **P)
+    # a entrada (22 kΩ diferencial), o isolamento entre os dois lados (10 GΩ só para referência) e o consumo (~5 mA por lado)
+    peca("R_in", 8, 30, "R", ("inp", "inn"), 503, R=22e3)
+    peca("R_iso", 12, 30, "R", ("gnd1", "gnd2"), 503, R=1e10)
+    peca("R_q1", 16, 30, "R", ("vdd1", "gnd1"), 503, R=1e3); peca("R_q2", 20, 30, "R", ("vdd2", "gnd2"), 503, R=1e3)
+    # o sinal: 8,2 · (INP − INN), cortado em ±2,49 V (a saída do chip satura com ~±300 mV na entrada), 0,8 µs de atraso (a
+    # modulação delta-sigma através da barreira; com o RC de saída, a metade do degrau chega em ~1,6 µs, como no chip), metade para cada saída em torno de 1,39 V
+    volt("V_in", 18, 6, "v_in", "inp", "inn")
+    bloco("GAIN_g", 25, 6, "GAIN", saida="d0", entradas=("v_in",), r0=8.2)
+    bloco("REF_max", 18, 12, "SIGNAL", saida="lmax", type=402, amplMAX=0.0, offset=2.49, f=50.0)
+    bloco("REF_min", 18, 18, "SIGNAL", saida="lmin", type=402, amplMAX=0.0, offset=-2.49, f=50.0)
+    bloco("REF_cm", 18, 24, "SIGNAL", saida="cm", type=402, amplMAX=0.0, offset=1.39, f=50.0)
+    bloco("MIN_d", 25, 12, "MIN", saida="d1", entradas=("d0", "lmax"))
+    bloco("MAX_d", 25, 18, "MAX", saida="d2", entradas=("d1", "lmin"))
+    bloco("DLY", 32, 6, "DELAY", saida="d", entradas=("d2",), T=0.8e-6)
+    bloco("GAIN_h", 32, 12, "GAIN", saida="dh", entradas=("d",), r0=0.5)
+    bloco("ADD_p", 39, 6, "ADD", saida="u_p", entradas=("cm", "dh"))
+    bloco("SUB_n", 39, 12, "SUB", saida="u_n", entradas=("cm", "dh"))
+    # cada saída: uma fonte, 1 kΩ e 0,8 nF (200 kHz de banda) e um seguidor até o pino
+    for k, (lado, x) in enumerate((("p", 30), ("n", 50))):
+        peca(f"U_{lado}", x, 30, "U", (f"h{lado}", "gnd2"), 503)
+        ok(api("editor/fonte_sinal", {"nome": f"U_{lado}", "sinal": f"u_{lado}", "folhas": [folha()]}), f"U_{lado}")
+        peca(f"R_{lado}", x + 4, 30, "R", (f"h{lado}", f"f{lado}"), 503, R=1e3)
+        peca(f"C_{lado}", x + 8, 30, "C", (f"f{lado}", "gnd2"), 503, C=0.8e-9)
+        cmd("CREATE", f"{SUB}#BUF_{lado}", x + 2, 42, "OP-AMP")
+        for kk, v in (("gain", 1e4), ("fp", 2 * math.pi * 1e3), ("U_max", 1e3 * 1.01), ("U_min", -1e3 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
+            cmd("SETP", f"{SUB}#BUF_{lado}", kk, v)
+        cmd("INNODE", f"{SUB}#BUF_{lado}", 0, f"f{lado}"); cmd("INNODE", f"{SUB}#BUF_{lado}", 1, f"out{lado}")
+        cmd("OUTNODE", f"{SUB}#BUF_{lado}", 0, f"out{lado}"); cmd("OUTNODE", f"{SUB}#BUF_{lado}", 1, "gnd2")
+    confere_rotulos()
+
+
 G_REG = 3e3   # o ganho do amplificador de erro dos reguladores
 
 
@@ -917,7 +958,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301}
 
 
 def marca(caminho, ident):
