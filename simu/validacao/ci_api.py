@@ -142,6 +142,10 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"1OUT": 1, "1IN-": 2, "1IN+": 3, "GND": 4, "2IN+": 5, "2IN-": 6, "2OUT": 7, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_lm358_lm393_corrente.ipes",
            f"/ci: o {ident} com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    for ident in ("ACS712-05B", "ACS712-20A", "ACS712-30A"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"IP+": 1, "IP-": 3, "GND": 5, "FILTER": 6, "VIOUT": 7, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == ("exemplos/exemplo_acs712_chopper.ipes" if ident == "ACS712-20A" else None),
+           f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -803,6 +807,41 @@ try:
            f"LM393: a saída segue a comparação {at:.3f} µs depois (0,3), vai de {float(vo[m].min()):.4f} V (60 Ω contra 10 kΩ: 0,030) a {float(vo.max()):.3f} V; a saída solta fica no pull-up ({float(z['v_o2'][m].min()):.3f} V)")
     else:
         ok(False, f"LM393: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 21. o ACS712: uma corrente pelo IP+ → IP− (o IP− em 100 V: o caminho é isolado), VCC de 5 V (ou 4,5 V: a saída é
+    # proporcional ao VCC), 10 kΩ no VIOUT. A senoide de 1 kHz dá VIOUT = VCC/2 + S·I·VCC/5; o degrau de 0 a 5 A sobe com a
+    # constante de 1,7 kΩ · 1,17 nF ≈ 2 µs, ou 1,7 kΩ · 11,2 nF ≈ 19 µs com 10 nF no FILTER
+    def acs(nome, ident, forma, amp, vcc=5.0, cf=None):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"IP+": "ipp", "IP-": "hv", "VCC": "vcc", "VIOUT": "out", "FILTER": "filt", "GND": "gnd"})
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=vcc); peca("U.9", "U", "hv", "gnd", 8, type=401, uDC=100.0)
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "i_in")
+        par = dict(type=402, amplMAX=amp, offset=0.0, f=1e3) if forma == "seno" else dict(type=404, amplMAX=amp, offset=0.0, f=10e3, d=0.5)
+        for kk, v in par.items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        peca("I.1", "I", "hv", "ipp", 12); r_ = api("editor/fonte_sinal", {"nome": "I.1", "sinal": "i_in"}); assert "ERRO" not in r_, r_
+        peca("R.1", "R", "out", "gnd", 16, R=10e3)
+        if cf:
+            peca("C.1", "C", "filt", "gnd", 20, C=cf)
+        volt("VOLT.1", "v_out", "out", "gnd", 50)
+        cmd("CREATE", "AMP.1", 54, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_p"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "I.1"})
+        return roda(nome, 1e-7, 3e-3 if forma == "seno" else 0.3e-3)
+    for ident, sens, amp, vcc in (("ACS712-05B", 0.185, 4.0, 5.0), ("ACS712-20A", 0.100, 15.0, 5.0), ("ACS712-30A", 0.066, 25.0, 5.0), ("ACS712-05B", 0.185, 4.0, 4.5)):
+        z, seg, r = acs(f"ci_{ident}_{int(vcc * 10)}", ident, "seno", amp, vcc)
+        if z is not None:
+            m = z["t"] > 1e-3; a_, b_ = np.polyfit(z["i_p"][m], z["v_out"][m], 1); esp = sens * vcc / 5
+            ok(not r.get("avisos") and abs(abs(a_) - esp) < 0.01 * esp and abs(b_ - vcc / 2) < 0.005,
+               f"{ident} com VCC de {vcc:g} V e o IP− em 100 V: VIOUT = {b_:.4f} V + {abs(a_) * 1e3:.1f} mV/A · I ({vcc / 2:g} V + {esp * 1e3:.1f} mV/A)")
+        else:
+            ok(False, f"{ident}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    for cf, tau in ((None, 1.7e3 * 1.17e-9), (10e-9, 1.7e3 * 11.17e-9)):
+        z, seg, r = acs("ci_acs712_degrau" + ("_cf" if cf else ""), "ACS712-05B", "degrau", 5.0, cf=cf)
+        if z is not None:
+            t, i_, v = z["t"], z["i_p"], z["v_out"]; k = int(np.argmax((t > 0.1e-3) & (i_ > 2.5) & (np.roll(i_, 1) < 2.5)))
+            alvo = 2.5 + 0.63 * 0.185 * 5; j = k + int(np.argmax(v[k:] > alvo)); tt = (t[j] - t[k]) * 1e6
+            ok(abs(tt - tau * 1e6) < 0.15 * tau * 1e6, f"ACS712 num degrau de 5 A{' com 10 nF no FILTER' if cf else ''}: 63 % em {tt:.2f} µs (1,7 kΩ · {(1.17e-9 + (cf or 0)) * 1e9:.2f} nF = {tau * 1e6:.2f} µs)")
+        else:
+            ok(False, f"ACS712 degrau: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

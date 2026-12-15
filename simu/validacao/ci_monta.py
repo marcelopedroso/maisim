@@ -65,6 +65,8 @@ só liga com o seu lado pedido há 520 ns (o tempo morto); UVLO do VCC 8,9/8,2 V
 O TC4420 (DIP-8: VDD 1/8, IN 2, GND 4/5, OUT 6/7): entrada contra 1,6 V, saída 55 ns depois por duas chaves de 2,5 Ω.
 O LM358 (amp_op()): ganho 10⁵ referido à entrada −, polo de 10 Hz fora (1 GΩ, 16 pF, preso entre GND e VCC − 1,5 V por
 diodos) e um seguidor; o LM393: comparador de controle, 0,3 µs, chave de 60 Ω em coletor aberto.
+O ACS712 (acs712(): 05B 185 mV/A, 20A 100 mV/A, 30A 66 mV/A): 1,2 mΩ isolado; VCC·(0,5 + S·I/5) numa fonte controlada,
+1,7 kΩ ao FILTER com ~1,2 nF (80 kHz) e um seguidor até o VIOUT.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -657,6 +659,51 @@ def ci_lm393():
     confere_rotulos()
 
 
+def acs712(sens):
+    """O ACS712 (SOIC-8: 1 e 2 IP+, 3 e 4 IP−, 5 GND, 6 FILTER, 7 VIOUT, 8 VCC): sensor de corrente por efeito Hall, isolado.
+    sens: a sensibilidade em V/A com 5 V. Bloco 6 × 5, folha 60 × 50: à esquerda o caminho da corrente (IP+ em cima, IP−
+    embaixo), à direita VCC, VIOUT, FILTER e GND."""
+    sub_grande(6, 5, 60, 50)
+    P = dict(sx=60, sy=50)
+    pino("IP+", 3, 15, "ipp", **P); pino("IP-", 3, 45, "ipm", **P)
+    pino("VCC", 57, 15, "vcc", **P); pino("VIOUT", 57, 25, "out", **P); pino("FILTER", 57, 35, "filt", **P); pino("GND", 57, 45, "gnd", **P)
+    # o caminho da corrente (1,2 mΩ), isolado do resto (10 GΩ só para o nó não ficar sem referência) e o consumo (~10 mA)
+    peca("R_ip", 8, 30, "R", ("ipp", "ipm"), 503, R=1.2e-3)
+    peca("R_iso", 12, 30, "R", ("ipm", "gnd"), 503, R=1e10)
+    peca("R_q", 50, 8, "R", ("vcc", "gnd"), 503, R=500.0)
+    # o Hall: VCC · (0,5 + sens · I / 5 V) (a saída é proporcional ao VCC: com 5 V, 2,5 V sem corrente)
+    bloco("A_ip", 18, 6, "AMP", saida="i_p")
+    ok(api("editor/mede", {"nome": "A_ip", "tipo": "I", "componente": "R_ip", "folhas": [folha()]}), "A_ip")
+    volt("V_cc", 18, 12, "v_cc", "vcc", "gnd")
+    bloco("REF_m", 18, 18, "SIGNAL", saida="meio", type=402, amplMAX=0.0, offset=0.5, f=50.0)
+    bloco("GAIN_s", 25, 6, "GAIN", saida="is", entradas=("i_p",), r0=sens / 5.0)
+    bloco("ADD_h", 25, 12, "ADD", saida="rh", entradas=("is", "meio"))
+    bloco("MUL_h", 32, 6, "MUL", saida="u_h", entradas=("rh", "v_cc"))
+    peca("U_h", 24, 30, "U", ("h", "gnd"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "U_h", "sinal": "u_h", "folhas": [folha()]}), "U_h")
+    # o filtro de dentro (1,7 kΩ até o pino FILTER, ~1,2 nF: 80 kHz; um capacitor no FILTER baixa a banda) e o buffer de saída
+    peca("R_f", 28, 30, "R", ("h", "filt"), 503, R=1.7e3)
+    peca("C_f", 32, 30, "C", ("filt", "gnd"), 503, C=1.17e-9)
+    cmd("CREATE", f"{SUB}#BUF", 42, 26, "OP-AMP")
+    for k, v in (("gain", 1e4), ("fp", 2 * math.pi * 1e3), ("U_max", 1e3 * 1.01), ("U_min", -1e3 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
+        cmd("SETP", f"{SUB}#BUF", k, v)
+    cmd("INNODE", f"{SUB}#BUF", 0, "filt"); cmd("INNODE", f"{SUB}#BUF", 1, "out")
+    cmd("OUTNODE", f"{SUB}#BUF", 0, "out"); cmd("OUTNODE", f"{SUB}#BUF", 1, "gnd")
+    confere_rotulos()
+
+
+def ci_acs712_05b():
+    acs712(0.185)
+
+
+def ci_acs712_20a():
+    acs712(0.100)
+
+
+def ci_acs712_30a():
+    acs712(0.066)
+
+
 G_REG = 3e3   # o ganho do amplificador de erro dos reguladores
 
 
@@ -870,7 +917,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a}
 
 
 def marca(caminho, ident):

@@ -1,0 +1,7 @@
+{
+ "titulos": {
+  "ACS712 — medindo a corrente de um chopper": "ACS712 — sensing a chopper current",
+  "Corrente na carga i_carga e a lida pelo sensor i_medida (A)": "Load current i_carga and the one read by the sensor i_medida (A)",
+  "Saída do ACS712 v_out (V)": "ACS712 output v_out (V)"
+ }
+}

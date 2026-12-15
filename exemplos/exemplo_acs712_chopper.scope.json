@@ -1,0 +1,23 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "ACS712 — medindo a corrente de um chopper"
+  },
+  {
+   "titulo": "Corrente na carga i_carga e a lida pelo sensor i_medida (A)",
+   "sinais": [
+    "i_carga",
+    "i_medida"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída do ACS712 v_out (V)",
+   "sinais": [
+    "v_out"
+   ],
+   "largura": 1
+  }
+ ]
+}
