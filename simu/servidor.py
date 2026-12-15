@@ -4165,6 +4165,14 @@ def ocupado():
         raise ErroMotor(lingua.tr("rodada.ocupado"))
 
 
+def passos_max():
+    """O teto de passos por rodada: só onde a máquina é dividida (o MaiSim online põe MAISIM_PASSOS_MAX); no desktop, sem teto."""
+    try:
+        return max(0, int(os.environ.get("MAISIM_PASSOS_MAX") or 0))
+    except ValueError:
+        return 0
+
+
 def rodar(c, ctl_de_fora=None):
     """Uma rodada por vez: a preparação (ler o circuito, abrir o processo do controle, INIT) já conta como ocupado.
     ctl_de_fora: um controle que não é o guardado (a proposta do Claude, no modo autônomo) — só por chamada interna."""
@@ -4193,8 +4201,10 @@ def _rodar(c, ctl_de_fora=None):
     if not (1e-9 <= dt <= 1e-2) or not (dt < tfim <= 10.0):
         raise ErroMotor(lingua.tr("rodada.passo_tfim_faixa"))
     n = arred(tfim / dt)
-    if n > 5_000_000:
-        raise ErroMotor(lingua.tr("rodada.passos_demais", n=n))
+    teto = passos_max()
+    if teto and n > teto:
+        mil = "." if lingua.atual() == "pt" else ","        # 10.000.000 / 10,000,000
+        raise ErroMotor(lingua.tr("rodada.passos_demais", n=f"{n:,}".replace(",", mil), max=f"{teto:,}".replace(",", mil)))
     solver = c.get("solver")                        # o método de integração do ⚙ (solverType); sem ele, o que o Gecko já tem
     if solver not in (None, ""):
         solver = solver_valido(solver)
