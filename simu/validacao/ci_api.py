@@ -157,6 +157,11 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"A": 1, "K": 2, "MT1": 4, "MT2": 6} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
            and c.get("exemplo") == "exemplos/exemplo_moc_triac.ipes", f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    c = cis.get("TL494", {})
+    ok(c.get("pinos") == {"1IN+": 1, "1IN-": 2, "FEEDBACK": 3, "DTC": 4, "CT": 5, "RT": 6, "GND": 7, "C1": 8, "E1": 9, "E2": 10, "C2": 11, "VCC": 12,
+                          "OUTCTRL": 13, "REF": 14, "2IN-": 15, "2IN+": 16}
+       and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tl494_buck.ipes",
+       f"/ci: o TL494 com os 16 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -1012,6 +1017,85 @@ try:
            f"com {float(zb['v_ac'][ib]):.1f} V (menos de 20 V); depois, {efa:.3f} e {efb:.3f} A eficazes (127 V / (50 + 8 Ω) menos 1 V do TRIAC de saída)")
     else:
         ok(False, f"MOC na rede: a rodada não terminou ({ra.get('estado')}: {ra.get('erro')} / {rb.get('estado')}: {rb.get('erro')})")
+    # 25. o TL494 com 15 V, RT 12 kΩ e CT 10 nF (o teste da folha: 10 kHz típicos). Os amplificadores parados (+ no GND, −
+    # no REF) ou seguidores de uma tensão (o FEEDBACK nela); os coletores com 1 kΩ ao VCC e os emissores no GND
+    def tl494(nome, vcc=15.0, dtc=None, fb1=None, fb2=None, oc="ref", seguidor=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="TL494")
+        liga(u, {"1IN+": "p1", "1IN-": "m1", "FEEDBACK": "fb", "DTC": "dtc", "CT": "ct", "RT": "rt", "GND": "gnd", "C1": "c1", "E1": "e1",
+                 "E2": "e2", "C2": "c2", "VCC": "vcc", "OUTCTRL": "oc", "REF": "ref", "2IN-": "m2", "2IN+": "p2"})
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=vcc)
+        peca("R.1", "R", "rt", "gnd", 8, R=12e3); peca("C.1", "C", "ct", "gnd", 12, C=10e-9)
+        if dtc is None:
+            peca("R.2", "R", "dtc", "gnd", 16, R=1.0)
+        else:
+            peca("U.2", "U", "dtc", "gnd", 16, type=401, uDC=dtc)
+        for n, fb, x in (("1", fb1, 20), ("2", fb2, 28)):
+            if fb is None:
+                peca(f"R.p{n}", "R", f"p{n}", "gnd", x, R=1.0); peca(f"R.m{n}", "R", f"m{n}", "ref", x + 4, R=1e3)
+            else:
+                peca(f"U.p{n}", "U", f"p{n}", "gnd", x, type=401, uDC=fb); peca(f"R.m{n}", "R", f"m{n}", "fb", x + 4, R=1e3)
+        peca("R.3", "R", "oc", oc, 36, R=1.0)
+        peca("R.4", "R", "vcc", "c1", 40, R=1e3); peca("R.5", "R", "vcc", "c2", 44, R=1e3)
+        peca("R.6", "R", "e1", "gnd", 48, R=1e3 if seguidor else 1e-3); peca("R.7", "R", "e2", "gnd", 52, R=1e-3)
+        if seguidor:
+            peca("R.8", "R", "c1", "vcc", 56, R=1e-3)
+        peca("R.9", "R", "ref", "gnd", 60, R=10e3); peca("R.10", "R", "fb", "gnd", 64, R=10e6)
+        volt("VOLT.1", "v_ct", "ct", "gnd", 50); volt("VOLT.2", "v_c1", "c1", "gnd", 56); volt("VOLT.3", "v_c2", "c2", "gnd", 62)
+        volt("VOLT.4", "v_fb", "fb", "gnd", 68); volt("VOLT.5", "v_ref", "ref", "gnd", 74); volt("VOLT.6", "v_e1", "e1", "gnd", 80)
+        return roda(nome, 0.05e-6, 2e-3)
+
+    def pulsos(z, rot, nivel=7.5):
+        """A frequência e a fração de cada pulso (saída baixa), na 2ª metade."""
+        t = z["t"]; m = t > t[-1] / 2; on = z[rot][m] < nivel; tm = t[m]
+        sob = np.where(on[1:] & ~on[:-1])[0]; des = np.where(~on[1:] & on[:-1])[0]
+        if len(sob) < 2:
+            return 0.0, float(on.mean())
+        T = float(np.mean(np.diff(tm[sob])))
+        w = [tm[d] - tm[a] for a in sob for d in des[des > a][:1]]
+        return 1 / T, float(np.mean(w)) / T
+
+    z, seg, r = tl494("ci_tl494_osc")
+    if z is not None:
+        m = z["t"] > 1e-3; f_ct = pulsos({"t": z["t"], "v": -z["v_ct"]}, "v", -0.3)[0]
+        (f1, d1), (f2, d2) = pulsos(z, "v_c1"), pulsos(z, "v_c2")
+        ok(abs(f_ct - 10e3) < 200 and float(z["v_ct"][m].min()) < 0.05 and abs(float(z["v_ct"][m].max()) - 3.0) < 0.02 and abs(f1 - f_ct / 2) < 50
+           and abs(f2 - f_ct / 2) < 50 and abs(d1 - 0.48) < 0.01 and abs(d2 - 0.48) < 0.01 and abs(float(z["v_ref"][-1]) - 5.0) < 0.02,
+           f"TL494, oscilador: {f_ct:.0f} Hz (10 kHz típicos com 12 kΩ / 10 nF), rampa de {float(z['v_ct'][m].min()):.3f} a {float(z['v_ct'][m].max()):.3f} V (3 V); "
+           f"push-pull: C1 {f1:.0f} Hz com {d1:.1%}, C2 {f2:.0f} Hz com {d2:.1%} (metade da frequência; ~3% de tempo morto); REF {float(z['v_ref'][-1]):.3f} V")
+    else:
+        ok(False, f"TL494, oscilador: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = tl494("ci_tl494_dtc", dtc=1.5)
+    if z is not None:
+        (f1, d1), (f2, d2) = pulsos(z, "v_c1"), pulsos(z, "v_c2")
+        ok(abs(d1 - (3.0 - 1.61) / 3 / 2) < 0.005 and abs(d2 - d1) < 0.002,
+           f"TL494, DTC em 1,5 V: C1 {d1:.1%}, C2 {d2:.1%} ((3 − 1,5 − 0,11)/3 de cada ciclo, metade para cada saída: 23,2%)")
+    else:
+        ok(False, f"TL494, DTC: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    res = {}
+    for fb in (0.5, 2.0, 3.6):
+        z, seg, r = tl494(f"ci_tl494_fb{int(fb * 10)}", fb1=fb, oc="gnd")
+        res[fb] = (float(z["v_fb"][-1]), pulsos(z, "v_c1"), pulsos(z, "v_c2")) if z is not None else None
+    z, seg, r = tl494("ci_tl494_ea2", fb1=1.0, fb2=2.5, oc="gnd")
+    res["ea2"] = (float(z["v_fb"][-1]), pulsos(z, "v_c1"), pulsos(z, "v_c2")) if z is not None else None
+    if None not in res.values():
+        ok(abs(res[0.5][0] - 0.5) < 0.01 and abs(res[0.5][1][1] - 0.963) < 0.01 and abs(res[2.0][1][1] - 0.5) < 0.01
+           and res[3.6][1][1] == 0 and abs(res["ea2"][0] - 2.5) < 0.01 and abs(res["ea2"][1][1] - 1 / 3) < 0.01
+           and all(abs(v[1][1] - v[2][1]) < 0.002 and (v[1][1] == 0 or abs(v[1][0] - 9960) < 200) for v in res.values()),
+           f"TL494, FEEDBACK (saídas em paralelo, {res[2.0][1][0]:.0f} Hz): 0,5 V → {res[0.5][1][1]:.1%} (97%); 2 V → {res[2.0][1][1]:.1%}; "
+           f"3,6 V → {res[3.6][1][1]:.1%} (zero acima de 3,5 V); o amplificador 1 em 1 V e o 2 em 2,5 V: FEEDBACK {res['ea2'][0]:.3f} V, "
+           f"{res['ea2'][1][1]:.1%} (o que pede o pulso mais curto manda)")
+    else:
+        ok(False, f"TL494, FEEDBACK: uma rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z6, seg, r6 = tl494("ci_tl494_6v", vcc=6.0); z7, seg, r7 = tl494("ci_tl494_7v", vcc=7.0)
+    zs, seg, rs = tl494("ci_tl494_seg", seguidor=True, oc="gnd")
+    if None not in (z6, z7, zs):
+        ok(abs(float(z6["v_ref"][-1])) < 0.01 and float(z6["v_c1"].min()) > 5.9 and abs(float(z7["v_ref"][-1]) - 5.0) < 0.02 and pulsos(z7, "v_c1", 3.5)[1] > 0.4
+           and abs(float(zs["v_e1"].max()) - 15 * 1e3 / (1e3 + 2.5)) < 0.01,
+           f"TL494: com 6 V no VCC, REF {float(z6['v_ref'][-1]):.2f} V e as saídas paradas; com 7 V, REF {float(z7['v_ref'][-1]):.3f} V e pulsando; "
+           f"a saída como seguidor de emissor (1 kΩ ao GND): {float(zs['v_e1'].max()):.3f} V com 15 V no coletor")
+    else:
+        ok(False, f"TL494, VCC / seguidor: uma rodada não terminou ({r6.get('estado')}: {r6.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

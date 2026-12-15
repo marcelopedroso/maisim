@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 36 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 36 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 37 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 37 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -110,7 +110,8 @@ try:
         # contínua, V_dc = 0,9·127·cos α menos dois tiristores de 0,6 V (a média de dois ciclos)
         ("tca785_ponte", "v_dc", 0.9 * 127 * math.cos(math.radians(60.6)) - 1.2, 0.02),
         # o MOC3041 com o LED ligado: a carga de 50 Ω recebe a rede inteira, 127 V / 50 Ω menos o VTM do TRIAC (dois ciclos)
-        ("moc_triac", "eficaz de i_3041", 127.0 / 50 - 0.01, 0.02)]
+        ("moc_triac", "eficaz de i_3041", 127.0 / 50 - 0.01, 0.02),
+        ("tl494_buck", "i_carga", 1.0 / 0.1, 0.06)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -141,6 +142,9 @@ try:
             ia, ib = (int(np.argmax(np.abs(z[k]) > 0.1)) for k in ("i_3021", "i_3041"))
             ok(abs(t[ia] - 4.2e-3) < 20e-6 and abs(float(z["i_3021"][ia])) > 3 and 8.34e-3 < t[ib] < 8.6e-3 and abs(float(z["i_3041"][ib])) < 0.5,
                f"moc_triac: o MOC3021 liga a carga em {t[ia] * 1e3:.3f} ms com {float(z['i_3021'][ia]):.2f} A (no pico); o MOC3041 em {t[ib] * 1e3:.3f} ms com {float(z['i_3041'][ib]):.2f} A (logo depois do zero)")
+        if nome == "tl494_buck":                        # antes da sobrecarga (15 ms), a tensão regulada em 2·2,5 V
+            m0 = (t >= 0.01) & (t < 0.0149); x0 = float(z["v_o"][m0].mean())
+            ok(perto(x0, 5.0, 0.03), f"tl494_buck: antes da sobrecarga (10 a 15 ms) v_o = {x0:.3f} V (2 × 2,5 V, ±3%: o amplificador 1 é proporcional); depois, o limite de corrente")
         if nome.endswith("_blocos"):                    # sem Python: nenhum controle.py ativo, nenhum acionamento
             c = api("editor/controle").get("controle") or {}
             ok(not c.get("ativo") and not c.get("acionamentos") and not (RAIZ / arq).with_suffix(".controle.json").exists(),

@@ -104,6 +104,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_amc1301_shunt.ipes`: o CI AMC1301 da paleta lendo um shunt no nó da chave de um chopper de 48 V, com saída isolada.
 - `exemplo_tca785_ponte.ipes`: o CI TCA785 da paleta, sincronizado com a rede de 127 V, disparando uma ponte monofásica de quatro tiristores (α ≈ 61°).
 - `exemplo_moc_triac.ipes`: os CIs MOC3021 e MOC3041 da paleta ligando dois TRIACs na rede de 127 V no mesmo instante: um na hora, o outro na passagem por zero.
+- `exemplo_tl494_buck.ipes`: o CI TL494 da paleta na fonte da folha de dados (buck de 32 V para 5 V / 10 A, 20 kHz), com partida suave pelo DTC e, numa sobrecarga, o limite de corrente pelo amplificador 2.
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 

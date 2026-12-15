@@ -1,0 +1,9 @@
+{
+ "titulos": {
+  "TL494 — a fonte de 5 V / 10 A da folha de dados": "TL494 — the datasheet's 5 V / 10 A supply",
+  "Tensão de saída v_o (V)": "Output voltage v_o (V)",
+  "Corrente no indutor i_L e na carga i_carga (A)": "Inductor current i_L and load current i_carga (A)",
+  "FEEDBACK v_fb e DTC v_dtc (V)": "FEEDBACK v_fb and DTC v_dtc (V)",
+  "Rampa do oscilador v_ct (V)": "Oscillator ramp v_ct (V)"
+ }
+}

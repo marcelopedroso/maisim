@@ -1064,6 +1064,68 @@ def ci_tlp250_igbt():
     return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
 
 
+def ci_tl494_buck():
+    """O TL494 (aba CI da paleta) na fonte da folha de dados: um buck de 32 V para 5 V / 10 A em 20 kHz (L 150 µH; C
+    220 µF com 0,074 Ω de ESR). As duas saídas em paralelo (OUTPUT CTRL no GND), em emissor comum, puxam a base do PNP da
+    chave (270 Ω até os coletores, 100 Ω ao 32 V): a chave conduz com mais de 2 V entre o 32 V e a base (o papel do PNP e
+    do NPN de potência). O oscilador: CT 1 nF e RT 62 kΩ (1,2/(RT·CT) ≈ 19 kHz). O amplificador 1 regula a tensão: 5,1 kΩ /
+    5,1 kΩ da saída no 1IN+ e do REF (2,5 V) por 510 Ω no 1IN−, com 51 kΩ do FEEDBACK ao 1IN− (ganho de ~17). O
+    amplificador 2 limita a corrente: 0,1 Ω em série com a carga no 2IN+ e 1 V no 2IN− (o REF por 4 kΩ / 1 kΩ): ~10 A. A
+    partida suave no DTC: 2,2 µF e 10 kΩ do REF ao DTC, 1 kΩ ao GND (0,45 V no fim, ~81% de pulso no máximo). Aos 15 ms uma
+    sobrecarga (mais 0,5 Ω em paralelo, que pediria 20 A) e o amplificador 2 assume: a corrente fica em ~10 A."""
+    ok(api("editor/ci", {"acao": "inserir", "id": "TL494", "x": 44, "y": 26, "folha": "0"}), "TL494")
+    u = els()["U1"]
+    rot = {"1IN+": "p1", "1IN-": "m1", "FEEDBACK": "fb", "DTC": "dtc", "2IN+": "s", "2IN-": "il", "REF": "ref", "OUTCTRL": "gnd",
+           "C1": "cq", "E1": "gnd", "C2": "cq", "E2": "gnd", "VCC": "vin", "CT": "ct", "RT": "rt", "GND": "gnd"}
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U1", k, rot[t["interno"]])
+
+    def liga(nome, a, b):
+        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+    # em cima, a potência: a entrada, a chave, o diodo, o filtro, a carga com o shunt e a sobrecarga
+    poe("U.1", 4, 8, "U", 503, type=401, uDC=32.0); liga("U.1", "vin", "gnd")
+    poe("S.1", 9, 8, "S", 503); liga("S.1", "vin", "sw")
+    poe("D.1", 14, 8, "D", 503); liga("D.1", "gnd", "sw")
+    poe("L.1", 19, 8, "L", 503, L=150e-6); liga("L.1", "sw", "o")
+    poe("C.1", 24, 8, "C", 503, C=220e-6); liga("C.1", "o", "ce")
+    poe("R.1", 29, 8, "R", 503, R=0.074); liga("R.1", "ce", "gnd")
+    poe("R.2", 34, 8, "R", 503, R=0.5); liga("R.2", "o", "s")
+    poe("S.2", 39, 8, "S", 503); liga("S.2", "o", "x")
+    poe("R.3", 44, 8, "R", 503, R=0.5); liga("R.3", "x", "s")
+    poe("R.4", 49, 8, "R", 503, R=0.1); liga("R.4", "s", "gnd")
+    # à esquerda do CI: a realimentação de tensão (em cima), o limite de corrente e o oscilador (no meio), a partida suave (embaixo)
+    poe("R.5", 14, 26, "R", 503, R=5.1e3); liga("R.5", "o", "p1")
+    poe("R.6", 19, 26, "R", 503, R=5.1e3); liga("R.6", "p1", "gnd")
+    poe("R.7", 24, 26, "R", 503, R=5.1e3); liga("R.7", "ref", "r25")
+    poe("R.8", 29, 26, "R", 503, R=5.1e3); liga("R.8", "r25", "gnd")
+    poe("R.9", 34, 26, "R", 503, R=510.0); liga("R.9", "r25", "m1")
+    poe("R.10", 39, 26, "R", 503, R=51e3); liga("R.10", "fb", "m1")
+    poe("R.11", 14, 33, "R", 503, R=4e3); liga("R.11", "ref", "il")
+    poe("R.12", 19, 33, "R", 503, R=1e3); liga("R.12", "il", "gnd")
+    poe("R.13", 24, 33, "R", 503, R=62e3); liga("R.13", "rt", "gnd")
+    poe("C.2", 29, 33, "C", 503, C=1e-9); liga("C.2", "ct", "gnd")
+    poe("C.3", 14, 40, "C", 503, C=2.2e-6); liga("C.3", "ref", "dtc")
+    poe("R.14", 19, 40, "R", 503, R=10e3); liga("R.14", "ref", "dtc")
+    poe("R.15", 24, 40, "R", 503, R=1e3); liga("R.15", "dtc", "gnd")
+    # à direita: a base do PNP (100 Ω ao 32 V, 270 Ω até os coletores do CI)
+    poe("R.16", 60, 26, "R", 503, R=100.0); liga("R.16", "vin", "b")
+    poe("R.17", 65, 26, "R", 503, R=270.0); liga("R.17", "b", "cq")
+    # o acionamento: mais de 2 V entre o 32 V e a base liga a chave; a sobrecarga a partir dos 15 ms
+    mede("VOLT.1", 64, 40, "v_b", no1="vin", no2="b")
+    sinal("SIGNAL.1", 64, 44, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=2.0, f=50.0)
+    sinal("GT.1", 74, 42, "GT", saida="g_s", entradas=("v_b", "limiar")); gate("GATE.1", 82, 42, "g_s", "S.1")
+    sinal("SIGNAL.2", 64, 50, "SIGNAL", saida="sobre", type=404, amplMAX=1.0, offset=0.0, f=20.0, d=0.5, phase=108.0)
+    gate("GATE.2", 74, 50, "sobre", "S.2")
+    mede("VOLT.2", 64, 56, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 60, "i_L", componente="L.1")
+    mede("AMP.2", 64, 64, "i_carga", componente="R.4")
+    mede("VOLT.3", 74, 56, "v_fb", no1="fb", no2="gnd"); mede("VOLT.4", 74, 60, "v_dtc", no1="dtc", no2="gnd")
+    mede("VOLT.5", 74, 64, "v_ct", no1="ct", no2="gnd")
+    for canal, sinal_, comp in (("v_b", "+", "R.16"), ("v_b", "-", "R.16"), ("v_o", "+", "R.2"), ("v_o", "-", "R.6"),
+                                ("v_fb", "+", "R.10"), ("v_fb", "-", "R.6"), ("v_dtc", "+", "R.15"), ("v_dtc", "-", "R.15"),
+                                ("v_ct", "+", "C.2"), ("v_ct", "-", "C.2")):
+        ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
+    return dict(dt=0.2e-6, tfim=0.03, amostras=15000)
+
 def ci_tca785_ponte():
     """O TCA785 (aba CI da paleta) disparando uma ponte monofásica de quatro tiristores: 127 V, 60 Hz, carga RL (10 Ω e
     100 mH). O chip se sincroniza com a rede por 1 MΩ no VSYNC; R9 = 60,4 kΩ e C10 = 47 nF dão uma rampa de ~1200 V/s (de
@@ -1138,7 +1200,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck}
 
 
 def monta(nome):

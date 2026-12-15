@@ -1,0 +1,38 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "TL494 — a fonte de 5 V / 10 A da folha de dados"
+  },
+  {
+   "titulo": "Tensão de saída v_o (V)",
+   "sinais": [
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no indutor i_L e na carga i_carga (A)",
+   "sinais": [
+    "i_L",
+    "i_carga"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "FEEDBACK v_fb e DTC v_dtc (V)",
+   "sinais": [
+    "v_fb",
+    "v_dtc"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Rampa do oscilador v_ct (V)",
+   "sinais": [
+    "v_ct"
+   ],
+   "largura": 1
+  }
+ ]
+}

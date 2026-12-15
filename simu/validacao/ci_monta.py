@@ -1124,7 +1124,100 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041}
+# o TL494: a rampa do CT vai de 0 a 3 V com a corrente 3 V/RT (f = 1/(RT·CT)); o tempo morto mínimo vem dos 110 mV do DTC
+# e o PWM compara a rampa com o FEEDBACK menos 0,5 V (97% com 0,5 V, zero com 3,5 V)
+V_RAMPA_TL = 3.0
+K_TL = 1.2      # a folha: f = 1/(RT·CT) na conta, mas 10 kHz típicos com 12 kΩ e 10 nF (o modelo segue o medido)
+V_DTC_TL = 0.11
+V_FB_TL = 0.5
+V_UVLO_TL = 6.5
+
+
+def ci_tl494():
+    """O TL494 (DIP-16: 1 1IN+, 2 1IN−, 3 FEEDBACK, 4 DTC, 5 CT, 6 RT, 7 GND, 8 C1, 9 E1, 10 E2, 11 C2, 12 VCC,
+    13 OUTPUT CTRL, 14 REF, 15 2IN−, 16 2IN+): controlador PWM de frequência fixa com dois amplificadores de erro, controle
+    de tempo morto e dois transistores de saída livres (coletor e emissor), em paralelo ou alternados (push-pull). Bloco
+    10 × 8, folha 100 × 80: à esquerda os amplificadores, o FEEDBACK e o DTC; à direita o REF, o OUTCTRL e as saídas; em
+    cima o VCC, embaixo CT, RT e GND."""
+    sub_grande(10, 8, 100, 80)
+    P = dict(sx=100, sy=80)
+    pino("1IN+", 3, 15, "p1", **P); pino("1IN-", 3, 25, "m1", **P); pino("FEEDBACK", 3, 35, "fb", **P)
+    pino("DTC", 3, 45, "dtc", **P); pino("2IN+", 3, 55, "p2", **P); pino("2IN-", 3, 65, "m2", **P)
+    pino("REF", 97, 15, "ref", **P); pino("OUTCTRL", 97, 25, "oc", **P)
+    pino("C1", 97, 35, "c1", **P); pino("E1", 97, 45, "e1", **P); pino("C2", 97, 55, "c2", **P); pino("E2", 97, 65, "e2", **P)
+    pino("VCC", 50, 3, "vcc", **P)
+    pino("CT", 25, 77, "ct", **P); pino("RT", 50, 77, "rt", **P); pino("GND", 75, 77, "gnd", **P)
+    # consumo (~1,5 mA com 15 V), referência de 5 V (só acima de ~6,5 V no VCC), o RT espelhado no CT e a descarga
+    peca("R_q", 8, 8, "R", ("vcc", "gnd"), 503, R=10e3)
+    peca("U_ref", 8, 14, "U", ("ref_i", "gnd"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "U_ref", "sinal": "u_ref", "folhas": [folha()]}), "U_ref")
+    peca("R_ref", 12, 14, "R", ("ref_i", "ref"), 503, R=0.5)
+    peca("U_rt", 8, 20, "U", ("rt", "gnd"), 503, type=401, uDC=V_RAMPA_TL)
+    peca("I_ct", 8, 26, "I", ("gnd", "ct"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_ct", "sinal": "i_ct", "folhas": [folha()]}), "I_ct")
+    peca("S_dis", 12, 26, "S", ("ct", "gnd"), 503, rON=5.0, rOFF=1e9)
+    # os amplificadores de erro: os amp-ops do LM358 (1 MHz de ganho × banda, 0,3 V/µs; o amp-op do Gecko sozinho subia a
+    # ~2 V/ms saturado), a saída de 0 a VCC − 1,5 V, que só puxa para cima (um diodo de cada um ao FEEDBACK); o FEEDBACK
+    # puxado para baixo por 0,7 mA: o amplificador que pede o pulso mais curto manda
+    peca("U_h", 30, 70, "U", ("vcc", "vh"), 503, type=401, uDC=1.5)
+    for n, mais, menos, x in (("1", "p1", "m1", 16), ("2", "p2", "m2", 50)):
+        amp_op(n, mais, menos, f"ea{n}", x, 40)
+        peca(f"D_ea{n}", x + 18, 46, "D", (f"ea{n}", "fb"), 503, uF=0.0, rON=1.0, rOFF=1e12)
+        peca(f"R_in{mais}", x + 18, 52, "R", (mais, "gnd"), 503, R=10e6); peca(f"R_in{menos}", x + 22, 52, "R", (menos, "gnd"), 503, R=10e6)
+    peca("I_fb", 8, 32, "I", ("fb", "gnd"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_fb", "sinal": "i_fb", "folhas": [folha()]}), "I_fb")
+    peca("R_dtc", 8, 58, "R", ("dtc", "gnd"), 503, R=10e6)
+    peca("R_oc", 12, 58, "R", ("oc", "gnd"), 503, R=10e3)
+    # os transistores de saída, livres: o coletor e o emissor nos pinos (0,5 V com 200 mA)
+    peca("S_1", 20, 64, "S", ("c1", "e1"), 503, rON=2.5, rOFF=1e8)
+    peca("S_2", 24, 64, "S", ("c2", "e2"), 503, rON=2.5, rOFF=1e8)
+    # o controle, em colunas de 7 e linhas de 4
+    volt("V_vcc", 36, 6, "v_vcc", "vcc", "gnd"); volt("V_ct", 36, 10, "v_ct", "ct", "gnd"); volt("V_fb", 36, 14, "v_fb", "fb", "gnd")
+    volt("V_dtc", 36, 18, "v_dtc", "dtc", "gnd"); volt("V_oc", 36, 22, "v_oc", "oc", "gnd")
+    bloco("A_rt", 36, 26, "AMP", saida="i_rt")
+    ok(api("editor/mede", {"nome": "A_rt", "tipo": "I", "componente": "U_rt", "folhas": [folha()]}), "A_rt")
+    for nome, y, rot, v in (("REF_pk", 30, "ref_pk", V_RAMPA_TL), ("REF_vl", 34, "ref_vl", 0.02), ("REF_dtc", 38, "ref_dtc", -V_DTC_TL),
+                            ("REF_fb", 42, "ref_fb", V_FB_TL), ("REF_uv", 46, "ref_uv", V_UVLO_TL), ("REF_oc", 50, "ref_oc", 2.5),
+                            ("REF_meio", 54, "ref_meio", 0.5), ("REF_1e5", 58, "ref_1e5", 1.5), ("REF_ifb", 62, "i_fb", 0.7e-3)):
+        bloco(nome, 36, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    bloco("GAIN_ct", 43, 6, "GAIN", saida="i_ct", entradas=("i_rt",), r0=-K_TL)   # a corrente do U_rt sai do + : o sinal troca
+    bloco("CMP_pk", 43, 10, "GE", saida="pk", entradas=("v_ct", "ref_pk"))
+    bloco("CMP_vl", 43, 14, "GT", saida="vl", entradas=("ref_vl", "v_ct"))
+    bloco("SUB_dtc", 43, 18, "SUB", saida="ldtc", entradas=("v_dtc", "ref_dtc"))
+    bloco("SUB_fb", 43, 22, "SUB", saida="lfb", entradas=("v_fb", "ref_fb"))
+    bloco("CMP_uv", 43, 26, "GT", saida="uv", entradas=("v_vcc", "ref_uv"))
+    bloco("CMP_oc", 43, 30, "GT", saida="pp", entradas=("v_oc", "ref_oc"))
+    bloco("NOT_vl", 50, 6, "NOT", saida="nvl", entradas=("vl",))
+    bloco("CMP_dtc", 50, 10, "GT", saida="okd", entradas=("v_ct", "ldtc"))
+    bloco("CMP_fb", 50, 14, "GT", saida="okf", entradas=("v_ct", "lfb"))
+    bloco("GAIN_ref", 50, 18, "GAIN", saida="u_ref", entradas=("uv",), r0=5.0)
+    bloco("NOT_pp", 50, 22, "NOT", saida="npp", entradas=("pp",))
+    bloco("AND_hold", 57, 6, "AND", saida="hold", entradas=("clk", "nvl"))
+    bloco("AND_ok", 57, 10, "AND", saida="ok1", entradas=("okd", "okf"))
+    bloco("OR_clk", 64, 6, "OR", saida="clk", entradas=("pk", "hold"))
+    bloco("NOT_clk", 64, 10, "NOT", saida="nclk", entradas=("clk",))
+    bloco("GATE_dis", 71, 6, "GATE", entradas=("clk",))
+    ok(api("editor/mede", {"nome": "GATE_dis", "tipo": "G", "componente": "S_dis", "folhas": [folha()]}), "GATE_dis")
+    bloco("AND_ok2", 71, 10, "AND", saida="ok2", entradas=("ok1", "nclk"))
+    bloco("AND_on", 78, 10, "AND", saida="on", entradas=("ok2", "uv"))
+    # o flip-flop que alterna as saídas: conta as subidas do relógio e zera ao chegar em 2 (como no SG3525)
+    bloco("CNT", 57, 18, "COUNTER", saida="cnt", entradas=("clk", "rcnt"))
+    bloco("CMP_c1", 64, 18, "GT", saida="k1", entradas=("cnt", "ref_meio"))
+    bloco("CMP_c2", 64, 22, "GT", saida="k2", entradas=("ref_1e5", "cnt"))
+    bloco("CMP_rc", 64, 26, "GT", saida="rcnt", entradas=("cnt", "ref_1e5"))
+    bloco("AND_s", 71, 18, "AND", saida="s", entradas=("k1", "k2"))
+    bloco("NOT_s", 71, 22, "NOT", saida="ns", entradas=("s",))
+    bloco("OR_q1", 78, 18, "OR", saida="sel1", entradas=("s", "npp"))
+    bloco("OR_q2", 78, 22, "OR", saida="sel2", entradas=("ns", "npp"))
+    bloco("AND_q1", 85, 18, "AND", saida="q1", entradas=("on", "sel1"))
+    bloco("AND_q2", 85, 22, "AND", saida="q2", entradas=("on", "sel2"))
+    for nome, y, ent, chave in (("GATE_1", 30, "q1", "S_1"), ("GATE_2", 34, "q2", "S_2")):
+        bloco(nome, 85, y, "GATE", entradas=(ent,))
+        ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave, "folhas": [folha()]}), nome)
+    confere_rotulos()
+
+
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494}
 
 
 def marca(caminho, ident):
