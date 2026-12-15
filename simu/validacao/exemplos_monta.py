@@ -858,10 +858,48 @@ def ci_lm317_ajustavel():
     return dict(dt=1e-6, tfim=0.02, amostras=20000)
 
 
+def _ci_74(ident, x, y, rot, nome):
+    """Põe um 74HC da aba CI e liga os pinos por rótulos (os que não estão em rot ficam sem ligação)."""
+    r = ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x, "y": y, "folha": "0"}), ident)
+    u = r["inserido"]
+    if u != nome:
+        cmd("RENAME", u, nome)
+    for k, t in enumerate(els()[nome]["terminais"]):
+        if t["interno"] in rot:
+            cmd("INNODE", nome, k, rot[t["interno"]])
+
+
+def ci_74hc_logica():
+    """Três 74HC da aba CI juntos (5 V): o 74HC14 oscila (10 kΩ da saída à entrada e 10 nF da entrada ao GND; o
+    capacitor vai e volta entre os limiares, ~11 kHz), o 74HC74 divide por 2 (o QN no D: o Q troca a cada subida) e dá
+    duas fases opostas com 50 % cada, e o 74HC08 só as deixa passar com o ENABLE em 1 (a partir de 1 ms). As entradas que
+    sobram vão ao GND (no CMOS nenhuma entrada fica solta); o PRE e o CLR, ao VCC."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=5.0); _liga("U.1", "vcc", "gnd")
+    _ci_74("74HC14", 12, 6, {"VCC": "vcc", "GND": "gnd", "1A": "osc", "1Y": "clk", "2A": "gnd", "3A": "gnd", "4A": "gnd", "5A": "gnd", "6A": "gnd"}, "U1")
+    poe("R.1", 22, 20, "R", 503, R=10e3); _liga("R.1", "clk", "osc")
+    poe("C.1", 12, 20, "C", 503, C=10e-9); _liga("C.1", "osc", "gnd")
+    _ci_74("74HC74", 30, 6, {"VCC": "vcc", "GND": "gnd", "1D": "fqn", "1CLK": "clk", "1PRE": "vcc", "1CLR": "vcc", "1Q": "fq", "1QN": "fqn",
+                             "2D": "gnd", "2CLK": "gnd", "2PRE": "vcc", "2CLR": "vcc"}, "U2")
+    _ci_74("74HC08", 48, 6, {"VCC": "vcc", "GND": "gnd", "1A": "fq", "1B": "en", "1Y": "fa", "2A": "fqn", "2B": "en", "2Y": "fb",
+                             "3A": "gnd", "3B": "gnd", "4A": "gnd", "4B": "gnd"}, "U3")
+    poe("U.2", 4, 20, "U", 503); _liga("U.2", "en", "gnd")
+    sinal("SIGNAL.1", 4, 30, "SIGNAL", saida="u_en", type=404, amplMAX=5.0, offset=0.0, f=125.0, d=0.5, phase=45.0)
+    ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_en"}), "U.2")
+    poe("R.2", 60, 20, "R", 503, R=1e3); _liga("R.2", "fa", "gnd")
+    poe("R.3", 64, 20, "R", 503, R=1e3); _liga("R.3", "fb", "gnd")
+    # o Q vai de um CI ao outro e a nenhuma peça: o Gecko só mede um rótulo que toca uma peça (100 kΩ, como uma ponta de
+    # osciloscópio)
+    poe("R.4", 40, 20, "R", 503, R=100e3); _liga("R.4", "fq", "gnd")
+    mede("VOLT.1", 4, 36, "v_osc", no1="osc", no2="gnd"); mede("VOLT.2", 14, 36, "v_clk", no1="clk", no2="gnd")
+    mede("VOLT.3", 24, 36, "v_q", no1="fq", no2="gnd"); mede("VOLT.4", 34, 36, "v_en", no1="en", no2="gnd")
+    mede("VOLT.5", 44, 36, "v_fa", no1="fa", no2="gnd"); mede("VOLT.6", 54, 36, "v_fb", no1="fb", no2="gnd")
+    return dict(dt=0.1e-6, tfim=4e-3, amostras=20000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica}
 
 
 def monta(nome):

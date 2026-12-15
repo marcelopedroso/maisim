@@ -124,6 +124,11 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == pinos_ and sorted(c.get("terminais", [])) == sorted(pinos_) and c.get("exemplo") == ex and (RAIZ / ex).is_file(),
            f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
+    for ident in ("74HC00", "74HC02", "74HC04", "74HC08", "74HC14", "74HC32", "74HC86", "74HC74"):
+        c = cis.get(ident, {})
+        pn = c.get("pinos", {})
+        ok(sorted(pn.values()) == list(range(1, 15)) and pn.get("VCC") == 14 and pn.get("GND") == 7 and sorted(c.get("terminais", [])) == sorted(pn),
+           f"/ci: o {ident} com os 14 pinos do chip (VCC no 14, GND no 7) iguais aos terminais de dentro")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -545,6 +550,80 @@ try:
         ok(1.4 < 6.0 - vq < 2.3, f"{ident}, 6 V na entrada com ~1 A: a saída acompanha o IN, {6.0 - vq:.2f} V abaixo (a queda mínima)")
         il, ic = res["limite"][0] / 1.0, res["curto"][0] / 0.01
         ok(2.1 < il < 2.6 and 2.1 < ic < 2.9, f"{ident}, limite de corrente: {il:.2f} A com 1 Ω e {ic:.2f} A em curto (~2,2 A)")
+    # 15. os 74HC com 5 V: todas as entradas "A" (e "D") numa quadrada de 10 kHz (no 74HC14, numa triangular de 0 a 5 V), todas
+    # as "B" (e "CLK") numa de 20 kHz (50 kHz no 74HC74), PRE e CLR em 1 por 0,8 ms e 0 depois; 10 kΩ em cada saída. A saída
+    # é a função das entradas do passo anterior
+    def logica(ident):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        nomes = [t["interno"] for t in els()[u]["terminais"]]
+
+        def rot(n):
+            if n in ("VCC", "GND"):
+                return n.lower()
+            if n[1:] in ("A", "D"):
+                return "a"
+            if n[1:] in ("B", "CLK"):
+                return "b"
+            if n[1:] in ("PRE", "CLR"):
+                return "pc"
+            return "o" + n.lower()
+        liga(u, {n: rot(n) for n in nomes})
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0)
+        tri = ident == "74HC14"
+        for k, (nome_s, par) in enumerate((("u_a", dict(type=403, amplMAX=2.5, offset=2.5, f=10e3) if tri else dict(type=404, amplMAX=5.0, offset=0.0, f=7e3 if ident == "74HC74" else 10e3, d=0.5)),
+                                           ("u_b", dict(type=404, amplMAX=5.0, offset=0.0, f=50e3 if ident == "74HC74" else 20e3, d=0.5)),
+                                           ("u_pc", dict(type=404, amplMAX=5.0, offset=0.0, f=1e3, d=0.8)))):
+            cmd("CREATE", f"SIGNAL.{k + 1}", 4 + 12 * k, 55, "SIGNAL"); cmd("OUTNODE", f"SIGNAL.{k + 1}", 0, nome_s)
+            for kk, v in par.items():
+                cmd("SETP", f"SIGNAL.{k + 1}", kk, v)
+            fonte = f"U.{k + 2}"
+            peca(fonte, "U", nome_s[2:], "gnd", 8 + 4 * k)
+            r_ = api("editor/fonte_sinal", {"nome": fonte, "sinal": nome_s}); assert "ERRO" not in r_, r_
+        saidas = sorted({rot(n) for n in nomes if rot(n).startswith("o")})
+        for k, o in enumerate(saidas):
+            peca(f"R.{k + 1}", "R", o, "gnd", 24 + 4 * k, R=10e3)
+            volt(f"VOLT.{k + 1}", "v_" + o, o, "gnd", 24 + 4 * k)
+        volt("VOLT.20", "v_a", "a", "gnd", 90); volt("VOLT.21", "v_b", "b", "gnd", 94); volt("VOLT.22", "v_pc", "pc", "gnd", 98)
+        z, seg, r = roda(f"ci_{ident}", 1e-7, 1e-3)
+        return z, saidas, r
+    tabela = {"74HC00": lambda a, b: ~(a & b), "74HC02": lambda a, b: ~(a | b), "74HC04": lambda a, b: ~a, "74HC08": lambda a, b: a & b,
+              "74HC32": lambda a, b: a | b, "74HC86": lambda a, b: a ^ b}
+    for ident, f in tabela.items():
+        z, saidas, r = logica(ident)
+        if z is None:
+            ok(False, f"{ident}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})"); continue
+        m = z["t"][1:] > 5e-6
+        esp = f(z["v_a"] > 2.5, z["v_b"] > 2.5)[:-1]
+        bate = [float(((z["v_" + o] > 2.5)[1:] == esp)[m].mean()) for o in saidas]
+        alto = min(float(z["v_" + o].max()) for o in saidas)
+        ok(not r.get("avisos") and min(bate) == 1.0 and len(saidas) == (6 if ident == "74HC04" else 4) and abs(alto - 5 * 10e3 / (10e3 + 50)) < 0.01,
+           f"{ident}: as {len(saidas)} saídas seguem a tabela-verdade ({', '.join(f'{b:.4f}' for b in bate)}), de 0 a {alto:.3f} V com 10 kΩ (50 Ω de saída)")
+    z, saidas, r = logica("74HC14")
+    if z is not None:
+        t, v = z["t"], z["v_a"]; ys = [z["v_" + o] > 2.5 for o in saidas]
+        y = ys[0]; k0 = t[1:] > 5e-6
+        desce = v[1:][k0 & y[:-1] & ~y[1:]]; sobe = v[1:][k0 & ~y[:-1] & y[1:]]
+        # as 6 iguais, a menos de um passo (o Gecko calcula as memórias das portas numa ordem; uma pode virar um passo depois)
+        dif = [(yy != y) & (t > 5e-6) for yy in ys]
+        iguais = all(not (d_[1:] & d_[:-1]).any() for d_ in dif)
+        ok(len(desce) > 5 and abs(float(desce.mean()) - 2.65) < 0.05 and abs(float(sobe.mean()) - 1.55) < 0.05 and iguais,
+           f"74HC14: a saída vai a 0 com a entrada subindo em {float(desce.mean()):.3f} V (0,53·VCC = 2,65) e volta a 1 descendo em {float(sobe.mean()):.3f} V (0,31·VCC = 1,55); as 6 iguais a menos de um passo ({iguais})")
+    else:
+        ok(False, f"74HC14: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, saidas, r = logica("74HC74")
+    if z is not None:
+        t = z["t"]; da, ck, pc = z["v_a"] > 2.5, z["v_b"] > 2.5, z["v_pc"] > 2.5
+        res = []
+        for g in "12":
+            q, qn = z[f"v_o{g}q"] > 2.5, z[f"v_o{g}qn"] > 2.5
+            sub = [k for k in range(1, len(t) - 2) if ck[k] and not ck[k - 1] and pc[k] and t[k] > 5e-6]
+            res.append((len(sub), float(np.mean([q[k + 2] == da[k - 1] for k in sub])), float((q != qn)[pc & (t > 5e-6)].mean()),
+                        float(q[(~pc) & (t > 0.81e-3)].mean()), float(qn[(~pc) & (t > 0.81e-3)].mean())))
+        ok(all(n > 30 and c == 1.0 and o == 1.0 and a == 1.0 and b == 1.0 for n, c, o, a, b in res),
+           f"74HC74: nas subidas do CLK o Q copia o D ({', '.join(f'{c:.3f} em {n}' for n, c, *_ in res)}), Q e QN opostos ({', '.join(f'{o:.4f}' for _, _, o, *_ in res)}); PRE = CLR = 0 dá Q = QN = 1 ({res[0][3:]})")
+    else:
+        ok(False, f"74HC74: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

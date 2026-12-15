@@ -53,6 +53,11 @@ O LM317 (TO-220: 1 ADJ, 2 OUT, 3 IN) e o 7805 (1 IN, 2 GND, 3 OUT), reguladores 
 - queda mínima pelo limite de cima do amp-op; diodo e 0,1 Ω até o OUT; limite de corrente por um segundo amp-op em série
   com a referência (sem diodo: um diodo puxando a referência fazia o Gecko abortar);
 - I_ADJ 50 µA (LM317) ou I_Q 4,2 mA (7805) por fonte de corrente.
+Os 74HC (DIP-14, VCC no 14, GND no 7; ci_74()): 74HC00 NAND, 74HC02 NOR, 74HC04 NOT, 74HC08 AND, 74HC14 NOT Schmitt,
+74HC32 OR, 74HC86 XOR, 74HC74 dois flip-flops D:
+- entradas: 10 MΩ ao GND e comparador contra VCC/2 (o 74HC14: 0,53 e 0,31·VCC, com memória);
+- lógica em blocos de controle (o 74HC74: mestre-escravo de AND/OR/NOT, PRE e CLR forçando os dois);
+- saídas: duas chaves de 50 Ω (VCC e GND).
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -574,6 +579,119 @@ def ci_7805():
     regulador("gnd", 5.0, 4.2e-3, 1.6, 2.2)
 
 
+# os 74HC: DIP-14 com o VCC no 14 e o GND no 7. Bloco 6 × 8, folha 60 × 80: os pinos 1 a 7 descem pela esquerda e os 14 a 8
+# pela direita, como no chip visto de cima
+P_74_QUAD = {"1A": 1, "1B": 2, "1Y": 3, "2A": 4, "2B": 5, "2Y": 6, "GND": 7, "3Y": 8, "3A": 9, "3B": 10, "4Y": 11, "4A": 12, "4B": 13, "VCC": 14}
+P_74_NOR = {"1Y": 1, "1A": 2, "1B": 3, "2Y": 4, "2A": 5, "2B": 6, "GND": 7, "3A": 8, "3B": 9, "3Y": 10, "4A": 11, "4B": 12, "4Y": 13, "VCC": 14}
+P_74_HEX = {"1A": 1, "1Y": 2, "2A": 3, "2Y": 4, "3A": 5, "3Y": 6, "GND": 7, "4Y": 8, "4A": 9, "5Y": 10, "5A": 11, "6Y": 12, "6A": 13, "VCC": 14}
+P_74_FF = {"1CLR": 1, "1D": 2, "1CLK": 3, "1PRE": 4, "1Q": 5, "1QN": 6, "GND": 7, "2QN": 8, "2Q": 9, "2PRE": 10, "2CLK": 11, "2D": 12, "2CLR": 13, "VCC": 14}
+R_74 = 50.0          # a saída: ~50 Ω para cima e para baixo (os 4 mA com ~0,2 V de queda do 74HC com 4,5 V)
+SCHMITT_74 = (0.53, 0.31)   # o 74HC14: sobe acima de 0,53·VCC, desce abaixo de 0,31·VCC (os típicos com 4,5 V)
+
+
+def ci_74(pinos, logica):
+    """Um 74HC. pinos: {nome: número}; logica(e, sai) monta a lógica com e(pino) (o sinal 0/1 da entrada) e
+    sai(pino, alto, baixo) (os sinais que ligam a chave de cima e a de baixo da saída)."""
+    sub_grande(6, 8, 60, 80)
+    P = dict(sx=60, sy=80)
+    rot = {n: "p" + n.lower() for n in pinos}
+    for n, k in pinos.items():
+        pino(n, 3 if k <= 7 else 57, (10 * k + 5) if k <= 7 else (10 * (15 - k) + 5), rot[n], **P)
+    # uma grade de 7 × 15 (as peças de dois terminais vão de y − 2 a y + 2: a 4 de distância, a ponta de uma tocaria a da
+    # de baixo e juntaria os nós)
+    celulas = iter([(x, y) for y in range(6, 77, 5) for x in (8, 15, 22, 29, 36, 43, 50)])
+    cel = lambda: next(celulas)
+    vcc, gnd = rot["VCC"], rot["GND"]
+    peca("R_cc", *cel(), "R", (vcc, gnd), 503, R=1e6)
+    volt("V_cc", *cel(), "v_cc", vcc, gnd)
+    feitos = {}
+
+    def limiar(f):
+        if f not in feitos:
+            feitos[f] = f"th{len(feitos)}"
+            bloco(f"GAIN_{feitos[f]}", *cel(), "GAIN", saida=feitos[f], entradas=("v_cc",), r0=f)
+        return feitos[f]
+
+    def e(n, schmitt=False):
+        """A entrada n: 10 MΩ para o GND (solta, vale 0) e o nível lógico (1 acima de VCC/2; no Schmitt, com histerese)."""
+        r = rot[n]
+        peca(f"R_{r}", *cel(), "R", (r, gnd), 503, R=10e6)
+        volt(f"V_{r}", *cel(), f"v_{r}", r, gnd)
+        if not schmitt:
+            bloco(f"CMP_{r}", *cel(), "GT", saida=f"l_{r}", entradas=(f"v_{r}", limiar(0.5)))
+            return f"l_{r}"
+        sobe, desce = limiar(SCHMITT_74[0]), limiar(SCHMITT_74[1])
+        bloco(f"CMPon_{r}", *cel(), "GT", saida=f"on_{r}", entradas=(f"v_{r}", sobe))
+        bloco(f"CMPoff_{r}", *cel(), "GT", saida=f"off_{r}", entradas=(desce, f"v_{r}"))
+        bloco(f"NOToff_{r}", *cel(), "NOT", saida=f"noff_{r}", entradas=(f"off_{r}",))
+        bloco(f"ANDh_{r}", *cel(), "AND", saida=f"h_{r}", entradas=(f"l_{r}", f"noff_{r}"))
+        bloco(f"ORh_{r}", *cel(), "OR", saida=f"l_{r}", entradas=(f"on_{r}", f"h_{r}"))
+        return f"l_{r}"
+
+    def sai(n, alto, baixo):
+        r = rot[n]
+        peca(f"S_h{r}", *cel(), "S", (vcc, r), 503, rON=R_74, rOFF=1e8)
+        peca(f"S_l{r}", *cel(), "S", (r, gnd), 503, rON=R_74, rOFF=1e8)
+        for chave, sinal in ((f"S_h{r}", alto), (f"S_l{r}", baixo)):
+            bloco(f"GATE_{chave}", *cel(), "GATE", entradas=(sinal,))
+            ok(api("editor/mede", {"nome": f"GATE_{chave}", "tipo": "G", "componente": chave, "folhas": [folha()]}), chave)
+
+    def blk(tipo, saida, *ent):
+        bloco(f"{tipo}_{saida}", *cel(), tipo, saida=saida, entradas=ent)
+        return saida
+    logica(e, sai, blk)
+    confere_rotulos()
+
+
+def portas_2(tipo, inverte):
+    """As 4 portas de 2 entradas (AND, OR ou XOR, invertida no NAND e no NOR)."""
+    def logica(e, sai, blk):
+        for g in "1234":
+            x = blk(tipo, f"x{g}", e(f"{g}A"), e(f"{g}B"))
+            nx = blk("NOT", f"nx{g}", x)
+            sai(f"{g}Y", nx, x) if inverte else sai(f"{g}Y", x, nx)
+    return logica
+
+
+def inversores(schmitt):
+    def logica(e, sai, blk):
+        for g in "123456":
+            a = e(f"{g}A", schmitt)
+            sai(f"{g}Y", blk("NOT", f"na{g}", a), a)
+    return logica
+
+
+def flipflops(e, sai, blk):
+    """Os 2 flip-flops D do 74HC74, mestre-escravo: o mestre copia o D com o CLK em 0, o escravo copia o mestre com o CLK
+    em 1 (a saída muda na subida do CLK). PRE e CLR em 0 forçam os dois (Q = 1 e Q = 0); os dois em 0 dão Q = QN = 1."""
+    for g in "12":
+        d, clk, pre, clr = e(f"{g}D"), e(f"{g}CLK"), e(f"{g}PRE"), e(f"{g}CLR")
+        nclk = blk("NOT", f"nclk{g}", clk)
+        pre_on = blk("NOT", f"pre{g}", pre)
+        clr_on = blk("NOT", f"clr{g}", clr)
+        m1 = blk("AND", f"ma{g}", nclk, d); m2 = blk("AND", f"mb{g}", clk, f"m{g}")
+        mo = blk("OR", f"mo{g}", m1, m2); mc = blk("AND", f"mc{g}", mo, clr)
+        blk("OR", f"m{g}", mc, pre_on)
+        q1 = blk("AND", f"qa{g}", clk, f"m{g}"); q2 = blk("AND", f"qb{g}", nclk, f"q{g}")
+        qo = blk("OR", f"qo{g}", q1, q2); qc = blk("AND", f"qc{g}", qo, clr)
+        q = blk("OR", f"q{g}", qc, pre_on)
+        nq = blk("NOT", f"nq{g}", q)
+        qn = blk("OR", f"qn{g}", nq, clr_on)
+        nqn = blk("NOT", f"nqn{g}", qn)
+        sai(f"{g}Q", q, nq)
+        sai(f"{g}QN", qn, nqn)
+
+
+def ci_74hc00(): ci_74(P_74_QUAD, portas_2("AND", True))
+def ci_74hc02(): ci_74(P_74_NOR, portas_2("OR", True))
+def ci_74hc04(): ci_74(P_74_HEX, inversores(False))
+def ci_74hc08(): ci_74(P_74_QUAD, portas_2("AND", False))
+def ci_74hc14(): ci_74(P_74_HEX, inversores(True))
+def ci_74hc32(): ci_74(P_74_QUAD, portas_2("OR", False))
+def ci_74hc86(): ci_74(P_74_QUAD, portas_2("XOR", False))
+def ci_74hc74(): ci_74(P_74_FF, flipflops)
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -584,7 +702,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74}
 
 
 def marca(caminho, ident):
