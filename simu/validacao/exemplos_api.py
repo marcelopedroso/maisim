@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 38 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 38 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 39 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 39 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -112,7 +112,9 @@ try:
         # o MOC3041 com o LED ligado: a carga de 50 Ω recebe a rede inteira, 127 V / 50 Ω menos o VTM do TRIAC (dois ciclos)
         ("moc_triac", "eficaz de i_3041", 127.0 / 50 - 0.01, 0.02),
         ("tl494_buck", "i_carga", 1.0 / 0.1, 0.06),
-        ("lm2596_buck", "v_o", 1.23 * (1 + 3.09), 0.01)]
+        ("lm2596_buck", "v_o", 1.23 * (1 + 3.09), 0.01),
+        # o IRS2153D: o nó da chave, em média, no meio do barramento (50% para cada lado; parado, ele fica no ponto médio)
+        ("irs2153_meia_ponte", "v_sw", 155.0, 0.02)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -146,6 +148,11 @@ try:
         if nome == "tl494_buck":                        # antes da sobrecarga (15 ms), a tensão regulada em 2·2,5 V
             m0 = (t >= 0.01) & (t < 0.0149); x0 = float(z["v_o"][m0].mean())
             ok(perto(x0, 5.0, 0.03), f"tl494_buck: antes da sobrecarga (10 a 15 ms) v_o = {x0:.3f} V (2 × 2,5 V, ±3%: o amplificador 1 é proporcional); depois, o limite de corrente")
+        if nome == "irs2153_meia_ponte":                # liga com o VCC em 11 V, ~50 kHz (1 / (1,427·13,7 kΩ·1 nF + 0,55 µs)), para com o CT no terra (2 a 2,5 ms)
+            on = z["v_gl"] > 7; i1 = int(np.argmax(on)); sobe = t[1:][on[1:] & ~on[:-1]]; sobe = sobe[sobe >= 2.6e-3]
+            f = 1 / float(np.diff(sobe).mean()); parado = float(np.abs(z["i_L"][(t >= 2.05e-3) & (t < 2.5e-3)]).max())
+            ok(abs(float(z["v_cc"][i1]) - 11.0) < 0.3 and perto(f, 49.8e3, 0.03) and parado < 0.01 and abs(float(z["v_cc"][-1]) - 15.4) < 0.3,
+               f"irs2153_meia_ponte: liga em {t[i1] * 1e3:.2f} ms com o VCC em {float(z['v_cc'][i1]):.2f} V (11); {f / 1e3:.1f} kHz (49,8); parado com o CT no terra (|i_L| até {parado:.3f} A); o zener segura {float(z['v_cc'][-1]):.2f} V")
         if nome.endswith("_blocos"):                    # sem Python: nenhum controle.py ativo, nenhum acionamento
             c = api("editor/controle").get("controle") or {}
             ok(not c.get("ativo") and not c.get("acionamentos") and not (RAIZ / arq).with_suffix(".controle.json").exists(),

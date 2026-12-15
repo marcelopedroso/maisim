@@ -166,6 +166,10 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"VIN": 1, "OUTPUT": 2, "GND": 3, "FB": 4, "ONOFF": 5} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
            and c.get("exemplo") == ("exemplos/exemplo_lm2596_buck.ipes" if ident == "LM2596-ADJ" else None), f"/ci: o {ident} com os 5 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    for ident in ("IRS2153D", "IRS21531D"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"VCC": 1, "RT": 2, "CT": 3, "COM": 4, "LO": 5, "VS": 6, "HO": 7, "VB": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
+           and c.get("exemplo") == ("exemplos/exemplo_irs2153_meia_ponte.ipes" if ident == "IRS2153D" else None), f"/ci: o {ident} com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -1176,6 +1180,76 @@ try:
                f"{ident}, {vin:.0f} V na entrada: {v1:.3f} V com 0,5 A e {v2:.3f} V com 2 A ({vo} V; o FB direto na saída)")
         else:
             ok(False, f"{ident}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 27. o IRS2153D / IRS21531D com o VCC de 14 V, RT 36,5 kΩ (ou 7,15 kΩ) do RT ao CT, CT 1 nF, bootstrap de 100 nF e
+    # 1 nF em cada saída (as condições da folha): 19 kHz (18,4 a 19,6) ou 93 kHz (88 a 100), 50%, o tempo morto de 1,1 µs
+    # (0,6 no IRS21531D), 1,8 mA de consumo com 36,9 kΩ; 130 µA antes do UVLO; o UVLO em 11 / 9 V; o zener de 15,4 V; o CT
+    # puxado ao terra para as duas saídas e o chip volta sozinho
+    def irs(nome, ident="IRS2153D", rt=36.5e3, vcc=14.0, rv=1.0, rampa=False, sd=False, tfim=0.5e-3):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"VCC": "vcc", "RT": "rt", "CT": "ct", "COM": "gnd", "LO": "lo", "VS": "vs", "HO": "ho", "VB": "vb"})
+        if rampa:
+            cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_v")
+            for kk, v in dict(type=403, amplMAX=7.0, offset=7.0, f=250.0).items():
+                cmd("SETP", "SIGNAL.1", kk, v)
+            peca("U.1", "U", "fv", "gnd", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_v"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.1", "U", "fv", "gnd", 4, type=401, uDC=vcc)
+        peca("R.1", "R", "fv", "vcc", 8, R=rv); peca("C.1", "C", "vcc", "gnd", 12, C=10e-9)
+        peca("R.2", "R", "rt", "ct", 16, R=rt); peca("C.2", "C", "ct", "gnd", 20, C=1e-9)
+        peca("C.3", "C", "vb", "vs", 24, C=0.1e-6); peca("R.3", "R", "vs", "gnd", 28, R=1.0)
+        peca("C.4", "C", "lo", "gnd", 32, C=1e-9); peca("C.5", "C", "ho", "vs", 36, C=1e-9)
+        if sd:
+            peca("S.1", "S", "ct", "gnd", 40, rON=10.0)
+            cmd("CREATE", "SIGNAL.2", 16, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.2", 0, "sd")
+            for kk, v in dict(type=404, amplMAX=1.0, offset=0.0, f=1 / (2 * tfim), d=0.1, phase=360 * 0.3e-3 / (2 * tfim)).items():
+                cmd("SETP", "SIGNAL.2", kk, v)
+            cmd("CREATE", "GATE.1", 24, 55, "GATE"); cmd("INNODE", "GATE.1", 0, "sd"); api("editor/mede", {"nome": "GATE.1", "tipo": "G", "componente": "S.1"})
+        volt("VOLT.1", "v_lo", "lo", "gnd", 50); volt("VOLT.2", "v_ho", "ho", "vs", 54); volt("VOLT.3", "v_ct", "ct", "gnd", 58)
+        volt("VOLT.4", "v_cc", "vcc", "gnd", 62); volt("VOLT.5", "v_bs", "vb", "vs", 66)
+        cmd("CREATE", "AMP.1", 70, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_cc"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "R.1"})
+        return roda(nome, 2e-8 if not rampa else 5e-8, tfim)
+
+    def irs_osc(z, a=0.2e-3):
+        t = z["t"]; m = t >= a; t, lo, ho = t[m], z["v_lo"][m] > 7, z["v_ho"][m] > 7
+        lu = t[1:][lo[1:] & ~lo[:-1]]; ld = t[1:][~lo[1:] & lo[:-1]]; hu = t[1:][ho[1:] & ~ho[:-1]]; hd = t[1:][~ho[1:] & ho[:-1]]
+        f = 1 / float(np.mean(np.diff(lu))) if len(lu) > 2 else 0.0
+        if len(lu) > 2:                                 # ciclos inteiros: do 1º ao último início do LO
+            c = (z["t"] >= lu[0]) & (z["t"] < lu[-1]); lo, ho = z["v_lo"][c] > 7, z["v_ho"][c] > 7
+        mlh = [h - l for l in ld for h in hu if 0 < h - l < 5e-6]; mhl = [l - h for h in hd for l in lu if 0 < l - h < 5e-6]
+        return f, (float(np.mean(mlh)) if mlh else 0.0), (float(np.mean(mhl)) if mhl else 0.0), float(lo.mean()), float(ho.mean()), int((lo & ho).sum())
+    for ident, rt, f0, fa, fb, td in (("IRS2153D", 36.5e3, 19.0, 18.4, 19.6, 1.1), ("IRS2153D", 7.15e3, 93.0, 88.0, 100.0, 1.1), ("IRS21531D", 36.5e3, 19.0, 18.4, 19.6, 0.6)):
+        z, seg, r = irs(f"ci_irs_{ident.lower()}_{rt / 1e3:.0f}k", ident=ident, rt=rt)
+        if z is not None:
+            f, dlh, dhl, dl, dh, juntos = irs_osc(z); icc = float(np.mean(z["i_cc"][z["t"] >= 0.2e-3])); vbs = float(z["v_bs"][-1])
+            ok(not r.get("avisos") and fa < f / 1e3 < fb and abs(dlh * 1e6 - td) < 0.1 and abs(dhl * 1e6 - td) < 0.1 and juntos == 0 and abs(dl - 0.5 + td * 1e-6 * f) < 0.01 and abs(dh - 0.5 + td * 1e-6 * f) < 0.01
+               and vbs > 12.5 and (rt < 10e3 or 1.5e-3 < icc < 2.1e-3),
+               f"{ident}, RT {rt / 1e3:.2f} kΩ e CT 1 nF: {f / 1e3:.2f} kHz ({f0:.0f} típicos, {fa:.1f} a {fb:.1f}); tempo morto {dlh * 1e6:.2f} / {dhl * 1e6:.2f} µs ({td}); "
+               f"LO {dl:.1%} e HO {dh:.1%} do tempo ({0.5 - td * 1e-6 * f:.1%}: a metade menos o tempo morto), juntos em {juntos} passos; VBS {vbs:.2f} V pelo FET de dentro (13,7 sem carga); consumo {icc * 1e3:.2f} mA (1,8 com 36,9 kΩ)")
+        else:
+            ok(False, f"{ident}, RT {rt / 1e3:.2f} kΩ: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    zq, seg, rq = irs("ci_irs_micro", vcc=8.0, tfim=0.2e-3); zz, seg, rz = irs("ci_irs_zener", vcc=20.0, rv=1e3, tfim=0.3e-3)
+    zs_, seg, rs_ = irs("ci_irs_sd", sd=True, rt=13.7e3)
+    if None not in (zq, zz, zs_):
+        iq = float(np.mean(zq["i_cc"][-1000:])); vz = float(zz["v_cc"][-1]); t = zs_["t"]
+        lig = lambda a, b: float(((zs_["v_lo"] > 7) | (zs_["v_ho"] > 7))[(t >= a) & (t < b)].mean())
+        ok(100e-6 < iq < 170e-6 and float(zq["v_lo"].max()) < 0.1 and float(zq["v_ho"].max()) < 0.1 and abs(vz - 15.4) < 0.3
+           and lig(0.31e-3, 0.4e-3) == 0 and abs(lig(0.45e-3, 0.5e-3) - (1 - 2 * 1.1e-6 * 50e3)) < 0.02 and float(zs_["v_ct"][(t >= 0.31e-3) & (t < 0.4e-3)].max()) < 0.5,
+           f"IRS2153D: com 8 V (abaixo do UVLO), {iq * 1e6:.0f} µA (130 típicos) e as saídas paradas; 20 V por 1 kΩ: o zener segura o VCC em {vz:.2f} V (15,4); "
+           f"o CT puxado ao terra de 0,3 a 0,4 ms: as saídas param e voltam sozinhas depois (uma das duas ligada {lig(0.45e-3, 0.5e-3):.0%} do tempo: 89% a 50 kHz, fora os dois tempos mortos)")
+    else:
+        ok(False, "IRS2153D, consumo, zener e desligamento: uma rodada não terminou")
+    z, seg, r = irs("ci_irs_uvlo", rampa=True, tfim=4e-3)
+    if z is not None:
+        t, vc = z["t"], z["v_cc"]; on = (z["v_lo"] > 4) | (z["v_ho"] > 4); n = int(round(50e-6 / (t[1] - t[0])))
+        a = on[:len(on) // n * n].reshape(-1, n).any(1); v = vc[:len(on) // n * n].reshape(-1, n)
+        ks = np.where(a[1:] != a[:-1])[0] + 1
+        lig_ = [float(v[i].min()) for i in ks if a[i]]; des = [float(v[i - 1].min()) for i in ks if not a[i]]
+        i1 = int(np.argmax(on))
+        ok(len(lig_) == 1 and len(des) == 1 and abs(lig_[0] - 11.0) < 0.4 and abs(des[0] - 9.0) < 0.4 and bool(z["v_lo"][i1] > 4),
+           f"IRS2153D com o VCC subindo e descendo: liga com {[round(x, 2) for x in lig_]} V (11) e para com {[round(x, 2) for x in des]} V (9), em janelas de 50 µs; o primeiro pulso é o do LO (carrega o bootstrap)")
+    else:
+        ok(False, f"IRS2153D UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

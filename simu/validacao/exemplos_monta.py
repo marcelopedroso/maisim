@@ -839,6 +839,36 @@ def ci_ir2104_meia_ponte():
     return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
 
 
+def ci_irs2153_meia_ponte():
+    """O IRS2153D (aba CI da paleta) numa meia ponte autoscilante ligada direto no barramento: 310 V (dois capacitores de
+    100 µF, o ponto médio m), o VCC pelo RVCC de 56 kΩ (~1,7 W) com 0,47 µF; RT 13,7 kΩ e CT 1 nF (~50 kHz, 50%, 1,1 µs de
+    tempo morto); bootstrap de 100 nF pelo FET de dentro. Portas de 10 Ω e 1 nF (a chave liga com a porta acima de 4 V),
+    chaves com diodo em antiparalelo. A carga, do nó da chave ao ponto médio: 1 mH e 100 Ω (a corrente atrasada passa
+    pelos diodos no tempo morto). Aos 2 ms um transistor puxa o CT para o terra por 0,5 ms: o chip para e volta sozinho."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=310.0); _liga("U.1", "bus", "gnd")
+    poe("C.1", 8, 6, "C", 503, C=100e-6); _liga("C.1", "bus", "m"); poe("C.2", 8, 14, "C", 503, C=100e-6); _liga("C.2", "m", "gnd")
+    poe("S.1", 16, 6, "S", 503); _liga("S.1", "bus", "sw"); poe("D.1", 20, 6, "D", 503); _liga("D.1", "sw", "bus")
+    poe("S.2", 16, 14, "S", 503); _liga("S.2", "sw", "gnd"); poe("D.2", 20, 14, "D", 503); _liga("D.2", "gnd", "sw")
+    poe("L.1", 26, 10, "L", 503, L=1e-3); _liga("L.1", "sw", "x"); poe("R.1", 30, 10, "R", 503, R=100.0); _liga("R.1", "x", "m")
+    _ci_regulador("IRS2153D", 44, 24, {"VCC": "vcc", "RT": "rt", "CT": "ct", "COM": "gnd", "LO": "lo", "VS": "sw", "HO": "ho", "VB": "vb"})
+    poe("R.2", 30, 26, "R", 503, R=56e3); _liga("R.2", "bus", "vcc"); poe("C.3", 34, 30, "C", 503, C=0.47e-6); _liga("C.3", "vcc", "gnd")
+    poe("R.3", 30, 34, "R", 503, R=13.7e3); _liga("R.3", "rt", "ct"); poe("C.4", 34, 38, "C", 503, C=1e-9); _liga("C.4", "ct", "gnd")
+    poe("S.3", 38, 38, "S", 503, rON=10.0); _liga("S.3", "ct", "gnd")
+    poe("C.5", 60, 26, "C", 503, C=0.1e-6); _liga("C.5", "vb", "sw")
+    poe("R.4", 64, 24, "R", 503, R=10.0); _liga("R.4", "ho", "gh"); poe("C.6", 64, 30, "C", 503, C=1e-9); _liga("C.6", "gh", "sw")
+    poe("R.5", 68, 24, "R", 503, R=10.0); _liga("R.5", "lo", "gl"); poe("C.7", 68, 30, "C", 503, C=1e-9); _liga("C.7", "gl", "gnd")
+    # o desligamento: um pulso de 0,5 ms aos 2 ms no transistor do CT (a fonte de 100 Hz, d = 0,05, fase de 2 ms)
+    sinal("SIGNAL.1", 4, 44, "SIGNAL", saida="desliga", type=404, amplMAX=1.0, offset=0.0, f=100.0, d=0.05, phase=72.0)
+    gate("GATE.3", 14, 44, "desliga", "S.3")
+    mede("VOLT.1", 84, 6, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 84, 10, "v_gl", no1="gl", no2="gnd")
+    sinal("SIGNAL.2", 84, 14, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.1", 94, 6, "GT", saida="g_h", entradas=("v_gh", "vth")); sinal("GT.2", 94, 10, "GT", saida="g_l", entradas=("v_gl", "vth"))
+    gate("GATE.1", 102, 6, "g_h", "S.1"); gate("GATE.2", 102, 10, "g_l", "S.2")
+    mede("VOLT.3", 84, 20, "v_sw", no1="sw", no2="gnd"); mede("AMP.1", 84, 24, "i_L", componente="L.1")
+    mede("VOLT.4", 84, 28, "v_cc", no1="vcc", no2="gnd"); mede("VOLT.5", 84, 32, "v_ct", no1="ct", no2="gnd")
+    return dict(dt=0.05e-6, tfim=5e-3, amostras=20000)
+
+
 def ci_tc4420_boost():
     """O TC4420 (aba CI da paleta) acionando o MOSFET de um boost de 12 V para ~24 V a 100 kHz, a partir de um PWM de 3,3 V
     (d = 0,5). O VDD vem da própria entrada (12 V); a porta: 2,2 Ω e 4,7 nF (a chave liga com a porta acima de 4 V). O
@@ -1240,7 +1270,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte}
 
 
 def monta(nome):

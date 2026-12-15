@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "IRS2153D — meia ponte autoscilante no barramento de 310 V": "IRS2153D — self-oscillating half bridge on a 310 V bus",
+  "Nó da chave v_sw (V)": "Switch node v_sw (V)",
+  "Corrente na carga i_L (A)": "Load current i_L (A)",
+  "VCC v_cc e CT v_ct (V)": "VCC v_cc and CT v_ct (V)"
+ }
+}

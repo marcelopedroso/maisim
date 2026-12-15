@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "IRS2153D — meia ponte autoscilante no barramento de 310 V"
+  },
+  {
+   "titulo": "Nó da chave v_sw (V)",
+   "sinais": [
+    "v_sw"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente na carga i_L (A)",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "VCC v_cc e CT v_ct (V)",
+   "sinais": [
+    "v_cc",
+    "v_ct"
+   ],
+   "largura": 1
+  }
+ ]
+}

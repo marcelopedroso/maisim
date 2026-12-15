@@ -1325,7 +1325,94 @@ def ci_lm2596_12():
     lm2596(12.0)
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12}
+# o IRS2153D: o oscilador do 555 (o RT, ligado ao VCC ou ao COM, carrega e descarrega o CT entre 1/3 e 2/3 do VCC), com um
+# atraso de comparador de T_CMP_IRS. A folha: 19 kHz com 36,5 kΩ e 93 kHz com 7,15 kΩ (1 nF), ou seja, um período de
+# 1,427·RT·CT + 0,55 µs: os limiares efetivos um pouco além de 1/3 e 2/3 (K_CT_IRS: ln((1 − K)/K) = 0,7135) e um atraso curto, os dois ajustados nas duas medidas
+K_CT_IRS = 0.3289
+T_CMP_IRS = 0.06e-6
+
+
+def irs2153(td):
+    """O IRS2153D / IRS21531D (DIP-8: 1 VCC, 2 RT, 3 CT, 4 COM, 5 LO, 6 VS, 7 HO, 8 VB): oscilador e driver de meia ponte
+    de 600 V, 50% com tempo morto td (1,1 ou 0,6 µs), UVLO de 11/9 V, zener de 15,4 V no VCC, desligamento pelo CT abaixo de
+    1/6 do VCC e o FET de bootstrap de dentro. Bloco 6 × 5, folha 60 × 50: à esquerda VCC, RT, CT, COM; à direita VB, HO,
+    VS, LO."""
+    sub_grande(6, 5, 60, 50)
+    P = dict(sx=60, sy=50)
+    pino("VCC", 3, 15, "vcc", **P); pino("RT", 3, 25, "rt", **P); pino("CT", 3, 35, "ct", **P); pino("COM", 3, 45, "gnd", **P)
+    pino("VB", 57, 15, "vb", **P); pino("HO", 57, 25, "ho", **P); pino("VS", 57, 35, "vs", **P); pino("LO", 57, 45, "lo", **P)
+    # o VCC: o zener de 15,4 V (com 5 mA), 130 µA antes do UVLO, mais ~0,8 mA ligado; o VB: 60 µA
+    peca("D_z", 6, 6, "D", ("vcc", "gnd"), 503, uF=15.3, rON=20.0, rOFF=1e9)
+    peca("R_q0", 10, 6, "R", ("vcc", "gnd"), 503, R=69e3)
+    peca("S_q", 14, 6, "S", ("vcc", "q"), 503, rON=1.0, rOFF=1e9); peca("R_q", 18, 6, "R", ("q", "gnd"), 503, R=17.5e3)
+    peca("R_qb", 22, 6, "R", ("vb", "vs"), 503, R=230e3)
+    # o RT: ligado ao VCC (carga do CT) ou ao COM (descarga), 100 Ω de cada lado; o CT puxado para baixo no UVLO (0,3 mA com 7 V)
+    peca("S_rth", 6, 12, "S", ("vcc", "rt"), 503, rON=100.0, rOFF=1e9); peca("S_rtl", 10, 12, "S", ("rt", "gnd"), 503, rON=100.0, rOFF=1e9)
+    peca("S_ctuv", 14, 12, "S", ("ct", "gnd"), 503, rON=23e3, rOFF=1e9)
+    peca("R_ct", 18, 12, "R", ("ct", "gnd"), 503, R=1e9)
+    # as saídas: 180 mA de fonte e 260 mA de dreno com 14 V (~70 e ~50 Ω)
+    peca("S_lh", 6, 18, "S", ("vcc", "lo"), 503, rON=70.0, rOFF=1e9); peca("S_ll", 10, 18, "S", ("lo", "gnd"), 503, rON=50.0, rOFF=1e9)
+    peca("S_hh", 14, 18, "S", ("vb", "ho"), 503, rON=70.0, rOFF=1e9); peca("S_hl", 18, 18, "S", ("ho", "vs"), 503, rON=50.0, rOFF=1e9)
+    # o FET de bootstrap: do VCC ao VB com o LO ligado (13,7 V no VB; ~55 mA com o capacitor vazio, 12 mA com 10 V)
+    peca("S_bt", 22, 18, "S", ("vcc", "xb"), 503, rON=1.0, rOFF=1e9); peca("D_bt", 26, 18, "D", ("xb", "vb"), 503, uF=0.3, rON=300.0, rOFF=1e9)
+    # o controle, em colunas de 7 e linhas de 4
+    volt("V_vcc", 6, 24, "v_vcc", "vcc", "gnd"); volt("V_ct", 6, 28, "v_ct", "ct", "gnd"); volt("V_bs", 6, 32, "v_bs", "vb", "vs")
+    for nome, y, rot, v in (("REF_on", 36, "ref_on", 11.0), ("REF_off", 40, "ref_off", 9.0), ("REF_bon", 44, "ref_bon", 9.0)):
+        bloco(nome, 6, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    bloco("REF_boff", 13, 24, "SIGNAL", saida="ref_boff", type=402, amplMAX=0.0, offset=8.0, f=50.0)
+    bloco("GAIN_lo", 13, 28, "GAIN", saida="v_lo3", entradas=("v_vcc",), r0=K_CT_IRS)
+    bloco("GAIN_hi", 13, 32, "GAIN", saida="v_hi3", entradas=("v_vcc",), r0=1 - K_CT_IRS)
+    bloco("GAIN_sd", 13, 36, "GAIN", saida="v_sd6", entradas=("v_vcc",), r0=1 / 6)
+    # o UVLO do VCC (11/9 V) e o do VB (9/8 V), com histerese
+    bloco("CMP_on", 13, 40, "GT", saida="c_on", entradas=("v_vcc", "ref_on"))
+    bloco("CMP_off", 13, 44, "GT", saida="c_off", entradas=("v_vcc", "ref_off"))
+    bloco("AND_en", 20, 24, "AND", saida="en_h", entradas=("en", "c_off"))
+    bloco("OR_en", 20, 28, "OR", saida="en", entradas=("c_on", "en_h"))
+    bloco("CMP_bon", 20, 32, "GT", saida="b_on", entradas=("v_bs", "ref_bon"))
+    bloco("CMP_boff", 20, 36, "GT", saida="b_off", entradas=("v_bs", "ref_boff"))
+    bloco("AND_ben", 20, 40, "AND", saida="ben_h", entradas=("ben", "b_off"))
+    bloco("OR_ben", 20, 44, "OR", saida="ben", entradas=("b_on", "ben_h"))
+    # o oscilador: o flip-flop do RT (liga abaixo de 1/3, desliga acima de 2/3), cada comparador com o seu atraso
+    bloco("CMP_lo", 27, 24, "GT", saida="c_lo", entradas=("v_lo3", "v_ct"))
+    bloco("CMP_hi", 27, 28, "GT", saida="c_hi", entradas=("v_ct", "v_hi3"))
+    bloco("DLY_lo", 27, 32, "DELAY", saida="s_osc", entradas=("c_lo",), T=T_CMP_IRS)
+    bloco("DLY_hi", 27, 36, "DELAY", saida="r_osc", entradas=("c_hi",), T=T_CMP_IRS)
+    bloco("NOT_r", 27, 40, "NOT", saida="nr_osc", entradas=("r_osc",))
+    bloco("AND_q", 27, 44, "AND", saida="q_h", entradas=("osc", "nr_osc"))
+    bloco("OR_q", 34, 24, "OR", saida="osc", entradas=("s_osc", "q_h"))
+    bloco("AND_rt", 34, 28, "AND", saida="rth", entradas=("osc", "en"))
+    bloco("NOT_rt", 34, 32, "NOT", saida="rtl", entradas=("rth",))
+    bloco("NOT_en", 34, 36, "NOT", saida="uv", entradas=("en",))
+    # o desligamento: o CT abaixo de 1/6 do VCC; as saídas: o LO na carga do CT, o HO na descarga, cada uma td depois
+    bloco("CMP_sd", 34, 40, "GT", saida="sd", entradas=("v_sd6", "v_ct"))
+    bloco("NOT_sd", 34, 44, "NOT", saida="nsd", entradas=("sd",))
+    bloco("DLY_l", 41, 24, "DELAY", saida="rth_d", entradas=("rth",), T=td)
+    bloco("DLY_h", 41, 28, "DELAY", saida="rtl_d", entradas=("rtl",), T=td)
+    bloco("AND_l1", 41, 32, "AND", saida="l1", entradas=("rth", "rth_d"))
+    bloco("AND_h1", 41, 36, "AND", saida="h1", entradas=("rtl", "rtl_d"))
+    bloco("AND_ok", 41, 40, "AND", saida="ok", entradas=("en", "nsd"))
+    bloco("AND_lo", 48, 24, "AND", saida="lo_on", entradas=("l1", "ok"))
+    bloco("AND_h2", 48, 28, "AND", saida="h2", entradas=("h1", "ok"))
+    bloco("AND_ho", 48, 32, "AND", saida="ho_on", entradas=("h2", "ben"))
+    bloco("NOT_lo", 48, 36, "NOT", saida="lo_off", entradas=("lo_on",))
+    bloco("NOT_ho", 48, 40, "NOT", saida="ho_off", entradas=("ho_on",))
+    for nome, x, y, ent, chave in (("GATE_rth", 55, 24, "rth", "S_rth"), ("GATE_rtl", 55, 28, "rtl", "S_rtl"), ("GATE_uv", 55, 32, "uv", "S_ctuv"),
+                                   ("GATE_q", 55, 36, "en", "S_q"), ("GATE_lh", 55, 40, "lo_on", "S_lh"), ("GATE_ll", 55, 44, "lo_off", "S_ll"),
+                                   ("GATE_hh", 48, 44, "ho_on", "S_hh"), ("GATE_hl", 41, 44, "ho_off", "S_hl"), ("GATE_bt", 13, 20, "lo_on", "S_bt")):
+        bloco(nome, x, y, "GATE", entradas=(ent,))
+        ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave, "folhas": [folha()]}), nome)
+    confere_rotulos()
+
+
+def ci_irs2153d():
+    irs2153(1.1e-6)
+
+
+def ci_irs21531d():
+    irs2153(0.6e-6)
+
+
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d}
 
 
 def marca(caminho, ident):
