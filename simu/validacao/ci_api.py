@@ -149,6 +149,10 @@ try:
     c = cis.get("AMC1301", {})
     ok(c.get("pinos") == {"VDD1": 1, "INP": 2, "INN": 3, "GND1": 4, "GND2": 5, "OUTN": 6, "OUTP": 7, "VDD2": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_amc1301_shunt.ipes",
            f"/ci: o AMC1301 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    c = cis.get("TCA785", {})
+    ok(c.get("pinos") == {"GND": 1, "Q2N": 2, "QU": 3, "Q1N": 4, "VSYNC": 5, "I": 6, "QZ": 7, "VREF": 8, "R9": 9, "C10": 10, "V11": 11, "C12": 12, "L": 13, "Q1": 14, "Q2": 15, "VS": 16}
+       and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tca785_ponte.ipes",
+       f"/ci: o TCA785 com os 16 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -883,6 +887,78 @@ try:
         ok(len(su) > 0 and abs(at - 1.6) < 0.15, f"AMC1301 num degrau de 200 mV: metade da saída em {at:.2f} µs (~1,6 no chip: 0,8 µs de atraso, o RC de 0,8 µs e o passo da medida)")
     else:
         ok(False, f"AMC1301 degrau: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 23. o TCA785 com 15 V: a rede (127 V, 60 Hz) por 1 MΩ no VSYNC, R9 = 60,4 kΩ e C10 = 47 nF (rampa de 3,1·1,1/(R9·C10)
+    # ≈ 1201 V/s, de 0,225 V, 80 µs depois de cada passagem por zero), V11 numa fonte, 150 Ω em Q1 e Q2, 10 kΩ de pull-up
+    # em Q1N, Q2N, QU e QZ, I no VS por 10 kΩ. O disparo em 80 µs + (V11 − 0,225)/1201 depois de cada zero: Q2 na meia onda
+    # positiva, Q1 na negativa, 30 µs cada (620 µs/nF com o C12)
+    def tca(nome, v11=3.5, c12=None, pino12=False, longo=False, inibe=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="TCA785")
+        liga(u, {"VS": "vs", "GND": "gnd", "VSYNC": "s", "V11": "v11", "R9": "r9", "C10": "c10", "I": "inh", "L": "l", "C12": "c12",
+                 "Q1": "q1", "Q2": "q2", "Q1N": "q1n", "Q2N": "q2n", "QU": "qu", "QZ": "qz", "VREF": "vref"})
+        peca("U.1", "U", "vs", "gnd", 4, type=401, uDC=15.0); peca("U.2", "U", "ac", "gnd", 8, type=402, uMAX=179.6, f=60.0, phase=0.0)
+        peca("R.1", "R", "ac", "s", 12, R=1e6); peca("U.3", "U", "v11", "gnd", 16, type=401, uDC=v11)
+        peca("R.2", "R", "r9", "gnd", 20, R=60.4e3); peca("C.1", "C", "c10", "gnd", 24, C=47e-9)
+        peca("R.3", "R", "inh", "gnd" if inibe else "vs", 28, R=10e3)
+        peca("R.4", "R", "q1", "gnd", 32, R=150.0); peca("R.5", "R", "q2", "gnd", 36, R=150.0)
+        for k_, q in enumerate(("q1n", "q2n", "qu", "qz")):
+            peca(f"R.{10 + k_}", "R", "vs", q, 40 + 4 * k_, R=10e3)
+        peca("R.8", "R", "vref", "gnd", 64, R=10e3)
+        if c12:
+            peca("C.2", "C", "c12", "gnd", 56, C=c12)
+        if pino12:
+            peca("R.6", "R", "c12", "gnd", 56, R=1e-3)
+        if longo:
+            peca("R.7", "R", "l", "gnd", 60, R=1e-3)
+        for k_, (rot, no) in enumerate((("v_c10", "c10"), ("v_q1", "q1"), ("v_q2", "q2"), ("v_q1n", "q1n"), ("v_q2n", "q2n"), ("v_qu", "qu"), ("v_qz", "qz"), ("v_ref", "vref"))):
+            volt(f"VOLT.{k_ + 1}", rot, no, "gnd", 4 + 6 * k_)
+        return roda(nome, 1e-6, 0.04)
+    MEIA = 1 / 120
+    def disparos(z, sinal="v_q2", nivel=5.0):
+        sobe, desce = bordas(z["t"], z[sinal], nivel)
+        return sobe, desce, [float((x % MEIA) * 1e3) for x in sobe]
+    z, seg, r = tca("ci_tca785")
+    if z is not None:
+        t = z["t"]; esp = (80e-6 + (3.5 - 0.225) / (3.1 * 1.1 / (60.4e3 * 47e-9))) * 1e3
+        s2, d2, f2 = disparos(z); s1, d1, f1 = disparos(z, "v_q1")
+        pos2 = all((x % (1 / 60)) < MEIA for x in s2); neg1 = all((x % (1 / 60)) > MEIA for x in s1)
+        larg = [(b - a) * 1e6 for a, b in zip(list(s2) + list(s1), list(d2) + list(d1))]
+        m = t > 0.02
+        ok(len(s2) == 3 and len(s1) == 2 and pos2 and neg1 and all(abs(x - esp) < 0.01 for x in f2 + f1) and all(abs(x - 30) < 1.5 for x in larg)
+           and abs(float(z["v_q2"].max()) - 12.83) < 0.1,
+           f"TCA785, V11 = 3,5 V: Q2 dispara {['%.3f' % x for x in f2]} ms depois do zero na meia onda positiva, Q1 {['%.3f' % x for x in f1]} na negativa ({esp:.3f}: α ≈ {esp * 21.6:.1f}°), {['%.0f' % x for x in larg]} µs (30), alto {float(z['v_q2'].max()):.2f} V (VS − 2 V − 2 Ω·85 mA)")
+        ok(abs(float(z["v_c10"][m].max()) - 10.14) < 0.05 and abs(float(z["v_c10"][m].min()) - 0.225) < 0.01 and abs(float(z["v_ref"].mean()) - 3.1) < 0.01,
+           f"TCA785: a rampa de {float(z['v_c10'][m].min()):.3f} a {float(z['v_c10'][m].max()):.2f} V (0,225 a 10,14), VREF {float(z['v_ref'].mean()):.3f} V (3,1)")
+        su, de = bordas(t, z["v_qu"], 7.5); zs_, zd = bordas(t, z["v_qz"], 7.5); ns, nd = bordas(t, z["v_q2n"], 7.5)
+        ok([round(x, 4) for x in su] == [round(x, 4) for x in s1] and [round(x, 4) for x in de[1:]] == [round(x, 4) for x in s2[1:]]
+           and len(zd) == 5 and all(abs((b - a) * 1e6 - 30) < 1.5 for a, b in zip(zd, zs_)) and [round(x, 4) for x in nd] == [round(x, 4) for x in s2],
+           f"TCA785: QU sobe no disparo de Q1 e desce no de Q2 (sobe {['%.3f' % (x * 1e3) for x in su]} ms), QZ baixo em cada pulso ({len(zd)}), Q2N o inverso de Q2")
+    else:
+        ok(False, f"TCA785: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = tca("ci_tca785_v9", v11=9.0); z2, seg, r2 = tca("ci_tca785_v11", v11=11.0)
+    f2 = disparos(z)[2] if z is not None else []; n2 = len(disparos(z2)[0]) if z2 is not None else -1
+    esp = (80e-6 + (9.0 - 0.225) / (3.1 * 1.1 / (60.4e3 * 47e-9))) * 1e3
+    ok(f2 and all(abs(x - esp) < 0.01 for x in f2) and n2 == 0,
+       f"TCA785: V11 = 9 V dispara em {['%.3f' % x for x in f2]} ms ({esp:.3f}: α ≈ {esp * 21.6:.0f}°); V11 = 11 V, acima do pico da rampa: {n2} pulsos (0)")
+    z, seg, r = tca("ci_tca785_c12", c12=1e-9)
+    s2, d2, _ = disparos(z) if z is not None else ([], [], [])
+    lg = [(b - a) * 1e6 for a, b in zip(s2, d2)]
+    ok(lg and all(530 < x < 760 for x in lg), f"TCA785 com C12 = 1 nF: pulsos de {['%.0f' % x for x in lg]} µs (530 a 760, 620 típico)")
+    z, seg, r = tca("ci_tca785_p12", pino12=True)
+    s2, d2, _ = disparos(z) if z is not None else ([], [], [])
+    fim = [float((b % (1 / 60)) * 1e3) for b in d2]
+    ok(fim and all(abs(x - MEIA * 1e3) < 0.01 for x in fim), f"TCA785 com o pino 12 no GND: Q2 vai até {['%.3f' % x for x in fim]} ms (180°: 8,333)")
+    z, seg, r = tca("ci_tca785_l", longo=True)
+    if z is not None:
+        sobe, desce = bordas(z["t"], z["v_q2n"], 7.5); s2, d2, _ = disparos(z)
+        fim = [float((b % (1 / 60)) * 1e3) for b in sobe]
+        ok(fim and all(abs(x - MEIA * 1e3) < 0.01 for x in fim) and all(abs((b - a) * 1e6 - 30) < 1.5 for a, b in zip(s2, d2)),
+           f"TCA785 com o L no GND: Q2N fica baixo do disparo até {['%.3f' % x for x in fim]} ms (180°); Q2 segue curto")
+    else:
+        ok(False, f"TCA785 L: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = tca("ci_tca785_i", inibe=True)
+    ok(z is not None and float(z["v_q1"].max()) < 0.1 and float(z["v_q2"].max()) < 0.1 and float(z["v_q1n"].min()) > 14.9 and float(z["v_qz"].min()) > 14.9 and float(z["v_qu"].min()) < 1,
+       f"TCA785 com o I no GND: Q1, Q2, Q1N, Q2N e QZ parados ({float(z['v_q2'].max()) if z is not None else float('nan'):.2f} V); o QU segue")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

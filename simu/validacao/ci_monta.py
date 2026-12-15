@@ -69,6 +69,10 @@ O ACS712 (acs712(): 05B 185 mV/A, 20A 100 mV/A, 30A 66 mV/A): 1,2 mΩ isolado; V
 1,7 kΩ ao FILTER com ~1,2 nF (80 kHz) e um seguidor até o VIOUT.
 O AMC1301: 8,2 · (INP − INN) num bloco, cortado em ±2,49 V, 0,8 µs de atraso, metade para cada saída em torno de 1,39 V,
 cada uma por fonte controlada, RC de 200 kHz e seguidor; 22 kΩ de entrada, 10 GΩ entre GND1 e GND2.
+O TCA785 (DIP-16, controle de fase): VSYNC preso por dois diodos, a meia onda pelo sinal dele; em cada passagem por zero uma
+chave de 1 Ω leva o C10 a 0,225 V por 80 µs; o R9 preso em 3,1 V e a corrente dele · 1,1 carrega o C10 do VS (teto VS − 2 V
+por diodo); a rampa passando do V11 dispara Q2 (meia onda positiva) ou Q1 (negativa) até o C12 (+ ~48 pF de dentro, ~4 µA)
+chegar a 2,5 V; I, L, Q1N, Q2N, QU e QZ em blocos; Q1 e Q2 por 2 Ω de VS − 2 V, os de coletor aberto por 200 Ω.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -948,6 +952,124 @@ def ci_tlp250():
     confere_rotulos()
 
 
+# o TCA785: a rampa, o pulso e as referências da folha de dados
+K_TCA = 1.10          # I10 = VREF·K/R9
+V_REF_TCA = 3.1
+V_SAT_TCA = 0.225     # o mínimo da rampa (a tensão de saturação no C10)
+T_RET_TCA = 80e-6     # o tempo de retorno da rampa (a descarga do C10 depois de cada passagem por zero)
+V_PULSO_TCA = 2.5     # o limiar do C12: I12·620 µs/nF = 2,5 V
+I_PULSO_TCA = V_PULSO_TCA / 620e-6 * 1e-9
+C_PULSO_TCA = 30e-6 * I_PULSO_TCA / V_PULSO_TCA   # o C de dentro: 30 µs com o pino 12 aberto
+
+
+def ci_tca785():
+    """O TCA785 (DIP-16): controle de fase para tiristores e TRIACs, sincronizado com a rede. Bloco 10 × 8, folha 100 × 80:
+    à esquerda as entradas (VSYNC, V11, I, L, C12), à direita as saídas (Q2, Q1, Q2N, Q1N, QU, QZ), em cima VS e VREF,
+    embaixo R9, C10 e GND."""
+    sub_grande(10, 8, 100, 80)
+    P = dict(sx=100, sy=80)
+    pino("VSYNC", 3, 15, "sync", **P); pino("V11", 3, 25, "v11", **P); pino("I", 3, 35, "inh", **P)
+    pino("L", 3, 45, "l", **P); pino("C12", 3, 55, "c12", **P)
+    pino("Q2", 97, 15, "q2", **P); pino("Q1", 97, 25, "q1", **P); pino("Q2N", 97, 35, "q2n", **P)
+    pino("Q1N", 97, 45, "q1n", **P); pino("QU", 97, 55, "qu", **P); pino("QZ", 97, 65, "qz", **P)
+    pino("VS", 25, 3, "vs", **P); pino("VREF", 75, 3, "vref", **P)
+    pino("R9", 25, 77, "r9", **P); pino("C10", 45, 77, "c10", **P); pino("GND", 75, 77, "gnd", **P)
+    # consumo (~6,5 mA com 12 V), referência de 3,1 V (só fornece corrente: 10 Ω), o nó VS − 2 V (o alto das saídas e o
+    # teto da rampa)
+    peca("R_q", 8, 8, "R", ("vs", "gnd"), 503, R=1.8e3)
+    peca("U_ref", 8, 14, "U", ("vref_i", "gnd"), 503, type=401, uDC=V_REF_TCA)
+    peca("R_ref", 12, 14, "R", ("vref_i", "vref"), 503, R=10.0)
+    peca("U_q", 16, 14, "U", ("vs", "vq"), 503, type=401, uDC=2.0)
+    # a rampa: o R9 (de fora) preso em VREF por dentro, a corrente dele vezes K carrega o C10 (de fora) do VS; teto em VS − 2 V
+    # (um diodo para o nó VS − 2 V); a descarga: uma chave de 1 Ω para V_SAT durante T_RET depois de cada passagem por zero
+    peca("U_9", 8, 20, "U", ("r9", "gnd"), 503, type=401, uDC=V_REF_TCA)
+    peca("I_10", 8, 26, "I", ("vs", "c10"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_10", "sinal": "i_10", "folhas": [folha()]}), "I_10")
+    peca("D_10", 12, 26, "D", ("c10", "vq"), 503, uF=0.0, rON=1.0, rOFF=1e10)
+    peca("S_d", 16, 26, "S", ("c10", "vsat"), 503, rON=1.0, rOFF=1e10)
+    peca("U_sat", 20, 26, "U", ("vsat", "gnd"), 503, type=401, uDC=V_SAT_TCA)
+    # as entradas: V11 com 15 kΩ; VSYNC preso por dois diodos (a corrente vem por um resistor alto da rede); I com 16 kΩ
+    # para o GND (aberto, as saídas ficam desligadas: o I vai ao VS); L com 100 kΩ para o VS (aberto, pulso curto)
+    peca("R_11", 8, 32, "R", ("v11", "gnd"), 503, R=15e3)
+    peca("D_5a", 8, 38, "D", ("sync", "gnd"), 503, uF=0.6, rON=100.0, rOFF=1e10)
+    peca("D_5b", 12, 38, "D", ("gnd", "sync"), 503, uF=0.6, rON=100.0, rOFF=1e10)
+    peca("R_6", 8, 44, "R", ("inh", "gnd"), 503, R=16e3)
+    peca("R_13", 12, 44, "R", ("l", "vs"), 503, R=100e3)
+    # o pulso: com o disparo, uma corrente de ~4 µA carrega o C12 (de fora) e um C de dentro; o pulso acaba em 2,5 V (30 µs
+    # aberto, 620 µs/nF); o C12 no GND: até o fim da meia onda. Fora do pulso, uma chave descarrega o C12; um diodo para o
+    # VREF segura o fim
+    peca("I_12", 8, 50, "I", ("gnd", "c12"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_12", "sinal": "i_12", "folhas": [folha()]}), "I_12")
+    peca("C_12", 12, 50, "C", ("c12", "gnd"), 503, C=C_PULSO_TCA)
+    peca("S_12", 16, 50, "S", ("c12", "gnd"), 503, rON=1e3, rOFF=1e10)
+    peca("D_12", 20, 50, "D", ("c12", "vref"), 503, uF=0.0, rON=1.0, rOFF=1e10)
+    # as saídas Q1 e Q2: em cima uma chave de 2 Ω do nó VS − 2 V (VS − 2,5 V com 250 mA), embaixo 400 Ω (0,8 V com 2 mA);
+    # Q1N, Q2N, QU e QZ: coletor aberto, 200 Ω (0,4 V com 2 mA)
+    for k, (q, y) in enumerate((("q2", 8), ("q1", 20))):
+        peca(f"S_h{q[1]}", 82, y, "S", ("vq", q), 503, rON=2.0, rOFF=1e10)
+        peca(f"S_l{q[1]}", 86, y, "S", (q, "gnd"), 503, rON=400.0, rOFF=1e10)
+    for q, y in (("q2n", 32), ("q1n", 38), ("qu", 44), ("qz", 50)):
+        peca(f"S_{q}", 84, y, "S", (q, "gnd"), 503, rON=200.0, rOFF=1e10)
+    # o controle, em colunas de 7 e linhas de 4: medidas e referências
+    volt("V_5", 30, 6, "v5", "sync", "gnd"); volt("V_10", 30, 10, "v10", "c10", "gnd")
+    volt("V_11", 30, 14, "vc", "v11", "gnd"); volt("V_12", 30, 18, "v12", "c12", "gnd")
+    volt("V_6", 30, 22, "v6", "inh", "gnd"); volt("V_13", 30, 26, "v13", "l", "gnd")
+    bloco("A_9", 30, 30, "AMP", saida="i9")
+    ok(api("editor/mede", {"nome": "A_9", "tipo": "I", "componente": "U_9", "folhas": [folha()]}), "A_9")
+    bloco("GAIN_10", 30, 34, "GAIN", saida="i_10", entradas=("i9",), r0=-K_TCA)   # a corrente do U_9 sai do +: o sinal troca
+    for nome, y, rot, v in (("REF_0", 38, "ref_0", 0.0), ("REF_12", 42, "ref_12", V_PULSO_TCA), ("REF_6", 46, "ref_6", 3.3),
+                            ("REF_13", 50, "ref_13", 2.5), ("REF_i12", 54, "i_12", I_PULSO_TCA)):
+        bloco(nome, 30, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    # o sincronismo: a meia onda (VSYNC > 0) e a janela da descarga (T_RET depois de cada passagem por zero)
+    bloco("CMP_pos", 37, 6, "GT", saida="pos", entradas=("v5", "ref_0"))
+    bloco("NOT_pos", 37, 10, "NOT", saida="neg", entradas=("pos",))
+    bloco("DLY_pos", 37, 14, "DELAY", saida="posd", entradas=("pos",), T=T_RET_TCA)
+    bloco("XOR_dis", 37, 18, "XOR", saida="dis", entradas=("pos", "posd"))
+    bloco("NOT_dis", 37, 22, "NOT", saida="ndis", entradas=("dis",))
+    bloco("GATE_d", 37, 26, "GATE", entradas=("dis",))
+    ok(api("editor/mede", {"nome": "GATE_d", "tipo": "G", "componente": "S_d", "folhas": [folha()]}), "GATE_d")
+    # o disparo: a rampa passou do V11 (fora da descarga); fica até a próxima passagem por zero
+    bloco("CMP_r", 44, 6, "GT", saida="r", entradas=("v10", "vc"))
+    bloco("AND_t", 44, 10, "AND", saida="trig", entradas=("r", "ndis"))
+    bloco("NOT_t", 44, 14, "NOT", saida="ntrig", entradas=("trig",))
+    bloco("GATE_12", 44, 18, "GATE", entradas=("ntrig",))
+    ok(api("editor/mede", {"nome": "GATE_12", "tipo": "G", "componente": "S_12", "folhas": [folha()]}), "GATE_12")
+    bloco("AND_l2", 44, 22, "AND", saida="l2", entradas=("trig", "pos"))     # do disparo até 180°: meia onda positiva
+    bloco("AND_l1", 44, 26, "AND", saida="l1", entradas=("trig", "neg"))     # e negativa
+    # o pulso: do disparo até o C12 chegar a 2,5 V
+    bloco("CMP_12", 51, 6, "GT", saida="c12f", entradas=("v12", "ref_12"))
+    bloco("NOT_12", 51, 10, "NOT", saida="c12ok", entradas=("c12f",))
+    bloco("AND_s", 51, 14, "AND", saida="sh", entradas=("trig", "c12ok"))
+    bloco("AND_s2", 51, 18, "AND", saida="s2", entradas=("sh", "pos"))
+    bloco("AND_s1", 51, 22, "AND", saida="s1", entradas=("sh", "neg"))
+    # I acima de 3,3 V libera Q1, Q2, Q1N e Q2N; L abaixo de 2,5 V: Q1N e Q2N do disparo até 180°
+    bloco("CMP_en", 51, 26, "GT", saida="en", entradas=("v6", "ref_6"))
+    bloco("CMP_lg", 51, 30, "GT", saida="lg", entradas=("ref_13", "v13"))
+    bloco("NOT_lg", 51, 34, "NOT", saida="nlg", entradas=("lg",))
+    bloco("AND_q2", 58, 6, "AND", saida="q2o", entradas=("s2", "en"))
+    bloco("AND_q1", 58, 10, "AND", saida="q1o", entradas=("s1", "en"))
+    bloco("NOT_q2", 58, 14, "NOT", saida="nq2o", entradas=("q2o",))
+    bloco("NOT_q1", 58, 18, "NOT", saida="nq1o", entradas=("q1o",))
+    for n, (l, s) in (("2", ("l2", "s2")), ("1", ("l1", "s1"))):
+        y = 22 if n == "2" else 38
+        bloco(f"AND_b{n}a", 58, y, "AND", saida=f"b{n}a", entradas=("lg", l))
+        bloco(f"AND_b{n}b", 58, y + 4, "AND", saida=f"b{n}b", entradas=("nlg", s))
+        bloco(f"OR_b{n}", 58, y + 8, "OR", saida=f"b{n}", entradas=(f"b{n}a", f"b{n}b"))
+        bloco(f"AND_b{n}", 58, y + 12, "AND", saida=f"q{n}n_on", entradas=(f"b{n}", "en"))
+    # QZ: o NOR de Q1 e Q2 (o transistor conduz durante um pulso); QU: alto do disparo da meia onda negativa ao da positiva
+    bloco("OR_z", 65, 6, "OR", saida="qz_on", entradas=("q1o", "q2o"))
+    bloco("NOT_l2", 65, 10, "NOT", saida="nl2", entradas=("l2",))
+    bloco("AND_uh", 65, 14, "AND", saida="uh", entradas=("u", "nl2"))
+    bloco("OR_u", 65, 18, "OR", saida="u", entradas=("l1", "uh"))
+    bloco("NOT_u", 65, 22, "NOT", saida="qu_on", entradas=("u",))
+    for nome, y, ent, chave in (("GATE_h2", 26, "q2o", "S_h2"), ("GATE_l2", 30, "nq2o", "S_l2"), ("GATE_h1", 34, "q1o", "S_h1"),
+                                ("GATE_l1", 38, "nq1o", "S_l1"), ("GATE_n2", 42, "q2n_on", "S_q2n"), ("GATE_n1", 46, "q1n_on", "S_q1n"),
+                                ("GATE_u", 50, "qu_on", "S_qu"), ("GATE_z", 54, "qz_on", "S_qz")):
+        bloco(nome, 65, y, "GATE", entradas=(ent,))
+        ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave, "folhas": [folha()]}), nome)
+    confere_rotulos()
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -958,7 +1080,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785}
 
 
 def marca(caminho, ident):

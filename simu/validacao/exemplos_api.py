@@ -3,7 +3,7 @@ controle em blocos, v0.3.1): cada um (exemplos/, montados por exemplos_monta.py)
 sobrando, roda com o Δt e o tempo final gravados nele e dá o número da teoria na janela de regime; o "Abrir" mostra os
 exemplos e não os do GeckoCIRCUITS (MAISIM_EXEMPLOS_GECKO desligado); os exemplos de antes sem as sobras (o SM solto e o
 TAG.1 do PWM; as variáveis $ do MMC)."""
-import gzip, json, os, re, time, urllib.request
+import gzip, json, math, os, re, time, urllib.request
 from pathlib import Path
 import numpy as np
 B = "http://127.0.0.1:7201/maisim/simu/"
@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 34 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 34 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 35 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 35 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -105,7 +105,10 @@ try:
         # o ACS712: a corrente lida de volta da saída, (VIOUT − 2,5) / 0,1, igual à da carga: (24 V · 0,5 − 0,5 · ~0,7 V) / 4 Ω
         ("acs712_chopper", "i_medida", 2.91, 0.02),
         # o AMC1301: a corrente lida de volta, (OUTP − OUTN) / 0,082, igual à da carga: (48 V · 0,5 − 0,5 · ~0,7 V) / 4,01 Ω
-        ("amc1301_shunt", "i_medida", 5.9, 0.02)]
+        ("amc1301_shunt", "i_medida", 5.9, 0.02),
+        # o TCA785 na ponte de tiristores, V11 = 3,5 V: α = 21 600·(80 µs + (3,5 − 0,225) V / 1201 V/s) ≈ 60,6°; com a corrente
+        # contínua, V_dc = 0,9·127·cos α menos dois tiristores de 0,6 V (a média de dois ciclos)
+        ("tca785_ponte", "v_dc", 0.9 * 127 * math.cos(math.radians(60.6)) - 1.2, 0.02)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -125,7 +128,7 @@ try:
             m = t >= t[-1] - 3 / 60; v, tt = z[sinal.split()[-1]][m], t[m]
             x = float(np.hypot(2 * np.mean(v * np.cos(2 * np.pi * 60 * tt)), 2 * np.mean(v * np.sin(2 * np.pi * 60 * tt))))
         else:
-            m = t >= t[-1] - (2 / 60 if nome.startswith("retificador") else 0.005)
+            m = t >= t[-1] - (2 / 60 if nome.startswith("retificador") or nome == "tca785_ponte" else 0.005)
             x = float(z[sinal.split(" − ")[0]][m].mean()) - (float(sinal.split(" − ")[1]) if " − " in sinal else 0.0)
         if nome == "buck_degrau":                       # antes do degrau (10 ms), a carga de 10 Ω: a metade da corrente
             m0 = (t >= 0.005) & (t < 0.0099); x0 = float(z["i_L"][m0].mean())

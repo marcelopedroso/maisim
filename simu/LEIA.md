@@ -102,6 +102,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_lm358_lm393_corrente.ipes`: os CIs LM358 e LM393 da paleta medindo a corrente num shunt e dando alarme acima de ~1,2 A.
 - `exemplo_acs712_chopper.ipes`: o CI ACS712-20A da paleta medindo a corrente de um chopper de 24 V, isolado da potência.
 - `exemplo_amc1301_shunt.ipes`: o CI AMC1301 da paleta lendo um shunt no nó da chave de um chopper de 48 V, com saída isolada.
+- `exemplo_tca785_ponte.ipes`: o CI TCA785 da paleta, sincronizado com a rede de 127 V, disparando uma ponte monofásica de quatro tiristores (α ≈ 61°).
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 

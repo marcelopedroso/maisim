@@ -1064,10 +1064,43 @@ def ci_tlp250_igbt():
     return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
 
 
+def ci_tca785_ponte():
+    """O TCA785 (aba CI da paleta) disparando uma ponte monofásica de quatro tiristores: 127 V, 60 Hz, carga RL (10 Ω e
+    100 mH). O chip se sincroniza com a rede por 1 MΩ no VSYNC; R9 = 60,4 kΩ e C10 = 47 nF dão uma rampa de ~1200 V/s (de
+    0,2 a ~10 V em cada meia onda): V11 = 3,5 V dispara em ~2,8 ms, α ≈ 61°. Q2 dispara T1 e T2 (meia onda positiva), Q1
+    dispara T3 e T4 (negativa); 150 pF no C12 dão pulsos de ~120 µs. Cada porta é um resistor de 200 Ω (a corrente de
+    porta); o tiristor conduz com a tensão dele acima de 1 V. Com a corrente contínua na carga: V_dc = 0,9·127·cos α ≈ 56 V."""
+    poe("U.1", 4, 10, "U", 503, type=402, uMAX=179.6, f=60.0, phase=0.0); _liga("U.1", "a", "n")
+    for k, (an, ca, x, y) in enumerate((("a", "p", 14, 6), ("neg", "n", 20, 12), ("n", "p", 20, 6), ("neg", "a", 14, 12))):
+        poe(f"THYR.{k + 1}", x, y, "THYR", 501); _liga(f"THYR.{k + 1}", an, ca)
+    poe("R.1", 28, 6, "R", 503, R=10.0); _liga("R.1", "p", "y")
+    poe("L.1", 28, 12, "L", 503, L=0.1); _liga("L.1", "y", "neg")
+    _ci_regulador("TCA785", 44, 6, {"VS": "vs", "GND": "n", "VSYNC": "s", "V11": "v11", "R9": "r9", "C10": "c10", "I": "inh",
+                                    "L": "l", "C12": "c12", "Q1": "q1", "Q2": "q2", "Q1N": "q1n", "Q2N": "q2n", "QU": "qu",
+                                    "QZ": "qz", "VREF": "vref"})
+    poe("U.2", 36, 26, "U", 503, type=401, uDC=15.0); _liga("U.2", "vs", "n")
+    poe("R.2", 40, 26, "R", 503, R=1e6); _liga("R.2", "a", "s")
+    poe("U.3", 44, 26, "U", 503, type=401, uDC=3.5); _liga("U.3", "v11", "n")
+    poe("R.3", 48, 26, "R", 503, R=60.4e3); _liga("R.3", "r9", "n")
+    poe("C.1", 52, 26, "C", 503, C=47e-9); _liga("C.1", "c10", "n")
+    poe("C.2", 56, 26, "C", 503, C=150e-12); _liga("C.2", "c12", "n")
+    poe("R.4", 60, 26, "R", 503, R=10e3); _liga("R.4", "vs", "inh")
+    poe("R.5", 64, 26, "R", 503, R=200.0); _liga("R.5", "q2", "n")
+    poe("R.6", 68, 26, "R", 503, R=200.0); _liga("R.6", "q1", "n")
+    mede("VOLT.1", 4, 34, "v_ac", no1="a", no2="n"); mede("VOLT.2", 14, 34, "v_dc", no1="p", no2="neg")
+    mede("AMP.1", 24, 34, "i_dc", componente="L.1"); mede("VOLT.3", 34, 34, "v_rampa", no1="c10", no2="n")
+    mede("VOLT.4", 44, 34, "v_q2", no1="q2", no2="n"); mede("VOLT.5", 54, 34, "v_q1", no1="q1", no2="n")
+    sinal("SIGNAL.1", 4, 42, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=1.0, f=50.0)
+    sinal("GT.1", 14, 42, "GT", saida="g_pos", entradas=("v_q2", "vth")); sinal("GT.2", 14, 46, "GT", saida="g_neg", entradas=("v_q1", "vth"))
+    gate("GATE.1", 24, 42, "g_pos", "THYR.1"); gate("GATE.2", 30, 42, "g_pos", "THYR.2")
+    gate("GATE.3", 24, 46, "g_neg", "THYR.3"); gate("GATE.4", 30, 46, "g_neg", "THYR.4")
+    return dict(dt=1e-6, tfim=0.08, amostras=16000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte}
 
 
 def monta(nome):
