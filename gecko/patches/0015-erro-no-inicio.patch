@@ -1,0 +1,26 @@
+diff --git a/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java b/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java
+index ba8ce739..3824fc84 100644
+--- a/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java
++++ b/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java
+@@ -94,6 +94,10 @@ public class SimulationAccess implements GeckoFileable {
+             mainWindow._simRunner.initSim();
+         } catch (Exception ex) {
+             ex.printStackTrace();
++            // MaiSim: the error also goes back to the caller (the remote interface); swallowed, the simulation ran on a
++            // kernel that was never set up and returned only zeros, with nothing to tell why (a measurement of a label
++            // that touches no enabled component, for example)
++            throw ex instanceof RuntimeException ? (RuntimeException) ex : new RuntimeException(ex);
+         }
+     }
+ 
+@@ -102,6 +106,10 @@ public class SimulationAccess implements GeckoFileable {
+             mainWindow._simRunner.initSim(dt, endTime);
+         } catch (Exception ex) {
+             ex.printStackTrace();
++            // MaiSim: the error also goes back to the caller (the remote interface); swallowed, the simulation ran on a
++            // kernel that was never set up and returned only zeros, with nothing to tell why (a measurement of a label
++            // that touches no enabled component, for example)
++            throw ex instanceof RuntimeException ? (RuntimeException) ex : new RuntimeException(ex);
+         }
+     }
+ 

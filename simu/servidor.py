@@ -4245,6 +4245,22 @@ def rodar(c, ctl_de_fora=None):
         raise
 
 
+MEDIDA_SEM_PECA = re.compile(r'Error in measurement component (\S+)\s+The label reference "([^"]*)" references to a disabled component')
+
+
+def inicia_gecko(dt, tfim):
+    """O INIT da rodada. Um medidor de um nó que só toca pinos de CI ou de subcircuito o Gecko recusa ("references to a
+    disabled component"); antes do patch 0015 ele só imprimia o erro e a rodada andava num núcleo sem preparo, toda em zero
+    e sem aviso. Agora o erro volta pelo motor: com a mensagem do MaiSim, que diz o que fazer."""
+    try:
+        MOTOR.cmd(f"INIT {dt!r} {tfim!r}")
+    except ErroMotor as e:
+        m = MEDIDA_SEM_PECA.search(str(e))
+        if m:
+            raise ErroMotor(lingua.tr("rodada.medida_sem_peca", med=m.group(1), rotulo=m.group(2))) from e
+        raise
+
+
 def _rodar(c, ctl_de_fora=None):
     """Começa a simulação do circuito aberto (em segundo plano) e publica no /maisim/scope: ao vivo e scope_<nome>.npz
     (Comparar), com o .ipes exato ao lado. Sinais: a saída de cada bloco de controle da folha principal (medidores e o
@@ -4436,7 +4452,7 @@ def _rodar(c, ctl_de_fora=None):
         meta["solver"] = SOLVERS[aplica_solver(pasta / (nome + ".ipes"), solver)]   # e com o método de integração dela
         if valores_antes:                                # se o servidor cair no meio, a próxima partida devolve os CONST
             DEVOLVER.write_text(json.dumps(valores_antes))
-        MOTOR.cmd(f"INIT {dt!r} {tfim!r}")
+        inicia_gecko(dt, tfim)
         # a amostra de t = 0: o estado INICIAL do circuito, com as condições iniciais dele (o uC(0) de um capacitor, o
         # Temp(0) de uma Cth, a velocidade inicial da máquina, o y0 de um integrador) e, sem condição inicial, o valor
         # natural de partida — nunca o resto da rodada anterior nem o efeito de um passo (Marcelo, 26/10). Antes do 1º
@@ -4479,7 +4495,7 @@ def _rodar(c, ctl_de_fora=None):
                 canais_ctl[:] = [k for k in canais_ctl if k not in sem]
                 meta["sinais"] = [x for x in meta["sinais"] if x["canal"] not in sem]
                 iniciais = valores_gecko(le_t0(sinais))
-            MOTOR.cmd(f"INIT {dt!r} {tfim!r}")
+            inicia_gecko(dt, tfim)
     except BaseException:
         if trab:
             trab.fecha()
