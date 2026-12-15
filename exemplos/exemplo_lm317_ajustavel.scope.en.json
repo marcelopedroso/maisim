@@ -1,0 +1,7 @@
+{
+ "titulos": {
+  "LM317 — fonte ajustável e limite de corrente": "LM317 — adjustable supply and current limit",
+  "Saída v_o e ADJ v_adj (V)": "Output v_o and ADJ v_adj (V)",
+  "Corrente na carga i_o (A)": "Load current i_o (A)"
+ }
+}

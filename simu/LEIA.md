@@ -94,6 +94,8 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_tl431_shunt.ipes`: o CI TL431 da paleta como regulador shunt de 5 V, com a fonte variando de 8 a 16 V.
 - `exemplo_uc3843_boost.ipes`: o CI UC3843 da paleta num boost em modo corrente, 12 → 20 V, com um degrau de carga.
 - `exemplo_ir2110_meia_ponte.ipes`: o CI IR2110 da paleta acionando uma meia ponte (buck síncrono de 48 V) com bootstrap e tempo morto.
+- `exemplo_7805_fonte.ipes`: o CI 7805 da paleta numa fonte linear completa (ponte de diodos, 2200 µF, degrau de carga).
+- `exemplo_lm317_ajustavel.ipes`: o CI LM317 da paleta numa fonte ajustável de 7,56 V, com o limite de corrente segurando um quase curto.
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 
 Os CIs da paleta (aba **CI**) ficam em `ci/<id>.ipes` (o número de cada pino em `ci/ci.json`), montados por

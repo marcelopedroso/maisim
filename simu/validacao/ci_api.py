@@ -120,6 +120,10 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == [1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13]
        and c.get("exemplo") == "exemplos/exemplo_ir2110_meia_ponte.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o IR2110 com os pinos do chip (sem o 4, o 8 e o 14) iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
+    for ident, pinos_, ex in (("LM317", {"ADJ": 1, "OUT": 2, "IN": 3}, "exemplos/exemplo_lm317_ajustavel.ipes"), ("7805", {"IN": 1, "GND": 2, "OUT": 3}, "exemplos/exemplo_7805_fonte.ipes")):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == pinos_ and sorted(c.get("terminais", [])) == sorted(pinos_) and c.get("exemplo") == ex and (RAIZ / ex).is_file(),
+           f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -507,6 +511,40 @@ try:
                f"LO de {float(z['v_lo'][m].min()):.2f} a {float(z['v_lo'][m].max()):.2f} V; segue {a:.3f} / {b:.3f}")
         else:
             ok(False, f"IR2110, {txt}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 14. os reguladores: VIN numa fonte DC, 1 µF e RL na saída (o LM317 com R1 = 240 Ω e R2 = 720 Ω: 1,25·4 + 50 µA·720 Ω =
+    # 5,036 V), passo de 1 µs (o laço tem de ser estável com ele), 2 ms (a partida leva ~0,2 ms); a medida, no último 0,5 ms
+    def regulador(ident, nome, vin, rl):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"IN": "in", "OUT": "out", "ADJ": "adj", "GND": "gnd"})
+        peca("U.1", "U", "in", "gnd", 4, type=401, uDC=vin)
+        if ident == "LM317":
+            peca("R.1", "R", "out", "adj", 8, R=240.0); peca("R.2", "R", "adj", "gnd", 12, R=720.0)
+        peca("R.3", "R", "out", "gnd", 16, R=rl); peca("C.1", "C", "out", "gnd", 20, C=1e-6)
+        volt("VOLT.1", "v_o", "out", "gnd", 50)
+        z, seg, r = roda(nome, 1e-6, 2e-3)
+        if z is None:
+            return None, r
+        m = z["t"] > 1.5e-3
+        return (float(z["v_o"][m].mean()), float(np.ptp(z["v_o"][m])), float(z["v_o"].max())), r
+    for ident, vo_ideal in (("7805", 5.0), ("LM317", 1.25 * 4 + 50e-6 * 720)):
+        res = {}
+        for caso, vin, rl in (("12V", 12.0, 10.0), ("8V", 8.0, 10.0), ("25V", 25.0, 10.0), ("queda", 6.0, 5.0), ("limite", 12.0, 1.0), ("curto", 12.0, 0.01)):
+            v, r = regulador(ident, f"ci_{ident}_{caso}", vin, rl)
+            res[caso] = v
+            if v is None:
+                ok(False, f"{ident}, {caso}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+        if None in res.values():
+            continue
+        v12, ond, pico = res["12V"]
+        ok(abs(v12 - vo_ideal) < 0.005 * vo_ideal and ond < 1e-3 and pico < vo_ideal * 1.02,
+           f"{ident}, 12 V e 10 Ω: {v12:.4f} V ({vo_ideal:.3f} ±0,5 %), parado (ondulação {ond * 1e3:.2f} mV), sem pico na partida (máximo {pico:.3f} V)")
+        dl = res["25V"][0] - res["8V"][0]
+        ok(0 <= dl < 0.0004 * vo_ideal * 17, f"{ident}, regulação de linha: de 8 a 25 V a saída muda {dl * 1e3:.1f} mV ({dl / vo_ideal / 17 * 100:.4f} %/V; até 0,04 %/V)")
+        vq = res["queda"][0]
+        ok(1.4 < 6.0 - vq < 2.3, f"{ident}, 6 V na entrada com ~1 A: a saída acompanha o IN, {6.0 - vq:.2f} V abaixo (a queda mínima)")
+        il, ic = res["limite"][0] / 1.0, res["curto"][0] / 0.01
+        ok(2.1 < il < 2.6 and 2.1 < ic < 2.9, f"{ident}, limite de corrente: {il:.2f} A com 1 Ω e {ic:.2f} A em curto (~2,2 A)")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

@@ -47,6 +47,12 @@ sem ligação):
 - saídas: duas chaves de 7,5 Ω cada (alta entre VB e VS, baixa entre VCC e COM);
 - entradas contra VDD/2 sobre o VSS; SD desliga as duas; UVLO do VCC e do VBS (8,6 / 8,2 V, com histerese);
 - consumo por resistores; entradas com 750 kΩ para o VSS; 10 MΩ entre o VSS e o COM.
+O LM317 (TO-220: 1 ADJ, 2 OUT, 3 IN) e o 7805 (1 IN, 2 GND, 3 OUT), reguladores lineares, o mesmo miolo (regulador()):
+- amplificador de erro: amp-op do Gecko (ganho 3000, polo 3,3 kHz) com a saída sobre um nó 45 V abaixo do IN (a corrente
+  vem do IN; o estado inicial é o desligado), entrada presa em ±50 mV por diodos (o limite do amp-op age um passo depois);
+- queda mínima pelo limite de cima do amp-op; diodo e 0,1 Ω até o OUT; limite de corrente por um segundo amp-op em série
+  com a referência (sem diodo: um diodo puxando a referência fazia o Gecko abortar);
+- I_ADJ 50 µA (LM317) ou I_Q 4,2 mA (7805) por fonte de corrente.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -507,6 +513,67 @@ def ci_ir2110():
     confere_rotulos()
 
 
+G_REG = 3e3   # o ganho do amplificador de erro dos reguladores
+
+
+def regulador(ref, vref, iq, vdrop, ilim):
+    """O miolo de um regulador linear (o LM317 e o 78xx). Bloco 6 × 4, folha 60 × 40 (o pino fica em ⌊x/10⌋, ⌊y/10⌋): IN à
+    esquerda, OUT à direita, ADJ (ou GND) embaixo. ref: o rótulo do pino de baixo; vref: a tensão que o laço mantém entre o
+    OUT e esse pino."""
+    sub_grande(6, 4, 60, 40)
+    P = dict(sx=60, sy=40)
+    pino("IN", 3, 15, "in", **P); pino("OUT", 57, 15, "out", **P); pino(ref.upper(), 30, 37, ref, **P)
+    # a referência (sobre o pino de baixo), em série com a saída do limite de corrente (0 V até o limite, negativa passando
+    # dele), chega ao amplificador por 10 kΩ
+    # (mais o erro do laço num ponto típico, 7 V entre o IN e o OUT: com ganho G a saída fica x/G abaixo da referência, x =
+    # 45 V − 7 V a tensão do amplificador; o 1,01 é o divisor da saída do amp-op do Gecko)
+    peca("U_vr", 8, 26, "U", ("vr0", ref), 503, type=401, uDC=vref + (45.0 - 7.0) * 1.01 / G_REG)
+    peca("R_vr", 12, 26, "R", ("vrl", "vr"), 503, R=10e3)
+    # a corrente que o chip tira do pino de baixo (o I_ADJ do LM317 sai do ADJ; o I_Q do 78xx vai ao GND): uma fonte de
+    # corrente constante, a partir do IN
+    bloco("SIG_q", 40, 30, "SIGNAL", saida="i_q", type=402, amplMAX=0.0, offset=iq, f=50.0)
+    peca("I_q", 16, 26, "I", ("in", ref), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_q", "sinal": "i_q", "folhas": [folha()]}), "I_q")
+    # o transistor de passagem: o amp-op do Gecko com a saída sobre um nó 45 V abaixo do IN (U_45). Assim a corrente da
+    # saída vem do IN (o que entra é o que sai, mais o consumo), o estado inicial (0 V) é o desligado (sem pico na partida)
+    # e o limite de cima (45 V − a queda mínima) é a queda mínima entre o IN e o OUT. Ganho 3000 e polo em 3,3 kHz (10 MHz de
+    # produto ganho × banda): estável com passo de até 2 µs (com o produto em 100 MHz, um 7805 com 1 µF oscilava com passo
+    # de 1 µs), partida em ~0,2 ms, e ~0,3 mV/V de regulação de linha na referência
+    peca("U_45", 8, 8, "U", ("in", "ib"), 503, type=401, uDC=45.0)
+    # a entrada do amplificador presa em ±50 mV por dois diodos: o limite de saída do amp-op do Gecko vale do passo seguinte
+    # em diante e, sem isso, o ganho vezes os volts de erro da partida carregariam o polo de uma vez (um pico até o IN)
+    peca("D_c1", 16, 32, "D", ("vr", "out"), 503, uF=0.05, rON=10.0, rOFF=1e9)
+    peca("D_c2", 20, 32, "D", ("out", "vr"), 503, uF=0.05, rON=10.0, rOFF=1e9)
+    cmd("CREATE", f"{SUB}#EA", 22, 12, "OP-AMP")
+    for k, v in (("gain", G_REG), ("fp", 2 * math.pi * 3.3e3), ("U_max", (45.0 - vdrop) * 1.01), ("U_min", 0.0), ("rIN", 1e9), ("rOUT", 0.3)):
+        cmd("SETP", f"{SUB}#EA", k, v)
+    cmd("INNODE", f"{SUB}#EA", 0, "vr"); cmd("INNODE", f"{SUB}#EA", 1, "out")
+    cmd("OUTNODE", f"{SUB}#EA", 0, "o"); cmd("OUTNODE", f"{SUB}#EA", 1, "ib")
+    # um diodo (o chip não puxa corrente da saída) e 0,1 Ω, onde o limite de corrente mede
+    peca("D_p", 30, 8, "D", ("o", "p"), 503, uF=0.0, rON=0.01, rOFF=1e8)
+    peca("R_s", 34, 8, "R", ("p", "out"), 503, R=0.1)
+    # o limite de corrente: um segundo amp-op compara a queda em R_s com ilim · 0,1 Ω e soma a diferença (40 dB, de 0 a
+    # −(vref + 1 V): o bastante para levar a saída a 0 V num curto) à referência: passou do limite, a referência baixa e a corrente fica presa ~5 % acima de ilim. Sem diodo:
+    # um diodo puxando a referência liga e desliga a cada passo, e o Gecko aborta
+    peca("U_il", 8, 32, "U", ("ilr", "out"), 503, type=401, uDC=ilim * 0.1)
+    cmd("CREATE", f"{SUB}#CL", 22, 26, "OP-AMP")
+    for k, v in (("gain", 100.0), ("fp", 2 * math.pi * 1e4), ("U_max", 0.0), ("U_min", -(vref + 1.0) * 1.01), ("rIN", 1e9), ("rOUT", 1.0)):
+        cmd("SETP", f"{SUB}#CL", k, v)
+    cmd("INNODE", f"{SUB}#CL", 0, "ilr"); cmd("INNODE", f"{SUB}#CL", 1, "p")
+    cmd("OUTNODE", f"{SUB}#CL", 0, "vrl"); cmd("OUTNODE", f"{SUB}#CL", 1, "vr0")
+    confere_rotulos()
+
+
+def ci_lm317():
+    """O LM317 (TO-220: 1 ADJ, 2 OUT, 3 IN): regulador linear ajustável, 1,25 V entre o OUT e o ADJ."""
+    regulador("adj", 1.25, 50e-6, 1.3, 2.2)
+
+
+def ci_7805():
+    """O 7805 (TO-220: 1 IN, 2 GND, 3 OUT): regulador linear fixo de 5 V."""
+    regulador("gnd", 5.0, 4.2e-3, 1.6, 2.2)
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -517,7 +584,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805}
 
 
 def marca(caminho, ident):

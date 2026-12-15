@@ -1,0 +1,23 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "LM317 — fonte ajustável e limite de corrente"
+  },
+  {
+   "titulo": "Saída v_o e ADJ v_adj (V)",
+   "sinais": [
+    "v_o",
+    "v_adj"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente na carga i_o (A)",
+   "sinais": [
+    "i_o"
+   ],
+   "largura": 1
+  }
+ ]
+}

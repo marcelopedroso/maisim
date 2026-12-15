@@ -801,10 +801,67 @@ def ci_ir2110_meia_ponte():
     return dict(dt=0.05e-6, tfim=4e-3, amostras=20000)
 
 
+def _ci_regulador(ident, x, y, rot):
+    """Põe o regulador da aba CI e liga os pinos por rótulos."""
+    ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x, "y": y, "folha": "0"}), ident)
+    u = els()["U1"]
+    assert sorted(t["interno"] for t in u["terminais"]) == sorted(rot), u["terminais"]
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U1", k, rot[t["interno"]])
+
+
+def _liga(nome, a, b):
+    cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+
+
+def ci_7805_fonte():
+    """O 7805 (aba CI da paleta) numa fonte linear completa: 12 V eficazes de 60 Hz (o secundário de um transformador, com
+    0,5 Ω), uma ponte de diodos, 2200 µF, o 7805 com 0,33 µF na entrada e 0,1 µF na saída (os da folha de dados) e 10 Ω de
+    carga (0,5 A); aos 50 ms entram mais 10 Ω (1 A). A ondulação de ~2 a ~4 V da entrada some na saída, que fica em 5 V."""
+    poe("U.1", 4, 10, "U", 503, type=402, uMAX=12 * 2 ** 0.5, f=60.0, phase=0.0); _liga("U.1", "ac1", "ac0")
+    poe("R.1", 8, 10, "R", 503, R=0.5); _liga("R.1", "ac0", "ac2")
+    poe("D.1", 14, 6, "D", 503); _liga("D.1", "ac1", "p"); poe("D.2", 18, 6, "D", 503); _liga("D.2", "ac2", "p")
+    poe("D.3", 14, 14, "D", 503); _liga("D.3", "n", "ac1"); poe("D.4", 18, 14, "D", 503); _liga("D.4", "n", "ac2")
+    poe("C.1", 24, 10, "C", 503, C=2200e-6); _liga("C.1", "p", "n")
+    poe("C.2", 28, 10, "C", 503, C=0.33e-6); _liga("C.2", "p", "n")
+    _ci_regulador("7805", 34, 8, {"IN": "p", "GND": "n", "OUT": "o"})
+    poe("C.3", 46, 10, "C", 503, C=0.1e-6); _liga("C.3", "o", "n")
+    poe("R.2", 50, 10, "R", 503, R=10.0); _liga("R.2", "o", "n")
+    poe("S.1", 54, 8, "S", 503); _liga("S.1", "o", "x"); poe("R.3", 54, 14, "R", 503, R=10.0); _liga("R.3", "x", "n")
+    sinal("SIGNAL.1", 4, 24, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=10.0, d=0.5, phase=180.0)
+    gate("GATE.1", 14, 24, "carga", "S.1")
+    mede("VOLT.1", 24, 24, "v_in", no1="p", no2="n"); mede("VOLT.2", 24, 28, "v_o", no1="o", no2="n")
+    mede("AMP.1", 34, 24, "i_1", componente="R.2"); mede("AMP.2", 34, 28, "i_2", componente="R.3")
+    sinal("ADD.1", 44, 24, "ADD", saida="i_o", entradas=("i_1", "i_2"))
+    # a potência no 7805: (v_in − v_o) · i_o (o consumo de ~4 mA fica de fora)
+    sinal("SUB.1", 44, 30, "SUB", saida="v_reg", entradas=("v_in", "v_o")); sinal("MUL.1", 52, 30, "MUL", saida="p_reg", entradas=("v_reg", "i_o"))
+    return dict(dt=1e-6, tfim=0.1, amostras=20000)
+
+
+def ci_lm317_ajustavel():
+    """O LM317 (aba CI da paleta) numa fonte ajustável: 15 V na entrada, R1 = 240 Ω do OUT ao ADJ e R2 = 1,2 kΩ do ADJ ao
+    terra: V_o = 1,25 V · (1 + R2/R1) + 50 µA · R2 ≈ 7,56 V. 1 µF na saída, 15 Ω de carga (0,5 A). Aos 10 ms
+    entram 2 Ω em paralelo: a carga pede ~4 A e o limite de corrente (~2,3 A) segura a corrente; a tensão cai."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=15.0); _liga("U.1", "in", "gnd")
+    poe("C.1", 10, 10, "C", 503, C=0.1e-6); _liga("C.1", "in", "gnd")
+    _ci_regulador("LM317", 16, 8, {"IN": "in", "ADJ": "adj", "OUT": "o"})
+    poe("R.1", 28, 8, "R", 503, R=240.0); _liga("R.1", "o", "adj")
+    poe("R.2", 28, 16, "R", 503, R=1200.0); _liga("R.2", "adj", "gnd")
+    poe("C.3", 34, 10, "C", 503, C=1e-6); _liga("C.3", "o", "gnd")
+    poe("R.3", 38, 10, "R", 503, R=15.0); _liga("R.3", "o", "gnd")
+    poe("S.1", 42, 8, "S", 503); _liga("S.1", "o", "x"); poe("R.4", 42, 14, "R", 503, R=2.0); _liga("R.4", "x", "gnd")
+    sinal("SIGNAL.1", 4, 24, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
+    gate("GATE.1", 14, 24, "carga", "S.1")
+    mede("VOLT.1", 24, 24, "v_o", no1="o", no2="gnd"); mede("VOLT.2", 24, 28, "v_adj", no1="adj", no2="gnd")
+    mede("AMP.1", 34, 24, "i_1", componente="R.3"); mede("AMP.2", 34, 28, "i_2", componente="R.4")
+    sinal("ADD.1", 44, 24, "ADD", saida="i_o", entradas=("i_1", "i_2"))
+    return dict(dt=1e-6, tfim=0.02, amostras=20000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel}
 
 
 def monta(nome):
