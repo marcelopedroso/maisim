@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 39 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 39 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 40 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 40 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -114,7 +114,9 @@ try:
         ("tl494_buck", "i_carga", 1.0 / 0.1, 0.06),
         ("lm2596_buck", "v_o", 1.23 * (1 + 3.09), 0.01),
         # o IRS2153D: o nó da chave, em média, no meio do barramento (50% para cada lado; parado, ele fica no ponto médio)
-        ("irs2153_meia_ponte", "v_sw", 155.0, 0.02)]
+        ("irs2153_meia_ponte", "v_sw", 155.0, 0.02),
+        # o TL072 no passa-baixas: a 60 Hz passa o seno de 8 V do PWM (m = 0,8 de ±10 V) inteiro (Butterworth de ~1 kHz)
+        ("tl072_filtro", "fundamental v_o", 8.0, 0.01)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"

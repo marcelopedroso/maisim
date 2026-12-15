@@ -605,29 +605,32 @@ def ci_tc4420():
     confere_rotulos()
 
 
-def amp_op(n, mais, menos, saida, x, y):
+def amp_op(n, mais, menos, saida, x, y, ganho=1e5, c_p=16e-12, u_lim=4800.0, baixo="gnd", ref="gnd", fp2=1e3, ref2=None, u2=1e3):
     """Um amp-op do LM358 (o n-ésimo, com os rótulos dos seus pinos), sem o amp-op do Gecko sozinho: ele tem 10 MΩ entre a
     entrada − e a referência da saída (uma fuga na malha de realimentação) e o limite antes do polo (saturado, a saída anda
     U_max/τ, ~1 V/ms com o polo de 10 Hz). Aqui:
     - A1: ganho 10⁵, polo rápido, limite ±4800 V, a saída referida à própria entrada − (a fuga de 10 MΩ fica em curto);
     - o polo dominante fora dele: 1 GΩ e 16 pF (10 Hz; banda de 10⁵·10 Hz = 1 MHz; a 4800 V/16 ms = 0,3 V/µs de slew), com
       diodos que prendem o nó entre o GND e o VCC − 1,5 V (a excursão da saída do chip);
-    - A2: um seguidor rápido (10 MHz) que leva esse nó à saída sem carregá-lo."""
+    - A2: um seguidor rápido (10 MHz) que leva esse nó à saída sem carregá-lo.
+    Os outros amp-ops (TL072…) mudam o ganho, o polo (c_p), o slew (u_lim / (1 GΩ · c_p)), o piso da saída (baixo), a
+    referência do polo (ref), a do seguidor (ref2, por onde volta a corrente da carga: um nó firme; sem ela, ref) e o polo
+    do seguidor (fp2: a banda dele é 10⁴ · fp2; u2: o limite dele, que dá um slew próprio de u2 · 2π · fp2)."""
     a1, c, vh = f"a1_{n}", f"c_{n}", "vh"
     cmd("CREATE", f"{SUB}#A1_{n}", x, y, "OP-AMP")
-    for k, v in (("gain", 1e5), ("fp", 2 * math.pi * 1e7), ("U_max", 4800.0 * 1.01), ("U_min", -4800.0 * 1.01), ("rIN", 1e9), ("rOUT", 1.0)):
+    for k, v in (("gain", ganho), ("fp", 2 * math.pi * 1e7), ("U_max", u_lim * 1.01), ("U_min", -u_lim * 1.01), ("rIN", 1e9), ("rOUT", 1.0)):
         cmd("SETP", f"{SUB}#A1_{n}", k, v)
     cmd("INNODE", f"{SUB}#A1_{n}", 0, mais); cmd("INNODE", f"{SUB}#A1_{n}", 1, menos)
     cmd("OUTNODE", f"{SUB}#A1_{n}", 0, a1); cmd("OUTNODE", f"{SUB}#A1_{n}", 1, menos)
     peca(f"R_p{n}", x - 12, y + 30, "R", (a1, c), 503, R=1e9)
-    peca(f"C_p{n}", x - 8, y + 30, "C", (c, "gnd"), 503, C=16e-12)
-    peca(f"D_lo{n}", x - 4, y + 30, "D", ("gnd", c), 503, uF=0.0, rON=1.0, rOFF=1e12)
+    peca(f"C_p{n}", x - 8, y + 30, "C", (c, ref), 503, C=c_p)
+    peca(f"D_lo{n}", x - 4, y + 30, "D", (baixo, c), 503, uF=0.0, rON=1.0, rOFF=1e12)
     peca(f"D_hi{n}", x, y + 30, "D", (c, vh), 503, uF=0.0, rON=1.0, rOFF=1e12)
     cmd("CREATE", f"{SUB}#A2_{n}", x + 14, y, "OP-AMP")
-    for k, v in (("gain", 1e4), ("fp", 2 * math.pi * 1e3), ("U_max", 1e3 * 1.01), ("U_min", -1e3 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
+    for k, v in (("gain", 1e4), ("fp", 2 * math.pi * fp2), ("U_max", u2 * 1.01), ("U_min", -u2 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
         cmd("SETP", f"{SUB}#A2_{n}", k, v)
     cmd("INNODE", f"{SUB}#A2_{n}", 0, c); cmd("INNODE", f"{SUB}#A2_{n}", 1, saida)
-    cmd("OUTNODE", f"{SUB}#A2_{n}", 0, saida); cmd("OUTNODE", f"{SUB}#A2_{n}", 1, "gnd")
+    cmd("OUTNODE", f"{SUB}#A2_{n}", 0, saida); cmd("OUTNODE", f"{SUB}#A2_{n}", 1, ref2 or ref)
 
 
 def ci_lm358():
@@ -694,7 +697,7 @@ def acs712(sens):
     peca("R_f", 28, 30, "R", ("h", "filt"), 503, R=1.7e3)
     peca("C_f", 32, 30, "C", ("filt", "gnd"), 503, C=1.17e-9)
     cmd("CREATE", f"{SUB}#BUF", 42, 26, "OP-AMP")
-    for k, v in (("gain", 1e4), ("fp", 2 * math.pi * 1e3), ("U_max", 1e3 * 1.01), ("U_min", -1e3 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
+    for k, v in (("gain", 1e4), ("fp", 2 * math.pi * fp2), ("U_max", u2 * 1.01), ("U_min", -u2 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
         cmd("SETP", f"{SUB}#BUF", k, v)
     cmd("INNODE", f"{SUB}#BUF", 0, "filt"); cmd("INNODE", f"{SUB}#BUF", 1, "out")
     cmd("OUTNODE", f"{SUB}#BUF", 0, "out"); cmd("OUTNODE", f"{SUB}#BUF", 1, "gnd")
@@ -1412,7 +1415,39 @@ def ci_irs21531d():
     irs2153(0.6e-6)
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d}
+# o TL072 / TL082 (a folha da TI, ±15 V, encapsulamento PDIP): 3 MHz de banda, 20 V/µs de slew, a saída até 1,5 V de cada
+# trilho (±13,5 V com 10 kΩ) e 1,4 mA por amp-op. O ganho em malha aberta: 30 V/mV (a folha: 25 mín., 200 típ.); com os
+# 200 típicos o limite de dentro (slew × τ) passa de 2·10⁵ V e o Gecko perde a estabilidade das chaves
+GANHO_TL, F_POLO_TL, SR_TL = 3e4, 100.0, 20e6
+
+
+def tl07x():
+    """O TL072 / TL082 (DIP-8: 1 1OUT, 2 1IN−, 3 1IN+, 4 VCC−, 5 2IN+, 6 2IN−, 7 2OUT, 8 VCC+): dois amp-ops de entrada JFET,
+    de fonte dupla. Bloco 8 × 6, folha 80 × 60: à esquerda as entradas, à direita VCC+, as saídas e VCC−. O polo e o seguidor
+    se referem ao VCC− (um nó firme: a corrente do polo e a da carga voltam por ele); por isso a saída parte do piso
+    (VCC− + 1,5 V) e chega ao ponto de trabalho em ~1 µs."""
+    sub_grande(8, 6, 80, 60)
+    P = dict(sx=80, sy=60)
+    pino("1IN+", 3, 15, "p1", **P); pino("1IN-", 3, 25, "m1", **P); pino("2IN+", 3, 35, "p2", **P); pino("2IN-", 3, 45, "m2", **P)
+    pino("VCC+", 77, 15, "vcc", **P); pino("1OUT", 77, 25, "o1", **P); pino("2OUT", 77, 35, "o2", **P); pino("VCC-", 77, 45, "vee", **P)
+    peca("U_h", 60, 50, "U", ("vcc", "vh"), 503, type=401, uDC=1.5)
+    peca("U_l", 56, 50, "U", ("vl", "vee"), 503, type=401, uDC=1.5)
+    peca("R_q", 72, 50, "R", ("vcc", "vee"), 503, R=30.0 / 2.8e-3)
+    c_p = 1 / (2 * math.pi * F_POLO_TL * 1e9); u = SR_TL * 1e9 * c_p
+    amp_op(1, "p1", "m1", "o1", 22, 8, ganho=GANHO_TL, c_p=c_p, u_lim=u, baixo="vl", ref="vee", fp2=3e3, u2=2e4)
+    amp_op(2, "p2", "m2", "o2", 50, 8, ganho=GANHO_TL, c_p=c_p, u_lim=u, baixo="vl", ref="vee", fp2=3e3, u2=2e4)
+    confere_rotulos()
+
+
+def ci_tl072():
+    tl07x()
+
+
+def ci_tl082():
+    tl07x()
+
+
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082}
 
 
 def marca(caminho, ident):

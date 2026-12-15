@@ -1,0 +1,31 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "TL072 — filtro ativo que tira o seno de um PWM"
+  },
+  {
+   "titulo": "PWM v_pwm (V)",
+   "sinais": [
+    "v_pwm"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Depois da 1ª seção v_f1 e na saída v_o (V)",
+   "sinais": [
+    "v_f1",
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída v_o e o seno de referência v_ref (V)",
+   "sinais": [
+    "v_o",
+    "v_ref"
+   ],
+   "largura": 1
+  }
+ ]
+}

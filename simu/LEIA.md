@@ -107,6 +107,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_tl494_buck.ipes`: o CI TL494 da paleta na fonte da folha de dados (buck de 32 V para 5 V / 10 A, 20 kHz), com partida suave pelo DTC e, numa sobrecarga, o limite de corrente pelo amplificador 2.
 - `exemplo_lm2596_buck.ipes`: o CI LM2596-ADJ da paleta num buck de 20 V para 5 V (33 µH, 220 µF com 50 mΩ), ligado pelo ON/OFF e com um degrau de carga de 0,5 para 2 A.
 - `exemplo_irs2153_meia_ponte.ipes`: o CI IRS2153D da paleta numa meia ponte autoscilante de 310 V (50 kHz, 1 mH e 100 Ω), alimentado pelo resistor do barramento e desligado pelo CT por 0,5 ms.
+- `exemplo_tl072_filtro.ipes`: o CI TL072 da paleta num passa-baixas Butterworth de 4ª ordem (~1 kHz, duas seções Sallen-Key) que tira o seno de 60 Hz de um PWM de 10 kHz.
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 

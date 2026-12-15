@@ -170,6 +170,10 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"VCC": 1, "RT": 2, "CT": 3, "COM": 4, "LO": 5, "VS": 6, "HO": 7, "VB": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
            and c.get("exemplo") == ("exemplos/exemplo_irs2153_meia_ponte.ipes" if ident == "IRS2153D" else None), f"/ci: o {ident} com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    for ident in ("TL072", "TL082"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"1OUT": 1, "1IN-": 2, "1IN+": 3, "VCC-": 4, "2IN+": 5, "2IN-": 6, "2OUT": 7, "VCC+": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {}))
+           and c.get("exemplo") == ("exemplos/exemplo_tl072_filtro.ipes" if ident == "TL072" else None), f"/ci: o {ident} com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -1250,6 +1254,64 @@ try:
            f"IRS2153D com o VCC subindo e descendo: liga com {[round(x, 2) for x in lig_]} V (11) e para com {[round(x, 2) for x in des]} V (9), em janelas de 50 µs; o primeiro pulso é o do LO (carrega o bootstrap)")
     else:
         ok(False, f"IRS2153D UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 28. o TL072 / TL082 com ±15 V e 10 kΩ de carga: o amp-op 1 inversor (10 kΩ e 100 kΩ: −10) ou não inversor (1 kΩ e
+    # 100 kΩ: 101) ou seguidor, o 2 seguidor no terra. Um seno de 1 V a 1 kHz: −10 e 180°, 2,8 mA da fonte (1,4 por amp-op);
+    # 2 V: satura em ±13,5 V; um seguidor numa quadrada de ±10 V: 20 V/µs; o ganho 101 a 30 kHz: 3 dB abaixo e −45° (3 MHz)
+    def tl07(nome, ident="TL072", sinal=None, inv=None, nao_inv=None, tfim=3e-3, dt=10e-9):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        if inv:
+            p_, m_ = "gnd", "m"
+        elif nao_inv:
+            p_, m_ = "s", "m"
+        else:
+            p_, m_ = "s", "o"
+        liga(u, {"1IN+": p_, "1IN-": m_, "1OUT": "o", "2IN+": "gnd", "2IN-": "o2", "2OUT": "o2", "VCC+": "vp", "VCC-": "vn"})
+        peca("U.1", "U", "vp", "gnd", 4, type=401, uDC=15.0); peca("U.2", "U", "gnd", "vn", 8, type=401, uDC=15.0)
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_s")
+        for kk, v in sinal.items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        peca("U.3", "U", "s", "gnd", 12); r_ = api("editor/fonte_sinal", {"nome": "U.3", "sinal": "u_s"}); assert "ERRO" not in r_, r_
+        if inv:
+            peca("R.1", "R", "s", "m", 16, R=10e3); peca("R.2", "R", "m", "o", 20, R=inv * 10e3)
+        elif nao_inv:
+            peca("R.1", "R", "m", "gnd", 16, R=1e3); peca("R.2", "R", "m", "o", 20, R=(nao_inv - 1) * 1e3)
+        peca("R.3", "R", "o", "gnd", 24, R=10e3)
+        volt("VOLT.1", "v_s", "s", "gnd", 50); volt("VOLT.2", "v_o", "o", "gnd", 54)
+        cmd("CREATE", "AMP.1", 62, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_p"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.1"})
+        return roda(nome, dt, tfim)
+
+    def harm(z, k, f, a):
+        t = z["t"]; m = t >= a; v, tt = z[k][m], t[m]
+        c, s_ = 2 * np.mean(v * np.cos(2 * np.pi * f * tt)), 2 * np.mean(v * np.sin(2 * np.pi * f * tt))
+        return float(np.hypot(c, s_)), float(np.degrees(np.arctan2(c, s_)))
+    for ident in ("TL072", "TL082"):
+        z, seg, r = tl07(f"ci_{ident.lower()}_inv", ident=ident, sinal=dict(type=402, amplMAX=1.0, offset=0.0, f=1e3), inv=10)
+        zs_, seg, rs_ = tl07(f"ci_{ident.lower()}_sat", ident=ident, sinal=dict(type=402, amplMAX=2.0, offset=0.0, f=1e3), inv=10)
+        if None not in (z, zs_):
+            (ao, fo), (ai, fi) = harm(z, "v_o", 1e3, 1e-3), harm(z, "v_s", 1e3, 1e-3); ip = abs(float(np.mean(z["i_p"][z["t"] >= 1e-3])))
+            vs = zs_["v_o"][zs_["t"] >= 0.1e-3]
+            ok(abs(ao / ai - 10) < 0.02 and abs(abs(fo - fi) - 180) < 1 and abs(ip - 2.8e-3) < 0.2e-3 and abs(float(vs.max()) - 13.5) < 0.1 and abs(float(vs.min()) + 13.5) < 0.1,
+               f"{ident} inversor (10 kΩ e 100 kΩ), 1 V a 1 kHz: ganho {ao / ai:.3f} (10) e {abs(fo - fi):.1f}° (180); {ip * 1e3:.2f} mA da fonte (2 × 1,4); "
+               f"com 2 V, satura em {float(vs.max()):.2f} / {float(vs.min()):.2f} V (±13,5 com ±15 V e 10 kΩ)")
+        else:
+            ok(False, f"{ident} inversor: uma rodada não terminou ({r.get('estado')}: {r.get('erro')}; {rs_.get('erro')})")
+    z, seg, r = tl07("ci_tl072_slew", sinal=dict(type=404, amplMAX=20.0, offset=-10.0, f=50e3, d=0.5), tfim=0.1e-3, dt=2e-9)
+    zb, seg, rb = tl07("ci_tl072_banda", sinal=dict(type=402, amplMAX=0.01, offset=0.0, f=30e3), nao_inv=101, tfim=0.3e-3)
+    if None not in (z, zb):
+        t = z["t"]; v = z["v_o"]; m = t > 0.02e-3; t, v = t[m], v[m]
+        def rampa(sobe):
+            ks = np.where((v[1:] > 0) & (v[:-1] <= 0))[0] if sobe else np.where((v[1:] < 0) & (v[:-1] >= 0))[0]
+            k = int(ks[0]); a_ = v < -8 if sobe else v > 8; b_ = v > 8 if sobe else v < -8
+            i0 = k - int(np.argmax(a_[k::-1])); i1 = k + int(np.argmax(b_[k:]))
+            return 16 / float(t[i1] - t[i0]) / 1e6
+        su, de = rampa(True), rampa(False)
+        (ao, fo), (ai, fi) = harm(zb, "v_o", 30e3, 0.1e-3), harm(zb, "v_s", 30e3, 0.1e-3)
+        ok(abs(su - 20) < 2 and abs(de - 20) < 2 and abs(ao / ai - 101 / 2 ** 0.5) < 0.05 * 101 / 2 ** 0.5 and abs(fo - fi + 45) < 5,
+           f"TL072 seguidor numa quadrada de ±10 V: sobe a {su:.1f} V/µs e desce a {de:.1f} (20); não inversor 101 com 30 kHz: ganho {ao / ai:.1f} "
+           f"({101 / 2 ** 0.5:.1f}, 3 dB abaixo) e {fo - fi:.1f}° (−45): a banda de 3 MHz")
+    else:
+        ok(False, f"TL072 slew e banda: uma rodada não terminou ({r.get('estado')}: {r.get('erro')}; {rb.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
