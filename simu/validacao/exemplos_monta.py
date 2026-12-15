@@ -745,10 +745,66 @@ def ci_uc3843_boost():
     return dict(dt=0.1e-6, tfim=0.02, amostras=20000)
 
 
+def ci_ir2110_meia_ponte():
+    """O IR2110 (aba CI da paleta) acionando uma meia ponte: um buck síncrono de 48 V para ~24 V a 50 kHz, com bootstrap.
+    A lógica (VDD 5 V): HIN e LIN de um PWM com d = 0,5 e ~0,5 µs de tempo morto em cada borda (a portadora triangular contra
+    d ∓ 0,025). A saída alta flutua sobre o nó da chave: o capacitor de bootstrap (1 µF) carrega pelo diodo a partir do VCC
+    (15 V) quando a chave de baixo conduz; até lá o VBS está abaixo do UVLO e o HO fica parado. As portas: 22 Ω e 6,8 nF
+    (a carga de porta de um MOSFET grande, ~100 nC com 15 V; ele liga com a porta acima de 4 V); as chaves têm diodo em antiparalelo (o tempo morto passa por eles). A carga:
+    220 µH, 47 µF e 4 Ω."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=48.0)
+    poe("S.1", 12, 8, "S", 503); poe("D.1", 16, 8, "D", 501)
+    poe("S.2", 12, 14, "S", 503); poe("D.2", 16, 14, "D", 501)
+    poe("L.1", 22, 11, "L", 502, L=220e-6); poe("C.1", 26, 14, "C", 503, C=47e-6); poe("R.1", 30, 14, "R", 503, R=4.0)
+    fio("vin", (4, 8), (4, 4), (16, 4), (16, 6)); fio("", (12, 6), (12, 4))
+    fio("sw", (12, 10), (12, 11), (16, 11), (16, 10)); fio("", (12, 11), (12, 12)); fio("", (16, 11), (16, 12)); fio("", (16, 11), (20, 11))
+    fio("o", (24, 11), (30, 11), (30, 12)); fio("", (26, 11), (26, 12))
+    fio("gnd", (4, 12), (4, 18), (30, 18), (30, 16)); fio("", (12, 16), (12, 18)); fio("", (16, 16), (16, 18)); fio("", (26, 16), (26, 18))
+    ok(api("editor/ci", {"acao": "inserir", "id": "IR2110", "x": 44, "y": 24, "folha": "0"}), "IR2110")
+    u = els()["U1"]
+    pinos = {t["interno"]: (t["x"], t["y"]) for t in u["terminais"]}
+    assert pinos == {"VDD": (43, 25), "HIN": (43, 26), "SD": (43, 27), "LIN": (43, 28), "VSS": (43, 29), "VB": (54, 25), "HO": (54, 26),
+                     "VS": (54, 27), "VCC": (54, 28), "LO": (54, 29), "COM": (54, 30)}, pinos
+    rot = {"VDD": "vdd", "HIN": "hin", "SD": "gnd", "LIN": "lin", "VSS": "gnd", "VB": "vb", "HO": "ho", "VS": "sw", "VCC": "vcc", "LO": "lo", "COM": "gnd"}
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U1", k, rot[t["interno"]])
+
+    def liga(nome, a, b):
+        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+    # à esquerda do CI: as fontes da lógica (5 V e as entradas) e do VCC (15 V)
+    poe("U.2", 20, 32, "U", 503, type=401, uDC=15.0); liga("U.2", "vcc", "gnd")
+    poe("U.3", 25, 32, "U", 503, type=401, uDC=5.0); liga("U.3", "vdd", "gnd")
+    poe("U.4", 30, 32, "U", 503); liga("U.4", "hin", "gnd"); ok(api("editor/fonte_sinal", {"nome": "U.4", "sinal": "u_hin"}), "U.4")
+    poe("U.5", 35, 32, "U", 503); liga("U.5", "lin", "gnd"); ok(api("editor/fonte_sinal", {"nome": "U.5", "sinal": "u_lin"}), "U.5")
+    # à direita: o bootstrap (diodo do VCC ao VB e 1 µF do VB ao nó da chave) e as portas (22 Ω + 6,8 nF)
+    poe("D.3", 60, 32, "D", 503); liga("D.3", "vcc", "vb")
+    poe("C.2", 65, 32, "C", 503, C=1e-6); liga("C.2", "vb", "sw")
+    poe("R.2", 70, 28, "R", 503, R=22.0); liga("R.2", "ho", "gh"); poe("C.3", 70, 36, "C", 503, C=6.8e-9); liga("C.3", "gh", "sw")
+    poe("R.3", 75, 28, "R", 503, R=22.0); liga("R.3", "lo", "gl"); poe("C.4", 75, 36, "C", 503, C=6.8e-9); liga("C.4", "gl", "gnd")
+    # o PWM com tempo morto: a portadora (0 a 1, 50 kHz) contra d − 0,025 (HIN) e d + 0,025 (LIN), em 0/5 V
+    sinal("CONST.1", 4, 44, "CONST", saida="d", const=0.5)
+    sinal("SIGNAL.1", 4, 50, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=50e3)
+    sinal("SIGNAL.2", 4, 56, "SIGNAL", saida="dt", type=402, amplMAX=0.0, offset=0.025, f=50.0)
+    sinal("SUB.1", 14, 44, "SUB", saida="d_h", entradas=("d", "dt")); sinal("ADD.1", 14, 50, "ADD", saida="d_l", entradas=("d", "dt"))
+    sinal("GT.1", 22, 44, "GT", saida="h", entradas=("d_h", "portadora")); sinal("GT.2", 22, 50, "GT", saida="l", entradas=("portadora", "d_l"))
+    sinal("GAIN.1", 30, 44, "GAIN", saida="u_hin", entradas=("h",), r0=5.0); sinal("GAIN.2", 30, 50, "GAIN", saida="u_lin", entradas=("l",), r0=5.0)
+    # as chaves ligam com a porta acima de 4 V (o papel do MOSFET)
+    mede("VOLT.1", 84, 6, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 84, 10, "v_gl", no1="gl", no2="gnd")
+    sinal("SIGNAL.3", 84, 14, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.3", 94, 6, "GT", saida="g_h", entradas=("v_gh", "vth")); sinal("GT.4", 94, 10, "GT", saida="g_l", entradas=("v_gl", "vth"))
+    gate("GATE.1", 102, 6, "g_h", "S.1"); gate("GATE.2", 102, 10, "g_l", "S.2")
+    mede("VOLT.3", 84, 20, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 84, 24, "v_bs", no1="vb", no2="sw")
+    mede("VOLT.5", 84, 28, "v_o", no1="o", no2="gnd"); mede("AMP.1", 84, 32, "i_L", componente="L.1")
+    for canal, sinal_, comp in (("v_gh", "+", "C.3"), ("v_gh", "-", "C.3"), ("v_gl", "+", "C.4"), ("v_gl", "-", "C.4"), ("v_sw", "+", "D.2"),
+                                ("v_sw", "-", "D.2"), ("v_bs", "+", "C.2"), ("v_bs", "-", "C.2"), ("v_o", "+", "R.1"), ("v_o", "-", "R.1")):
+        ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
+    return dict(dt=0.05e-6, tfim=4e-3, amostras=20000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte}
 
 
 def monta(nome):

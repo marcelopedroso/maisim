@@ -116,6 +116,10 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == list(range(1, 9))
        and c.get("exemplo") == "exemplos/exemplo_uc3843_boost.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o UC3843 com os pinos 1 a 8 iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
+    c = cis.get("IR2110", {})
+    ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == [1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13]
+       and c.get("exemplo") == "exemplos/exemplo_ir2110_meia_ponte.ipes" and (RAIZ / c["exemplo"]).is_file(),
+       f"/ci: o IR2110 com os pinos do chip (sem o 4, o 8 e o 14) iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -457,6 +461,59 @@ try:
            f"UC3843, UVLO: liga com {float(vv[liga_]):.2f} V (8,4) e desliga com {float(vv[desl]):.2f} V (7,6); {antes * 1e3:.2f} mA antes de ligar (até 0,5); saída parada antes (o VREF, uma fonte que segue o controle, sobe um passo depois)")
     else:
         ok(False, f"UC3843, UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+
+    # 13. o IR2110 sozinho: VDD 5 V, VCC 15 V, o VBS numa fonte entre o VB e o VS, o VS numa fonte sobre o terra; HIN e LIN
+    # em quadradas de 0 a 5 V, 20 kHz, opostas; 1 kΩ em cada saída. O HO segue o HIN e o LO segue o LIN (de 0 a ~15 V); com
+    # o VS em 200 V a saída alta flutua (200 a 215 V sobre o terra); o SD em 5 V desliga as duas; o VBS em 7 V (abaixo do
+    # UVLO) desliga só a alta; o VCC e o VBS numa triangular de 0 a 12 V: liga com 8,6 V e desliga com ~8,2 V
+    def ir2110(nome, sd=0.0, vbs=15.0, vs=0.0, uvlo=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="IR2110")
+        liga(u, {"VDD": "vdd", "HIN": "hin", "SD": "sd", "LIN": "lin", "VSS": "gnd", "VB": "vb", "HO": "ho", "VS": "vs", "VCC": "vcc", "LO": "lo", "COM": "gnd"})
+        peca("U.1", "U", "vdd", "gnd", 4, type=401, uDC=5.0)
+        for k, (nome_s, tipo, par) in enumerate((("u_h", 404, dict(amplMAX=5.0, offset=0.0, f=20e3, d=0.5)), ("u_l", 404, dict(amplMAX=5.0, offset=0.0, f=20e3, d=0.5, phase=180.0)),
+                                                 ("u_v", 403, dict(amplMAX=6.0, offset=6.0, f=250.0)))):
+            cmd("CREATE", f"SIGNAL.{k + 1}", 4 + 12 * k, 55, "SIGNAL"); cmd("OUTNODE", f"SIGNAL.{k + 1}", 0, nome_s)
+            for kk, v in dict(type=tipo, **par).items():
+                cmd("SETP", f"SIGNAL.{k + 1}", kk, v)
+        if uvlo:
+            peca("U.2", "U", "vcc", "gnd", 8); peca("U.3", "U", "vb", "vs", 12)
+            for f_ in ("U.2", "U.3"):
+                r_ = api("editor/fonte_sinal", {"nome": f_, "sinal": "u_v"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.2", "U", "vcc", "gnd", 8, type=401, uDC=15.0); peca("U.3", "U", "vb", "vs", 12, type=401, uDC=vbs)
+        peca("U.4", "U", "vs", "gnd", 16, type=401, uDC=vs)
+        peca("U.5", "U", "hin", "gnd", 20); peca("U.6", "U", "lin", "gnd", 24)
+        for f_, s_ in (("U.5", "u_h"), ("U.6", "u_l")):
+            r_ = api("editor/fonte_sinal", {"nome": f_, "sinal": s_}); assert "ERRO" not in r_, r_
+        peca("U.7", "U", "sd", "gnd", 28, type=401, uDC=sd)
+        peca("R.1", "R", "ho", "vs", 32, R=1e3); peca("R.2", "R", "lo", "gnd", 36, R=1e3)
+        volt("VOLT.1", "v_ho", "ho", "vs", 50); volt("VOLT.2", "v_lo", "lo", "gnd", 54); volt("VOLT.3", "v_hin", "hin", "gnd", 58)
+        volt("VOLT.4", "v_cc", "vcc", "gnd", 62); volt("VOLT.5", "v_hs", "ho", "gnd", 66)
+        return roda(nome, 1e-7, 4e-3 if uvlo else 0.5e-3)
+
+    def ir_le(z):
+        m = z["t"] > 0.1e-3; hi = z["v_hin"][m] > 2.5
+        return m, float(np.mean((z["v_ho"][m] > 7) == hi)), float(np.mean((z["v_lo"][m] > 7) == ~hi))
+    for nome, kw, txt, conf in (
+            ("ci_ir2110_segue", {}, "HO segue o HIN e LO segue o LIN", lambda z, m, a, b: a > 0.99 and b > 0.99 and 14.5 < float(z["v_ho"][m].max()) < 15.1),
+            ("ci_ir2110_flutua", dict(vs=200.0), "VS em 200 V: a saída alta flutua", lambda z, m, a, b: a > 0.99 and abs(float(z["v_hs"][m].max()) - 214.9) < 0.3 and abs(float(z["v_hs"][m].min()) - 200) < 0.1),
+            ("ci_ir2110_sd", dict(sd=5.0), "SD em 5 V: as duas paradas", lambda z, m, a, b: float(z["v_ho"][m].max()) < 0.5 and float(z["v_lo"][m].max()) < 0.5),
+            ("ci_ir2110_vbs", dict(vbs=7.0), "VBS em 7 V (abaixo do UVLO): só a alta parada", lambda z, m, a, b: float(z["v_ho"][m].max()) < 0.5 and b > 0.99)):
+        z, seg, r = ir2110(nome, **kw)
+        if z is not None:
+            m, a, b = ir_le(z)
+            ok(not r.get("avisos") and conf(z, m, a, b), f"IR2110, {txt}: HO de {float(z['v_ho'][m].min()):.2f} a {float(z['v_ho'][m].max()):.2f} V (ao terra {float(z['v_hs'][m].min()):.1f} a {float(z['v_hs'][m].max()):.1f}), "
+               f"LO de {float(z['v_lo'][m].min()):.2f} a {float(z['v_lo'][m].max()):.2f} V; segue {a:.3f} / {b:.3f}")
+        else:
+            ok(False, f"IR2110, {txt}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
+    if z is not None:
+        on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
+        i1 = int(np.argmax(on)); i2 = i1 + int(np.argmax(~on[i1:] & (vcc[i1:] < 8.5)))
+        ok(abs(float(vcc[i1]) - 8.6) < 0.05 and abs(float(vcc[i2]) - 8.2) < 0.1, f"IR2110, UVLO: liga com {float(vcc[i1]):.2f} V (8,6) e desliga com {float(vcc[i2]):.2f} V (8,2)")
+    else:
+        ok(False, f"IR2110, UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
 finally:
     api("editor/novo", {"modo": "descartar"})
 

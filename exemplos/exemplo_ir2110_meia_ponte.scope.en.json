@@ -1,0 +1,9 @@
+{
+ "titulos": {
+  "IR2110 — meia ponte com bootstrap": "IR2110 — half bridge with bootstrap",
+  "Portas v_gh (sobre o nó da chave) e v_gl (V)": "Gates v_gh (above the switch node) and v_gl (V)",
+  "Nó da chave v_sw e bootstrap v_bs (V)": "Switch node v_sw and bootstrap v_bs (V)",
+  "Saída v_o (V)": "Output v_o (V)",
+  "Corrente no indutor i_L (A)": "Inductor current i_L (A)"
+ }
+}

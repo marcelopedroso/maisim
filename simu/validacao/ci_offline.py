@@ -48,8 +48,10 @@ for ident, info in sorted(cat.items()):
        f"{ident}: um subcircuito só, reconhecido pela marca \"MaiSim CI: {ident}\" ({[b.get('ci') for b in blocos]})")
     pinos = info.get("pinos") or {}
     terms = [t.get("interno") for t in blocos[0].get("terminais", [])] if blocos else []
-    ok(sorted(terms) == sorted(pinos) and sorted(pinos.values()) == list(range(1, len(pinos) + 1)),
-       f"{ident}: os terminais {terms} são os pinos do catálogo, numerados de 1 a {len(pinos)} sem repetir ({pinos})")
+    # "nc": os pinos sem ligação no chip (o IR2110: 4, 8 e 14); com eles, os números vão de 1 a N sem buraco nem repetição
+    nc = info.get("nc") or []
+    ok(sorted(terms) == sorted(pinos) and sorted(list(pinos.values()) + nc) == list(range(1, len(pinos) + len(nc) + 1)),
+       f"{ident}: os terminais {terms} são os pinos do catálogo, numerados de 1 a {len(pinos) + len(nc)} sem repetir ({pinos}; sem ligação {nc})")
     dentro = sub[0][1]["elementos"] if sub else []
     ok(not [e for e in dentro if e["tipo"] == "CONST"], f"{ident}: nenhum CONST dentro (as referências são SIGNAL com amplitude 0)")
     caminhos = [l for l in txt.splitlines() if l.startswith("path ")]

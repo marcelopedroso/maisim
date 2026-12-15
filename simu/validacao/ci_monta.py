@@ -42,6 +42,11 @@ O UC3843 (controlador PWM em modo corrente; DIP-8: 1 COMP, 2 VFB, 3 ISENSE, 4 RT
   fornece ~1 mA (5,6 kΩ) e puxa mais (diodo com 1 kΩ);
 - a saída liga no fim da descarga e desliga (trava até o próximo ciclo) quando o ISENSE passa de (V_COMP − 1,4)/3, no
   máximo 1 V; totem-pole com 1,5 V de queda em cima.
+O IR2110 (driver de meia ponte; DIP-14: 1 LO, 2 COM, 3 VCC, 5 VS, 6 VB, 7 HO, 9 VDD, 10 HIN, 11 SD, 12 LIN, 13 VSS; 4, 8 e 14
+sem ligação):
+- saídas: duas chaves de 7,5 Ω cada (alta entre VB e VS, baixa entre VCC e COM);
+- entradas contra VDD/2 sobre o VSS; SD desliga as duas; UVLO do VCC e do VBS (8,6 / 8,2 V, com histerese);
+- consumo por resistores; entradas com 750 kΩ para o VSS; 10 MΩ entre o VSS e o COM.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -452,6 +457,56 @@ V_DESC_UC = 1.0
 RD_UC = 1.6 / 8.3e-3 / math.log((2.8 - V_DESC_UC) / (1.2 - V_DESC_UC))
 
 
+def ci_ir2110():
+    """O IR2110 (DIP-14): driver de meia ponte, uma saída alta flutuante (bootstrap) e uma baixa. Bloco 10 × 8, folha 100 × 80
+    (o pino fica em ⌊x/10⌋, ⌊y/10⌋), pela função e não pela ordem do chip: à esquerda a lógica (VDD, HIN, SD, LIN, VSS), à
+    direita a potência (VB, HO, VS em cima; VCC, LO, COM embaixo). Os pinos 4, 8 e 14 (sem ligação no chip) ficam de fora."""
+    sub_grande(10, 8, 100, 80)
+    P = dict(sx=100, sy=80)
+    pino("VDD", 3, 15, "vdd", **P); pino("HIN", 3, 25, "hin", **P); pino("SD", 3, 35, "sd", **P); pino("LIN", 3, 45, "lin", **P); pino("VSS", 3, 55, "vss", **P)
+    pino("VB", 97, 15, "vb", **P); pino("HO", 97, 25, "ho", **P); pino("VS", 97, 35, "vs", **P)
+    pino("VCC", 97, 45, "vcc", **P); pino("LO", 97, 55, "lo", **P); pino("COM", 97, 65, "com", **P)
+    # consumo (~125 µA no VBS, ~180 µA no VCC, ~15 µA no VDD com 15 V), as entradas com ~20 µA para o VSS (soltas, valem 0) e
+    # 10 MΩ entre o VSS e o COM (no chip os dois terras podem ficar até ±5 V um do outro; sem nada, um lado solto não teria
+    # referência)
+    peca("R_bs", 8, 8, "R", ("vb", "vs"), 503, R=120e3); peca("R_cc", 12, 8, "R", ("vcc", "com"), 503, R=83e3)
+    peca("R_dd", 16, 8, "R", ("vdd", "vss"), 503, R=1e6)
+    peca("R_hin", 8, 14, "R", ("hin", "vss"), 503, R=750e3); peca("R_sd", 12, 14, "R", ("sd", "vss"), 503, R=750e3)
+    peca("R_lin", 16, 14, "R", ("lin", "vss"), 503, R=750e3); peca("R_gnd", 20, 14, "R", ("vss", "com"), 503, R=10e6)
+    # as saídas: chaves de ~7,5 Ω (os ~2 A de pico do chip com 15 V), a alta entre o VB e o VS, a baixa entre o VCC e o COM
+    peca("S_hh", 24, 8, "S", ("vb", "ho"), 503, rON=7.5, rOFF=1e8); peca("S_hl", 28, 8, "S", ("ho", "vs"), 503, rON=7.5, rOFF=1e8)
+    peca("S_lh", 24, 14, "S", ("vcc", "lo"), 503, rON=7.5, rOFF=1e8); peca("S_ll", 28, 14, "S", ("lo", "com"), 503, rON=7.5, rOFF=1e8)
+    # o controle, em colunas de 7 e linhas de 4: medidas (a lógica sobre o VSS) e referências
+    volt("V_vdd", 36, 6, "v_vdd", "vdd", "vss"); volt("V_hin", 36, 10, "v_hin", "hin", "vss"); volt("V_lin", 36, 14, "v_lin", "lin", "vss")
+    volt("V_sd", 36, 18, "v_sd", "sd", "vss"); volt("V_vcc", 36, 22, "v_vcc", "vcc", "com"); volt("V_vbs", 36, 26, "v_vbs", "vb", "vs")
+    for nome, y, rot, v in (("REF_on", 30, "ref_on", 8.6), ("REF_off", 34, "ref_off", 8.2)):
+        bloco(nome, 36, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    # as entradas lógicas (Schmitt no chip: 1 acima de ~0,63·VDD, 0 abaixo de ~0,4·VDD): o modelo vira no meio, 0,5·VDD
+    bloco("GAIN_th", 43, 6, "GAIN", saida="th", entradas=("v_vdd",), r0=0.5)
+    bloco("CMP_h", 43, 10, "GT", saida="h_in", entradas=("v_hin", "th"))
+    bloco("CMP_l", 43, 14, "GT", saida="l_in", entradas=("v_lin", "th"))
+    bloco("CMP_sd", 43, 18, "GT", saida="sdon", entradas=("v_sd", "th"))
+    # UVLO do VCC e do VBS, com histerese: liga acima de 8,6 V, desliga abaixo de 8,2 V
+    for lado, y, med in (("cc", 22, "v_vcc"), ("bs", 34, "v_vbs")):
+        bloco(f"CMP_{lado}on", 43, y, "GT", saida=f"{lado}on", entradas=(med, "ref_on"))
+        bloco(f"CMP_{lado}off", 43, y + 4, "GT", saida=f"{lado}off", entradas=("ref_off", med))
+        bloco(f"NOT_{lado}", 50, y, "NOT", saida=f"n{lado}off", entradas=(f"{lado}off",))
+        bloco(f"AND_{lado}", 50, y + 4, "AND", saida=f"{lado}h", entradas=(f"uv{lado}", f"n{lado}off"))
+        bloco(f"OR_{lado}", 57, y, "OR", saida=f"uv{lado}", entradas=(f"{lado}on", f"{lado}h"))
+    # a lógica: o SD (ou o VCC baixo) desliga as duas saídas; o VBS baixo, só a alta
+    bloco("NOT_sd", 50, 6, "NOT", saida="nsd", entradas=("sdon",))
+    bloco("AND_ok", 50, 10, "AND", saida="ok1", entradas=("uvcc", "nsd"))
+    bloco("AND_h1", 57, 6, "AND", saida="h1", entradas=("h_in", "ok1"))
+    bloco("AND_h", 57, 10, "AND", saida="h", entradas=("h1", "uvbs"))
+    bloco("AND_l", 57, 14, "AND", saida="l", entradas=("l_in", "ok1"))
+    bloco("NOT_h", 64, 6, "NOT", saida="nh", entradas=("h",))
+    bloco("NOT_l", 64, 10, "NOT", saida="nl", entradas=("l",))
+    for nome, y, ent, chave in (("GATE_hh", 14, "h", "S_hh"), ("GATE_hl", 18, "nh", "S_hl"), ("GATE_lh", 22, "l", "S_lh"), ("GATE_ll", 26, "nl", "S_ll")):
+        bloco(nome, 64, y, "GATE", entradas=(ent,))
+        ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave, "folhas": [folha()]}), nome)
+    confere_rotulos()
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -462,7 +517,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110}
 
 
 def marca(caminho, ident):
