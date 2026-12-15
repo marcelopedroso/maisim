@@ -120,9 +120,11 @@ try:
     ok(sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and sorted(c.get("pinos", {}).values()) == [1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13]
        and c.get("exemplo") == "exemplos/exemplo_ir2110_meia_ponte.ipes" and (RAIZ / c["exemplo"]).is_file(),
        f"/ci: o IR2110 com os pinos do chip (sem o 4, o 8 e o 14) iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
-    for ident, pinos_, ex in (("LM317", {"ADJ": 1, "OUT": 2, "IN": 3}, "exemplos/exemplo_lm317_ajustavel.ipes"), ("7805", {"IN": 1, "GND": 2, "OUT": 3}, "exemplos/exemplo_7805_fonte.ipes")):
+    for ident, pinos_, ex in (("LM317", {"ADJ": 1, "OUT": 2, "IN": 3}, "exemplos/exemplo_lm317_ajustavel.ipes"), ("7805", {"IN": 1, "GND": 2, "OUT": 3}, "exemplos/exemplo_7805_fonte.ipes"),
+                              ("7812", {"IN": 1, "GND": 2, "OUT": 3}, None), ("7815", {"IN": 1, "GND": 2, "OUT": 3}, "exemplos/exemplo_reguladores_simetrica.ipes"),
+                              ("7905", {"GND": 1, "IN": 2, "OUT": 3}, None), ("LM337", {"ADJ": 1, "IN": 2, "OUT": 3}, "exemplos/exemplo_reguladores_simetrica.ipes")):
         c = cis.get(ident, {})
-        ok(c.get("pinos") == pinos_ and sorted(c.get("terminais", [])) == sorted(pinos_) and c.get("exemplo") == ex and (RAIZ / ex).is_file(),
+        ok(c.get("pinos") == pinos_ and sorted(c.get("terminais", [])) == sorted(pinos_) and c.get("exemplo") == ex and (ex is None or (RAIZ / ex).is_file()),
            f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) iguais aos terminais de dentro e o exemplo ({c.get('exemplo')})")
     for ident in ("74HC00", "74HC02", "74HC04", "74HC08", "74HC14", "74HC32", "74HC86", "74HC74"):
         c = cis.get(ident, {})
@@ -1403,6 +1405,42 @@ try:
            f"({float(z['v_o4'][m].max()):.4f} V); {icc * 1e3:.2f} mA do VCC (0,8)")
     else:
         ok(False, f"LM339: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 30. o 7812, o 7815, o 7905 e o LM337 como no 14 (o LM337 com 120 Ω do OUT ao ADJ e 360 Ω do ADJ ao GND: −1,25·4 −
+    # 65 µA·360 Ω = −5,023 V), a entrada |VO| + 7 V e ~0,5 A; a regulação de linha de |VO| + 3 a |VO| + 20 V; a queda com 1 A;
+    # o limite de corrente com |VO|/2 Ω e em curto. Os negativos com tudo espelhado (o IN e a saída abaixo do GND)
+    def reg2(ident, nome, vin, rl):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"IN": "in", "OUT": "out", "ADJ": "adj", "GND": "gnd"})
+        peca("U.1", "U", *(("in", "gnd") if vin > 0 else ("gnd", "in")), 4, type=401, uDC=abs(vin))
+        if ident == "LM337":
+            peca("R.1", "R", "out", "adj", 8, R=120.0); peca("R.2", "R", "adj", "gnd", 12, R=360.0)
+        peca("R.3", "R", "out", "gnd", 16, R=rl); peca("C.1", "C", "out", "gnd", 20, C=1e-6)
+        volt("VOLT.1", "v_o", "out", "gnd", 50)
+        z, seg, r = roda(nome, 1e-6, 2e-3)
+        if z is None:
+            return None, r
+        m = z["t"] > 1.5e-3
+        return (float(z["v_o"][m].mean()), float(np.ptp(z["v_o"][m])), float(np.abs(z["v_o"]).max())), r
+    for ident, vo_ideal, queda, ilim in (("7812", 12.0, 2.0, 2.2), ("7815", 15.0, 2.0, 2.2), ("7905", -5.0, 1.1, 2.0), ("LM337", -(1.25 * 4 + 65e-6 * 360), 1.6, 2.0)):
+        sg, a_ = (1 if vo_ideal > 0 else -1), abs(vo_ideal)
+        res = {}
+        for caso, vin, rl in (("nominal", a_ + 7, a_ / 0.5), ("baixa", a_ + 3, a_ / 0.5), ("alta", a_ + 20, a_ / 0.5), ("queda", a_ + 1, a_ / 1.0),
+                              ("limite", a_ + 7, a_ / 2 / 2), ("curto", a_ + 7, 0.01)):
+            v, r = reg2(ident, f"ci_{ident}_{caso}", sg * vin, rl)
+            res[caso] = v
+            if v is None:
+                ok(False, f"{ident}, {caso}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+        if None in res.values():
+            continue
+        vn, ond, pico = res["nominal"]
+        dl = abs(res["alta"][0] - res["baixa"][0]); vq = abs(res["queda"][0])
+        il, ic = abs(res["limite"][0]) / (a_ / 4), abs(res["curto"][0]) / 0.01
+        ok(abs(vn - vo_ideal) < 0.005 * a_ and ond < 1e-3 and pico < a_ * 1.02 and dl < 0.0004 * a_ * 17 and abs((a_ + 1 - vq) - queda) < 0.4
+           and ilim - 0.1 < il < ilim + 0.4 and ilim - 0.1 < ic < ilim + 0.7,
+           f"{ident}, {a_ + 7:.1f} V e {a_ / 0.5:.1f} Ω: {vn:.4f} V ({vo_ideal:.3f} ±0,5 %), parado (ondulação {ond * 1e3:.2f} mV), sem pico na partida (máximo {pico:.3f} V); "
+           f"linha: {dl * 1e3:.1f} mV de {a_ + 3:.1f} a {a_ + 20:.1f} V; com 1 A e {a_ + 1:.1f} V na entrada, {a_ + 1 - vq:.2f} V de queda ({queda}); "
+           f"limite: {il:.2f} A ({a_ / 4:.2f} Ω) e {ic:.2f} A em curto (~{ilim})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

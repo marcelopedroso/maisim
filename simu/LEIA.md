@@ -109,6 +109,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_irs2153_meia_ponte.ipes`: o CI IRS2153D da paleta numa meia ponte autoscilante de 310 V (50 kHz, 1 mH e 100 Ω), alimentado pelo resistor do barramento e desligado pelo CT por 0,5 ms.
 - `exemplo_tl072_filtro.ipes`: o CI TL072 da paleta num passa-baixas Butterworth de 4ª ordem (~1 kHz, duas seções Sallen-Key) que tira o seno de 60 Hz de um PWM de 10 kHz.
 - `exemplo_lm324_lm339_pwm.ipes`: os CIs LM324 e LM339 da paleta num modulador PWM analógico de 12 V: o oscilador de triângulo de ~1 kHz (comparador com histerese e integrador), o PWM de ~70 % contra uma referência e um passa-baixas Sallen-Key que devolve a média.
+- `exemplo_reguladores_simetrica.ipes`: os CIs 7815 e LM337 da paleta numa fonte simétrica de ±15 V (transformador com derivação central, ponte de diodos, 2200 µF por trilho, 0,5 A de cada lado).
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 

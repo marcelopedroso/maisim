@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "7815 e LM337 — fonte simétrica de ±15 V"
+  },
+  {
+   "titulo": "Trilhos v_mais e v_menos (V)",
+   "sinais": [
+    "v_mais",
+    "v_menos"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída positiva v_o_mais (V)",
+   "sinais": [
+    "v_o_mais"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída negativa v_o_menos (V)",
+   "sinais": [
+    "v_o_menos"
+   ],
+   "largura": 1
+  }
+ ]
+}

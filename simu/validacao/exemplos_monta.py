@@ -1067,6 +1067,32 @@ def ci_7805_fonte():
     return dict(dt=1e-6, tfim=0.1, amostras=20000)
 
 
+def ci_reguladores_simetrica():
+    """Uma fonte simétrica com dois reguladores da aba CI: um transformador de 18 + 18 V eficazes com derivação central
+    (duas fontes de 60 Hz em fase, com 0,5 Ω cada), uma ponte de diodos que dá os dois trilhos (+ e −, 2200 µF cada) e, em
+    cada um, um regulador: o 7815 dá +15 V e o LM337 dá −1,25 V · (1 + 1,3 kΩ / 120 Ω) − 65 µA · 1,3 kΩ ≈ −14,9 V (com 1 µF na
+    saída, o da folha). 30 Ω de carga em cada lado (0,5 A). A ondulação de ~2 V dos trilhos some nas duas saídas."""
+    poe("U.1", 4, 6, "U", 503, type=402, uMAX=18 * 2 ** 0.5, f=60.0, phase=0.0); _liga("U.1", "a0", "gnd")
+    poe("U.2", 4, 14, "U", 503, type=402, uMAX=18 * 2 ** 0.5, f=60.0, phase=0.0); _liga("U.2", "gnd", "b0")
+    poe("R.1", 8, 6, "R", 503, R=0.5); _liga("R.1", "a0", "a"); poe("R.2", 8, 14, "R", 503, R=0.5); _liga("R.2", "b0", "b")
+    poe("D.1", 14, 6, "D", 503); _liga("D.1", "a", "p"); poe("D.2", 18, 6, "D", 503); _liga("D.2", "b", "p")
+    poe("D.3", 14, 14, "D", 503); _liga("D.3", "n", "a"); poe("D.4", 18, 14, "D", 503); _liga("D.4", "n", "b")
+    poe("C.1", 24, 6, "C", 503, C=2200e-6); _liga("C.1", "p", "gnd"); poe("C.2", 24, 14, "C", 503, C=2200e-6); _liga("C.2", "gnd", "n")
+    poe("C.3", 28, 6, "C", 503, C=0.33e-6); _liga("C.3", "p", "gnd"); poe("C.4", 28, 14, "C", 503, C=1e-6); _liga("C.4", "gnd", "n")
+    _ci_regulador("7815", 34, 2, {"IN": "p", "GND": "gnd", "OUT": "op"})
+    ok(api("editor/ci", {"acao": "inserir", "id": "LM337", "x": 34, "y": 16, "folha": "0"}), "LM337")
+    u = els()["U2"]
+    rot = {"IN": "n", "ADJ": "adj", "OUT": "on"}
+    for k, t in enumerate(u["terminais"]):
+        cmd("INNODE", "U2", k, rot[t["interno"]])
+    poe("C.5", 46, 6, "C", 503, C=0.1e-6); _liga("C.5", "op", "gnd"); poe("R.3", 50, 6, "R", 503, R=30.0); _liga("R.3", "op", "gnd")
+    poe("R.4", 46, 22, "R", 503, R=120.0); _liga("R.4", "on", "adj"); poe("R.5", 46, 28, "R", 503, R=1.3e3); _liga("R.5", "adj", "gnd")
+    poe("C.6", 50, 22, "C", 503, C=1e-6); _liga("C.6", "gnd", "on"); poe("R.6", 54, 22, "R", 503, R=30.0); _liga("R.6", "on", "gnd")
+    mede("VOLT.1", 4, 36, "v_mais", no1="p", no2="gnd"); mede("VOLT.2", 14, 36, "v_menos", no1="n", no2="gnd")
+    mede("VOLT.3", 24, 36, "v_o_mais", no1="op", no2="gnd"); mede("VOLT.4", 34, 36, "v_o_menos", no1="on", no2="gnd")
+    return dict(dt=1e-6, tfim=0.1, amostras=20000)
+
+
 def ci_lm317_ajustavel():
     """O LM317 (aba CI da paleta) numa fonte ajustável: 15 V na entrada, R1 = 240 Ω do OUT ao ADJ e R2 = 1,2 kΩ do ADJ ao
     terra: V_o = 1,25 V · (1 + R2/R1) + 50 µA · R2 ≈ 7,56 V. 1 µF na saída, 15 Ω de carga (0,5 A). Aos 10 ms
@@ -1326,7 +1352,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica}
 
 
 def monta(nome):

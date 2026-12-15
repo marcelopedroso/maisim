@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 41 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 41 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 42 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 42 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -118,7 +118,9 @@ try:
         # o TL072 no passa-baixas: a 60 Hz passa o seno de 8 V do PWM (m = 0,8 de ±10 V) inteiro (Butterworth de ~1 kHz)
         ("tl072_filtro", "fundamental v_o", 8.0, 0.01),
         # o LM339 e o LM324 no oscilador de triângulo: cada rampa leva R·C (100 kΩ · 4,7 nF) para ir de um limiar ao outro
-        ("lm324_lm339_pwm", "frequência v_pwm", 1 / (2 * 100e3 * 4.7e-9), 0.02)]
+        ("lm324_lm339_pwm", "frequência v_pwm", 1 / (2 * 100e3 * 4.7e-9), 0.02),
+        # a fonte simétrica: o 7815 no trilho de cima (e o LM337 no de baixo, conferido abaixo)
+        ("reguladores_simetrica", "v_o_mais", 15.0, 0.01)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -149,6 +151,11 @@ try:
             ia, ib = (int(np.argmax(np.abs(z[k]) > 0.1)) for k in ("i_3021", "i_3041"))
             ok(abs(t[ia] - 4.2e-3) < 20e-6 and abs(float(z["i_3021"][ia])) > 3 and 8.34e-3 < t[ib] < 8.6e-3 and abs(float(z["i_3041"][ib])) < 0.5,
                f"moc_triac: o MOC3021 liga a carga em {t[ia] * 1e3:.3f} ms com {float(z['i_3021'][ia]):.2f} A (no pico); o MOC3041 em {t[ib] * 1e3:.3f} ms com {float(z['i_3041'][ib]):.2f} A (logo depois do zero)")
+        if nome == "reguladores_simetrica":             # o LM337: −1,25·(1 + 1300/120) − 65 µA·1,3 kΩ, sem a ondulação dos trilhos
+            m = t >= t[-1] - 0.005; vn, on_ = float(z["v_o_menos"][m].mean()), float(np.ptp(z["v_o_menos"][m]))
+            alvo_n = -(1.25 * (1 + 1300 / 120) + 65e-6 * 1300); oi = float(np.ptp(z["v_menos"][t >= t[-1] - 2 / 60]))
+            ok(abs(vn - alvo_n) < 0.01 * abs(alvo_n) and on_ < 0.02 and oi > 1,
+               f"reguladores_simetrica: o LM337 dá {vn:.3f} V (teoria {alvo_n:.3f}), com {on_ * 1e3:.1f} mV de ondulação contra {oi:.2f} V no trilho de baixo")
         if nome == "lm324_lm339_pwm":                   # o passa-baixas devolve a média do PWM, com pouca ondulação
             m = t >= t[-1] - 0.005; md, mp = float(z["v_media"][m].mean()), float(z["v_pwm"][m].mean())
             on = float((z["v_pwm"][m] > 6).mean()); dd = float(z["v_media"][m].max() - z["v_media"][m].min())
