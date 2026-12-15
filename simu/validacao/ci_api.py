@@ -129,6 +129,9 @@ try:
         pn = c.get("pinos", {})
         ok(sorted(pn.values()) == list(range(1, 15)) and pn.get("VCC") == 14 and pn.get("GND") == 7 and sorted(c.get("terminais", [])) == sorted(pn),
            f"/ci: o {ident} com os 14 pinos do chip (VCC no 14, GND no 7) iguais aos terminais de dentro")
+    c = cis.get("TLP250", {})
+    ok(c.get("pinos") == {"A": 2, "K": 3, "GND": 5, "VO": 6, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tlp250_igbt.ipes",
+       f"/ci: o TLP250 com os pinos do chip ({c.get('pinos')}), o 1, o 4 e o 7 de fora, e o exemplo ({c.get('exemplo')})")
     r = api("editor/ci", {"acao": "inserir", "id": "nada", "x": 1, "y": 1, "folha": "0"})
     ok("ERRO" in r and "nada" in r.get("erro", ""), f"um CI que não existe: erro ({r.get('erro')})")
 
@@ -624,6 +627,35 @@ try:
            f"74HC74: nas subidas do CLK o Q copia o D ({', '.join(f'{c:.3f} em {n}' for n, c, *_ in res)}), Q e QN opostos ({', '.join(f'{o:.4f}' for _, _, o, *_ in res)}); PRE = CLR = 0 dá Q = QN = 1 ({res[0][3:]})")
     else:
         ok(False, f"74HC74: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 16. o TLP250: um PWM de 0/5 V a 20 kHz no LED por R_led (o lado do LED com terra próprio, a 1 Ω do da saída: só o
+    # isolamento os liga), VCC 15 V, porta de 10 Ω + 10 nF. Com 330 Ω (~10 mA) a saída segue o LED ~0,15 µs depois e a porta
+    # sobe em ~2,2·18 Ω·10 nF ≈ 0,4 µs; com 3,3 kΩ (~1 mA, abaixo do limiar) a saída fica em 0
+    def tlp250(nome, rled):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="TLP250")
+        liga(u, {"A": "a", "K": "k", "VCC": "vcc", "VO": "vo", "GND": "gnd"})
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_pwm")
+        for kk, v in dict(type=404, amplMAX=5.0, offset=0.0, f=20e3, d=0.5).items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        peca("U.1", "U", "p", "k", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_pwm"}); assert "ERRO" not in r_, r_
+        peca("R.1", "R", "p", "a", 8, R=rled); peca("U.2", "U", "vcc", "gnd", 12, type=401, uDC=15.0)
+        peca("R.2", "R", "vo", "g", 16, R=10.0); peca("C.1", "C", "g", "gnd", 20, C=10e-9); peca("R.9", "R", "k", "gnd", 24, R=1.0)
+        volt("VOLT.1", "v_g", "g", "gnd", 50); volt("VOLT.2", "v_p", "p", "k", 54); volt("VOLT.3", "v_vo", "vo", "gnd", 58)
+        return roda(nome, 1e-8, 0.2e-3)
+    z, seg, r = tlp250("ci_tlp250", 330.0)
+    if z is not None:
+        t, vp, vg, vo = z["t"], z["v_p"], z["v_g"], z["v_vo"]
+        su = [k for k in range(1, len(t)) if vp[k] > 2.5 >= vp[k - 1] and t[k] > 20e-6]
+        de = [k for k in range(1, len(t)) if vp[k] < 2.5 <= vp[k - 1] and t[k] > 20e-6]
+        at_l = np.mean([(t[k + int(np.argmax(vo[k:] > 7.5))] - t[k]) * 1e6 for k in su])
+        at_d = np.mean([(t[k + int(np.argmax(vo[k:] < 7.5))] - t[k]) * 1e6 for k in de])
+        sob = np.mean([(t[k + int(np.argmax(vg[k:] > 13.5))] - t[k + int(np.argmax(vg[k:] > 1.5))]) * 1e6 for k in su])
+        ok(len(su) > 2 and abs(float(vo.max()) - 15) < 0.05 and abs(at_l - 0.15) < 0.03 and abs(at_d - 0.15) < 0.03 and abs(sob - 2.2 * 18 * 10e-9 * 1e6) < 0.06,
+           f"TLP250 com ~10 mA no LED: a saída vai de {float(vo.min()):.2f} a {float(vo.max()):.2f} V, {at_l:.3f} µs depois de ligar e {at_d:.3f} µs depois de desligar o LED (0,15); a porta sobe em {sob:.3f} µs (2,2·18 Ω·10 nF = 0,40)")
+    else:
+        ok(False, f"TLP250: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = tlp250("ci_tlp250_fraco", 3300.0)
+    ok(z is not None and float(z["v_vo"].max()) < 0.1, f"TLP250 com ~1 mA no LED (abaixo do limiar): a saída fica em 0 ({float(z['v_vo'].max()) if z is not None else None})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

@@ -58,6 +58,8 @@ Os 74HC (DIP-14, VCC no 14, GND no 7; ci_74()): 74HC00 NAND, 74HC02 NOR, 74HC04 
 - entradas: 10 MΩ ao GND e comparador contra VCC/2 (o 74HC14: 0,53 e 0,31·VCC, com memória);
 - lógica em blocos de controle (o 74HC74: mestre-escravo de AND/OR/NOT, PRE e CLR forçando os dois);
 - saídas: duas chaves de 50 Ω (VCC e GND).
+O TLP250 (DIP-8: 2 A, 3 K, 5 GND, 6 VO, 8 VCC): LED 1,45 V/12 Ω; a corrente medida acima de 1,5 mA liga a saída 0,15 µs
+depois (bloco DELAY, parâmetro T); saída por duas chaves de 8 Ω; 5·10¹⁰ Ω de isolamento.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -692,6 +694,35 @@ def ci_74hc86(): ci_74(P_74_QUAD, portas_2("XOR", False))
 def ci_74hc74(): ci_74(P_74_FF, flipflops)
 
 
+def ci_tlp250():
+    """O TLP250 (DIP-8: 2 A, 3 K, 5 GND, 6 VO, 8 VCC; 1 e 4 sem ligação, o 7 é o mesmo VO do 6): driver de porta
+    optoacoplado, um LED e uma saída totem-pole isolada. Bloco 6 × 4, folha 60 × 40: à esquerda o LED (A, K), à direita
+    VCC, VO e GND."""
+    sub_grande(6, 4, 60, 40)
+    P = dict(sx=60, sy=40)
+    pino("A", 3, 15, "a", **P); pino("K", 3, 35, "k", **P)
+    pino("VCC", 57, 15, "vcc", **P); pino("VO", 57, 25, "vo", **P); pino("GND", 57, 35, "gnd", **P)
+    # o LED: 1,45 V e 12 Ω (1,57 V com 10 mA); o isolamento entre os lados (como no PC817: sem ele um lado sem terra próprio
+    # ficaria solto) e o consumo do lado da saída (~10 mA com 15 V)
+    peca("D_led", 10, 15, "D", ("a", "k"), 503, uF=1.45, rON=12.0, rOFF=1e8)
+    peca("R_iso", 10, 30, "R", ("k", "gnd"), 503, R=5e10)
+    peca("R_cc", 50, 8, "R", ("vcc", "gnd"), 503, R=1.5e3)
+    # a saída: duas chaves de 8 Ω (~1,5 A de pico com 15 V e uma porta de ~2 Ω, como no chip), a de cima com o LED aceso
+    peca("S_h", 40, 15, "S", ("vcc", "vo"), 503, rON=8.0, rOFF=1e8)
+    peca("S_l", 40, 30, "S", ("vo", "gnd"), 503, rON=8.0, rOFF=1e8)
+    # o controle: a corrente do LED acima de 1,5 mA (o limiar típico do chip; garantido até 5 mA) liga a saída, 0,15 µs depois
+    # (o atraso de propagação típico)
+    bloco("A_led", 18, 6, "AMP", saida="i_f")
+    ok(api("editor/mede", {"nome": "A_led", "tipo": "I", "componente": "D_led", "folhas": [folha()]}), "A_led")
+    bloco("REF_if", 18, 12, "SIGNAL", saida="if_th", type=402, amplMAX=0.0, offset=1.5e-3, f=50.0)
+    bloco("CMP_if", 25, 6, "GT", saida="led", entradas=("i_f", "if_th"))
+    bloco("DLY", 25, 12, "DELAY", saida="o", entradas=("led",), T=0.15e-6)
+    bloco("NOT_o", 25, 18, "NOT", saida="no", entradas=("o",))
+    bloco("GATE_h", 32, 6, "GATE", entradas=("o",)); ok(api("editor/mede", {"nome": "GATE_h", "tipo": "G", "componente": "S_h", "folhas": [folha()]}), "GATE_h")
+    bloco("GATE_l", 32, 12, "GATE", entradas=("no",)); ok(api("editor/mede", {"nome": "GATE_l", "tipo": "G", "componente": "S_l", "folhas": [folha()]}), "GATE_l")
+    confere_rotulos()
+
+
 def confere_rotulos():
     """Nenhum rótulo mudou ao montar: pinos que se tocam viram o mesmo nó e o editor iguala os rótulos (uma saída
     aparece em dois blocos)."""
@@ -702,7 +733,7 @@ def confere_rotulos():
             sys.exit(f"ERRO: a saída {e['saidas'][0]} de {e['nome']} também é de {outros}")
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250}
 
 
 def marca(caminho, ident):

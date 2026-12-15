@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "TLP250 — acionando um IGBT"
+  },
+  {
+   "titulo": "PWM do comando v_pwm e porta do IGBT v_ge (V)",
+   "sinais": [
+    "v_pwm",
+    "v_ge"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Tensão no IGBT v_ce (V)",
+   "sinais": [
+    "v_ce"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente na carga i_carga (A)",
+   "sinais": [
+    "i_carga"
+   ],
+   "largura": 1
+  }
+ ]
+}

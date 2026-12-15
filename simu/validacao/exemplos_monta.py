@@ -896,10 +896,35 @@ def ci_74hc_logica():
     return dict(dt=0.1e-6, tfim=4e-3, amostras=20000)
 
 
+def ci_tlp250_igbt():
+    """O TLP250 (aba CI da paleta) acionando um IGBT: um chopper de 100 V a 10 kHz numa carga RL (10 Ω e 1 mH, com diodo de
+    roda livre). O lado do microcontrolador (um PWM de 0/5 V com d = 0,6 e 330 Ω no LED: ~10 mA) tem o terra próprio, só
+    ligado ao da potência pelo isolamento do chip; a saída tem uma fonte isolada de 15 V sobre o emissor. A porta: 10 Ω e
+    10 nF (o IGBT conduz com a porta acima de 7 V)."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=100.0); _liga("U.1", "vdc", "gnd")
+    poe("R.1", 12, 6, "R", 503, R=10.0); _liga("R.1", "vdc", "x")
+    poe("L.1", 12, 12, "L", 503, L=1e-3); _liga("L.1", "x", "c")
+    poe("D.1", 18, 9, "D", 503); _liga("D.1", "c", "vdc")
+    poe("IGBT.1", 24, 14, "IGBT", 503); _liga("IGBT.1", "c", "gnd")
+    _ci_regulador("TLP250", 40, 8, {"A": "a", "K": "k", "VCC": "vcc", "VO": "vo", "GND": "gnd"})
+    poe("U.2", 30, 26, "U", 503); _liga("U.2", "p", "k")
+    sinal("SIGNAL.1", 4, 30, "SIGNAL", saida="u_pwm", type=404, amplMAX=5.0, offset=0.0, f=10e3, d=0.6)
+    ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_pwm"}), "U.2")
+    poe("R.2", 34, 26, "R", 503, R=330.0); _liga("R.2", "p", "a")
+    poe("U.3", 52, 26, "U", 503, type=401, uDC=15.0); _liga("U.3", "vcc", "gnd")
+    poe("R.3", 56, 26, "R", 503, R=10.0); _liga("R.3", "vo", "g")
+    poe("C.1", 60, 26, "C", 503, C=10e-9); _liga("C.1", "g", "gnd")
+    mede("VOLT.1", 4, 36, "v_pwm", no1="p", no2="k"); mede("VOLT.2", 14, 36, "v_ge", no1="g", no2="gnd")
+    mede("VOLT.3", 24, 36, "v_ce", no1="c", no2="gnd"); mede("AMP.1", 34, 36, "i_carga", componente="L.1")
+    sinal("SIGNAL.2", 44, 36, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=7.0, f=50.0)
+    sinal("GT.1", 54, 36, "GT", saida="g_igbt", entradas=("v_ge", "vth")); gate("GATE.1", 64, 36, "g_igbt", "IGBT.1")
+    return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt}
 
 
 def monta(nome):
