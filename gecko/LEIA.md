@@ -48,7 +48,10 @@ acompanham a orientação, então um fio ligado a um bloco girado conecta na sim
 é o da folha principal (com uma peça de mesmo nome dentro de um subcircuito, o Gecko dizia "Name ambiguousness error"; a
 de dentro se chama pelo caminho, `SUBCIRCUIT.1#GATE.2`). `0014`: o fim da simulação sem a espera de 300 ms (o
 `lastUpdateOfScope` dormia para não brigar com a atualização das janelas de scope do Gecko, que o MaiSim nunca abre: só
-espera com uma delas na tela; cada rodada termina ~0,25 s antes, os números iguais bit a bit).
+espera com uma delas na tela; cada rodada termina ~0,25 s antes, os números iguais bit a bit). `0015`: o erro do início
+da simulação volta a quem pediu (o `initializeSimulation` da interface remota só o imprimia: um medidor num nó que só toca
+pinos de CI ou de subcircuito — "references to a disabled component" — deixava a rodada andar num núcleo sem preparo, toda
+em zero e sem aviso; agora o simu mostra o medidor, o nó e o que fazer).
 
 **Tudo de uma vez (recomendado):** em `app/`, `npm run maisim` sobe o scope, o simulador, este Gecko e a página, e o
 Ctrl+C derruba o que ele subiu (o Gecko só se não houver circuito sem salvar; ver `app/scripts/maisim.sh`).

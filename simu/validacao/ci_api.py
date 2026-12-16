@@ -1733,6 +1733,18 @@ try:
         ok(0.29 < ipk < 0.35, f"MC34063 com 1 Ω no IPK: a corrente de pico fica em {ipk:.3f} A (0,3 V / 1 Ω = 0,3)")
     else:
         ok(False, f"MC34063, limite: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 35. um medidor num nó que só toca pinos de CI (a 2ª saída do LM393, sem pull-up): o Gecko recusa ("references to a
+    # disabled component"). Sem o patch 0015 a rodada terminava em "fim", toda em zero e sem aviso; agora ela para com a
+    # mensagem do MaiSim, que diz o medidor, o nó e o que fazer
+    api("editor/novo", {"modo": "descartar"})
+    u = poe_ci(id_="LM393")
+    liga(u, {"1IN+": "vcc", "1IN-": "gnd", "1OUT": "o1", "2IN+": "gnd", "2IN-": "vcc", "2OUT": "o2", "VCC": "vcc", "GND": "gnd"})
+    peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("R.1", "R", "vcc", "o1", 8, R=10e3)
+    volt("VOLT.1", "v_o1", "o1", "gnd", 50); volt("VOLT.2", "v_o2", "o2", "gnd", 54)
+    z, seg, r = roda("ci_medida_sem_peca", 1e-6, 1e-4)
+    erro = str(r.get("erro") or "")
+    ok(z is None and r.get("estado") != "fim" and "VOLT.2" in erro and '"o2"' in erro and "1 MΩ" in erro,
+       f"um medidor num nó que só toca pinos de CI: a rodada para com o aviso ({r.get('estado')}: {erro[:90]}…), não termina em zero")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
