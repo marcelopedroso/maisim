@@ -34,7 +34,10 @@ const SIMB = { INT: "∫", PI: "PI", PD: "d/dt", PT1: "PT1", PT2: "PT2", TF: "H(
     // o nome do novo (e, antes, a pergunta das mudanças não salvas) respondidos quando aparecem, até o circuito novo estar aberto
     // (no Windows a janela do nome vinha depois do laço que a procurava e ficava por cima da paleta)
     await esperaNovo(pg);
-    const espera = async (f, arg, ms = 30000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await pg.evaluate(f, arg)) return true; await pg.waitForTimeout(250); } return false; };
+    // o teste confere as duas línguas por conta própria (português até o passo 8, inglês no 9, português de novo no fim):
+    // começa sempre em português, também quando o navegador abriu em inglês (MAISIM_TESTE_LINGUA=en)
+    await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(500);
+    const espera =async (f, arg, ms = 30000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await pg.evaluate(f, arg)) return true; await pg.waitForTimeout(250); } return false; };
 
     // 1. os blocos à vista, do catálogo da paleta; todos com nome e explicação nos dois idiomas
     const vis = await pg.evaluate((ABAS) => { const ids = [];
