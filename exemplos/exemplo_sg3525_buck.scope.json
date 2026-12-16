@@ -1,0 +1,10 @@
+{
+ "colunas": 1,
+ "itens": [
+  {"secao": "SG3525 — buck em malha fechada"},
+  {"titulo": "Tensão de saída v_o (V)", "sinais": ["v_o"], "largura": 1},
+  {"titulo": "Corrente no indutor i_L (A)", "sinais": ["i_L"], "largura": 1},
+  {"titulo": "Rampa do CT, COMP e partida suave (V)", "sinais": ["v_ct", "v_comp", "v_ss"], "largura": 1},
+  {"titulo": "Saídas A e B (V)", "sinais": ["v_ga", "v_gb"], "largura": 1}
+ ]
+}

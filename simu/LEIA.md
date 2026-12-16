@@ -86,7 +86,41 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
   `exemplo_inversor_meia_ponte.ipes`, `exemplo_inversor_ponte_completa.ipes` e `exemplo_inversor_trifasico.ipes` (SPWM),
   `exemplo_retificador_monofasico.ipes` (ponte com filtro capacitivo), `exemplo_retificador_trifasico.ipes` (ponte de 6
   diodos) e `exemplo_retificador_trifasico_controlado.ipes` (6 tiristores; α pela variável `$t_alfa` = α/(360·f)).
+- `exemplo_555_astavel.ipes`: o CI 555 da paleta (aba CI) num astável de ~686 Hz.
+- `exemplo_sg3525_buck.ipes`: o CI SG3525 da paleta regulando um buck de 24 V para 12 V (~47 kHz), com partida suave e
+  degrau de carga aos 20 ms.
+- `exemplo_pc817_isolado.ipes`: o CI PC817 da paleta (optoacoplador) passando uma onda quadrada de 10 kHz para um lado
+  isolado, com terra próprio.
+- `exemplo_tl431_shunt.ipes`: o CI TL431 da paleta como regulador shunt de 5 V, com a fonte variando de 8 a 16 V.
+- `exemplo_uc3843_boost.ipes`: o CI UC3843 da paleta num boost em modo corrente, 12 → 20 V, com um degrau de carga.
+- `exemplo_ir2110_meia_ponte.ipes`: o CI IR2110 da paleta acionando uma meia ponte (buck síncrono de 48 V) com bootstrap e tempo morto.
+- `exemplo_7805_fonte.ipes`: o CI 7805 da paleta numa fonte linear completa (ponte de diodos, 2200 µF, degrau de carga).
+- `exemplo_lm317_ajustavel.ipes`: o CI LM317 da paleta numa fonte ajustável de 7,56 V, com o limite de corrente segurando um quase curto.
+- `exemplo_tlp250_igbt.ipes`: o CI TLP250 da paleta acionando o IGBT de um chopper de 100 V, com o comando isolado.
+- `exemplo_ir2104_meia_ponte.ipes`: o CI IR2104 da paleta num buck síncrono de 48 V, com um PWM só e o tempo morto do chip.
+- `exemplo_tc4420_boost.ipes`: o CI TC4420 da paleta acionando o MOSFET de um boost de 12 V a partir de um PWM de 3,3 V.
+- `exemplo_lm358_lm393_corrente.ipes`: os CIs LM358 e LM393 da paleta medindo a corrente num shunt e dando alarme acima de ~1,2 A.
+- `exemplo_acs712_chopper.ipes`: o CI ACS712-20A da paleta medindo a corrente de um chopper de 24 V, isolado da potência.
+- `exemplo_amc1301_shunt.ipes`: o CI AMC1301 da paleta lendo um shunt no nó da chave de um chopper de 48 V, com saída isolada.
+- `exemplo_tca785_ponte.ipes`: o CI TCA785 da paleta, sincronizado com a rede de 127 V, disparando uma ponte monofásica de quatro tiristores (α ≈ 61°).
+- `exemplo_moc_triac.ipes`: os CIs MOC3021 e MOC3041 da paleta ligando dois TRIACs na rede de 127 V no mesmo instante: um na hora, o outro na passagem por zero.
+- `exemplo_tl494_buck.ipes`: o CI TL494 da paleta na fonte da folha de dados (buck de 32 V para 5 V / 10 A, 20 kHz), com partida suave pelo DTC e, numa sobrecarga, o limite de corrente pelo amplificador 2.
+- `exemplo_lm2596_buck.ipes`: o CI LM2596-ADJ da paleta num buck de 20 V para 5 V (33 µH, 220 µF com 50 mΩ), ligado pelo ON/OFF e com um degrau de carga de 0,5 para 2 A.
+- `exemplo_irs2153_meia_ponte.ipes`: o CI IRS2153D da paleta numa meia ponte autoscilante de 310 V (50 kHz, 1 mH e 100 Ω), alimentado pelo resistor do barramento e desligado pelo CT por 0,5 ms.
+- `exemplo_tl072_filtro.ipes`: o CI TL072 da paleta num passa-baixas Butterworth de 4ª ordem (~1 kHz, duas seções Sallen-Key) que tira o seno de 60 Hz de um PWM de 10 kHz.
+- `exemplo_lm324_lm339_pwm.ipes`: os CIs LM324 e LM339 da paleta num modulador PWM analógico de 12 V: o oscilador de triângulo de ~1 kHz (comparador com histerese e integrador), o PWM de ~70 % contra uma referência e um passa-baixas Sallen-Key que devolve a média.
+- `exemplo_reguladores_simetrica.ipes`: os CIs 7815 e LM337 da paleta numa fonte simétrica de ±15 V (transformador com derivação central, ponte de diodos, 2200 µF por trilho, 0,5 A de cada lado).
+- `exemplo_uc3844_flyback.ipes`: o CI UC3844 da paleta num flyback isolado de 48 V para 12 V (transformador ideal 2 : 1 com 500 µH de magnetizante), com o TL431 e o PC817 na realimentação; a chave em metade da frequência do oscilador e a carga dobrando aos 10 ms.
+- `exemplo_6n137_hcpl3120_acionamento.ipes`: os CIs 6N137 e HCPL-3120 da paleta numa cadeia de acionamento isolado (PWM de 3,3 V a 50 kHz → 6N137 → HCPL-3120 → porta com 15 V), com uma chave e uma carga RL de 48 V; dois terras ligados só por 10 MΩ.
+- `exemplo_ina240_meia_ponte.ipes`: o CI INA240A2 da paleta lendo um shunt no nó chaveado de uma meia ponte com SPWM (24 V, 60 Hz, portadora de 20 kHz); a saída em torno de 2,5 V segue a corrente nos dois sentidos.
+- `exemplo_mc34063_buck.ipes`: o CI MC34063 da paleta no abaixador da folha de dados (25 V → 5 V com 500 mA), com o limite de corrente pelo shunt de 0,33 Ω.
+- `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
+
+Os CIs da paleta (aba **CI**) ficam em `ci/<id>.ipes` (o número de cada pino em `ci/ci.json`), montados por
+`validacao/ci_monta.py` a partir de peças do Gecko: são subcircuitos prontos, entregues a todo mundo com o MaiSim. A caixa
+de texto "MaiSim CI: <id>" dentro de cada um é a marca que o reconhece (`ipes.ci_da_folha`); as medidas de dentro de um CI
+não viram sinal (nem coluna do Scope nem `m[...]`). Os textos (o nome e a folha de dados) ficam em `simu.ci.<id>.*`.
 
 Os exemplos não usam subcircuitos da biblioteca (o de células em cascata, que usava o SM-HB do MMC, saiu em 22/10; a
 cópia congelada para os testes fica em `validacao/dados/`). Um exemplo não se salva por cima: o "salvar" vira "salvar como".

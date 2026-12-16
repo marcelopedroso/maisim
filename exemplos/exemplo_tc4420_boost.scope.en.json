@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "TC4420 — boost com PWM de 3,3 V": "TC4420 — boost from a 3.3 V PWM",
+  "PWM v_in e porta v_g (V)": "PWM v_in and gate v_g (V)",
+  "Nó da chave v_sw e saída v_o (V)": "Switch node v_sw and output v_o (V)",
+  "Corrente no indutor i_L (A)": "Inductor current i_L (A)"
+ }
+}

@@ -34,7 +34,10 @@ const SIMB = { INT: "∫", PI: "PI", PD: "d/dt", PT1: "PT1", PT2: "PT2", TF: "H(
     // o nome do novo (e, antes, a pergunta das mudanças não salvas) respondidos quando aparecem, até o circuito novo estar aberto
     // (no Windows a janela do nome vinha depois do laço que a procurava e ficava por cima da paleta)
     await esperaNovo(pg);
-    const espera = async (f, arg, ms = 30000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await pg.evaluate(f, arg)) return true; await pg.waitForTimeout(250); } return false; };
+    // o teste confere as duas línguas por conta própria (português até o passo 8, inglês no 9, português de novo no fim):
+    // começa sempre em português, também quando o navegador abriu em inglês (MAISIM_TESTE_LINGUA=en)
+    await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(500);
+    const espera =async (f, arg, ms = 30000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await pg.evaluate(f, arg)) return true; await pg.waitForTimeout(250); } return false; };
 
     // 1. os blocos à vista, do catálogo da paleta; todos com nome e explicação nos dois idiomas
     const vis = await pg.evaluate((ABAS) => { const ids = [];
@@ -44,8 +47,8 @@ const SIMB = { INT: "∫", PI: "PI", PD: "d/dt", PT1: "PT1", PT2: "PT2", TF: "H(
     const semDic = await pg.evaluate((vis) => vis.filter(({ id, rot }) => !rot || !maisimI18n.tem(rot) || !maisimI18n.tem("simu.descr." + (id === "RANDOM" ? "RANDOM" : id))).map((x) => x.id), vis);
     ok(!semDic.length, `todos com o nome (simu.cmp_*) e o que fazem (simu.descr.*): ${semDic.length ? "faltam " + semDic.join(", ") : "sim"}`);
     // 2. a paleta: as abas e os nomes em português; o símbolo do S-H igual ao da folha
-    let pal = await pg.evaluate(() => ({ abas: [...document.querySelectorAll("#abas button")].map((x) => x.textContent) }));
-    ok(["Controle", "Matemática", "Fontes", "Especial", "Medição", "Circuito"].every((a) => pal.abas.includes(a)), `as abas em português: ${pal.abas.join(", ")}`);
+    let pal = await pg.evaluate(() => ({ abas: [...document.querySelectorAll("#abas button")].map((x) => x.textContent), med: $("bt-medicao").textContent.trim() }));
+    ok(["Controle", "Matemática", "Fontes", "Especial", "Circuito"].every((a) => pal.abas.includes(a)) && pal.med === "Medição", `as abas em português: ${pal.abas.join(", ")}; e o botão "${pal.med}"`);
     await pg.click('#abas button[data-aba="Digital"]'); await pg.waitForTimeout(150);
     pal = await pg.evaluate(() => { const i = document.querySelector('#itens .item[data-id="SHLD"]'), c = document.querySelector('#itens .item[data-id="COUNTER"]');
       return i && c && { nome: i.querySelector("span").textContent, sigla: i.querySelector("svg text").textContent, dica: c.title }; });
@@ -153,8 +156,8 @@ const SIMB = { INT: "∫", PI: "PI", PD: "d/dt", PT1: "PT1", PT2: "PT2", TF: "H(
 
     // 9. em inglês: a paleta, o painel e a explicação acompanham
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(800);
-    const en = await pg.evaluate(() => ({ abas: [...document.querySelectorAll("#abas button")].map((x) => x.textContent) }));
-    ok(["Control", "Math", "Sources", "Special", "Measure", "Circuit"].every((a) => en.abas.includes(a)), `as abas em inglês: ${en.abas.join(", ")}`);
+    const en = await pg.evaluate(() => ({ abas: [...document.querySelectorAll("#abas button")].map((x) => x.textContent), med: $("bt-medicao").textContent.trim() }));
+    ok(["Control", "Math", "Sources", "Special", "Circuit"].every((a) => en.abas.includes(a)) && en.med === "Measure", `as abas em inglês: ${en.abas.join(", ")}; e o botão "${en.med}"`);
     const enNomes = [];
     for (const id of Object.keys(NOMES.en)) { const p = await painel(nomeDe(id)); if (!p.t.startsWith(NOMES.en[id] + " ·") || /[ãçõé]/.test(p.descr)) enNomes.push(`${id}: "${p.t}"`); }
     ok(!enNomes.length, `os nomes em inglês (${Object.values(NOMES.en).join(", ")}): ${enNomes.join("; ") || "todos"}`);

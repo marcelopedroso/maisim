@@ -1278,10 +1278,13 @@ def lista_biblioteca():
     return out
 
 
-def insere_sub(nome_lib, x, y, folha="0"):
-    if not NOME_ARQ.match(nome_lib) or not (LIB / f"{nome_lib}.ipes").is_file():
+def insere_sub(nome_lib, x, y, folha="0", pasta=None, prefixo="SUBCIRCUIT."):
+    """Copia o subcircuito <pasta>/<nome_lib>.ipes (a biblioteca da pessoa; ou ci/, os CIs do MaiSim) para o circuito
+    aberto, com o nome <prefixo>k seguinte (SUBCIRCUIT.k, como o Gecko nomeia; U1, U2… para um CI)."""
+    pasta = pasta or LIB
+    if not NOME_ARQ.match(nome_lib) or not (pasta / f"{nome_lib}.ipes").is_file():
         raise ErroMotor(lingua.tr("biblioteca.nao_ha", nome=nome_lib))
-    L, _ = _texto(LIB / f"{nome_lib}.ipes")
+    L, _ = _texto(pasta / f"{nome_lib}.ipes")
     MOTOR.cmd(f"SAVEAS {ESTADO}")
     t, gz = _texto(ESTADO)
     folha = folhas_ok([folha], t)[0]
@@ -1307,9 +1310,9 @@ def insere_sub(nome_lib, x, y, folha="0"):
         usados.add(n)
         troca = lambda txt: re.sub(r"(?<![\d-])" + re.escape(v) + r"(?!\d)", n, txt)
         novo, novos_fios = troca(novo), troca(novos_fios)
-    # o bloco: nome novo (SUBCIRCUIT.k, como o Gecko nomeia), posição e folha de destino
-    ks = [int(k) for k in re.findall(r"\nidStringDialog SUBCIRCUIT\.(\d+)\n", t)]
-    nome = f"SUBCIRCUIT.{max(ks, default=0) + 1}"
+    # o bloco: nome novo (o prefixo e o número seguinte), posição e folha de destino
+    ks = [int(k) for k in re.findall(r"\nidStringDialog " + re.escape(prefixo) + r"(\d+)\n", t)]
+    nome = f"{prefixo}{max(ks, default=0) + 1}"
     cab, resto = novo[:len(els[0])], novo[len(els[0]):]
     cab = re.sub(r"\nidStringDialog [^\n]*", f"\nidStringDialog {nome}", cab, count=1)
     cab = re.sub(r"\nx [^\n]*", f"\nx {int(x)}", cab, count=1)
@@ -1338,6 +1341,48 @@ def insere_sub(nome_lib, x, y, folha="0"):
         raise ErroMotor(lingua.tr("biblioteca.gecko_recusou_sub"))
     r["inserido"] = nome
     r["globais_novas"] = [k for k, _ in faltam]
+    return r
+
+
+# ---------------------------------------------------------------- CIs do MaiSim (a categoria "CI" da paleta)
+# Cada CI é um subcircuito feito de peças do Gecko, com os pinos do chip, montado pelo simu/validacao/ci_monta.py e
+# entregue com o MaiSim em ci/<id>.ipes (pronto para todo mundo, diferente da biblioteca de cada pessoa). ci/ci.json diz
+# o número de cada pino (o desenho do bloco e a folha de dados); os textos ficam nos dicionários (simu.ci.<id>.*). Dentro
+# do CI, a caixa de texto "MaiSim CI: <id>" é a marca (ipes.ci_da_folha): as medidas de dentro não viram sinal.
+CIS = RAIZ / "ci"
+
+
+def catalogo_ci():
+    """{id: {"pinos": {nome do pino: número}, "exemplo": caminho ou None}} de ci/ci.json ({} sem o arquivo)."""
+    try:
+        return json.loads((CIS / "ci.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def lista_cis():
+    """Os CIs da paleta: [{id, pinos, exemplo, terminais}] (só os que têm o arquivo; um ilegível vem com o erro)."""
+    out = []
+    for ident, info in catalogo_ci().items():
+        f = CIS / f"{ident}.ipes"
+        if not NOME_ARQ.match(ident) or not f.is_file():
+            continue
+        try:
+            r = monta(f)
+            sub = next(e for e in r["folhas"]["0"]["elementos"] if e["tipo"] == "SUBCIRCUIT")
+            out.append(dict(id=ident, pinos=info.get("pinos", {}), exemplo=info.get("exemplo"),
+                            terminais=[t.get("interno", "") for t in sub["terminais"]], tamanho=sub.get("tamanho")))
+        except Exception as e:
+            out.append(dict(id=ident, erro=str(e)))
+    return out
+
+
+def insere_ci(ident, x, y, folha="0"):
+    """Põe o CI <ident> no circuito aberto, com o nome U<k> seguinte (como no esquema de uma placa)."""
+    if ident not in catalogo_ci():
+        raise ErroMotor(lingua.tr("ci.nao_ha", id=ident))
+    r = insere_sub(ident, x, y, folha, pasta=CIS, prefixo="U")
+    r["ci"] = ident
     return r
 
 
@@ -1439,8 +1484,14 @@ def cola_grupo(x, y, folha, folhas=None):
     for it in c["itens"]:
         velho = it["nome"]
         m = re.match(r"^(.*)\.(\d+)$", velho)
+        u = re.match(r"^U(\d+)$", velho)               # um CI (U1, U2…): a cópia é o próximo U livre, como numa placa
         if livre(velho):
             novo = velho
+        elif u:
+            k = max([int(x_.group(1)) for tm in tomados for x_ in (re.match(r"^U(\d+)$", n_) for n_ in tm) if x_] + [0]) + 1
+            while not livre(f"U{k}"):
+                k += 1
+            novo = f"U{k}"
         elif m:
             k = max([int(x_.group(1)) for tm in tomados for x_ in (re.match(re.escape(m.group(1)) + r"\.(\d+)$", n_) for n_ in tm) if x_] + [0]) + 1
             while not livre(f"{m.group(1)}.{k}"):
@@ -3134,6 +3185,8 @@ def sinais_da_rodada(r, destino=None, ap=None):
                 else:
                     poe(e["nome"], e["saidas"][0] or e["nome"], e.get("uid"))
             else:                                   # dentro de um subcircuito: os medidores e as tags (regra: medidor vai para o scope)
+                if fl.get("ci"):                    # menos dentro de um CI: as medidas dele são o modelo, não sinais do circuito
+                    continue
                 if (e["tipo"] not in MEDIDORES and not eh_tag(e)) or not e["saidas"]:
                     continue
                 poe(f"{fl['nome']}#{e['nome']}", f"{prefixo_sub(fl['nome'])}_" + (e["saidas"][0] or e["nome"]), e.get("uid"))
@@ -3193,6 +3246,8 @@ def gerador_no_gecko(r):
     dentro a corrente vale com o sinal do Gecko, o oposto do que o MaiSim mostra (sentido_gerador)."""
     avisos = []
     for fl, e in em_fonte_de_tensao(r).values():
+        if fl.get("ci"):                                  # dentro de um CI do MaiSim: o modelo já conta com o sinal do Gecko
+            continue
         rot = e["saidas"][0] if e["saidas"] else ""
         usam = sorted(x["nome"] for x in fl["elementos"] if rot and x["dom"] == "CONTROL" and rot in x["entradas"])
         if usam:
@@ -3467,7 +3522,7 @@ def variaveis_sem_esquema(c, r):
 
 NOME_TROCA = re.compile(r"^[A-Za-z0-9_]{1,120}\Z")              # os nomes de editor/controle/renomeia
 ROTAS_EDICAO = {"/editor/cmd", "/editor/cmds", "/editor/mede", "/editor/grupo", "/editor/colar", "/editor/fonte_sinal",
-                "/editor/fora", "/editor/destino", "/editor/desfazer", "/editor/biblioteca"}     # as que podem mudar o nome de um sinal
+                "/editor/fora", "/editor/destino", "/editor/desfazer", "/editor/biblioteca", "/editor/ci"}     # as que podem mudar o nome de um sinal
 
 
 def renomes_com_uso(antes, depois):
@@ -5975,6 +6030,8 @@ def claude_contexto(c, dt, tfim, visto=None):
         L += ["", tr("ia_contexto.circuito_titulo"), ""]
         n_pars = 0                                      # os componentes com os parâmetros do painel (cada um pergunta ao Gecko)
         for fid, fl in ult["folhas"].items():
+            if fl.get("ci"):                            # um CI do MaiSim: o bloco dele (na folha de fora) basta; o de dentro é o modelo
+                continue
             rede, rot, terms = redes_basicas(fl, "LK")
             nomes_rede, k = {}, 0
             for e, i, t in terms:
@@ -5996,8 +6053,10 @@ def claude_contexto(c, dt, tfim, visto=None):
             for e in fl["elementos"]:                    # os de potência e os subcircuitos (SMs), com os nós dos terminais
                 if e["tipo"] != "TERM" and e["dom"] != "CONTROL" and (e["dom"] == "LK" or e["nome"] in nos):
                     par = ", ".join(f"{k_} = {num_txt(v)}" for k_, v in (e.get("par") or {}).items())
+                    tipo = (tr("ia_contexto.ci_tipo", id=e["ci"], pinos=", ".join(t.get("interno", "") for t in e.get("terminais", [])))
+                            if e.get("ci") else e.get('nome_tipo') or e['tipo'])
                     L.append(tr("ia_contexto.elemento" if e.get('ativo', True) else "ia_contexto.elemento_desativado",
-                                nome=e['nome'], tipo=e.get('nome_tipo') or e['tipo'], nos=', '.join(nos.get(e['nome'], [])) or '?')
+                                nome=e['nome'], tipo=tipo, nos=', '.join(nos.get(e['nome'], [])) or '?')
                              + (f"; {par}" if par else ""))
                     ns_ = nos.get(e["nome"], [])
                     if e.get("id_gecko") in TRAFOS and len(ns_) == 4:   # quais nós são o primário e o secundário
@@ -7504,6 +7563,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._resposta(200, {"pendente": None, "motivo": str(e)})
         if rota == "/biblioteca":
             return self._resposta(200, lista_biblioteca())
+        if rota == "/ci":
+            return self._resposta(200, lista_cis())
         if rota == "/editor/rodada":
             r = dict(rodada)
             if not r.get("arquivo"):              # servidor recém-aberto: a última rodada gravada (o scope abre nela)
@@ -7723,7 +7784,7 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._editor(acoes[rota])
         # simulando, nada muda o circuito nem o que vai para o scope (22/10: a ponta, o "fora", a cor e apagar arquivo escapavam)
         if rota in ("/editor/abrir", "/editor/cmd", "/editor/cmds", "/editor/novo", "/editor/mede", "/editor/salvar", "/editor/fio", "/editor/desfazer",
-                    "/editor/biblioteca", "/editor/fonte_sinal", "/editor/copiar", "/editor/colar", "/editor/grupo", "/editor/variavel",
+                    "/editor/biblioteca", "/editor/ci", "/editor/fonte_sinal", "/editor/copiar", "/editor/colar", "/editor/grupo", "/editor/variavel",
                     "/editor/ponta", "/editor/fora", "/editor/destino", "/editor/cor", "/editor/apagar_arquivo", "/editor/fechar",
                     "/editor/solver"):
             try:
@@ -7814,6 +7875,12 @@ class Manipulador(BaseHTTPRequestHandler):
                                                                     str(corpo.get("folha", "0"))), corpo.get("descr") or lingua.tr("editor.desfazer_sub_biblioteca"),
                                                  manter_se_falhar=True))
             return self._resposta(400, {"erro": lingua.tr("biblioteca.acao")})
+        if rota == "/editor/ci":                       # acao: inserir (id, x, y, folha)
+            if str(corpo.get("acao", "")) != "inserir":
+                return self._resposta(400, {"erro": lingua.tr("biblioteca.acao")})
+            ident = str(corpo.get("id", ""))
+            return self._editor(com_desfazer(lambda: insere_ci(ident, int(corpo.get("x", 0)), int(corpo.get("y", 0)), str(corpo.get("folha", "0"))),
+                                             corpo.get("descr") or lingua.tr("editor.desfazer_ci", id=ident), manter_se_falhar=True))
         if rota == "/editor/ponta":                   # {canal, sinal "+"|"-", componente}: em que componente fica a ponta (vazio: automático)
             def ponta():
                 canal, sinal, comp = str(corpo.get("canal", "")), str(corpo.get("sinal", "")), str(corpo.get("componente", ""))

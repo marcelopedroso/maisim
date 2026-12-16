@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "7805 — fonte linear de 5 V": "7805 — 5 V linear supply",
+  "Entrada v_in (depois da ponte) e saída v_o (V)": "Input v_in (after the bridge) and output v_o (V)",
+  "Corrente na carga i_o (A)": "Load current i_o (A)",
+  "Potência no 7805 p_reg (W)": "Power in the 7805 p_reg (W)"
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "TC4420 — boost com PWM de 3,3 V"
+  },
+  {
+   "titulo": "PWM v_in e porta v_g (V)",
+   "sinais": [
+    "v_in",
+    "v_g"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Nó da chave v_sw e saída v_o (V)",
+   "sinais": [
+    "v_sw",
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no indutor i_L (A)",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  }
+ ]
+}

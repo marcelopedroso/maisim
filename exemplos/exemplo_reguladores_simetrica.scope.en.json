@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "7815 e LM337 — fonte simétrica de ±15 V": "7815 and LM337 — ±15 V split supply",
+  "Trilhos v_mais e v_menos (V)": "Rails v_mais and v_menos (V)",
+  "Saída positiva v_o_mais (V)": "Positive output v_o_mais (V)",
+  "Saída negativa v_o_menos (V)": "Negative output v_o_menos (V)"
+ }
+}

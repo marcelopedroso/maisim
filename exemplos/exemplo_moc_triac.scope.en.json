@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "MOC3021 × MOC3041 — ligando um TRIAC na rede": "MOC3021 × MOC3041 — switching a TRIAC on the mains",
+  "Sinal do microcontrolador no LED v_led (V)": "Microcontroller signal on the LED v_led (V)",
+  "Rede v_ac (V)": "Mains v_ac (V)",
+  "Corrente na carga: MOC3021 i_3021 (na hora) e MOC3041 i_3041 (no zero) (A)": "Load current: MOC3021 i_3021 (at once) and MOC3041 i_3041 (at zero) (A)"
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "74HC — oscilador, divisor por 2 e ENABLE": "74HC — oscillator, divide-by-2 and ENABLE",
+  "Capacitor do oscilador v_osc e saída do 74HC14 v_clk (V)": "Oscillator capacitor v_osc and 74HC14 output v_clk (V)",
+  "Q do 74HC74 v_q e ENABLE v_en (V)": "74HC74 Q v_q and ENABLE v_en (V)",
+  "Saídas do 74HC08 v_fa e v_fb (V)": "74HC08 outputs v_fa and v_fb (V)"
+ }
+}

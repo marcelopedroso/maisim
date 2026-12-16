@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "7805 — fonte linear de 5 V"
+  },
+  {
+   "titulo": "Entrada v_in (depois da ponte) e saída v_o (V)",
+   "sinais": [
+    "v_in",
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente na carga i_o (A)",
+   "sinais": [
+    "i_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Potência no 7805 p_reg (W)",
+   "sinais": [
+    "p_reg"
+   ],
+   "largura": 1
+  }
+ ]
+}

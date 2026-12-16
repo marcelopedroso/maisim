@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "LM324 e LM339 — PWM analógico com triângulo e filtro": "LM324 and LM339 — analog PWM with a triangle and a filter",
+  "Triângulo v_tri e a referência v_ref (V)": "Triangle v_tri and the reference v_ref (V)",
+  "PWM v_pwm (V)": "PWM v_pwm (V)",
+  "Média filtrada v_media (V)": "Filtered average v_media (V)"
+ }
+}

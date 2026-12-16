@@ -1,0 +1,24 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "TL431 — regulador de 5 V"
+  },
+  {
+   "titulo": "Fonte v_s e tensão regulada v_k (V)",
+   "sinais": [
+    "v_s",
+    "v_k"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no TL431 i_K e na carga (A)",
+   "sinais": [
+    "i_K",
+    "i_carga"
+   ],
+   "largura": 1
+  }
+ ]
+}

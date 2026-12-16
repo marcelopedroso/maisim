@@ -1,0 +1,32 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "74HC — oscilador, divisor por 2 e ENABLE"
+  },
+  {
+   "titulo": "Capacitor do oscilador v_osc e saída do 74HC14 v_clk (V)",
+   "sinais": [
+    "v_osc",
+    "v_clk"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Q do 74HC74 v_q e ENABLE v_en (V)",
+   "sinais": [
+    "v_q",
+    "v_en"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saídas do 74HC08 v_fa e v_fb (V)",
+   "sinais": [
+    "v_fa",
+    "v_fb"
+   ],
+   "largura": 1
+  }
+ ]
+}

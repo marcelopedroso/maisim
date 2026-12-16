@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "TLP250 — acionando um IGBT": "TLP250 — driving an IGBT",
+  "PWM do comando v_pwm e porta do IGBT v_ge (V)": "Command PWM v_pwm and IGBT gate v_ge (V)",
+  "Tensão no IGBT v_ce (V)": "IGBT voltage v_ce (V)",
+  "Corrente na carga i_carga (A)": "Load current i_carga (A)"
+ }
+}

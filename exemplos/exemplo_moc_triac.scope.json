@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "MOC3021 × MOC3041 — ligando um TRIAC na rede"
+  },
+  {
+   "titulo": "Sinal do microcontrolador no LED v_led (V)",
+   "sinais": [
+    "v_led"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Rede v_ac (V)",
+   "sinais": [
+    "v_ac"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente na carga: MOC3021 i_3021 (na hora) e MOC3041 i_3041 (no zero) (A)",
+   "sinais": [
+    "i_3021",
+    "i_3041"
+   ],
+   "largura": 1
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+{
+ "titulos": {
+  "UC3843 — boost em modo corrente": "UC3843 — current-mode boost",
+  "Tensão de saída v_o (V)": "Output voltage v_o (V)",
+  "Corrente no indutor i_L (A)": "Inductor current i_L (A)",
+  "COMP v_comp e ISENSE v_cs (V)": "COMP v_comp and ISENSE v_cs (V)",
+  "RTCT v_ct e OUTPUT v_g (V)": "RTCT v_ct and OUTPUT v_g (V)"
+ }
+}

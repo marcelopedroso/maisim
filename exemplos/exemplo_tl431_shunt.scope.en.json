@@ -1,0 +1,7 @@
+{
+ "titulos": {
+  "TL431 — regulador de 5 V": "TL431 — 5 V regulator",
+  "Fonte v_s e tensão regulada v_k (V)": "Supply v_s and regulated voltage v_k (V)",
+  "Corrente no TL431 i_K e na carga (A)": "TL431 current i_K and load current (A)"
+ }
+}

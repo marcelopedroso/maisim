@@ -1,0 +1,37 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "6N137 e HCPL-3120 — acionamento isolado"
+  },
+  {
+   "titulo": "PWM do controlador v_pwm (V)",
+   "sinais": [
+    "v_pwm"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída do 6N137 v_o6 e porta v_g (V)",
+   "sinais": [
+    "v_o6",
+    "v_g"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Tensão na chave v_d (V)",
+   "sinais": [
+    "v_d"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente na carga i_L (A)",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  }
+ ]
+}

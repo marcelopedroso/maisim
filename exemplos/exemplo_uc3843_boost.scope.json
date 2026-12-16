@@ -1,0 +1,38 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "UC3843 — boost em modo corrente"
+  },
+  {
+   "titulo": "Tensão de saída v_o (V)",
+   "sinais": [
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no indutor i_L (A)",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "COMP v_comp e ISENSE v_cs (V)",
+   "sinais": [
+    "v_comp",
+    "v_cs"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "RTCT v_ct e OUTPUT v_g (V)",
+   "sinais": [
+    "v_ct",
+    "v_g"
+   ],
+   "largura": 1
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "UC3844 — flyback isolado de 48 V para 12 V"
+  },
+  {
+   "titulo": "Saída v_o (V)",
+   "sinais": [
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Porta v_g e dreno v_d (V)",
+   "sinais": [
+    "v_g",
+    "v_d"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente magnetizante i_Lm (A)",
+   "sinais": [
+    "i_Lm"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "COMP v_comp (V)",
+   "sinais": [
+    "v_comp"
+   ],
+   "largura": 1
+  }
+ ]
+}

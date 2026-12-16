@@ -1,0 +1,38 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "TCA785 — disparando uma ponte de tiristores"
+  },
+  {
+   "titulo": "Rede v_ac e tensão na carga v_dc (V)",
+   "sinais": [
+    "v_ac",
+    "v_dc"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Rampa do C10 v_rampa (V): recomeça em cada zero",
+   "sinais": [
+    "v_rampa"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Pulsos Q2 v_q2 (meia onda positiva) e Q1 v_q1 (negativa) (V)",
+   "sinais": [
+    "v_q2",
+    "v_q1"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente na carga i_dc (A)",
+   "sinais": [
+    "i_dc"
+   ],
+   "largura": 1
+  }
+ ]
+}

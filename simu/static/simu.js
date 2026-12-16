@@ -916,6 +916,8 @@ function desenha() {
     if (!ptsFio.has(q) && ptsTerm.get(q) < 2) bandeiras.push({ x: t.x, y: t.y, nome, lado, dom: domTerm(e, t), at: { "data-i": i } });
     else if (!naBandeira(domTerm(e, t), q, nome)) rotulo(camRot, x, y, nome, at);
   };
+  // os pinos dos CIs do MaiSim: o rótulo de um fio vai para a outra ponta (junto do pino fica o número dele)
+  const pinoCI = new Set(f.elementos.filter((x) => x.ci).flatMap((x) => (x.terminais || []).map((t) => `${t.x},${t.y}`)));
   f.fios.forEach((w, k) => {
     if (w.dom === "CONTROL" && !mostrar.controle) return;
     const pts = w.pts.map(P).join(" "), sel = ed.fioSel === chaveFio(w) || ed.multiFios.has(chaveFio(w));
@@ -926,8 +928,9 @@ function desenha() {
       const pontas = w.pts.length > 1 ? [false, true] : [false], soltas = pontas.filter((fim) => solta(fim ? w.pts[w.pts.length - 1] : w.pts[0]));
       soltas.forEach((fim) => { const p = fim ? w.pts[w.pts.length - 1] : w.pts[0];
         bandeiras.push({ x: p[0], y: p[1], nome: w.rotulo, lado: ladoPonta(w.pts, fim), dom: w.dom, at: { "data-k": k } }); });
-      if (!soltas.length && !naBandeira(w.dom, w.pts[0].join(","), w.rotulo))                 // ligada dos dois lados (e sem bandeirinha na rede): o texto
-        rotulo(camRot, w.pts[0][0] + 0.2, w.pts[0][1] - 0.45, w.rotulo, { fill: COR.rot, "font-size": 0.55 * G });
+      const p0 = pinoCI.has(w.pts[0].join(",")) && w.pts.length > 1 ? w.pts[w.pts.length - 1] : w.pts[0];
+      if (!soltas.length && !naBandeira(w.dom, p0.join(","), w.rotulo))                 // ligada dos dois lados (e sem bandeirinha na rede): o texto
+        rotulo(camRot, p0[0] + 0.2, p0[1] - 0.45, w.rotulo, { fill: COR.rot, "font-size": 0.55 * G });
     }
     if (mostrar.medicoes && w.rotulo && medidos.V.has(w.rotulo) && !nosMarcados.has(w.rotulo)) { nosMarcados.add(w.rotulo); marcas.push([w.pts[0][0], w.pts[0][1] - 0.5, medidos.V.get(w.rotulo)]); }
   });
@@ -991,12 +994,20 @@ function desenha() {
       const linhaDe = (t) => t.lado === "e" || t.lado === "d" ? t.y - e.y : t.lado === "c" ? 0 : by - 1;
       const livre = (k) => !e.terminais.some((t) => Math.abs(linhaDe(t) - k) < 0.6), meio = (by - 1) / 2;
       const kTit = livre(meio) ? meio : [...Array(by).keys()].sort((a, c) => Math.abs(a - meio) - Math.abs(c - meio)).find(livre) ?? meio;
-      const tTit = texto(g, e.x - 0.5 + bx / 2, e.y + kTit, nomeSub(e.nome), { "text-anchor": "middle", fill: COR.sub, "font-size": 0.7 * G, "font-weight": 700 });
+      // um CI do MaiSim: no meio o número da peça (555), e o nome (U1) fora, em cima à direita, como num esquema de placa
+      const pinosCI = e.ci && ed.ciInfo && ed.ciInfo[e.ci] ? ed.ciInfo[e.ci].pinos : null;
+      const tTit = texto(g, e.x - 0.5 + bx / 2, e.y + kTit, e.ci || nomeSub(e.nome), { "text-anchor": "middle", fill: COR.sub, "font-size": 0.7 * G, "font-weight": 700 });
+      if (e.ci) texto(g, e.x - 0.5 + bx + 0.2, e.y - 0.8, e.nome, { fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });
       cortaAte(tTit, bx - 0.4);
       const wTit = tTit.isConnected ? tTit.getComputedTextLength() / G : 0;
+      const rotVisto = new Set();                         // num CI, o rótulo da rede uma vez só (THR e TRIG juntos no astável)
       for (const t of e.terminais) {
         const dentro = t.lado === "e" ? [t.x + 0.5, t.y] : t.lado === "d" ? [t.x - 0.5, t.y] : t.lado === "c" ? [t.x, t.y + 0.5] : [t.x, t.y - 0.5];
         no("line", { x1: t.x * G, y1: t.y * G, x2: dentro[0] * G, y2: dentro[1] * G, stroke: t.dom === "LK" ? COR.lk : COR.ct, "stroke-width": 1.6 }, g);
+        if (pinosCI && pinosCI[t.interno]) {          // o número do pino do chip, junto da perninha
+          const pn = t.lado === "e" || t.lado === "d" ? [(t.x + dentro[0]) / 2, t.y - 0.3, "middle"] : [t.x + 0.3, (t.y + dentro[1]) / 2 + 0.18, "start"];
+          texto(g, pn[0], pn[1], String(pinosCI[t.interno]), { "text-anchor": pn[2], fill: COR.nome, "font-size": 0.44 * G, class: "pino-ci" });
+        }
         const ancora = t.lado === "e" ? "start" : t.lado === "d" ? "end" : "middle";
         const pi = t.lado === "e" ? [t.x + 0.7, t.y] : t.lado === "d" ? [t.x - 0.7, t.y] : [t.x, t.y + (t.lado === "c" ? 1 : -1)];
         // o nome de dentro, curto e cortado para caber (medido): dos lados, até o meio se o outro lado tem nome na mesma
@@ -1009,8 +1020,9 @@ function desenha() {
         } else larg = Math.min(4, bx, ...e.terminais.filter((u) => u !== t && u.lado === t.lado).map((u) => Math.abs(u.x - t.x))) - 0.2;
         cortaAte(texto(g, pi[0], pi[1], nomeTerm(t.interno), { "text-anchor": ancora, fill: t.dom === "LK" ? COR.lk : COR.ct, "font-size": 0.5 * G }), larg);
         if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
-        if (mostrar.rotulos && t.rotulo) {
-          const po = t.lado === "e" ? [t.x - 0.3, t.y - 0.45] : [t.x + 0.3, t.y - 0.45];
+        if (mostrar.rotulos && t.rotulo && !(e.ci && rotVisto.has(t.rotulo))) {
+          rotVisto.add(t.rotulo);
+          const po = t.lado === "e" ? [t.x - 0.3, t.y - 0.45] : t.lado === "b" ? [t.x + 0.3, t.y + 0.9] : [t.x + 0.3, t.y - 0.45];   // embaixo: abaixo do borne, fora do bloco
           rotBorne(e, i, t, t.rotulo, po[0], po[1], { "text-anchor": t.lado === "e" ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, ["e", "d", "c"].includes(t.lado) ? t.lado : "b");
         }
       }
@@ -1162,6 +1174,7 @@ $("aba-props").onclick = () => { paineis.props = !paineis.props; aplicaPaineis()
 function mostraPainelProps() { if (paineis.props) { paineis.props = false; aplicaPaineis(); } }   // o painel recolhido volta
 aplicaPaineis();
 function abre(fid) {                                 // entrar ou sair de uma folha: a seleção (e o painel dela) fica para trás
+  if (dados && dados.folhas[fid] && dados.folhas[fid].ci) return;   // um CI do MaiSim é caixa-preta: a folha de dados conta o que ele faz
   folhaAtual = fid; ed.sel = null; ed.fioSel = null; ed.multi.clear(); ed.multiFios.clear(); esconde(); desenha(); ajusta(); if (ed.ligado) mostraProps(); }
 
 // ---------------------------------------------------------------- dica ao passar o mouse
@@ -1189,7 +1202,7 @@ function dica(ev, e) {
   if (e.tipo === "FLOW" && e.mede[0]) linhas.unshift(txt(tr("simu.h_mede"), `${e.mede[0]} · ${tr("simu.perda_" + (PERDAS_FLOW.includes(e.losscomp) ? e.losscomp : "total"))}`));
   if (e.entradas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no1" : "simu.dica_entradas"), e.entradas.map((s) => s || "·").join(", ")));
   if (e.saidas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no2" : "simu.dica_saidas"), e.saidas.map((s) => s || "·").join(", ")));
-  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr("simu.dica_abre_sm")));
+  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
   const d = $("dica");
   d.innerHTML = `<b>${escT(e.nome)}</b> <span class="t">· ${escT(nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
   d.style.display = "block";
@@ -1307,9 +1320,9 @@ function dica(ev, e) {
     const g = ev.target.closest && ev.target.closest(".el");
     const e = g ? dados.folhas[folhaAtual].elementos[+g.dataset.i] : null;
     const ja = e && ed.sel === e.nome && !ed.multi.size;              // clicar de novo no selecionado: abre o painel da direita
-    if (ed.ligado) { seleciona(e); if (ja && !(e.tipo === "SUBCIRCUIT" && ev.detail >= 2)) mostraPainelProps();
-      if (!e || e.tipo !== "SUBCIRCUIT") return; if (!ev.detail || ev.detail < 2) return; }   // editando: duplo clique abre o SM
-    if (e && e.tipo === "SUBCIRCUIT" && dados.folhas[e.uid]) abre(e.uid);
+    if (ed.ligado) { seleciona(e); if (ja && !(e.tipo === "SUBCIRCUIT" && !e.ci && ev.detail >= 2)) mostraPainelProps();
+      if (!e || e.tipo !== "SUBCIRCUIT" || e.ci) return; if (!ev.detail || ev.detail < 2) return; }   // editando: duplo clique abre o SM (o CI não abre)
+    if (e && e.tipo === "SUBCIRCUIT" && !e.ci && dados.folhas[e.uid]) abre(e.uid);
   });
   svg.addEventListener("mouseleave", () => { esconde(); realcaTerminal(null); });
   svg.addEventListener("auxclick", (ev) => { if (ev.button === 1) ev.preventDefault(); });   // (no Linux, o clique do meio cola a seleção)
@@ -1709,7 +1722,7 @@ async function ligaJa(on) {
     const med = ed.catalogo.abas.find((a) => a.aba === "Measure"); if (med) med.itens.unshift(TAG_ITEM);   // a tag do MaiSim, junto dos medidores
     // "rotulo" (catalogo_gecko.py, ROTULOS): o nome do MaiSim nos dois idiomas no lugar do do Gecko, como o da tag
     ed.catalogo.abas.forEach((a) => a.itens.forEach((i) => { if (i.rotulo) { i.gecko = i.nome; Object.defineProperty(i, "nome", { get: () => tr(i.rotulo) }); } }));   // gecko: na busca e na dica
-    desenhaPaleta(); carregaBiblioteca(); }
+    desenhaPaleta(); carregaBiblioteca(); carregaCIs(); }
   if ($("sel-modelo").value === NOVO || !$("sel-modelo").value) return;   // novo, ou fechado: nada a abrir
   msg(tr("simu.abrindo"));
   try {
@@ -1757,19 +1770,25 @@ const nomeAba = (a) => { const k = "simu.aba." + a; return maisimI18n.tem(k) ? t
 // a dica de um item: o nome (com o do Gecko entre parênteses, quando é outro), o tipo e, nos blocos de controle, o que ele faz
 const tituloItem = (i) => tr("simu.t_item", { nome: i.gecko && i.gecko !== i.nome ? `${i.nome} (${i.gecko})` : i.nome, typ: i.typ, dom: i.dom })
   + (i.dom === "CONTROL" && ajudaTipo(i.id) ? "\n" + ajudaTipo(i.id) : "");
+// a aba dos medidores vira o botão "Medição", fixo na linha toda embaixo do Conector (Marcelo 14/12): fora da fileira das abas
+const ABA_MEDICAO = "Measure";
 function desenhaPaleta() {
-  const c = { abas: ed.catalogo.abas.concat([{ aba: tr("simu.aba_biblioteca"), itens: ed.lib }]) }, q = $("busca").value.trim().toLowerCase();
+  const c = { abas: ed.catalogo.abas.concat([{ aba: "CI", itens: ed.cis || [] }, { aba: tr("simu.aba_biblioteca"), itens: ed.lib }]) }, q = $("busca").value.trim().toLowerCase();
   // a aba com tudo "oculto" (a Reluctance) não aparece; o índice das outras fica o mesmo (ed.aba)
   const vazia = (a) => a.itens.length && a.itens.every((i) => i.oculto);
   if (vazia(c.abas[ed.aba] || { itens: [] })) ed.aba = 0;
-  $("abas").innerHTML = c.abas.map((a, k) => vazia(a) ? "" : `<button data-k="${k}" data-aba="${escT(a.aba)}" class="${k === ed.aba && !q ? "ativo" : ""}">${escT(nomeAba(a.aba))}</button>`).join("");
+  const kMed = c.abas.findIndex((a) => a.aba === ABA_MEDICAO);
+  $("bt-medicao").style.display = kMed < 0 ? "none" : "";
+  $("bt-medicao").classList.toggle("ativo", kMed >= 0 && ed.aba === kMed && !q);
+  $("bt-medicao").onclick = () => { ed.aba = kMed; $("busca").value = ""; desenhaPaleta(); };
+  $("abas").innerHTML = c.abas.map((a, k) => vazia(a) || k === kMed ? "" : `<button data-k="${k}" data-aba="${escT(a.aba)}" class="${k === ed.aba && !q ? "ativo" : ""}">${escT(nomeAba(a.aba))}</button>`).join("");
   $("abas").querySelectorAll("button").forEach((b) => b.onclick = () => { ed.aba = +b.dataset.k; $("busca").value = ""; desenhaPaleta(); });
   const itens = (q ? c.abas.flatMap((a) => a.itens.map((i) => Object.assign({ aba: a.aba }, i))).filter((i) => `${i.nome} ${i.gecko || ""} ${i.id}`.toLowerCase().includes(q))
                     : c.abas[ed.aba].itens).filter((i) => i.id !== "SCOPE" && !i.oculto);   // regra do MaiSim: medidor vai para o
   // /maisim/scope; "oculto": o que o MaiSim não oferece (catalogo_gecko.py, ESCONDIDOS) — um circuito que já o tem abre e roda
-  $("itens").innerHTML = itens.map((i) => `<div class="item${ed.colocar && ed.colocar.id === i.id ? " ativo" : ""}${i.lib ? " lib" : ""}" data-id="${escT(i.id)}" draggable="true"
-    title="${escT(i.lib ? tr("simu.t_item_lib", { nome: i.nome, info: i.info }) : tituloItem(i))}">
-    ${icone(i)}<span>${escT(i.nome)}</span>${i.lib ? `<small>${escT(i.info)}</small>` : ""}</div>`).join("") ||
+  $("itens").innerHTML = itens.map((i) => `<div class="item${ed.colocar && ed.colocar.id === i.id ? " ativo" : ""}${i.lib || i.ci ? " lib" : ""}" data-id="${escT(i.id)}" draggable="true"
+    title="${escT(i.lib ? tr("simu.t_item_lib", { nome: i.nome, info: i.info }) : i.ci ? tr("simu.t_item_ci", { nome: i.nome, info: i.info }) : tituloItem(i))}">
+    ${icone(i)}<span>${escT(i.nome)}</span>${i.lib || i.ci ? `<small>${escT(i.info)}</small>` : ""}</div>`).join("") ||
     (ed.aba === c.abas.length - 1 && !q ? `<div class="dica-paleta">${escT(tr("simu.lib_vazia"))}</div>` : `<i>${escT(tr("simu.nada"))}</i>`);
   const acha = (id) => c.abas.flatMap((a) => a.itens).find((i) => i.id === id);
   $("itens").querySelectorAll(".item").forEach((d) => {
@@ -1794,6 +1813,44 @@ async function carregaBiblioteca() {
   } catch (e) { ed.lib = []; }
   if (ed.catalogo) desenhaPaleta();
 }
+// a folha de dados de um CI do MaiSim, na gaveta (fechada até a pessoa abrir): a pinagem (o número de ci/ci.json e a função
+// de simu.ci.<id>.pino.<nome>), como funciona, as equações, as faixas, o que o modelo representa e o que não representa, o
+// custo na simulação e o botão do circuito de exemplo. Texto nosso, escrito a partir do datasheet (nada copiado dele)
+const SECOES_CI = ["funcionamento", "equacoes", "faixas", "modelo", "nao_modela", "custo"];
+function folhaDeDados(id) {
+  const info = (ed.ciInfo || {})[id] || { pinos: {} }, k = (s) => `simu.ci.${id}.${s}`, tem = (s) => maisimI18n.tem(k(s));
+  const lista = (s) => `<ul>${tr(k(s)).split("\n").map((l) => `<li>${escT(l)}</li>`).join("")}</ul>`;
+  const pinos = Object.entries(info.pinos || {}).sort((a, b) => a[1] - b[1]);
+  return `${tem("resumo") ? `<div class="aviso descr-bloco">${escT(tr(k("resumo")))}</div>` : ""}
+    <details class="folha-ci" id="p-folha-ci"${ed.folhaCiAberta ? " open" : ""}><summary>${escT(tr("simu.ci.folha", { id }))}</summary>
+    <h5>${escT(tr("simu.ci.h_pinos"))}</h5><table class="pinos-ci"><thead><tr><th>${escT(tr("simu.ci.col_pino"))}</th><th>${escT(tr("simu.ci.col_nome"))}</th><th>${escT(tr("simu.ci.col_funcao"))}</th></tr></thead>
+    <tbody>${pinos.map(([n, num]) => `<tr><td>${num}</td><td>${escT(n)}</td><td>${tem("pino." + n) ? escT(tr(k("pino." + n))) : ""}</td></tr>`).join("")}</tbody></table>
+    ${SECOES_CI.filter(tem).map((s) => `<h5>${escT(tr("simu.ci.h_" + s))}</h5>${lista(s)}`).join("")}</details>
+    ${info.exemplo ? `<div class="botoes"><button id="p-ci-exemplo" data-exemplo="${escT(info.exemplo)}">${escT(tr("simu.ci.abre_exemplo"))}</button></div>` : ""}`;
+}
+// abrir o circuito de exemplo do CI pela lista de circuitos (o mesmo caminho da troca de circuito: pergunta antes de perder
+// o que não foi salvo)
+function abreExemploCI(arq) {
+  const sel = $("sel-modelo");
+  if (![...sel.options].some((o) => o.value === arq)) { msg(tr("simu.ci.sem_exemplo"), "erro"); return; }
+  sel.value = arq; sel.dispatchEvent(new Event("change"));
+}
+// os CIs do MaiSim (ci/<id>.ipes, entregues com o MaiSim; ci/ci.json): itens da aba "CI", antes da Biblioteca. O nome do
+// chip é o número da peça (genérico, sem fabricante); o que ele é e a folha de dados vêm dos dicionários (simu.ci.<id>.*)
+// o catálogo dos CIs (a pinagem e o exemplo de cada um): lido uma vez, ao abrir a página, também com o editor travado (Codex,
+// #415: só no ligar, um circuito aberto só para ver ficava sem os números dos pinos); chegando, redesenha o que está aberto
+async function carregaCIs() {
+  if (!ed.ciCarga) ed.ciCarga = (async () => {
+    try {
+      const lst = (await (await fetch("ci")).json()).filter((c) => !c.erro);
+      ed.ciInfo = Object.fromEntries(lst.map((c) => [c.id, c]));
+      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, nome: c.id, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
+    } catch (e) { ed.cis = []; ed.ciInfo = {}; ed.ciCarga = null; }   // (sem resposta: tenta de novo no próximo pedido)
+    if (dados && dados.folhas && dados.folhas[folhaAtual]) desenha();
+  })();
+  await ed.ciCarga;
+  if (ed.catalogo) desenhaPaleta();
+}
 function escolhe(item) {
   if (item && simulando()) { avisaTrava(); return; }
   if (item && ed.fio.modo) modoFio(false);
@@ -1812,6 +1869,14 @@ async function coloca(ev) {
     try { const j = await api("editor/biblioteca", { acao: "inserir", nome_lib: it.nome, x, y, folha: folhaAtual, descr });
       ed.sel = j.inserido; novoEstado(j);
       msg(`${descr}: ${nomeSub(j.inserido)}` + (j.globais_novas.length ? " · " + tr("simu.vars_novas", { lista: j.globais_novas.join(" ") }) : ""), "ok"); }
+    catch (e) { msg(e.message, "erro"); }
+    return;
+  }
+  if (ed.colocar.ci) {                                  // um CI do MaiSim: o servidor copia o subcircuito dele (nome U1, U2…)
+    const it = ed.colocar; escolhe(null);
+    const descr = tr("simu.d_ci", { id: it.ci, x, y }) + (naFolhaPrincipal() ? "" : " " + tr("simu.so_no", { sm: nomeSM(folhaAtual) }));
+    try { const j = await api("editor/ci", { acao: "inserir", id: it.ci, x, y, folha: folhaAtual, descr });
+      ed.sel = j.inserido; novoEstado(j); msg(`${descr}: ${j.inserido} · ${tr("simu.ci_ligue")}`, "ok"); }
     catch (e) { msg(e.message, "erro"); }
     return;
   }
@@ -2022,12 +2087,13 @@ async function montaProps() {
   const e = selecionado();
   if (!e) { P.innerHTML = `<div class="t">${tr("simu.props_vazio_html")}</div>${caixaHist()}`; return; }
   const vars = Object.keys(e.par).filter((k) => k.endsWith("_var")).map((k) => e.par[k]);
-  P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
+  P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : e.ci ? escT(tr("simu.ci_tipo", { id: e.ci, descr: tr(`simu.ci.${e.ci}.descr`) })) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
     <label><span>${escT(tr("simu.p_nome"))}</span><input id="p-nome" value="${escT(e.nome)}"></label>
     <label><span>${escT(tr("simu.p_pos"))}</span><input id="p-pos" value="${e.x}, ${e.y}"></label>
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
     ${e.tipo !== "TERM" ? `<label class="p-desat" title="${escT(tr(e.tipo === "SUBCIRCUIT" ? "simu.t_desat_sub" : "simu.t_desat"))}"><input type="checkbox" id="p-desat" ${e.ativo === false ? "checked" : ""}> ${escT(tr("simu.desativado"))}${e.curto ? ` <small>${escT(tr("simu.curto_gecko"))}</small>` : ""}</label>` : ""}
-    ${e.tipo === "SUBCIRCUIT" ? `<div class="botoes"><button id="p-lib" title="${escT(tr("simu.t_p_lib"))}">${escT(tr("simu.p_lib"))}</button></div>
+    ${e.ci ? folhaDeDados(e.ci) : ""}
+    ${e.tipo === "SUBCIRCUIT" ? `${e.ci ? "" : `<div class="botoes"><button id="p-lib" title="${escT(tr("simu.t_p_lib"))}">${escT(tr("simu.p_lib"))}</button></div>`}
       <h4>${escT(tr("simu.h_bloco"))}</h4><label><span>${escT(tr("simu.p_larg_alt"))}</span><input id="p-bloco" value="${e.tamanho[0]} × ${e.tamanho[1]}" title="${escT(tr("simu.t_p_bloco"))}"></label>
       <div class="aviso">${resumoBornes(e)}</div>
       ${naFolhaPrincipal() ? caixaIguais(e) : ""}
@@ -2105,6 +2171,8 @@ async function montaProps() {
   if (v("#p-desat")) v("#p-desat").onchange = (ev) => pede("SETP", [qualificado(e), "enabled", ev.target.checked ? 0 : 1], tr(ev.target.checked ? "simu.d_desativado" : "simu.d_ativado", { nome: e.nome }));
   if (v("#p-apaga")) v("#p-apaga").onclick = () => apaga(e);
   if (v("#p-lib")) v("#p-lib").onclick = () => salvaNaBiblioteca(e);
+  if (v("#p-folha-ci")) v("#p-folha-ci").ontoggle = (ev) => { ed.folhaCiAberta = ev.target.open; };   // fica aberta de um CI para outro
+  if (v("#p-ci-exemplo")) v("#p-ci-exemplo").onclick = (ev) => abreExemploCI(ev.currentTarget.dataset.exemplo);
   // o rótulo de fora de cada borne do subcircuito (Marcelo, 19/10: um "+Vcc" ficou preso no borne depois de apagar o fio — era
   // a ligação por rótulo, que a tela não deixava tirar): o Gecko guarda no terminal de dentro (OUTNODE no SM#terminal)
   P.querySelectorAll("[data-borne]").forEach((inp) => inp.onchange = () => {
@@ -3369,6 +3437,7 @@ const IC = {
 function icone(it) {
   // a cor própria (SM roxo, controle verde) vai em --ic e o desenho usa currentColor: segue o tema e fica branca no item selecionado
   if (it.lib) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.sub}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC.SUBCIRCUIT}<circle cx="15" cy="9" r="1.6" fill="currentColor"/></svg>`;
+  if (it.ci) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.sub}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="12" height="14" rx="1.5"/><path d="M13.5 2a1.5 1.5 0 0 0 3 0M5 5h4M5 9h4M5 13h4M21 5h4M21 9h4M21 13h4"/></svg>`;
   if (it.id === "TAG") return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.ct}" stroke-width="1.4" stroke-linejoin="round"><path d="M1 9h4"/><path d="M5 3.5h15.5L27 9l-6.5 5.5H5z"/><circle cx="20.5" cy="9" r="1.5" fill="currentColor"/></svg>`;
   if (IC[it.id]) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC[it.id]}</svg>`;
   const s = SIMBOLO[it.id] || (it.id || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 4);   // o mesmo símbolo da folha
@@ -3537,6 +3606,7 @@ $("sel-modelo").onchange = async (e) => {
     avisaFora({ tipo: "pronta" });
     return;
   }
+  carregaCIs();                                          // a pinagem dos CIs, com o editor travado ou não
   // "+ Novo circuito" (?novo=1): enquanto o nome é pedido, a folha em branco atrás (não o circuito de antes; cancelando, ele volta)
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("novo")) { novoDaUrl = true; folhaEmBranco(1); }
   const lst = await api("modelos");
@@ -3733,7 +3803,7 @@ if (MOVEL) (() => {
     if (e && bts && !bts.querySelector("#mv-mover") && ed.ligado && !simulando()) {
       const b = document.createElement("button"); b.id = "mv-mover"; b.type = "button"; b.textContent = tr("simu.mv_mover");
       b.onclick = () => comecaAMover(e); bts.prepend(b); }
-    if (e && e.tipo === "SUBCIRCUIT" && dados.folhas[e.uid] && bts && !bts.querySelector("#mv-abre-sub")) {   // entrar no subcircuito: no PC é o duplo clique,
+    if (e && e.tipo === "SUBCIRCUIT" && !e.ci && dados.folhas[e.uid] && bts && !bts.querySelector("#mv-abre-sub")) {   // entrar no subcircuito: no PC é o duplo clique,
       const b = document.createElement("button"); b.id = "mv-abre-sub"; b.type = "button"; b.textContent = tr("simu.mv_abre_sub");   // que no celular não chega (o 1º toque abre o painel)
       b.onclick = () => { fechaProps(); abre(e.uid); }; bts.prepend(b); }
   };

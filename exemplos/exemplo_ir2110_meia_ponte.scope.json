@@ -1,0 +1,38 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "IR2110 — meia ponte com bootstrap"
+  },
+  {
+   "titulo": "Portas v_gh (sobre o nó da chave) e v_gl (V)",
+   "sinais": [
+    "v_gh",
+    "v_gl"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Nó da chave v_sw e bootstrap v_bs (V)",
+   "sinais": [
+    "v_sw",
+    "v_bs"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída v_o (V)",
+   "sinais": [
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no indutor i_L (A)",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  }
+ ]
+}

@@ -3,7 +3,7 @@ controle em blocos, v0.3.1): cada um (exemplos/, montados por exemplos_monta.py)
 sobrando, roda com o Δt e o tempo final gravados nele e dá o número da teoria na janela de regime; o "Abrir" mostra os
 exemplos e não os do GeckoCIRCUITS (MAISIM_EXEMPLOS_GECKO desligado); os exemplos de antes sem as sobras (o SM solto e o
 TAG.1 do PWM; as variáveis $ do MMC)."""
-import gzip, json, os, re, time, urllib.request
+import gzip, json, math, os, re, time, urllib.request
 from pathlib import Path
 import numpy as np
 B = "http://127.0.0.1:7201/maisim/simu/"
@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento", "exemplo_ina240_meia_ponte", "exemplo_mc34063_buck"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 19 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 19 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 46 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 46 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -74,7 +74,61 @@ try:
         ("motor_cc", "n_MDC1", 1500.0, 0.01), ("pmsm", "n_PMSM1", 2000.0, 0.01),
         # os dois com o controle todo em blocos (sem Python, v0.3.1): o buck na referência do último degrau (30 V) e o motor
         # CC na do último degrau de velocidade (1500 rpm); o resto (os degraus, a comparação com o motor_cc) logo abaixo
-        ("buck_pi_blocos", "v_o", 30.0, 0.02), ("motor_cc_blocos", "n_MDC1", 1500.0, 0.01)]
+        ("buck_pi_blocos", "v_o", 30.0, 0.02), ("motor_cc_blocos", "n_MDC1", 1500.0, 0.01),
+        # o 555 astável (o CI da paleta): f ≈ 1,44/((R1 + 2·R2)·C) com 1 kΩ, 10 kΩ e 100 nF; o modelo dá ~1 % abaixo (na
+        # descarga, a corrente de R1 passa pela chave do DIS e o pino 7 fica em ~0,09 V, como no chip)
+        ("555_astavel", "frequência de v_out", 1.44 / (21e3 * 100e-9), 0.03),
+        # o SG3525 num buck em malha fechada (24 → 12 V): v_o = 2,55·(1 + 37/10) no fim (a carga já dobrou aos 20 ms)
+        ("sg3525_buck", "v_o", 5.1 / 2 * (1 + 37 / 10), 0.02),
+        # o PC817 passando a onda quadrada de 10 kHz para o lado isolado: a saída sobe e desce na mesma frequência
+        ("pc817_isolado", "frequência de v_out", 10e3, 0.01),
+        # o TL431 regulando 5 V com a fonte de 8 a 16 V: 2,495·(1 + 10/10) + 2 µA·10 kΩ
+        ("tl431_shunt", "v_k", 2.495 * 2 + 2e-6 * 10e3, 0.005),
+        # o UC3843 no boost: 2,5·(1 + 39/5,6) (a média, com a ondulação e o degrau de carga, fica a menos de 1 %)
+        ("uc3843_boost", "v_o", 2.5 * (1 + 39 / 5.6), 0.01),
+        # o IR2110 na meia ponte: a chave de cima conduz ~48 % do ciclo (d = 0,5 menos o tempo morto, mais o atraso da porta)
+        ("ir2110_meia_ponte", "v_o", 48 * 0.48, 0.02),
+        # os reguladores: o 7805 depois da ponte (5 V, com 1 A no fim) e o LM317 com a carga de 1,76 Ω (preso no limite, ~2,26 A)
+        ("7805_fonte", "v_o", 5.0, 0.01),
+        ("lm317_ajustavel", "i_o", 2.26, 0.03),
+        # os 74HC: o 74HC14 oscila entre os limiares (RC = 0,1 ms; 1/(RC·(ln(0,69/0,47) + ln(0,53/0,31))) ≈ 10,9 kHz) e o 74HC74
+        # divide por 2
+        ("74hc_logica", "frequência v_q", 5433, 0.03),
+        # o TLP250 no chopper: 100 V · 0,6 / 10 Ω de corrente média na carga (o IGBT conduz 60 % do ciclo)
+        ("tlp250_igbt", "i_carga", 6.0, 0.02),
+        # o IR2104: 48 V · 0,5 (o tempo morto de dentro tira ~1 %)
+        ("ir2104_meia_ponte", "v_o", 24.0, 0.02),
+        # o TC4420 no boost: 12 V / (1 − 0,5) menos a queda do diodo
+        ("tc4420_boost", "v_o", 24.0 - 0.6, 0.02),
+        # o LM358 amplifica a queda no shunt por 21: 0,1 Ω · 1 A (a média da triangular) · 21
+        ("lm358_lm393_corrente", "v_amp", 2.1, 0.01),
+        # o ACS712: a corrente lida de volta da saída, (VIOUT − 2,5) / 0,1, igual à da carga: (24 V · 0,5 − 0,5 · ~0,7 V) / 4 Ω
+        ("acs712_chopper", "i_medida", 2.91, 0.02),
+        # o AMC1301: a corrente lida de volta, (OUTP − OUTN) / 0,082, igual à da carga: (48 V · 0,5 − 0,5 · ~0,7 V) / 4,01 Ω
+        ("amc1301_shunt", "i_medida", 5.9, 0.02),
+        # o TCA785 na ponte de tiristores, V11 = 3,5 V: α = 21 600·(80 µs + (3,5 − 0,225) V / 1201 V/s) ≈ 60,6°; com a corrente
+        # contínua, V_dc = 0,9·127·cos α menos dois tiristores de 0,6 V (a média de dois ciclos)
+        ("tca785_ponte", "v_dc", 0.9 * 127 * math.cos(math.radians(60.6)) - 1.2, 0.02),
+        # o MOC3041 com o LED ligado: a carga de 50 Ω recebe a rede inteira, 127 V / 50 Ω menos o VTM do TRIAC (dois ciclos)
+        ("moc_triac", "eficaz de i_3041", 127.0 / 50 - 0.01, 0.02),
+        ("tl494_buck", "i_carga", 1.0 / 0.1, 0.06),
+        ("lm2596_buck", "v_o", 1.23 * (1 + 3.09), 0.01),
+        # o IRS2153D: o nó da chave, em média, no meio do barramento (50% para cada lado; parado, ele fica no ponto médio)
+        ("irs2153_meia_ponte", "v_sw", 155.0, 0.02),
+        # o TL072 no passa-baixas: a 60 Hz passa o seno de 8 V do PWM (m = 0,8 de ±10 V) inteiro (Butterworth de ~1 kHz)
+        ("tl072_filtro", "fundamental v_o", 8.0, 0.01),
+        # o LM339 e o LM324 no oscilador de triângulo: cada rampa leva R·C (100 kΩ · 4,7 nF) para ir de um limiar ao outro
+        ("lm324_lm339_pwm", "frequência v_pwm", 1 / (2 * 100e3 * 4.7e-9), 0.02),
+        # a fonte simétrica: o 7815 no trilho de cima (e o LM337 no de baixo, conferido abaixo)
+        ("reguladores_simetrica", "v_o_mais", 15.0, 0.01),
+        # o flyback do UC3844: o TL431 regula o secundário em 2,495·(1 + 38,3/10) pelo PC817
+        ("uc3844_flyback", "v_o", 2.495 * (1 + 38.3 / 10), 0.01),
+        # o acionamento isolado: a carga RL com 0,4 de ciclo em 48 V (menos a queda do diodo de roda livre)
+        ("6n137_hcpl3120_acionamento", "i_L", 0.4 * 48.0 / 10.0, 0.03),
+        # o INA240 na meia ponte: a corrente da carga (m · 12 V sobre 4,01 Ω e 5 mH a 60 Hz), lida pela saída do chip
+        ("ina240_meia_ponte", "eficaz i_medida", 0.8 * 12.0 / abs(4.01 + 2j * np.pi * 60 * 5e-3) / np.sqrt(2), 0.02),
+        # o abaixador do MC34063: a saída em 1,25 · (1 + 3,8/1,2) pelo divisor no CII
+        ("mc34063_buck", "v_o", 1.25 * (1 + 3.8 / 1.2), 0.01)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -86,15 +140,65 @@ try:
         if z is None:
             ok(False, f"{nome}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})"); continue
         t = z["t"]; zs[nome] = z
-        if sinal.startswith("fundamental"):
+        if sinal.startswith("frequência"):             # pelas subidas da saída na janela final (5 ms)
+            v = z[sinal.split()[-1]]; alto = v > 0.5 * float(v.max())
+            sobe = t[1:][alto[1:] & ~alto[:-1]]; sobe = sobe[sobe >= t[-1] - 0.005]
+            x = 1 / float(np.diff(sobe).mean()) if len(sobe) > 1 else 0.0
+        elif sinal.startswith("eficaz"):                # o valor eficaz nos dois últimos ciclos de 60 Hz
+            m = t >= t[-1] - 2 / 60; x = float(np.sqrt(np.mean(z[sinal.split()[-1]][m] ** 2)))
+        elif sinal.startswith("fundamental"):
             m = t >= t[-1] - 3 / 60; v, tt = z[sinal.split()[-1]][m], t[m]
             x = float(np.hypot(2 * np.mean(v * np.cos(2 * np.pi * 60 * tt)), 2 * np.mean(v * np.sin(2 * np.pi * 60 * tt))))
         else:
-            m = t >= t[-1] - (2 / 60 if nome.startswith("retificador") else 0.005)
+            m = t >= t[-1] - (2 / 60 if nome.startswith("retificador") or nome == "tca785_ponte" else 0.0005 if nome == "6n137_hcpl3120_acionamento" else 0.005)
             x = float(z[sinal.split(" − ")[0]][m].mean()) - (float(sinal.split(" − ")[1]) if " − " in sinal else 0.0)
         if nome == "buck_degrau":                       # antes do degrau (10 ms), a carga de 10 Ω: a metade da corrente
             m0 = (t >= 0.005) & (t < 0.0099); x0 = float(z["i_L"][m0].mean())
             ok(perto(x0, 24.0 / 10, 0.05), f"buck_degrau: antes do degrau (5 a 10 ms) i_L = {x0:.2f} (teoria 2,4); depois, a seguir")
+        if nome == "moc_triac":                         # o LED liga aos 4,2 ms (no pico): o MOC3021 na hora, o MOC3041 no zero
+            ia, ib = (int(np.argmax(np.abs(z[k]) > 0.1)) for k in ("i_3021", "i_3041"))
+            ok(abs(t[ia] - 4.2e-3) < 20e-6 and abs(float(z["i_3021"][ia])) > 3 and 8.34e-3 < t[ib] < 8.6e-3 and abs(float(z["i_3041"][ib])) < 0.5,
+               f"moc_triac: o MOC3021 liga a carga em {t[ia] * 1e3:.3f} ms com {float(z['i_3021'][ia]):.2f} A (no pico); o MOC3041 em {t[ib] * 1e3:.3f} ms com {float(z['i_3041'][ib]):.2f} A (logo depois do zero)")
+        if nome == "6n137_hcpl3120_acionamento":         # a porta segue o PWM do outro lado do isolamento, ~0,4 µs depois
+            p_, g_ = z["v_pwm"], z["v_g"]
+            su = np.where((p_[1:] > 1.65) & (p_[:-1] <= 1.65))[0] + 1; de = np.where((p_[1:] < 1.65) & (p_[:-1] >= 1.65))[0] + 1
+            a1 = float(np.mean([t[k + int(np.argmax(g_[k:] > 7.5))] - t[k] for k in su[2:]])) * 1e6
+            a2 = float(np.mean([t[k + int(np.argmax(g_[k:] < 7.5))] - t[k] for k in de[2:]])) * 1e6
+            ok(len(su) > 10 and 0.33 < a1 < 0.47 and 0.33 < a2 < 0.47 and float(g_.max()) > 14.9 and float(z["v_o6"].min()) < 0.3,
+               f"6n137_hcpl3120_acionamento: a porta (0 a {float(g_.max()):.1f} V) liga {a1:.2f} µs e desliga {a2:.2f} µs depois do PWM (~50 ns do 6N137, ~0,3 µs do HCPL-3120 e a carga da porta); o VO do 6N137 desce a {float(z['v_o6'].min()):.2f} V")
+        if nome == "mc34063_buck":                      # o limite de 0,3 V no shunt de 0,33 Ω segura a partida; a saída chega em ~5 ms
+            ipk = float(z["i_L"].max()); vo = z["v_o"]; t5 = float(t[int(np.argmax(vo > 5.0))]) * 1e3
+            ok(0.85 < ipk < 0.3 / 0.33 * 1.05 and 3 < t5 < 6 and float(np.ptp(vo[t >= t[-1] - 0.003])) < 0.05,
+               f"mc34063_buck: a corrente de pico fica em {ipk:.3f} A (0,3 V / 0,33 Ω = 0,91), a saída passa de 5 V em {t5:.1f} ms e oscila {float(np.ptp(vo[t >= t[-1] - 0.003])) * 1e3:.0f} mV de pico a pico")
+        if nome == "ina240_meia_ponte":                 # a leitura segue a corrente nos dois sentidos, com o nó chaveado saltando 24 V
+            m = t >= t[-1] - 2 / 60; er = float(np.abs(z["i_medida"][m] - z["i_L"][m]).max()); vo = z["v_out"][m]; vsw = z["v_sw"][m]
+            ok(er < 0.02 and float(vo.min()) < 1.6 and float(vo.max()) > 3.4 and float(np.ptp(vsw)) > 23.9,
+               f"ina240_meia_ponte: a leitura difere da corrente da carga no máximo {er * 1e3:.1f} mA, a saída vai de {float(vo.min()):.2f} a {float(vo.max()):.2f} V em torno de 2,5 V, com o nó chaveado saltando {float(np.ptp(vsw)):.1f} V")
+        if nome == "uc3844_flyback":                    # metade da frequência do oscilador, até 50 %, e o laço parado depois do degrau
+            m = t >= t[-1] - 0.005; g = z["v_g"][m] > 5; on = float(g.mean())
+            sob = t[m][1:][g[1:] & ~g[:-1]]; fs = 1 / float(np.diff(sob).mean()) if len(sob) > 2 else 0.0
+            pc = float(np.ptp(z["v_comp"][m])); queda = float(z["v_o"][(t > 0.01) & (t < 0.012)].min())
+            ok(abs(fs / (1.72 / (10e3 * 2.2e-9) / 2) - 1) < 0.07 and 0.25 < on < 0.5 and pc < 0.5 and queda > 11.5,
+               f"uc3844_flyback: a chave em {fs / 1e3:.1f} kHz (metade de 1,72/(RT·CT) = {1.72 / (10e3 * 2.2e-9) / 2e3:.1f}), ligada {on * 100:.1f} % (até 50); "
+               f"o COMP parado depois do degrau ({pc:.2f} V de pico a pico); a saída cai só a {queda:.2f} V quando a carga dobra")
+        if nome == "reguladores_simetrica":             # o LM337: −1,25·(1 + 1300/120) − 65 µA·1,3 kΩ, sem a ondulação dos trilhos
+            m = t >= t[-1] - 0.005; vn, on_ = float(z["v_o_menos"][m].mean()), float(np.ptp(z["v_o_menos"][m]))
+            alvo_n = -(1.25 * (1 + 1300 / 120) + 65e-6 * 1300); oi = float(np.ptp(z["v_menos"][t >= t[-1] - 2 / 60]))
+            ok(abs(vn - alvo_n) < 0.01 * abs(alvo_n) and on_ < 0.02 and oi > 1,
+               f"reguladores_simetrica: o LM337 dá {vn:.3f} V (teoria {alvo_n:.3f}), com {on_ * 1e3:.1f} mV de ondulação contra {oi:.2f} V no trilho de baixo")
+        if nome == "lm324_lm339_pwm":                   # o passa-baixas devolve a média do PWM, com pouca ondulação
+            m = t >= t[-1] - 0.005; md, mp = float(z["v_media"][m].mean()), float(z["v_pwm"][m].mean())
+            on = float((z["v_pwm"][m] > 6).mean()); dd = float(z["v_media"][m].max() - z["v_media"][m].min())
+            ok(abs(md - mp) < 0.1 and dd < 0.2 and 0.68 < on < 0.76,
+               f"lm324_lm339_pwm: o PWM fica alto {on * 100:.1f} % do tempo (~70: 7,2 V no triângulo de 3 a 9 V); a média filtrada {md:.2f} V (a do PWM {mp:.2f}), ondulação de {dd * 1e3:.0f} mV")
+        if nome == "tl494_buck":                        # antes da sobrecarga (15 ms), a tensão regulada em 2·2,5 V
+            m0 = (t >= 0.01) & (t < 0.0149); x0 = float(z["v_o"][m0].mean())
+            ok(perto(x0, 5.0, 0.03), f"tl494_buck: antes da sobrecarga (10 a 15 ms) v_o = {x0:.3f} V (2 × 2,5 V, ±3%: o amplificador 1 é proporcional); depois, o limite de corrente")
+        if nome == "irs2153_meia_ponte":                # liga com o VCC em 11 V, ~50 kHz (1 / (1,427·13,7 kΩ·1 nF + 0,55 µs)), para com o CT no terra (2 a 2,5 ms)
+            on = z["v_gl"] > 7; i1 = int(np.argmax(on)); sobe = t[1:][on[1:] & ~on[:-1]]; sobe = sobe[sobe >= 2.6e-3]
+            f = 1 / float(np.diff(sobe).mean()); parado = float(np.abs(z["i_L"][(t >= 2.05e-3) & (t < 2.5e-3)]).max())
+            ok(abs(float(z["v_cc"][i1]) - 11.0) < 0.3 and perto(f, 49.8e3, 0.03) and parado < 0.01 and abs(float(z["v_cc"][-1]) - 15.4) < 0.3,
+               f"irs2153_meia_ponte: liga em {t[i1] * 1e3:.2f} ms com o VCC em {float(z['v_cc'][i1]):.2f} V (11); {f / 1e3:.1f} kHz (49,8); parado com o CT no terra (|i_L| até {parado:.3f} A); o zener segura {float(z['v_cc'][-1]):.2f} V")
         if nome.endswith("_blocos"):                    # sem Python: nenhum controle.py ativo, nenhum acionamento
             c = api("editor/controle").get("controle") or {}
             ok(not c.get("ativo") and not c.get("acionamentos") and not (RAIZ / arq).with_suffix(".controle.json").exists(),

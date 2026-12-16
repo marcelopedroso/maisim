@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "TL072 — filtro ativo que tira o seno de um PWM": "TL072 — active filter recovering the sine from a PWM",
+  "PWM v_pwm (V)": "PWM v_pwm (V)",
+  "Depois da 1ª seção v_f1 e na saída v_o (V)": "After the 1st section v_f1 and at the output v_o (V)",
+  "Saída v_o e o seno de referência v_ref (V)": "Output v_o and the reference sine v_ref (V)"
+ }
+}
