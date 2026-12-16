@@ -552,15 +552,22 @@
     j.querySelector(".depois").style.marginLeft = n ? "auto" : ""; j.querySelector("select").value = ATU.canal; j.querySelector("select").disabled = !!em;
     const so = j.querySelector(".sozinho"); so.hidden = online; so.querySelector("input").checked = ATU.sozinho !== false; so.querySelector("input").disabled = !!em;
   }
-  function fechaAtualizacao() { const j = document.getElementById("maisim-atu"); if (j) j.remove(); clearInterval(acompanha); acompanha = null; notasDe = null; }
+  // o Atualizar visto pelas outras janelas do MaiSim (Codex, #417): a janela que acompanha a atualização marca no
+  // localStorage (a mesma origem) a hora do último passo; as outras, vendo a marca recente, sabem que o MaiSim cai e volta de
+  // propósito e não mostram o aviso de desligado. A marca vence sozinha em 2 min (a janela que acompanhava fechou no meio)
+  const ATU_MARCA = "maisim-atualizando";
+  const marcaAtualizando = (sim) => { try { if (sim) localStorage.setItem(ATU_MARCA, String(Date.now())); else localStorage.removeItem(ATU_MARCA); } catch (e) { /* sem localStorage */ } };
+  const outraAtualizando = () => { try { return Date.now() - Number(localStorage.getItem(ATU_MARCA) || 0) < 120000; } catch (e) { return false; } };
+  function fechaAtualizacao() { const j = document.getElementById("maisim-atu"); if (j) j.remove(); if (acompanha) marcaAtualizando(false); clearInterval(acompanha); acompanha = null; notasDe = null; }
   // durante o atualizar: a situação a cada segundo; o MaiSim cai e volta (outro processo, a versão nova): a página recarrega
   function acompanhaAtualizacao() {
-    if (acompanha) return; const de = marcaAtu(ATU);
+    if (acompanha) return; const de = marcaAtu(ATU); marcaAtualizando(true);
     acompanha = setInterval(async () => {
       try { const e = await fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json());
-        if (marcaAtu(e) !== de) { location.reload(); return; }   // a versão nova (ou, pelo git, o commit novo) no ar
-        ATU = e; rotulaVersao(); if (!e.aplicando || e.aplicando.fase === "erro") { clearInterval(acompanha); acompanha = null; }
-      } catch (err) { /* desligado para atualizar: espera voltar */ }
+        if (marcaAtu(e) !== de) { marcaAtualizando(false); location.reload(); return; }   // a versão nova (ou, pelo git, o commit novo) no ar
+        ATU = e; rotulaVersao(); if (!e.aplicando || e.aplicando.fase === "erro") { clearInterval(acompanha); acompanha = null; marcaAtualizando(false); }
+        else marcaAtualizando(true);
+      } catch (err) { marcaAtualizando(true); /* desligado para atualizar: espera voltar */ }
     }, 1000);
   }
   function abreAtalhos() {
@@ -613,7 +620,7 @@
   // app instalado: alguma resposta disse "vigiada"), e nunca durante o Atualizar (ele desliga e sobe de novo de propósito, e a
   // página recarrega sozinha). Voltou (o ícone abriu o MaiSim de novo na mesma porta): o aviso pede para recarregar.
   let foiVigiada = false, semResposta = 0;
-  const atualizando = () => !!(acompanha || (ATU && ATU.aplicando && ATU.aplicando.fase !== "erro"));
+  const atualizando = () => !!(acompanha || (ATU && ATU.aplicando && ATU.aplicando.fase !== "erro") || outraAtualizando());
   const avisoFora = (fase) => {
     let a = document.getElementById("maisim-fora");
     if (a && a.dataset.fase === fase) return;

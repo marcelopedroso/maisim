@@ -66,6 +66,14 @@ async function contaNoNode() {
   erro = null;
   try { await vm.runInContext('apiNuvemComp("")', ctx); } catch (e) { erro = e.message; }
   ok(erro === "sem_servidor", `os Compartilhados comigo também (${erro})`);
+  // e o texto dos Compartilhados (Codex, #417): na página, quem escreve o erro deles é o compErro do simu.js (simu.comp_erro_*), não o
+  // nuvemErro; sem a chave dele, "sem_servidor" virava "erro da nuvem: sem_servidor"
+  const simu = fs.readFileSync(path.join(RAIZ, "simu/static/simu.js"), "utf8"), linhaComp = (simu.match(/^const compErro = .*$/m) || [""])[0];
+  const dicSimu = fs.readFileSync(path.join(RAIZ, "simu/static/textos_simu.js"), "utf8");
+  for (const m of dicSimu.matchAll(/^\s*"([\w.]+)":/gm)) textos[m[1]] = true;
+  vm.runInContext(linhaComp.replace(/^const /, "var "), ctx);
+  const txtComp = linhaComp ? vm.runInContext('compErro("sem_servidor")', ctx) : "(sem o compErro no simu.js)";
+  ok(txtComp === "simu.comp_erro_sem_servidor", `e os Compartilhados mostram o texto do MaiSim (simu.comp_erro_sem_servidor, pt e en): ${txtComp}`);
   // a conta lida antes (conectada) e a leitura de agora que falhou: o erro aparece em cima, e não só "Conectado como…"
   vm.runInContext('conta.estado = { disponivel: true, conectada: true, email: "ana@exemplo.com", plano_nuvem: "admin", usado: 1700000, aparelho: "PC (Linux)" }; conta.falha = "sem_servidor"; desenhaJanelaConta();', ctx);
   ok(/conta\.erro_sem_servidor/.test(modal.innerHTML) && /conta\.conectada/.test(modal.innerHTML),
@@ -104,6 +112,21 @@ async function contaNoNode() {
     ok(/Recarregar|Reload/.test(await pg.evaluate(() => document.getElementById("maisim-fora").textContent)), "com o botão Recarregar");
     await Promise.all([pg.waitForNavigation({ waitUntil: "load" }), pg.click("#maisim-fora button")]);
     ok(await aviso() === null, "Recarregar: a página volta, sem aviso");
+
+    // o Atualizar começado em OUTRA janela (Codex, #417): a marca dela no localStorage; aqui o MaiSim cai e nada de aviso
+    await pg.evaluate(() => localStorage.setItem("maisim-atualizando", String(Date.now())));
+    await derruba();
+    await sinal(); await dorme(4500); await sinal(); await dorme(1000);
+    ok(await aviso() === null, "o Atualizar de outra janela (a marca maisim-atualizando recente): o MaiSim cai e nenhum aviso");
+    await sobe(porta);
+    // a marca velha (a janela que atualizava fechou no meio, há mais de 2 min): o aviso volta a valer
+    await pg.evaluate(() => localStorage.setItem("maisim-atualizando", String(Date.now() - 180000)));
+    await derruba();
+    await sinal();
+    ok(await ate(async () => (await aviso()) === "fora", 10), "a marca de mais de 2 min não vale: o aviso de desligado");
+    await pg.evaluate(() => localStorage.removeItem("maisim-atualizando"));
+    await sobe(porta);
+    await Promise.all([pg.waitForNavigation({ waitUntil: "load" }), pg.reload()]);
 
     // sem lançador vigiando (a versão de programador, o MaiSim online): o servidor fora não vira o aviso
     vigiada = false;

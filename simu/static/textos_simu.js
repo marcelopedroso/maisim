@@ -479,6 +479,8 @@ maisimI18n.add({
   "simu.comp_nao_resolveu": { pt: "não deu para resolver agora: {erro}", en: "could not resolve it now: {erro}" },
   "simu.comp_erro": { pt: "erro da nuvem: {erro}", en: "cloud error: {erro}" },
   "simu.comp_erro_msd_invalido": { pt: "o circuito não passou na conferência (nome ou conteúdo inválido, ou grande demais)", en: "the circuit did not pass the check (invalid name or content, or too large)" },
+  "simu.comp_erro_sem_servidor": { pt: "o MaiSim deste computador não respondeu (ele foi desligado?): feche esta janela e abra o MaiSim de novo",
+    en: "MaiSim on this computer did not answer (was it shut down?): close this window and open MaiSim again" },
   "simu.comp_erro_rede": { pt: "sem conexão com o maisim.io", en: "no connection to maisim.io" },
   "simu.comp_erro_desligada": { pt: "entre com a sua conta MaiSim", en: "sign in with your MaiSim account" },
   "simu.comp_erro_chave_invalida": { pt: "a conta foi desconectada: entre de novo", en: "the account was disconnected: sign in again" },
