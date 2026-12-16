@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "MC34063 — abaixador de 25 V para 5 V"
+  },
+  {
+   "titulo": "Saída v_o (V)",
+   "sinais": [
+    "v_o"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no indutor i_L (A): o limite de ~0,9 A na partida",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Chave v_sw e capacitor do oscilador v_ct (V)",
+   "sinais": [
+    "v_sw",
+    "v_ct"
+   ],
+   "largura": 1
+  }
+ ]
+}

@@ -844,6 +844,72 @@ def ci_ina240a4():
     ina240(200)
 
 
+def ci_mc34063():
+    """O MC34063A (DIP-8: 1 SWC, 2 SWE, 3 TC, 4 GND, 5 CII, 6 VCC, 7 IPK, 8 DRC): conversor CC-CC com a chave dentro
+    (abaixador, elevador ou inversor), referência de 1,25 V, oscilador pelo CT e limite de corrente pelo IPK. Bloco 6 × 5,
+    folha 60 × 50: à esquerda VCC, IPK, CII e TC; à direita DRC, SWC, SWE e GND."""
+    sub_grande(6, 5, 60, 50)
+    P = dict(sx=60, sy=50)
+    pino("VCC", 3, 15, "vcc", **P); pino("IPK", 3, 25, "ipk", **P); pino("CII", 3, 35, "cii", **P); pino("TC", 3, 45, "ct", **P)
+    pino("DRC", 57, 15, "drc", **P); pino("SWC", 57, 25, "swc", **P); pino("SWE", 57, 35, "swe", **P); pino("GND", 57, 45, "gnd", **P)
+    # as entradas (alta impedância: 100 MΩ ao GND só para não ficarem soltas) e o consumo (~2,5 mA, uma fonte de corrente;
+    # abaixo de 2,5 V no VCC, 1 kΩ)
+    peca("R_ipk", 8, 32, "R", ("ipk", "gnd"), 503, R=1e8)
+    peca("R_cii", 12, 32, "R", ("cii", "gnd"), 503, R=1e8)
+    peca("R_ct", 16, 32, "R", ("ct", "gnd"), 503, R=1e9)
+    peca("I_q", 20, 32, "I", ("vcc", "gnd"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_q", "sinal": "i_q", "folhas": [folha()]}), "I_q")
+    # o oscilador: uma fonte de corrente no CT (35 µA para cima, 220 µA para baixo)
+    peca("I_ct", 24, 32, "I", ("gnd", "ct"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_ct", "sinal": "i_ct", "folhas": [folha()]}), "I_ct")
+    # a chave: o Q2 (do DRC à base do Q1, 20 Ω) e o Q1 (do SWC ao SWE: 0,3 Ω e um diodo de 0,7 V; ~1 V com 1 A, como o par
+    # Darlington), com 100 Ω e o diodo base–emissor do Q1
+    peca("S_d", 30, 32, "S", ("drc", "b"), 503, rON=20.0, rOFF=1e9)
+    peca("D_be", 34, 32, "D", ("b", "swe"), 503, uF=0.7, rON=1.0, rOFF=1e9)
+    peca("R_be", 38, 32, "R", ("b", "swe"), 503, R=100.0)
+    peca("S_q", 42, 32, "S", ("swc", "n1"), 503, rON=0.3, rOFF=1e9)
+    peca("D_q", 46, 32, "D", ("n1", "swe"), 503, uF=0.7, rON=0.001, rOFF=1e9)
+    volt("V_vcc", 18, 4, "v_vcc", "vcc", "gnd"); volt("V_ipk", 18, 8, "v_sc", "vcc", "ipk"); volt("V_ct", 18, 12, "v_ct", "ct", "gnd")
+    volt("V_cii", 18, 16, "v_cii", "cii", "gnd"); volt("V_drv", 18, 20, "v_drv", "drc", "swe")
+    for k, (nome, rot, v) in enumerate((("REF_hi", "hi", 1.25), ("REF_lo", "lo", 0.39), ("REF_ref", "vref", 1.25), ("REF_sc", "vsc", 0.3),
+                                        ("REF_drv", "vdrv", 0.6), ("REF_ch", "ich", 35e-6 + 220e-6), ("REF_dis", "idis", 220e-6), ("REF_iq", "iqmax", 2.5e-3))):
+        bloco(nome, 11, 4 + 3 * k, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+    # o consumo: min(v_vcc / 1 kΩ, 2,5 mA)
+    bloco("GAIN_q", 25, 24, "GAIN", saida="iq0", entradas=("v_vcc",), r0=1e-3)
+    bloco("MIN_q", 32, 24, "MIN", saida="i_q", entradas=("iq0", "iqmax"))
+    # o oscilador: carrega até 1,25 V, descarrega até 0,39 V (o piso de 0,75 V da folha mais o que o CT anda durante o
+    # atraso do comparador; com os dois passos do laço daqui, o CT desce a ~0,34 V e, com 35/220 µA e 1 nF, dá os 33 kHz
+    # da folha com passo de 0,1 µs); chg = 1 carregando
+    bloco("CMP_hi", 25, 4, "GE", saida="em_cima", entradas=("v_ct", "hi"))
+    bloco("CMP_lo", 25, 8, "GT", saida="em_baixo", entradas=("lo", "v_ct"))
+    bloco("NOT_hi", 32, 4, "NOT", saida="n_cima", entradas=("em_cima",))
+    bloco("AND_ch", 39, 4, "AND", saida="ch_a", entradas=("chg", "n_cima"))
+    bloco("OR_ch", 46, 4, "OR", saida="chg", entradas=("em_baixo", "ch_a"))
+    bloco("MUL_ct", 46, 12, "MUL", saida="i_ch", entradas=("chg", "ich"))
+    bloco("SUB_ct", 53, 12, "SUB", saida="i_ct", entradas=("i_ch", "idis"))
+    # o limite de corrente: com 0,3 V do VCC ao IPK, a chave desliga até o próximo ciclo (blk fica em 1 até a carga do CT
+    # acabar). No chip, o IPK acelera a carga do CT e o atraso do comparador o leva além do limiar, o que estica o tempo
+    # desligado; aqui o tempo desligado é o resto da carga mais a descarga, e a corrente não escala ciclo a ciclo
+    bloco("CMP_sc", 25, 12, "GT", saida="lim", entradas=("v_sc", "vsc"))
+    bloco("OR_blk", 32, 12, "OR", saida="lb", entradas=("lim", "blk"))
+    bloco("AND_blk", 39, 12, "AND", saida="blk", entradas=("lb", "chg"))
+    bloco("NOT_blk", 53, 16, "NOT", saida="nblk", entradas=("blk",))
+    # o latch: liga na carga com o CII abaixo de 1,25 V e fica ligado até a carga acabar (ou até o limite); o Q1 só conduz
+    # com o DRC acima do SWE (o Q2 tem por onde puxar a base)
+    bloco("CMP_fb", 25, 16, "GT", saida="baixo", entradas=("vref", "v_cii"))
+    bloco("AND_s", 32, 16, "AND", saida="s", entradas=("chg", "baixo"))
+    bloco("OR_q", 39, 16, "OR", saida="sq", entradas=("s", "q"))
+    bloco("AND_qc", 46, 16, "AND", saida="sqc", entradas=("sq", "chg"))
+    bloco("AND_q", 53, 20, "AND", saida="q", entradas=("sqc", "nblk"))
+    bloco("CMP_drv", 32, 20, "GT", saida="drv", entradas=("v_drv", "vdrv"))
+    bloco("AND_sw", 39, 20, "AND", saida="q1", entradas=("q", "drv"))
+    bloco("GATE_d", 46, 24, "GATE", entradas=("q",))
+    ok(api("editor/mede", {"nome": "GATE_d", "tipo": "G", "componente": "S_d", "folhas": [folha()]}), "GATE_d")
+    bloco("GATE_q", 53, 24, "GATE", entradas=("q1",))
+    ok(api("editor/mede", {"nome": "GATE_q", "tipo": "G", "componente": "S_q", "folhas": [folha()]}), "GATE_q")
+    confere_rotulos()
+
+
 G_REG = 3e3   # o ganho do amplificador de erro dos reguladores
 
 
@@ -1709,7 +1775,7 @@ def ci_lm339():
     confere_rotulos()
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137, "INA240A1": ci_ina240a1, "INA240A2": ci_ina240a2, "INA240A3": ci_ina240a3, "INA240A4": ci_ina240a4}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137, "INA240A1": ci_ina240a1, "INA240A2": ci_ina240a2, "INA240A3": ci_ina240a3, "INA240A4": ci_ina240a4, "MC34063": ci_mc34063}
 
 
 def marca(caminho, ident):

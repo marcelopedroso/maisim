@@ -113,6 +113,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_uc3844_flyback.ipes`: o CI UC3844 da paleta num flyback isolado de 48 V para 12 V (transformador ideal 2 : 1 com 500 µH de magnetizante), com o TL431 e o PC817 na realimentação; a chave em metade da frequência do oscilador e a carga dobrando aos 10 ms.
 - `exemplo_6n137_hcpl3120_acionamento.ipes`: os CIs 6N137 e HCPL-3120 da paleta numa cadeia de acionamento isolado (PWM de 3,3 V a 50 kHz → 6N137 → HCPL-3120 → porta com 15 V), com uma chave e uma carga RL de 48 V; dois terras ligados só por 10 MΩ.
 - `exemplo_ina240_meia_ponte.ipes`: o CI INA240A2 da paleta lendo um shunt no nó chaveado de uma meia ponte com SPWM (24 V, 60 Hz, portadora de 20 kHz); a saída em torno de 2,5 V segue a corrente nos dois sentidos.
+- `exemplo_mc34063_buck.ipes`: o CI MC34063 da paleta no abaixador da folha de dados (25 V → 5 V com 500 mA), com o limite de corrente pelo shunt de 0,33 Ω.
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 

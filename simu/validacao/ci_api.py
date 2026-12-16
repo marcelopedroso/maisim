@@ -168,6 +168,9 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"IN-": 1, "GND": 2, "REF2": 3, "OUT": 5, "VS": 6, "REF1": 7, "IN+": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == ("exemplos/exemplo_ina240_meia_ponte.ipes" if ident == "INA240A2" else None),
            f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    c = cis.get("MC34063", {})
+    ok(c.get("pinos") == {"SWC": 1, "SWE": 2, "TC": 3, "GND": 4, "CII": 5, "VCC": 6, "IPK": 7, "DRC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_mc34063_buck.ipes",
+       f"/ci: o MC34063 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     c = cis.get("AMC1301", {})
     ok(c.get("pinos") == {"VDD1": 1, "INP": 2, "INN": 3, "GND1": 4, "GND2": 5, "OUTN": 6, "OUTP": 7, "VDD2": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_amc1301_shunt.ipes",
            f"/ci: o AMC1301 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
@@ -1685,6 +1688,51 @@ try:
         ok(abs(sr - 2.0) < 0.3 and abs(float(vo[t > 10e-6].max()) - 3.001) < 0.01, f"INA240A1 num degrau de 150 mV: sobe a {sr:.2f} V/µs de 20 a 80 % (2) até {float(vo[t > 10e-6].max()):.3f} V (3,0)")
     else:
         ok(False, f"INA240, slew: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 34. o MC34063: VCC 5 V, CT de 1 nF, o par Darlington (DRC no SWC) com 4 Ω do VCC ao SWC e o SWE no GND. Com o CII em
+    # 0 V (a saída abaixo da referência), a chave liga em toda carga do CT: 33 kHz (35 µA para cima, 220 µA para baixo),
+    # ~86 % ligada, ~1 V sobre a chave com 1 A. Com o CII em 1,3 V, ou com o DRC solto, ela não liga (e o chip consome
+    # ~2,5 mA). Com 1 Ω do VCC ao IPK (o SWC e o DRC no IPK) e 200 µH com 1 Ω no SWE, o limite de 0,3 V corta a corrente
+    # em ~0,3 A
+    def mc(nome, cii, drc="swc", lim=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="MC34063")
+        sw = "ipk" if lim else "swc"
+        liga(u, {"VCC": "vcc", "IPK": "ipk" if lim else "vcc", "CII": "cii", "TC": "ct", "DRC": sw if drc == "swc" else "NIX_drc",
+                 "SWC": sw, "SWE": "swe" if lim else "gnd", "GND": "gnd"})
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("U.2", "U", "cii", "gnd", 8, type=401, uDC=cii)
+        peca("C.1", "C", "ct", "gnd", 12, C=1e-9)
+        if lim:
+            peca("R.1", "R", "vcc", "ipk", 16, R=1.0); peca("L.1", "L", "swe", "x", 20, L=200e-6); peca("R.2", "R", "x", "gnd", 24, R=1.0)
+            peca("D.1", "D", "gnd", "swe", 28)
+            cmd("CREATE", "AMP.2", 62, 40, "AMP"); cmd("OUTNODE", "AMP.2", 0, "i_L"); api("editor/mede", {"nome": "AMP.2", "tipo": "I", "componente": "L.1"})
+        else:
+            peca("R.1", "R", "vcc", "swc", 16, R=4.0)
+        volt("VOLT.1", "v_ct", "ct", "gnd", 50); volt("VOLT.2", "v_sw", sw, "gnd", 54)
+        cmd("CREATE", "AMP.1", 58, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_cc"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.1"})
+        return roda(nome, 1e-7, 0.5e-3)
+    z, seg, r = mc("ci_mc34063", 0.0)
+    if z is not None:
+        t, vct, vsw = z["t"], z["v_ct"], z["v_sw"]; m = t > 0.1e-3; on = vsw[m] < 2.5
+        sob = t[m][1:][on[1:] & ~on[:-1]]; f = 1 / float(np.diff(sob).mean()) if len(sob) > 2 else 0.0
+        vsat = float(np.median(vsw[m][on]))
+        ok(not r.get("avisos") and abs(f - 33e3) < 0.05 * 33e3 and abs(float(on.mean()) - 0.863) < 0.03 and abs(vsat - 1.0) < 0.1
+           and float(vct[m].max()) < 1.3 and float(vct[m].min()) > 0.28,
+           f"MC34063 com o CII em 0 V e 1 nF no CT: {f / 1e3:.1f} kHz (33), ligado {float(on.mean()) * 100:.1f} % (86), {vsat:.2f} V sobre a chave com ~1 A (1,0), o CT de {float(vct[m].min()):.2f} a {float(vct[m].max()):.2f} V")
+    else:
+        ok(False, f"MC34063: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    for nome, cii, drc, txt in (("ci_mc34063_cii", 1.3, "swc", "o CII em 1,3 V (acima da referência)"), ("ci_mc34063_drc", 0.0, None, "o DRC solto (sem corrente de base)")):
+        z, seg, r = mc(nome, cii, drc)
+        if z is not None:
+            m = z["t"] > 0.1e-3; icc = float(np.abs(z["i_cc"][m]).mean()) * 1e3
+            ok(float(z["v_sw"][m].min()) > 4.99 and abs(icc - 2.5) < 0.1, f"MC34063 com {txt}: a chave não liga (o SWC fica em {float(z['v_sw'][m].min()):.3f} V) e o chip consome {icc:.2f} mA (2,5)")
+        else:
+            ok(False, f"MC34063 ({txt}): a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = mc("ci_mc34063_lim", 0.0, lim=True)
+    if z is not None:
+        m = z["t"] > 0.1e-3; ipk = float(z["i_L"][m].max())
+        ok(0.29 < ipk < 0.35, f"MC34063 com 1 Ω no IPK: a corrente de pico fica em {ipk:.3f} A (0,3 V / 1 Ω = 0,3)")
+    else:
+        ok(False, f"MC34063, limite: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

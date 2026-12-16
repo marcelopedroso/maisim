@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "MC34063 — abaixador de 25 V para 5 V": "MC34063 — 25 V to 5 V buck",
+  "Saída v_o (V)": "Output v_o (V)",
+  "Corrente no indutor i_L (A): o limite de ~0,9 A na partida": "Inductor current i_L (A): the ~0.9 A limit at start-up",
+  "Chave v_sw e capacitor do oscilador v_ct (V)": "Switch v_sw and oscillator capacitor v_ct (V)"
+ }
+}
