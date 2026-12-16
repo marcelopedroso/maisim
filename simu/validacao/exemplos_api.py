@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 43 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 43 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 44 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 44 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -122,7 +122,9 @@ try:
         # a fonte simétrica: o 7815 no trilho de cima (e o LM337 no de baixo, conferido abaixo)
         ("reguladores_simetrica", "v_o_mais", 15.0, 0.01),
         # o flyback do UC3844: o TL431 regula o secundário em 2,495·(1 + 38,3/10) pelo PC817
-        ("uc3844_flyback", "v_o", 2.495 * (1 + 38.3 / 10), 0.01)]
+        ("uc3844_flyback", "v_o", 2.495 * (1 + 38.3 / 10), 0.01),
+        # o acionamento isolado: a carga RL com 0,4 de ciclo em 48 V (menos a queda do diodo de roda livre)
+        ("6n137_hcpl3120_acionamento", "i_L", 0.4 * 48.0 / 10.0, 0.03)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -144,7 +146,7 @@ try:
             m = t >= t[-1] - 3 / 60; v, tt = z[sinal.split()[-1]][m], t[m]
             x = float(np.hypot(2 * np.mean(v * np.cos(2 * np.pi * 60 * tt)), 2 * np.mean(v * np.sin(2 * np.pi * 60 * tt))))
         else:
-            m = t >= t[-1] - (2 / 60 if nome.startswith("retificador") or nome == "tca785_ponte" else 0.005)
+            m = t >= t[-1] - (2 / 60 if nome.startswith("retificador") or nome == "tca785_ponte" else 0.0005 if nome == "6n137_hcpl3120_acionamento" else 0.005)
             x = float(z[sinal.split(" − ")[0]][m].mean()) - (float(sinal.split(" − ")[1]) if " − " in sinal else 0.0)
         if nome == "buck_degrau":                       # antes do degrau (10 ms), a carga de 10 Ω: a metade da corrente
             m0 = (t >= 0.005) & (t < 0.0099); x0 = float(z["i_L"][m0].mean())
@@ -153,6 +155,13 @@ try:
             ia, ib = (int(np.argmax(np.abs(z[k]) > 0.1)) for k in ("i_3021", "i_3041"))
             ok(abs(t[ia] - 4.2e-3) < 20e-6 and abs(float(z["i_3021"][ia])) > 3 and 8.34e-3 < t[ib] < 8.6e-3 and abs(float(z["i_3041"][ib])) < 0.5,
                f"moc_triac: o MOC3021 liga a carga em {t[ia] * 1e3:.3f} ms com {float(z['i_3021'][ia]):.2f} A (no pico); o MOC3041 em {t[ib] * 1e3:.3f} ms com {float(z['i_3041'][ib]):.2f} A (logo depois do zero)")
+        if nome == "6n137_hcpl3120_acionamento":         # a porta segue o PWM do outro lado do isolamento, ~0,4 µs depois
+            p_, g_ = z["v_pwm"], z["v_g"]
+            su = np.where((p_[1:] > 1.65) & (p_[:-1] <= 1.65))[0] + 1; de = np.where((p_[1:] < 1.65) & (p_[:-1] >= 1.65))[0] + 1
+            a1 = float(np.mean([t[k + int(np.argmax(g_[k:] > 7.5))] - t[k] for k in su[2:]])) * 1e6
+            a2 = float(np.mean([t[k + int(np.argmax(g_[k:] < 7.5))] - t[k] for k in de[2:]])) * 1e6
+            ok(len(su) > 10 and 0.33 < a1 < 0.47 and 0.33 < a2 < 0.47 and float(g_.max()) > 14.9 and float(z["v_o6"].min()) < 0.3,
+               f"6n137_hcpl3120_acionamento: a porta (0 a {float(g_.max()):.1f} V) liga {a1:.2f} µs e desliga {a2:.2f} µs depois do PWM (~50 ns do 6N137, ~0,3 µs do HCPL-3120 e a carga da porta); o VO do 6N137 desce a {float(z['v_o6'].min()):.2f} V")
         if nome == "uc3844_flyback":                    # metade da frequência do oscilador, até 50 %, e o laço parado depois do degrau
             m = t >= t[-1] - 0.005; g = z["v_g"][m] > 5; on = float(g.mean())
             sob = t[m][1:][g[1:] & ~g[:-1]]; fs = 1 / float(np.diff(sob).mean()) if len(sob) > 2 else 0.0

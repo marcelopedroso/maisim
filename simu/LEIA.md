@@ -111,6 +111,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_lm324_lm339_pwm.ipes`: os CIs LM324 e LM339 da paleta num modulador PWM analógico de 12 V: o oscilador de triângulo de ~1 kHz (comparador com histerese e integrador), o PWM de ~70 % contra uma referência e um passa-baixas Sallen-Key que devolve a média.
 - `exemplo_reguladores_simetrica.ipes`: os CIs 7815 e LM337 da paleta numa fonte simétrica de ±15 V (transformador com derivação central, ponte de diodos, 2200 µF por trilho, 0,5 A de cada lado).
 - `exemplo_uc3844_flyback.ipes`: o CI UC3844 da paleta num flyback isolado de 48 V para 12 V (transformador ideal 2 : 1 com 500 µH de magnetizante), com o TL431 e o PC817 na realimentação; a chave em metade da frequência do oscilador e a carga dobrando aos 10 ms.
+- `exemplo_6n137_hcpl3120_acionamento.ipes`: os CIs 6N137 e HCPL-3120 da paleta numa cadeia de acionamento isolado (PWM de 3,3 V a 50 kHz → 6N137 → HCPL-3120 → porta com 15 V), com uma chave e uma carga RL de 48 V; dois terras ligados só por 10 MΩ.
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 

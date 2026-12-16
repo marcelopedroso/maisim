@@ -992,32 +992,125 @@ def ci_74hc86(): ci_74(P_74_QUAD, portas_2("XOR", False))
 def ci_74hc74(): ci_74(P_74_FF, flipflops)
 
 
-def ci_tlp250():
-    """O TLP250 (DIP-8: 2 A, 3 K, 5 GND, 6 VO, 8 VCC; 1 e 4 sem ligação, o 7 é o mesmo VO do 6): driver de porta
-    optoacoplado, um LED e uma saída totem-pole isolada. Bloco 6 × 4, folha 60 × 40: à esquerda o LED (A, K), à direita
-    VCC, VO e GND."""
+def driver_opto(terra="GND", led=(1.45, 12.0), r_iso=5e10, r_cc=1.5e3, rh=8.0, rl=8.0, if_th=1.5e-3, atraso=0.15e-6, uvlo=None):
+    """Um driver de porta optoacoplado (DIP-8: 2 A, 3 K, 5 o terra da saída, 6 VO, 8 VCC; 1 e 4 sem ligação, o 7 é o mesmo VO
+    do 6): um LED e uma saída totem-pole isolada. Bloco 6 × 4, folha 60 × 40: à esquerda o LED (A, K), à direita VCC, VO e
+    o terra (terra: o nome do pino 5). led: o diodo (uF, rON); rh / rl: as chaves da saída; if_th: o limiar da corrente do
+    LED; atraso: o de propagação; uvlo: (liga, desliga) do VCC sobre o pino 5, ou None."""
     sub_grande(6, 4, 60, 40)
     P = dict(sx=60, sy=40)
     pino("A", 3, 15, "a", **P); pino("K", 3, 35, "k", **P)
-    pino("VCC", 57, 15, "vcc", **P); pino("VO", 57, 25, "vo", **P); pino("GND", 57, 35, "gnd", **P)
-    # o LED: 1,45 V e 12 Ω (1,57 V com 10 mA); o isolamento entre os lados (como no PC817: sem ele um lado sem terra próprio
-    # ficaria solto) e o consumo do lado da saída (~10 mA com 15 V)
-    peca("D_led", 10, 15, "D", ("a", "k"), 503, uF=1.45, rON=12.0, rOFF=1e8)
-    peca("R_iso", 10, 30, "R", ("k", "gnd"), 503, R=5e10)
-    peca("R_cc", 50, 8, "R", ("vcc", "gnd"), 503, R=1.5e3)
-    # a saída: duas chaves de 8 Ω (~1,5 A de pico com 15 V e uma porta de ~2 Ω, como no chip), a de cima com o LED aceso
-    peca("S_h", 40, 15, "S", ("vcc", "vo"), 503, rON=8.0, rOFF=1e8)
-    peca("S_l", 40, 30, "S", ("vo", "gnd"), 503, rON=8.0, rOFF=1e8)
-    # o controle: a corrente do LED acima de 1,5 mA (o limiar típico do chip; garantido até 5 mA) liga a saída, 0,15 µs depois
-    # (o atraso de propagação típico)
+    pino("VCC", 57, 15, "vcc", **P); pino("VO", 57, 25, "vo", **P); pino(terra, 57, 35, "gnd", **P)
+    # o LED; o isolamento entre os lados (como no PC817: sem ele um lado sem terra próprio ficaria solto) e o consumo do lado
+    # da saída
+    peca("D_led", 10, 15, "D", ("a", "k"), 503, uF=led[0], rON=led[1], rOFF=1e8)
+    peca("R_iso", 10, 30, "R", ("k", "gnd"), 503, R=r_iso)
+    peca("R_cc", 50, 8, "R", ("vcc", "gnd"), 503, R=r_cc)
+    # a saída: duas chaves, a de cima com o LED aceso
+    peca("S_h", 40, 15, "S", ("vcc", "vo"), 503, rON=rh, rOFF=1e8)
+    peca("S_l", 40, 30, "S", ("vo", "gnd"), 503, rON=rl, rOFF=1e8)
+    # o controle: a corrente do LED acima do limiar liga a saída, depois do atraso de propagação
     bloco("A_led", 18, 6, "AMP", saida="i_f")
     ok(api("editor/mede", {"nome": "A_led", "tipo": "I", "componente": "D_led", "folhas": [folha()]}), "A_led")
-    bloco("REF_if", 18, 12, "SIGNAL", saida="if_th", type=402, amplMAX=0.0, offset=1.5e-3, f=50.0)
+    bloco("REF_if", 18, 12, "SIGNAL", saida="if_th", type=402, amplMAX=0.0, offset=if_th, f=50.0)
     bloco("CMP_if", 25, 6, "GT", saida="led", entradas=("i_f", "if_th"))
-    bloco("DLY", 25, 12, "DELAY", saida="o", entradas=("led",), T=0.15e-6)
+    bloco("DLY", 25, 12, "DELAY", saida="od" if uvlo else "o", entradas=("led",), T=atraso)
+    if uvlo:
+        # o UVLO com histerese: liga acima de uvlo[0] e desliga abaixo de uvlo[1] (o VCC sobre o pino 5); parado, a saída fica
+        # embaixo
+        volt("V_vcc", 18, 18, "v_vcc", "vcc", "gnd")
+        for nome, y, rot, v in (("REF_on", 24, "ref_on", uvlo[0]), ("REF_off", 30, "ref_off", uvlo[1])):
+            bloco(nome, 18, y, "SIGNAL", saida=rot, type=402, amplMAX=0.0, offset=v, f=50.0)
+        bloco("CMP_on", 25, 24, "GT", saida="uvon", entradas=("v_vcc", "ref_on"))
+        bloco("CMP_off", 25, 30, "GT", saida="uvoff", entradas=("ref_off", "v_vcc"))
+        bloco("NOT_off", 32, 18, "NOT", saida="nuvoff", entradas=("uvoff",))
+        bloco("AND_uvh", 32, 24, "AND", saida="uvh", entradas=("uv", "nuvoff"))
+        bloco("OR_uv", 32, 30, "OR", saida="uv", entradas=("uvon", "uvh"))
+        bloco("AND_o", 25, 36, "AND", saida="o", entradas=("od", "uv"))
     bloco("NOT_o", 25, 18, "NOT", saida="no", entradas=("o",))
     bloco("GATE_h", 32, 6, "GATE", entradas=("o",)); ok(api("editor/mede", {"nome": "GATE_h", "tipo": "G", "componente": "S_h", "folhas": [folha()]}), "GATE_h")
     bloco("GATE_l", 32, 12, "GATE", entradas=("no",)); ok(api("editor/mede", {"nome": "GATE_l", "tipo": "G", "componente": "S_l", "folhas": [folha()]}), "GATE_l")
+    confere_rotulos()
+
+
+def ci_tlp250():
+    """O TLP250: LED de 1,45 V e 12 Ω (1,57 V com 10 mA), isolamento de 5·10¹⁰ Ω, consumo de ~10 mA com 15 V, chaves de 8 Ω
+    (~1,5 A de pico com 15 V e uma porta de ~2 Ω, como no chip), limiar de 1,5 mA (o típico; garantido até 5 mA), 0,15 µs
+    de atraso (o típico)."""
+    driver_opto()
+
+
+def ci_hcpl3120():
+    """O HCPL-3120 (Broadcom): a pinagem do TLP250, com o pino 5 chamado VEE. LED de 1,38 V e 12 Ω (1,5 V com 10 mA, o
+    típico), isolamento de 10¹¹ Ω, ~2,5 mA de consumo com 15 V, chaves de 2,7 Ω em cima (1,5 A com VO = VCC − 4 V) e de
+    1,2 Ω embaixo (2 A com VO = 2,5 V), limiar de 2,3 mA (o típico; garantido até 5 mA), 0,3 µs de atraso e UVLO de 12,3 /
+    10,7 V (os típicos)."""
+    driver_opto("VEE", led=(1.38, 12.0), r_iso=1e11, r_cc=6e3, rh=2.7, rl=1.2, if_th=2.3e-3, atraso=0.3e-6, uvlo=(12.3, 10.7))
+
+
+def ci_4n35():
+    """O 4N35 (DIP-6: 1 A, 2 K, 3 sem ligação, 4 E, 5 C, 6 B): optoacoplador com fototransistor e o pino de base. Bloco
+    6 × 4, folha 60 × 40: à esquerda o LED (A em cima, K no meio), à direita B, C e E, de cima para baixo (a ordem do chip).
+    A luz do LED vira uma corrente do C para a base (o fotodiodo da junção coletor-base, 0,2 % da corrente do LED, atrasada
+    pelo polo do fototransistor); o transistor multiplica a corrente que entra na junção base-emissor por 500: com a base
+    solta, CTR = 100 % (o mínimo da folha de dados com 10 mA). Um resistor de fora da base ao emissor rouba parte da
+    corrente da base e baixa o CTR."""
+    sub_grande(6, 4, 60, 40)
+    P = dict(sx=60, sy=40)
+    pino("A", 3, 15, "a", **P); pino("K", 3, 25, "k", **P)
+    pino("B", 57, 15, "b", **P); pino("C", 57, 25, "c", **P); pino("E", 57, 35, "e", **P)
+    # o LED: 1,15 V e 15 Ω (1,3 V com 10 mA, o típico)
+    peca("D_led", 10, 15, "D", ("a", "k"), 503, uF=1.15, rON=15.0, rOFF=1e8)
+    # o isolamento (10¹¹ Ω, o mínimo da folha de dados)
+    peca("R_iso", 10, 32, "R", ("k", "e"), 503, R=1e11)
+    # o fotodiodo: uma fonte de corrente do C para a base; a junção base-emissor: um diodo de 0,6 V com 500 Ω
+    peca("I_ph", 30, 15, "I", ("c", "b"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_ph", "sinal": "i_ph", "folhas": [folha()]}), "I_ph")
+    peca("D_be", 36, 15, "D", ("b", "e"), 503, uF=0.6, rON=500.0, rOFF=1e9)
+    # o transistor: 500 vezes a corrente da junção, do C para o E; na saturação um diodo do E para o C segura o VCE em
+    # 0,2 V e leva o que sobra; a fuga do C para o E (~5 nA com 10 V)
+    peca("I_c", 42, 15, "I", ("c", "e"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "I_c", "sinal": "i_c", "folhas": [folha()]}), "I_c")
+    peca("D_sat", 48, 15, "D", ("e", "c"), 503, uF=-0.2, rON=0.5, rOFF=1e8)
+    peca("R_ce", 52, 15, "R", ("c", "e"), 503, R=2e9)
+    bloco("A_led", 16, 22, "AMP", saida="i_f")
+    ok(api("editor/mede", {"nome": "A_led", "tipo": "I", "componente": "D_led", "folhas": [folha()]}), "A_led")
+    # o polo do fototransistor: 4,3 µs (ton e toff de ~10 µs, como na folha de dados, com 100 Ω de carga)
+    bloco("PT1_ph", 24, 22, "PT1", saida="i_f2", entradas=("i_f",), T=4.3e-6)
+    bloco("GAIN_ph", 24, 28, "GAIN", saida="i_ph", entradas=("i_f2",), r0=0.002)
+    bloco("A_be", 32, 22, "AMP", saida="i_be")
+    ok(api("editor/mede", {"nome": "A_be", "tipo": "I", "componente": "D_be", "folhas": [folha()]}), "A_be")
+    bloco("GAIN_c", 32, 28, "GAIN", saida="i_c", entradas=("i_be",), r0=500.0)
+    confere_rotulos()
+
+
+def ci_6n137():
+    """O 6N137 (DIP-8: 2 A, 3 K, 5 GND, 6 VO, 7 VE, 8 VCC; 1 e 4 sem ligação): optoacoplador rápido (10 Mbit/s) com saída
+    lógica em dreno aberto. Bloco 6 × 5, folha 60 × 50: à esquerda o LED (A, K), à direita VCC, VE, VO e GND. O LED aceso
+    (acima de 2,4 mA, o limiar típico) e o VE em alto puxam o VO para baixo, ~50 ns depois; o VE solto fica em alto (o
+    pull-up de dentro)."""
+    sub_grande(6, 5, 60, 50)
+    P = dict(sx=60, sy=50)
+    pino("A", 3, 15, "a", **P); pino("K", 3, 25, "k", **P)
+    pino("VCC", 57, 15, "vcc", **P); pino("VE", 57, 25, "ve", **P); pino("VO", 57, 35, "vo", **P); pino("GND", 57, 45, "gnd", **P)
+    # o LED: 1,28 V e 12 Ω (1,4 V com 10 mA, o típico); o isolamento; o consumo (~3,3 mA com 5 V); o pull-up do VE (~0,8 mA
+    # com o VE em 0,5 V)
+    peca("D_led", 10, 15, "D", ("a", "k"), 503, uF=1.28, rON=12.0, rOFF=1e8)
+    peca("R_iso", 10, 34, "R", ("k", "gnd"), 503, R=1e11)
+    peca("R_cc", 50, 8, "R", ("vcc", "gnd"), 503, R=1.5e3)
+    peca("R_ve", 46, 22, "R", ("vcc", "ve"), 503, R=5.6e3)
+    # a saída: um transistor para o GND, de ~15 Ω (0,2 V com 13 mA)
+    peca("S_o", 40, 36, "S", ("vo", "gnd"), 503, rON=15.0, rOFF=1e9)
+    bloco("A_led", 18, 6, "AMP", saida="i_f")
+    ok(api("editor/mede", {"nome": "A_led", "tipo": "I", "componente": "D_led", "folhas": [folha()]}), "A_led")
+    bloco("REF_if", 18, 12, "SIGNAL", saida="if_th", type=402, amplMAX=0.0, offset=2.4e-3, f=50.0)
+    bloco("CMP_if", 25, 6, "GT", saida="led", entradas=("i_f", "if_th"))
+    volt("V_ve", 18, 18, "v_ve", "ve", "gnd")
+    bloco("REF_ve", 18, 24, "SIGNAL", saida="ve_th", type=402, amplMAX=0.0, offset=1.4, f=50.0)
+    bloco("CMP_ve", 25, 18, "GT", saida="en", entradas=("v_ve", "ve_th"))
+    bloco("AND_o", 25, 24, "AND", saida="on", entradas=("led", "en"))
+    bloco("DLY", 25, 30, "DELAY", saida="o", entradas=("on",), T=50e-9)
+    bloco("GATE_o", 32, 30, "GATE", entradas=("o",)); ok(api("editor/mede", {"nome": "GATE_o", "tipo": "G", "componente": "S_o", "folhas": [folha()]}), "GATE_o")
     confere_rotulos()
 
 
@@ -1560,7 +1653,7 @@ def ci_lm339():
     confere_rotulos()
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137}
 
 
 def marca(caminho, ident):

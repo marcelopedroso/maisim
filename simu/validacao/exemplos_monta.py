@@ -793,6 +793,44 @@ def ci_uc3844_flyback():
     return dict(dt=0.1e-6, tfim=0.02, amostras=20000)
 
 
+def ci_6n137_hcpl3120_acionamento():
+    """O 6N137 e o HCPL-3120 (aba CI da paleta) numa cadeia de acionamento isolado, como num inversor: um PWM de 0/3,3 V a
+    50 kHz (ciclo 0,4) do controlador acende o LED do 6N137 por 220 Ω (~8,7 mA); do outro lado, com o seu terra, o 6N137
+    (5 V) puxa para baixo o catodo do LED do HCPL-3120 (330 Ω do 5 V ao anodo, ~10 mA; 1 kΩ de pull-up no VO do 6N137).
+    O HCPL-3120 (15 V) aciona a porta da chave por 10 Ω (4,7 nF, a capacitância de entrada de um MOSFET); a chave liga
+    com a porta acima de 5 V e alimenta uma carga RL (10 Ω, 1 mH, com diodo de roda livre) de 48 V. Os dois terras só se
+    ligam por 10 MΩ (o isolamento). Da borda do PWM à porta: ~50 ns do 6N137 e ~0,3 µs do HCPL-3120."""
+    # o controlador: o PWM no LED do 6N137
+    poe("U.1", 4, 10, "U", 503); _liga("U.1", "p", "gnd1")
+    ok(api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_pwm"}), "U.1")
+    poe("R.1", 10, 10, "R", 503, R=220.0); _liga("R.1", "p", "a1")
+    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="u_pwm", type=404, amplMAX=3.3, offset=0.0, f=50e3, d=0.4)
+    poe("R.2", 10, 20, "R", 503, R=10e6); _liga("R.2", "gnd1", "gnd2")
+    ok(api("editor/ci", {"acao": "inserir", "id": "6N137", "x": 22, "y": 8, "folha": "0"}), "6N137")
+    ok(api("editor/ci", {"acao": "inserir", "id": "HCPL-3120", "x": 42, "y": 8, "folha": "0"}), "HCPL-3120")
+    for u, rot in (("U1", {"A": "a1", "K": "gnd1", "VCC": "v5", "VE": "v5", "VO": "o6", "GND": "gnd2"}),
+                   ("U2", {"A": "a2", "K": "o6", "VCC": "v15", "VO": "vo", "VEE": "gnd2"})):
+        for k, t in enumerate(els()[u]["terminais"]):
+            cmd("INNODE", u, k, rot[t["interno"]])
+    # o lado isolado: 5 V e 15 V sobre o gnd2, o LED do HCPL-3120 e o pull-up do VO do 6N137
+    poe("U.2", 32, 24, "U", 503, type=401, uDC=5.0); _liga("U.2", "v5", "gnd2")
+    poe("R.3", 36, 24, "R", 503, R=330.0); _liga("R.3", "v5", "a2")
+    poe("R.4", 40, 24, "R", 503, R=1e3); _liga("R.4", "v5", "o6")
+    poe("U.3", 52, 24, "U", 503, type=401, uDC=15.0); _liga("U.3", "v15", "gnd2")
+    # a porta e a carga
+    poe("R.5", 56, 10, "R", 503, R=10.0); _liga("R.5", "vo", "g"); poe("C.1", 60, 10, "C", 503, C=4.7e-9); _liga("C.1", "g", "gnd2")
+    poe("U.4", 66, 10, "U", 503, type=401, uDC=48.0); _liga("U.4", "vdc", "gnd2")
+    poe("R.6", 70, 6, "R", 503, R=10.0); _liga("R.6", "vdc", "x"); poe("L.1", 70, 12, "L", 503, L=1e-3); _liga("L.1", "x", "d")
+    poe("D.1", 74, 8, "D", 503); _liga("D.1", "d", "vdc")
+    poe("S.1", 70, 18, "S", 503); _liga("S.1", "d", "gnd2")
+    mede("VOLT.1", 4, 50, "v_g", no1="g", no2="gnd2")
+    sinal("SIGNAL.2", 14, 50, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 24, 50, "GT", saida="g_s", entradas=("v_g", "limiar")); gate("GATE.1", 32, 50, "g_s", "S.1")
+    mede("VOLT.2", 40, 44, "v_pwm", no1="p", no2="gnd1"); mede("VOLT.3", 50, 44, "v_o6", no1="o6", no2="gnd2")
+    mede("VOLT.4", 40, 50, "v_d", no1="d", no2="gnd2"); mede("AMP.1", 50, 50, "i_L", componente="L.1")
+    return dict(dt=10e-9, tfim=1e-3, amostras=20000)
+
+
 def ci_ir2110_meia_ponte():
     """O IR2110 (aba CI da paleta) acionando uma meia ponte: um buck síncrono de 48 V para ~24 V a 50 kHz, com bootstrap.
     A lógica (VDD 5 V): HIN e LIN de um PWM com d = 0,5 e ~0,5 µs de tempo morto em cada borda (a portadora triangular contra
@@ -1400,7 +1438,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento}
 
 
 def monta(nome):

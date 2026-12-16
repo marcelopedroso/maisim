@@ -139,6 +139,12 @@ try:
     c = cis.get("TLP250", {})
     ok(c.get("pinos") == {"A": 2, "K": 3, "GND": 5, "VO": 6, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_tlp250_igbt.ipes",
        f"/ci: o TLP250 com os pinos do chip ({c.get('pinos')}), o 1, o 4 e o 7 de fora, e o exemplo ({c.get('exemplo')})")
+    for ident, pinos_, nc in (("HCPL-3120", {"A": 2, "K": 3, "VEE": 5, "VO": 6, "VCC": 8}, [1, 4, 7]), ("4N35", {"A": 1, "K": 2, "E": 4, "C": 5, "B": 6}, [3]),
+                              ("6N137", {"A": 2, "K": 3, "GND": 5, "VO": 6, "VE": 7, "VCC": 8}, [1, 4])):
+        c = cis.get(ident, {})
+        ex = c.get("exemplo")
+        ok(c.get("pinos") == pinos_ and sorted(c.get("terminais", [])) == sorted(pinos_) and (ex is None or (RAIZ / ex).is_file()),
+           f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}), {nc} de fora, e o exemplo ({ex})")
     c = cis.get("IR2104", {})
     ok(c.get("pinos") == {"VCC": 1, "IN": 2, "SD": 3, "COM": 4, "LO": 5, "VS": 6, "HO": 7, "VB": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_ir2104_meia_ponte.ipes",
        f"/ci: o IR2104 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
@@ -1492,6 +1498,132 @@ try:
            and float(z["v_comp"].max()) < 8,
            f"{ident}: o COMP até {float(z['v_comp'].max()):.2f} V ao ligar (o teto de 6,2 V; sem o diodo, centenas de volts); a saída em {f / 1e3:.1f} kHz ({alvo / 1e3:.1f}: 1,72/(RT·CT){' / 2' if metade else ''}), ciclo {duty:.3f} ({'até 0,5' if metade else '0,9 a 1'}), VREF {float(z['v_vref'][m].mean()):.3f} V; "
            f"liga com {float(vv[liga_]):.2f} V ({v_on}) e desliga com {float(vv[desl]):.2f} V ({v_off}); {antes * 1e3:.2f} mA antes de ligar (até 1), a saída parada fora dele")
+    # 32. os optoacopladores. O HCPL-3120 como o TLP250 do 16 (PWM de 20 kHz no LED, VCC 15 V, porta de 10 Ω + 10 nF): com
+    # 330 Ω no LED a saída segue ~0,3 µs depois e a porta sobe em ~2,2·12,7 Ω·10 nF; com 3,3 kΩ (~1 mA, abaixo do limiar de
+    # 2,3 mA) fica em 0; o LED aceso e o VCC numa triangular de 0 a 20 V: a saída liga com 12,3 V e desliga com 10,7 V
+    def hcpl(nome, rled, uvlo=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="HCPL-3120")
+        liga(u, {"A": "a", "K": "k", "VCC": "vcc", "VO": "vo", "VEE": "gnd"})
+        for k, (nome_s, par) in enumerate((("u_pwm", dict(type=404, amplMAX=5.0, offset=0.0, f=20e3, d=0.5)), ("u_v", dict(type=403, amplMAX=10.0, offset=10.0, f=250.0)))):
+            cmd("CREATE", f"SIGNAL.{k + 1}", 4 + 12 * k, 55, "SIGNAL"); cmd("OUTNODE", f"SIGNAL.{k + 1}", 0, nome_s)
+            for kk, v in par.items():
+                cmd("SETP", f"SIGNAL.{k + 1}", kk, v)
+        if uvlo:
+            peca("U.1", "U", "p", "k", 4, type=401, uDC=5.0)
+            peca("U.2", "U", "vcc", "gnd", 12); r_ = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_v"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.1", "U", "p", "k", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_pwm"}); assert "ERRO" not in r_, r_
+            peca("U.2", "U", "vcc", "gnd", 12, type=401, uDC=15.0)
+        peca("R.1", "R", "p", "a", 8, R=rled)
+        peca("R.2", "R", "vo", "g", 16, R=10.0); peca("C.1", "C", "g", "gnd", 20, C=10e-9); peca("R.9", "R", "k", "gnd", 24, R=1.0)
+        volt("VOLT.1", "v_g", "g", "gnd", 50); volt("VOLT.2", "v_p", "p", "k", 54); volt("VOLT.3", "v_vo", "vo", "gnd", 58); volt("VOLT.4", "v_vcc", "vcc", "gnd", 62)
+        return roda(nome, 1e-7 if uvlo else 1e-8, 4e-3 if uvlo else 0.2e-3)
+    z, seg, r = hcpl("ci_hcpl3120", 330.0)
+    if z is not None:
+        t, vp, vg, vo = z["t"], z["v_p"], z["v_g"], z["v_vo"]
+        su = [k for k in range(1, len(t)) if vp[k] > 2.5 >= vp[k - 1] and t[k] > 20e-6]
+        de = [k for k in range(1, len(t)) if vp[k] < 2.5 <= vp[k - 1] and t[k] > 20e-6]
+        at_l = np.mean([(t[k + int(np.argmax(vo[k:] > 7.5))] - t[k]) * 1e6 for k in su])
+        at_d = np.mean([(t[k + int(np.argmax(vo[k:] < 7.5))] - t[k]) * 1e6 for k in de])
+        sob = np.mean([(t[k + int(np.argmax(vg[k:] > 13.5))] - t[k + int(np.argmax(vg[k:] > 1.5))]) * 1e6 for k in su])
+        ok(len(su) > 2 and abs(float(vo.max()) - 15) < 0.05 and abs(at_l - 0.3) < 0.03 and abs(at_d - 0.3) < 0.03 and abs(sob - 2.2 * 12.7 * 10e-9 * 1e6) < 0.05,
+           f"HCPL-3120 com ~10 mA no LED: a saída vai de {float(vo.min()):.2f} a {float(vo.max()):.2f} V, {at_l:.3f} µs depois de ligar e {at_d:.3f} µs depois de desligar o LED (0,3); a porta sobe em {sob:.3f} µs (2,2·12,7 Ω·10 nF = 0,28)")
+    else:
+        ok(False, f"HCPL-3120: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = hcpl("ci_hcpl3120_fraco", 3300.0)
+    ok(z is not None and float(z["v_vo"].max()) < 0.1, f"HCPL-3120 com ~1 mA no LED (abaixo do limiar de 2,3 mA): a saída fica em 0 ({float(z['v_vo'].max()) if z is not None else None})")
+    z, seg, r = hcpl("ci_hcpl3120_uvlo", 330.0, uvlo=True)
+    if z is not None:
+        vv, vo = z["v_vcc"], z["v_vo"]; alto = (vo > 0.5 * vv) & (vv > 1.0)
+        sobe = np.where(alto[1:] & ~alto[:-1])[0] + 1; desce = np.where(~alto[1:] & alto[:-1])[0] + 1
+        lg = float(vv[sobe[-1]]) if len(sobe) else 0.0; dl = float(vv[desce[0]]) if len(desce) else 0.0
+        ok(abs(lg - 12.3) < 0.1 and abs(dl - 10.7) < 0.1 and float(vo[vv < 10.0].max()) < 0.5,
+           f"HCPL-3120, UVLO: a saída liga com o VCC em {lg:.2f} V (12,3) e desliga com {dl:.2f} V (10,7); embaixo de 10 V fica em 0")
+    else:
+        ok(False, f"HCPL-3120, UVLO: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+
+    # o 4N35: o LED com ~10 mA (5 V e 370 Ω), o C numa fonte de 10 V sobre o E (por 1 Ω, para medir a corrente): com a base
+    # solta, CTR = 100 %; com 100 kΩ da base ao E, menos. Com 2 mA no LED e 100 Ω de carga do C a 10 V (a montagem da folha
+    # de dados), a corrente de coletor chega a 90 % ~10 µs depois de o LED acender e cai a 10 % ~10 µs depois de apagar; com
+    # 10 kΩ de pull-up a 5 V e 10 mA no LED o transistor satura (~0,2 V)
+    def opto4n35(nome, rled, rbe=None, rl=1.0, vcc=10.0, pulso=False):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="4N35")
+        liga(u, {"A": "a", "K": "gnd", "C": "c", "E": "gnd", "B": "b"})
+        if pulso:
+            cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_led")
+            for kk, v in dict(type=404, amplMAX=5.0, offset=0.0, f=10e3, d=0.5).items():
+                cmd("SETP", "SIGNAL.1", kk, v)
+            peca("U.1", "U", "p", "gnd", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_led"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.1", "U", "p", "gnd", 4, type=401, uDC=5.0)
+        peca("R.1", "R", "p", "a", 8, R=rled); peca("U.2", "U", "vc", "gnd", 12, type=401, uDC=vcc); peca("R.2", "R", "vc", "c", 16, R=rl)
+        if rbe:
+            peca("R.3", "R", "b", "gnd", 20, R=rbe)
+        volt("VOLT.1", "v_rl", "vc", "c", 50); volt("VOLT.2", "v_ce", "c", "gnd", 54); volt("VOLT.3", "v_p", "p", "gnd", 58)
+        cmd("CREATE", "AMP.1", 62, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_f")
+        api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "R.1"})
+        return roda(nome, 1e-7, 0.4e-3)
+    ctr = {}
+    for nome, rbe in (("ci_4n35_ctr", None), ("ci_4n35_rbe", 100e3)):
+        z, seg, r = opto4n35(nome, 370.0, rbe)
+        if z is not None:
+            m = z["t"] > 0.1e-3
+            ctr[nome] = (float(z["v_rl"][m].mean()) / 1.0) / float(z["i_f"][m].mean()), float(z["i_f"][m].mean())
+        else:
+            ctr[nome] = (0.0, 0.0)
+    a_, b_ = ctr["ci_4n35_ctr"], ctr["ci_4n35_rbe"]
+    ok(abs(a_[0] - 1.0) < 0.03 and abs(a_[1] - 10e-3) < 0.6e-3 and 0.4 < b_[0] < 0.9,
+       f"4N35 com {a_[1] * 1e3:.2f} mA no LED e o VCE em 10 V: CTR {a_[0] * 100:.1f} % (100, o mínimo da folha de dados) com a base solta e {b_[0] * 100:.1f} % com 100 kΩ da base ao E")
+    z, seg, r = opto4n35("ci_4n35_tempo", 1850.0, rl=100.0, pulso=True)
+    if z is not None:
+        t, ic, vp = z["t"], z["v_rl"] / 100.0, z["v_p"]
+        top = float(ic[(t > 0.05e-3) & (vp > 2.5)].max())
+        su = [k for k in range(1, len(t)) if vp[k] > 2.5 >= vp[k - 1] and t[k] > 20e-6]
+        de = [k for k in range(1, len(t)) if vp[k] < 2.5 <= vp[k - 1] and t[k] > 20e-6]
+        ton = np.mean([(t[k + int(np.argmax(ic[k:] > 0.9 * top))] - t[k]) * 1e6 for k in su])
+        toff = np.mean([(t[k + int(np.argmax(ic[k:] < 0.1 * top))] - t[k]) * 1e6 for k in de])
+        ok(abs(top - 2e-3) < 0.3e-3 and 8 < ton < 12 and 8 < toff < 12,
+           f"4N35 com ~2 mA no LED e 100 Ω de carga: a corrente de coletor chega a {top * 1e3:.2f} mA; ton {ton:.1f} µs e toff {toff:.1f} µs (~10 na folha de dados)")
+    else:
+        ok(False, f"4N35, tempos: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = opto4n35("ci_4n35_sat", 370.0, rl=10e3, vcc=5.0)
+    ok(z is not None and 0.1 < float(z["v_ce"][z["t"] > 0.1e-3].mean()) < 0.3,
+       f"4N35 saturado (10 mA no LED, 10 kΩ de pull-up a 5 V): VCE {float(z['v_ce'][z['t'] > 0.1e-3].mean()) if z is not None else None:.3f} V (até 0,3 na folha de dados)")
+
+    # o 6N137: VCC 5 V, 350 Ω de pull-up no VO e 15 pF (a montagem da folha de dados), o LED com uma quadrada de 0/5 V a 1 MHz
+    # por 470 Ω (~7,7 mA): o VO cai ~50 ns depois de o LED acender e volta ~50 ns depois de apagar, até ~0,2 V embaixo; o VE
+    # em 0 V ou o LED com ~1,7 mA (2,2 kΩ, abaixo do limiar de 2,4 mA): o VO fica em cima; o VE solto: o VO segue o LED
+    def opto6n137(nome, rled, ve=None):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="6N137")
+        liga(u, {"A": "a", "K": "k", "VCC": "vcc", "VE": "ve" if ve is not None else "NIX_ve", "VO": "vo", "GND": "gnd"})
+        cmd("CREATE", "SIGNAL.1", 4, 55, "SIGNAL"); cmd("OUTNODE", "SIGNAL.1", 0, "u_led")
+        for kk, v in dict(type=404, amplMAX=5.0, offset=0.0, f=1e6, d=0.5).items():
+            cmd("SETP", "SIGNAL.1", kk, v)
+        peca("U.1", "U", "p", "k", 4); r_ = api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_led"}); assert "ERRO" not in r_, r_
+        peca("R.1", "R", "p", "a", 8, R=rled); peca("U.2", "U", "vcc", "gnd", 12, type=401, uDC=5.0)
+        peca("R.2", "R", "vcc", "vo", 16, R=350.0); peca("C.1", "C", "vo", "gnd", 20, C=15e-12); peca("R.9", "R", "k", "gnd", 24, R=1.0)
+        if ve is not None:
+            peca("U.3", "U", "ve", "gnd", 28, type=401, uDC=ve)
+        volt("VOLT.1", "v_vo", "vo", "gnd", 50); volt("VOLT.2", "v_p", "p", "k", 54)
+        return roda(nome, 2e-9, 10e-6)
+    z, seg, r = opto6n137("ci_6n137", 470.0)
+    if z is not None:
+        t, vo, vp = z["t"], z["v_vo"], z["v_p"]
+        su = [k for k in range(1, len(t)) if vp[k] > 2.5 >= vp[k - 1] and t[k] > 2e-6]
+        de = [k for k in range(1, len(t)) if vp[k] < 2.5 <= vp[k - 1] and t[k] > 2e-6]
+        tphl = np.mean([(t[k + int(np.argmax(vo[k:] < 1.5))] - t[k]) * 1e9 for k in su])
+        tplh = np.mean([(t[k + int(np.argmax(vo[k:] > 1.5))] - t[k]) * 1e9 for k in de])
+        vol = float(vo[t > 2e-6].min())
+        ok(len(su) > 3 and 40 < tphl < 65 and 40 < tplh < 70 and 0.15 < vol < 0.3 and float(vo.max()) > 4.95,
+           f"6N137 com ~7,7 mA a 1 MHz: o VO cai {tphl:.0f} ns depois de o LED acender (tPHL, 50 típico) e volta {tplh:.0f} ns depois de apagar (tPLH, 48), de {float(vo.max()):.2f} a {vol:.3f} V (VOL 0,2 com 13 mA)")
+    else:
+        ok(False, f"6N137: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    for nome, rled, ve, txt in (("ci_6n137_ve0", 470.0, 0.0, "o VE em 0 V"), ("ci_6n137_fraco", 2200.0, None, "~1,7 mA no LED (abaixo do limiar de 2,4 mA)")):
+        z, seg, r = opto6n137(nome, rled, ve)
+        ok(z is not None and float(z["v_vo"][z["t"] > 1e-6].min()) > 4.9, f"6N137 com {txt}: o VO fica em cima (até {float(z['v_vo'][z['t'] > 1e-6].min()) if z is not None else None:.3f} V)")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
