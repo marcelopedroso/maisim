@@ -81,7 +81,9 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
     const fi = quadro();
     const tIA = fi ? await fi.waitForSelector(".modal.cla h3", { timeout: 15000 }).then((h) => h.textContent(), () => "") : "";
     ok(viuIA && /contas/.test(tIA) && pg.url() === "http://localhost:7200/" && !circuito.length, `a IA na página inicial: "${tIA}" por cima dela, sem abrir circuito (${circuito.join(", ") || "nenhum"})`);
-    if (fi) await fi.waitForSelector(".modal.cla .m-ok", { timeout: 15000 }).then((x) => x.click()).catch(() => {});
+    // o Fechar pelo seletor, achado na hora do clique: a janela se redesenha quando chega o estado das IAs (~0,1 s depois de
+    // aparecer), e um botão guardado antes disso já saiu da página (o clique nele não fecha nada; no Windows, sempre)
+    if (fi) await fi.locator(".modal.cla .m-ok").click({ timeout: 15000 }).catch(() => {});
     ok(await naoHa() && pg.url() === "http://localhost:7200/", "o Fechar da janela das contas tira o quadro, e a página inicial fica");
 
     // o clique fora da janela (no fundo escurecido) também fecha
