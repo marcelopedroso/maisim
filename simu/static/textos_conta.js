@@ -156,6 +156,8 @@ maisimI18n.add({
   "nuvem.nomes_fora": { pt: { one: "1 circuito da nuvem tem um nome que não vira arquivo neste aparelho e fica só lá: {nomes}", other: "{n} circuitos da nuvem têm um nome que não vira arquivo neste aparelho e ficam só lá: {nomes}" },
     en: { one: "1 cloud circuit has a name that cannot be a file on this device and stays there only: {nomes}", other: "{n} cloud circuits have a name that cannot be a file on this device and stay there only: {nomes}" } },
   "nuvem.erro_geral": { pt: "não deu certo ({erro}).", en: "it did not work ({erro})." },
+  "nuvem.erro_sem_servidor": { pt: "o MaiSim deste computador não respondeu (ele foi desligado?). Feche esta janela e abra o MaiSim de novo.",
+    en: "MaiSim on this computer did not answer (was it shut down?). Close this window and open MaiSim again." },
   "conta.abrir_nuvem": { pt: "Abrir o maisim.cloud", en: "Open maisim.cloud" },
   "conta.minha_conta": { pt: "Minha conta", en: "My account" },
   "conta.sair": { pt: "Sair", en: "Sign out" },
@@ -175,4 +177,6 @@ maisimI18n.add({
   "conta.erro_nuvem_desligada": { pt: "A nuvem do maisim.io ainda não está ligada.", en: "The maisim.io cloud is not on yet." },
   "conta.erro_geral": { pt: "Não deu certo agora ({erro}). Tente de novo.", en: "It did not work now ({erro}). Try again." },
   "conta.sem_servidor": { pt: "O MaiSim não respondeu: {erro}", en: "MaiSim did not answer: {erro}" },
+  "conta.erro_sem_servidor": { pt: "O MaiSim deste computador não respondeu (ele foi desligado?): o que está aqui pode estar desatualizado. Feche esta janela e abra o MaiSim de novo.",
+    en: "MaiSim on this computer did not answer (was it shut down?): what is shown here may be out of date. Close this window and open MaiSim again." },
 });

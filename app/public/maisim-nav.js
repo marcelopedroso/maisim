@@ -133,6 +133,12 @@
     "atu.canal_teste_git": { pt: "teste (o main: tudo o que já entrou)", en: "testing (main: everything merged so far)" },
     "atu.atualizando": { pt: "Indo para a {versao} (git)…", en: "Moving to {versao} (git)…" },
     "atu.construindo": { pt: "Montando o Gecko da {versao} (os patches mudaram; alguns minutos)…", en: "Building the Gecko of {versao} (the patches changed; a few minutes)…" },
+    // o MaiSim deste computador desligado com a janela aberta (o aviso fixo no alto da página)
+    "fora.texto": { pt: "O MaiSim deste computador foi desligado: esta janela não salva, não simula e não fala com a nuvem. Feche esta janela e abra o MaiSim de novo pelo ícone.",
+      en: "MaiSim on this computer was shut down: this window cannot save, simulate or reach the cloud. Close this window and open MaiSim again from its icon." },
+    "fora.tentar": { pt: "Tentar de novo", en: "Try again" },
+    "fora.voltou": { pt: "O MaiSim está no ar de novo. Recarregue esta janela para continuar.", en: "MaiSim is running again. Reload this window to continue." },
+    "fora.recarregar": { pt: "Recarregar", en: "Reload" },
   };
   if (I()) I().add(TXT);
   if (window.maisimNav || dentroDoMaiSim) return;
@@ -179,6 +185,12 @@
   #maisim-nav .versao .ponto { position:absolute; right:-3px; top:-1px; width:6px; height:6px; border-radius:50%; background:#f59e0b; display:none; }
   #maisim-nav .versao.novidade .ponto { display:block; } #maisim-nav .versao.novidade { color:#fbbf24; }
   #maisim-nav.claro .versao { color:#5b6470; } #maisim-nav.claro .versao:hover { color:#1b1f24; background:#eef0f3; } #maisim-nav.claro .versao.novidade { color:#b45309; }
+  #maisim-fora { position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:2147483200; width:min(640px, calc(100vw - 24px));
+             display:flex; align-items:center; gap:12px; padding:10px 14px; box-sizing:border-box; border-radius:10px; border:1px solid #d9b45a;
+             background:#fff7e0; color:#3d2c00; box-shadow:0 10px 30px rgba(0,0,0,.25); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  html[data-tema="escuro"] #maisim-fora { background:#33290f; color:#f5e6b8; border-color:#7a6224; }
+  #maisim-fora p { margin:0; flex:1; }
+  #maisim-fora button { font:inherit; font-size:13px; padding:6px 14px; border-radius:8px; border:1px solid #7c3aed; background:#7c3aed; color:#fff; cursor:pointer; white-space:nowrap; }
   #maisim-atu { position:fixed; inset:0; z-index:2147483100; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center;
              font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
   #maisim-atu .caixa { width:min(560px, calc(100vw - 32px)); max-height:min(640px, calc(100vh - 32px)); display:flex; flex-direction:column; gap:10px;
@@ -540,15 +552,22 @@
     j.querySelector(".depois").style.marginLeft = n ? "auto" : ""; j.querySelector("select").value = ATU.canal; j.querySelector("select").disabled = !!em;
     const so = j.querySelector(".sozinho"); so.hidden = online; so.querySelector("input").checked = ATU.sozinho !== false; so.querySelector("input").disabled = !!em;
   }
-  function fechaAtualizacao() { const j = document.getElementById("maisim-atu"); if (j) j.remove(); clearInterval(acompanha); acompanha = null; notasDe = null; }
+  // o Atualizar visto pelas outras janelas do MaiSim (Codex, #417): a janela que acompanha a atualização marca no
+  // localStorage (a mesma origem) a hora do último passo; as outras, vendo a marca recente, sabem que o MaiSim cai e volta de
+  // propósito e não mostram o aviso de desligado. A marca vence sozinha em 2 min (a janela que acompanhava fechou no meio)
+  const ATU_MARCA = "maisim-atualizando";
+  const marcaAtualizando = (sim) => { try { if (sim) localStorage.setItem(ATU_MARCA, String(Date.now())); else localStorage.removeItem(ATU_MARCA); } catch (e) { /* sem localStorage */ } };
+  const outraAtualizando = () => { try { return Date.now() - Number(localStorage.getItem(ATU_MARCA) || 0) < 120000; } catch (e) { return false; } };
+  function fechaAtualizacao() { const j = document.getElementById("maisim-atu"); if (j) j.remove(); if (acompanha) marcaAtualizando(false); clearInterval(acompanha); acompanha = null; notasDe = null; }
   // durante o atualizar: a situação a cada segundo; o MaiSim cai e volta (outro processo, a versão nova): a página recarrega
   function acompanhaAtualizacao() {
-    if (acompanha) return; const de = marcaAtu(ATU);
+    if (acompanha) return; const de = marcaAtu(ATU); marcaAtualizando(true);
     acompanha = setInterval(async () => {
       try { const e = await fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json());
-        if (marcaAtu(e) !== de) { location.reload(); return; }   // a versão nova (ou, pelo git, o commit novo) no ar
-        ATU = e; rotulaVersao(); if (!e.aplicando || e.aplicando.fase === "erro") { clearInterval(acompanha); acompanha = null; }
-      } catch (err) { /* desligado para atualizar: espera voltar */ }
+        if (marcaAtu(e) !== de) { marcaAtualizando(false); location.reload(); return; }   // a versão nova (ou, pelo git, o commit novo) no ar
+        ATU = e; rotulaVersao(); if (!e.aplicando || e.aplicando.fase === "erro") { clearInterval(acompanha); acompanha = null; marcaAtualizando(false); }
+        else marcaAtualizando(true);
+      } catch (err) { marcaAtualizando(true); /* desligado para atualizar: espera voltar */ }
     }, 1000);
   }
   function abreAtalhos() {
@@ -594,8 +613,38 @@
   const novaVida = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
   let VIVA = novaVida();   // (a página que avisou que fechou não volta com o mesmo id: app/pagina.py ignora um sinal atrasado dela)
   // (a resposta: "vigiada", se há um lançador que desliga o MaiSim quando ela fechar — o aviso de "sem salvar" do simu só então)
+  // o MaiSim deste computador desligado com esta janela aberta (o lançador do app achou que ela fechou, o "Desligar o MaiSim",
+  // uma queda): sem servidor, nada mais funciona aqui, e a página não dizia (Marcelo, 14/12: a nuvem dava "Failed to fetch" e a
+  // conta ainda aparecia conectada). O sinal de vida sem resposta nenhuma (o fetch recusado, não um erro HTTP) duas vezes
+  // seguidas (a ponte Windows ↔ WSL às vezes derruba um pedido): o aviso fixo no alto. Só no MaiSim com o lançador vigiando (o
+  // app instalado: alguma resposta disse "vigiada"), e nunca durante o Atualizar (ele desliga e sobe de novo de propósito, e a
+  // página recarrega sozinha). Voltou (o ícone abriu o MaiSim de novo na mesma porta): o aviso pede para recarregar.
+  let foiVigiada = false, semResposta = 0;
+  const atualizando = () => !!(acompanha || (ATU && ATU.aplicando && ATU.aplicando.fase !== "erro") || outraAtualizando());
+  const avisoFora = (fase) => {
+    let a = document.getElementById("maisim-fora");
+    if (a && a.dataset.fase === fase) return;
+    if (!document.getElementById("maisim-nav-css")) { const st = document.createElement("style"); st.id = "maisim-nav-css"; st.textContent = css; document.head.appendChild(st); }
+    if (!a) { a = document.createElement("div"); a.id = "maisim-fora"; a.setAttribute("role", "alert"); document.body.appendChild(a); }
+    a.dataset.fase = fase;
+    a.innerHTML = fase === "fora" ? `<p>${esc(tr("fora.texto"))}</p><button type="button">${esc(tr("fora.tentar"))}</button>`
+      : `<p>${esc(tr("fora.voltou"))}</p><button type="button">${esc(tr("fora.recarregar"))}</button>`;
+    a.querySelector("button").addEventListener("click", () => (fase === "fora" ? vivo() : location.reload()));
+  };
+  const respondeu = (j) => {
+    window.maisimVigiada = !!j.vigiada; if (j.vigiada) foiVigiada = true;
+    semResposta = 0;
+    const a = document.getElementById("maisim-fora"); if (a && a.dataset.fase === "fora") avisoFora("voltou");
+  };
+  const semServidor = (err) => {
+    if (!(err instanceof TypeError) || !foiVigiada || atualizando()) return;   // (um erro HTTP, a página sem o MaiSim: nada)
+    semResposta++;
+    if (semResposta === 1) { setTimeout(() => vivo(), 3000); return; }       // confere de novo antes de avisar
+    avisoFora("fora");
+  };
   const vivo = (s) => fetch(`/maisim/vivo?id=${VIVA}&s=${s || (document.hidden ? "oculta" : "visivel")}`, { cache: "no-store", keepalive: true })
-    .then((r) => r.json()).then((j) => { window.maisimVigiada = !!j.vigiada; }).catch(() => { /* sem a página do MaiSim (a porta do módulo direto): nada */ });
+    .then((r) => r.json().catch(() => null), (err) => { semServidor(err); return null; })
+    .then((j) => { if (j) respondeu(j); }).catch(() => { /* sem a página do MaiSim (a porta do módulo direto): nada */ });
   const fechou = () => { try { navigator.sendBeacon(`/maisim/vivo?id=${VIVA}&fechou=1`); } catch (e) { vivo(); } };
   vivo(); setInterval(vivo, 15000);
   document.addEventListener("visibilitychange", () => vivo());
