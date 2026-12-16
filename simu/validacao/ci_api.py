@@ -164,6 +164,10 @@ try:
         c = cis.get(ident, {})
         ok(c.get("pinos") == {"IP+": 1, "IP-": 3, "GND": 5, "FILTER": 6, "VIOUT": 7, "VCC": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == ("exemplos/exemplo_acs712_chopper.ipes" if ident == "ACS712-20A" else None),
            f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
+    for ident in ("INA240A1", "INA240A2", "INA240A3", "INA240A4"):
+        c = cis.get(ident, {})
+        ok(c.get("pinos") == {"IN-": 1, "GND": 2, "REF2": 3, "OUT": 5, "VS": 6, "REF1": 7, "IN+": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == ("exemplos/exemplo_ina240_meia_ponte.ipes" if ident == "INA240A2" else None),
+           f"/ci: o {ident} com os pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
     c = cis.get("AMC1301", {})
     ok(c.get("pinos") == {"VDD1": 1, "INP": 2, "INN": 3, "GND1": 4, "GND2": 5, "OUTN": 6, "OUTP": 7, "VDD2": 8} and sorted(c.get("terminais", [])) == sorted(c.get("pinos", {})) and c.get("exemplo") == "exemplos/exemplo_amc1301_shunt.ipes",
            f"/ci: o AMC1301 com os 8 pinos do chip ({c.get('pinos')}) e o exemplo ({c.get('exemplo')})")
@@ -1624,6 +1628,63 @@ try:
     for nome, rled, ve, txt in (("ci_6n137_ve0", 470.0, 0.0, "o VE em 0 V"), ("ci_6n137_fraco", 2200.0, None, "~1,7 mA no LED (abaixo do limiar de 2,4 mA)")):
         z, seg, r = opto6n137(nome, rled, ve)
         ok(z is not None and float(z["v_vo"][z["t"] > 1e-6].min()) > 4.9, f"6N137 com {txt}: o VO fica em cima (até {float(z['v_vo'][z['t'] > 1e-6].min()) if z is not None else None:.3f} V)")
+    # 33. o INA240: o IN− num nó de modo comum que salta de 0 a 48 V a 20 kHz (um PWM), o IN+ = IN− + uma senoide de
+    # ±2 V/G a 1 kHz, VS 5 V, REF1 no VS e REF2 no GND (o meio em 2,5 V), 10 kΩ no OUT: OUT = G · v + 2,5 V, sem nada do
+    # salto de 48 V. Com VS 3,3 V, o meio vai a 1,65 V. Com as duas referências no GND (unidirecional), a saída para em
+    # ~1 mV na metade negativa; com as duas no VS, em VS − 50 mV na positiva. Com o modo comum fixo em 12 V: um degrau
+    # pequeno sobe com ~0,4 µs de constante (400 kHz), um degrau de 3 V sobe a 2 V/µs, e cada entrada tira ~90 µA
+    def ina(nome, ident, amp, forma="seno", vs=5.0, refs=("vs", "gnd"), cm=None, dt=1e-7, tfim=2e-3):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_=ident)
+        liga(u, {"IN+": "inp", "IN-": "cm", "REF1": refs[0], "REF2": refs[1], "VS": "vs", "OUT": "out", "GND": "gnd"})
+        peca("U.1", "U", "vs", "gnd", 4, type=401, uDC=vs)
+        sinais = [("u_in", dict(type=402, amplMAX=amp, offset=0.0, f=1e3) if forma == "seno" else dict(type=404, amplMAX=amp, offset=0.0, f=50e3, d=0.5))]
+        if cm is None:
+            sinais.append(("u_cm", dict(type=404, amplMAX=48.0, offset=0.0, f=20e3, d=0.5)))
+        for k_, (nome_s, par) in enumerate(sinais):
+            cmd("CREATE", f"SIGNAL.{k_ + 1}", 4 + 12 * k_, 55, "SIGNAL"); cmd("OUTNODE", f"SIGNAL.{k_ + 1}", 0, nome_s)
+            for kk, v in par.items():
+                cmd("SETP", f"SIGNAL.{k_ + 1}", kk, v)
+        peca("U.2", "U", "inp", "cm", 8); r_ = api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_in"}); assert "ERRO" not in r_, r_
+        if cm is None:
+            peca("U.3", "U", "cm", "gnd", 12); r_ = api("editor/fonte_sinal", {"nome": "U.3", "sinal": "u_cm"}); assert "ERRO" not in r_, r_
+        else:
+            peca("U.3", "U", "cm", "gnd", 12, type=401, uDC=cm)
+        peca("R.1", "R", "out", "gnd", 16, R=10e3)
+        volt("VOLT.1", "v_out", "out", "gnd", 50); volt("VOLT.2", "v_s", "inp", "cm", 54); volt("VOLT.3", "v_cm", "cm", "gnd", 58)
+        cmd("CREATE", "AMP.1", 62, 40, "AMP"); cmd("OUTNODE", "AMP.1", 0, "i_p"); api("editor/mede", {"nome": "AMP.1", "tipo": "I", "componente": "U.2"})
+        return roda(nome, dt, tfim)
+    for ident, g, vs in (("INA240A1", 20, 5.0), ("INA240A2", 50, 5.0), ("INA240A3", 100, 5.0), ("INA240A4", 200, 5.0), ("INA240A4", 200, 3.3)):
+        z, seg, r = ina(f"ci_{ident}_{int(vs * 10)}", ident, 0.4 * vs / g, vs=vs)
+        if z is not None:
+            m = z["t"] > 0.2e-3; a_, b_ = np.polyfit(z["v_s"][m], z["v_out"][m], 1); res = float(np.abs(z["v_out"][m] - (a_ * z["v_s"][m] + b_)).max())
+            saltos = int(np.sum(np.abs(np.diff(z["v_cm"][m])) > 40))
+            ok(not r.get("avisos") and abs(a_ - g) < 0.003 * g and abs(b_ - vs / 2) < 0.005 and res < 0.02 and saltos > 50,
+               f"{ident} com VS {vs:g} V e o modo comum saltando 0–48 V ({saltos} saltos): OUT = {b_:.4f} V + {a_:.2f} · v ({vs / 2:g} V + {g}), o maior desvio {res * 1e3:.1f} mV")
+        else:
+            ok(False, f"{ident}: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    for refs, txt, lo, hi in ((("gnd", "gnd"), "as duas referências no GND", 0.001, 2.0), (("vs", "vs"), "as duas referências no VS", 3.0, 4.95)):
+        z, seg, r = ina("ci_ina240_" + refs[0], "INA240A1", 0.1, refs=refs)
+        if z is not None:
+            vo = z["v_out"][z["t"] > 0.2e-3]
+            ok(abs(float(vo.min()) - lo) < 0.01 and abs(float(vo.max()) - hi) < 0.01, f"INA240A1 com {txt} e ±100 mV: a saída vai de {float(vo.min()):.3f} a {float(vo.max()):.3f} V ({lo:g} a {hi:g})")
+        else:
+            ok(False, f"INA240 ({txt}): a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = ina("ci_ina240_degrau", "INA240A1", 0.02, forma="degrau", refs=("gnd", "gnd"), cm=12.0, dt=1e-8, tfim=60e-6)
+    if z is not None:
+        t, vs_, vo = z["t"], z["v_s"], z["v_out"]; k = int(np.argmax((t > 10e-6) & (vs_ > 0.01) & (np.roll(vs_, 1) < 0.01)))
+        j = k + int(np.argmax(vo[k:] > 0.001 + 0.63 * 0.4)); tt = (t[j] - t[k]) * 1e6
+        ib = float(np.abs(z["i_p"][t > 10e-6]).mean()) * 1e6
+        ok(abs(tt - 0.4) < 0.03 and abs(ib - 90) < 5, f"INA240A1 num degrau de 20 mV (0,4 V na saída): 63 % em {tt:.2f} µs (0,40 µs: 400 kHz); cada entrada tira {ib:.1f} µA com 12 V de modo comum (90)")
+    else:
+        ok(False, f"INA240, degrau: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    z, seg, r = ina("ci_ina240_slew", "INA240A1", 0.15, forma="degrau", refs=("gnd", "gnd"), cm=12.0, dt=1e-8, tfim=60e-6)
+    if z is not None:
+        t, vs_, vo = z["t"], z["v_s"], z["v_out"]; k = int(np.argmax((t > 10e-6) & (vs_ > 0.075) & (np.roll(vs_, 1) < 0.075)))
+        j1 = k + int(np.argmax(vo[k:] > 0.6)); j2 = k + int(np.argmax(vo[k:] > 2.4)); sr = 1.8 / ((t[j2] - t[j1]) * 1e6)
+        ok(abs(sr - 2.0) < 0.3 and abs(float(vo[t > 10e-6].max()) - 3.001) < 0.01, f"INA240A1 num degrau de 150 mV: sobe a {sr:.2f} V/µs de 20 a 80 % (2) até {float(vo[t > 10e-6].max()):.3f} V (3,0)")
+    else:
+        ok(False, f"INA240, slew: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

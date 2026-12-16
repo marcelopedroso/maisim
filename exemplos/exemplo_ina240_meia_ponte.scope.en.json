@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "INA240 — corrente de uma meia ponte": "INA240 — half-bridge current",
+  "Corrente na carga i_L e a lida pelo INA240 i_medida (A)": "Load current i_L and the one read by the INA240 i_medida (A)",
+  "Nó chaveado v_sw (V): as entradas sobem e descem 24 V": "Switch node v_sw (V): the inputs move up and down 24 V",
+  "Saída OUT v_out (V), em torno de 2,5 V": "Output OUT v_out (V), around 2.5 V"
+ }
+}

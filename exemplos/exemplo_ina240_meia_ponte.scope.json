@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "INA240 — corrente de uma meia ponte"
+  },
+  {
+   "titulo": "Corrente na carga i_L e a lida pelo INA240 i_medida (A)",
+   "sinais": [
+    "i_L",
+    "i_medida"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Nó chaveado v_sw (V): as entradas sobem e descem 24 V",
+   "sinais": [
+    "v_sw"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Saída OUT v_out (V), em torno de 2,5 V",
+   "sinais": [
+    "v_out"
+   ],
+   "largura": 1
+  }
+ ]
+}

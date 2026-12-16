@@ -788,6 +788,62 @@ def ci_amc1301():
     confere_rotulos()
 
 
+def ina240(ganho):
+    """O INA240 (SOIC-8: 1 IN−, 2 GND, 3 REF2, 4 NC, 5 OUT, 6 VS, 7 REF1, 8 IN+): amplificador de shunt bidirecional, modo
+    comum de −4 a 80 V com fonte de 2,7 a 5,5 V, ganho fixo (20, 50, 100 ou 200). Bloco 6 × 5, folha 60 × 50: à esquerda
+    as entradas e as referências, à direita VS, OUT e GND."""
+    sub_grande(6, 5, 60, 50)
+    P = dict(sx=60, sy=50)
+    pino("IN+", 3, 15, "inp", **P); pino("IN-", 3, 25, "inn", **P); pino("REF1", 3, 35, "r1", **P); pino("REF2", 3, 45, "r2", **P)
+    pino("VS", 57, 15, "vs", **P); pino("OUT", 57, 25, "out", **P); pino("GND", 57, 45, "gnd", **P)
+    # as entradas (~90 µA cada com 12 V de modo comum: 133 kΩ ao GND), o divisor das referências (50 kΩ de cada pino ao
+    # meio; 10 GΩ só para o meio não ficar solto) e o consumo (1,8 mA com 5 V)
+    peca("R_bp", 8, 32, "R", ("inp", "gnd"), 503, R=133e3)
+    peca("R_bn", 12, 32, "R", ("inn", "gnd"), 503, R=133e3)
+    peca("R_r1", 16, 32, "R", ("r1", "rm"), 503, R=50e3)
+    peca("R_r2", 20, 32, "R", ("r2", "rm"), 503, R=50e3)
+    peca("R_rm", 24, 32, "R", ("rm", "gnd"), 503, R=1e10)
+    peca("R_q", 50, 8, "R", ("vs", "gnd"), 503, R=2.78e3)
+    # o sinal: G · (IN+ − IN−) + a média das referências, preso entre 1 mV e VS − 50 mV (a excursão da saída)
+    volt("V_in", 18, 6, "v_in", "inp", "inn")
+    volt("V_rm", 18, 12, "v_rm", "rm", "gnd")
+    volt("V_vs", 18, 18, "v_vs", "vs", "gnd")
+    bloco("GAIN_g", 25, 6, "GAIN", saida="d", entradas=("v_in",), r0=float(ganho))
+    bloco("ADD_o", 32, 6, "ADD", saida="u0", entradas=("d", "v_rm"))
+    bloco("REF_h", 18, 24, "SIGNAL", saida="folga", type=402, amplMAX=0.0, offset=0.05, f=50.0)
+    bloco("SUB_h", 25, 18, "SUB", saida="teto", entradas=("v_vs", "folga"))
+    bloco("REF_l", 25, 24, "SIGNAL", saida="piso", type=402, amplMAX=0.0, offset=0.001, f=50.0)
+    bloco("MIN_o", 39, 6, "MIN", saida="u1", entradas=("u0", "teto"))
+    bloco("MAX_o", 39, 12, "MAX", saida="u_h", entradas=("u1", "piso"))
+    # a banda (1 kΩ e 350 pF: com o seguidor, 0,40 µs de constante, 400 kHz) e o seguidor até o OUT, com o slew de 2 V/µs (medido: o limite de 636 V · π · 1 kHz)
+    peca("U_h", 30, 32, "U", ("h", "gnd"), 503)
+    ok(api("editor/fonte_sinal", {"nome": "U_h", "sinal": "u_h", "folhas": [folha()]}), "U_h")
+    peca("R_f", 34, 32, "R", ("h", "filt"), 503, R=1e3)
+    peca("C_f", 38, 32, "C", ("filt", "gnd"), 503, C=350e-12)
+    cmd("CREATE", f"{SUB}#BUF", 44, 26, "OP-AMP")
+    for k, v in (("gain", 1e4), ("fp", 2 * math.pi * 1e3), ("U_max", 636.0 * 1.01), ("U_min", -636.0 * 1.01), ("rIN", 1e13), ("rOUT", 1.0)):
+        cmd("SETP", f"{SUB}#BUF", k, v)
+    cmd("INNODE", f"{SUB}#BUF", 0, "filt"); cmd("INNODE", f"{SUB}#BUF", 1, "out")
+    cmd("OUTNODE", f"{SUB}#BUF", 0, "out"); cmd("OUTNODE", f"{SUB}#BUF", 1, "gnd")
+    confere_rotulos()
+
+
+def ci_ina240a1():
+    ina240(20)
+
+
+def ci_ina240a2():
+    ina240(50)
+
+
+def ci_ina240a3():
+    ina240(100)
+
+
+def ci_ina240a4():
+    ina240(200)
+
+
 G_REG = 3e3   # o ganho do amplificador de erro dos reguladores
 
 
@@ -1653,7 +1709,7 @@ def ci_lm339():
     confere_rotulos()
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137, "INA240A1": ci_ina240a1, "INA240A2": ci_ina240a2, "INA240A3": ci_ina240a3, "INA240A4": ci_ina240a4}
 
 
 def marca(caminho, ident):

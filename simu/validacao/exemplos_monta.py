@@ -831,6 +831,32 @@ def ci_6n137_hcpl3120_acionamento():
     return dict(dt=10e-9, tfim=1e-3, amostras=20000)
 
 
+def ci_ina240_meia_ponte():
+    """O INA240A2 (aba CI da paleta) lendo a corrente de uma meia ponte com SPWM (24 V, m = 0,8, 60 Hz, portadora de
+    20 kHz) numa carga RL (4 Ω e 5 mH) que volta ao meio do barramento (12 V). O shunt de 10 mΩ fica no nó chaveado,
+    entre a perna e a carga: as duas entradas sobem e descem 24 V a cada 50 µs, e a saída não vê isso. REF1 no 5 V e REF2
+    no GND põem o zero em 2,5 V (a corrente nos dois sentidos); 50 · 10 mΩ = 0,5 V/A. O controle converte a saída de
+    volta em ampères: (OUT − 2,5 V) / 0,5."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=24.0); _liga("U.1", "vin", "gnd")
+    poe("S.1", 10, 6, "S", 503); _liga("S.1", "vin", "sw")
+    poe("S.2", 10, 14, "S", 503); _liga("S.2", "sw", "gnd")
+    poe("R.1", 18, 12, "R", 503, R=0.01); _liga("R.1", "sw", "c")
+    poe("L.1", 22, 12, "L", 503, L=5e-3); _liga("L.1", "c", "y")
+    poe("R.2", 26, 12, "R", 503, R=4.0); _liga("R.2", "y", "m")
+    poe("U.2", 30, 12, "U", 503, type=401, uDC=12.0); _liga("U.2", "m", "gnd")
+    _ci_regulador("INA240A2", 44, 6, {"IN+": "sw", "IN-": "c", "REF1": "v5", "REF2": "gnd", "VS": "v5", "OUT": "out", "GND": "gnd"})
+    poe("U.3", 58, 22, "U", 503, type=401, uDC=5.0); _liga("U.3", "v5", "gnd")
+    poe("R.3", 62, 22, "R", 503, R=10e3); _liga("R.3", "out", "gnd")
+    g = pontes_spwm((("a", 0.0),), 0.8, 20e3, f=60.0, y=34)
+    gate("GATE.1", 26, 34, g["a"][0], "S.1"); gate("GATE.2", 26, 38, g["a"][1], "S.2")
+    mede("AMP.1", 4, 50, "i_L", componente="L.1"); mede("VOLT.1", 14, 50, "v_out", no1="out", no2="gnd")
+    mede("VOLT.2", 24, 50, "v_sw", no1="sw", no2="gnd")
+    sinal("SIGNAL.2", 34, 50, "SIGNAL", saida="zero", type=402, amplMAX=0.0, offset=2.5, f=50.0)
+    sinal("SUB.1", 44, 50, "SUB", saida="dv", entradas=("v_out", "zero"))
+    sinal("GAIN.1", 54, 50, "GAIN", saida="i_medida", entradas=("dv",), r0=2.0)
+    return dict(dt=0.2e-6, tfim=0.04, amostras=20000)
+
+
 def ci_ir2110_meia_ponte():
     """O IR2110 (aba CI da paleta) acionando uma meia ponte: um buck síncrono de 48 V para ~24 V a 50 kHz, com bootstrap.
     A lógica (VDD 5 V): HIN e LIN de um PWM com d = 0,5 e ~0,5 µs de tempo morto em cada borda (a portadora triangular contra
@@ -1438,7 +1464,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento, "ina240_meia_ponte": ci_ina240_meia_ponte}
 
 
 def monta(nome):

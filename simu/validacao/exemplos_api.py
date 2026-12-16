@@ -56,10 +56,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento", "exemplo_ina240_meia_ponte"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 44 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 44 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 45 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 45 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -124,7 +124,9 @@ try:
         # o flyback do UC3844: o TL431 regula o secundário em 2,495·(1 + 38,3/10) pelo PC817
         ("uc3844_flyback", "v_o", 2.495 * (1 + 38.3 / 10), 0.01),
         # o acionamento isolado: a carga RL com 0,4 de ciclo em 48 V (menos a queda do diodo de roda livre)
-        ("6n137_hcpl3120_acionamento", "i_L", 0.4 * 48.0 / 10.0, 0.03)]
+        ("6n137_hcpl3120_acionamento", "i_L", 0.4 * 48.0 / 10.0, 0.03),
+        # o INA240 na meia ponte: a corrente da carga (m · 12 V sobre 4,01 Ω e 5 mH a 60 Hz), lida pela saída do chip
+        ("ina240_meia_ponte", "eficaz i_medida", 0.8 * 12.0 / abs(4.01 + 2j * np.pi * 60 * 5e-3) / np.sqrt(2), 0.02)]
     zs = {}
     for nome, sinal, alvo, tol in CONF:
         arq = f"exemplos/exemplo_{nome}.ipes"
@@ -162,6 +164,10 @@ try:
             a2 = float(np.mean([t[k + int(np.argmax(g_[k:] < 7.5))] - t[k] for k in de[2:]])) * 1e6
             ok(len(su) > 10 and 0.33 < a1 < 0.47 and 0.33 < a2 < 0.47 and float(g_.max()) > 14.9 and float(z["v_o6"].min()) < 0.3,
                f"6n137_hcpl3120_acionamento: a porta (0 a {float(g_.max()):.1f} V) liga {a1:.2f} µs e desliga {a2:.2f} µs depois do PWM (~50 ns do 6N137, ~0,3 µs do HCPL-3120 e a carga da porta); o VO do 6N137 desce a {float(z['v_o6'].min()):.2f} V")
+        if nome == "ina240_meia_ponte":                 # a leitura segue a corrente nos dois sentidos, com o nó chaveado saltando 24 V
+            m = t >= t[-1] - 2 / 60; er = float(np.abs(z["i_medida"][m] - z["i_L"][m]).max()); vo = z["v_out"][m]; vsw = z["v_sw"][m]
+            ok(er < 0.02 and float(vo.min()) < 1.6 and float(vo.max()) > 3.4 and float(np.ptp(vsw)) > 23.9,
+               f"ina240_meia_ponte: a leitura difere da corrente da carga no máximo {er * 1e3:.1f} mA, a saída vai de {float(vo.min()):.2f} a {float(vo.max()):.2f} V em torno de 2,5 V, com o nó chaveado saltando {float(np.ptp(vsw)):.1f} V")
         if nome == "uc3844_flyback":                    # metade da frequência do oscilador, até 50 %, e o laço parado depois do degrau
             m = t >= t[-1] - 0.005; g = z["v_g"][m] > 5; on = float(g.mean())
             sob = t[m][1:][g[1:] & ~g[:-1]]; fs = 1 / float(np.diff(sob).mean()) if len(sob) > 2 else 0.0
