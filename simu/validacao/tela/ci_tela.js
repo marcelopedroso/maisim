@@ -79,6 +79,20 @@ const EN = process.env.MAISIM_TESTE_LINGUA === "en";
     const ex = await pg.evaluate(() => dados.folhas["0"].elementos.filter((e) => e.ci).map((e) => `${e.nome}:${e.ci}`));
     ok(JSON.stringify(ex) === '["U1:555"]', `o botão abre o exemplo do astável: ${JSON.stringify(ex)}`);
     await pg.waitForTimeout(500); await pg.screenshot({ path: path.join(FOTOS, "ci_exemplo.png") });
+    // 5. o mesmo exemplo numa página nova, só para ver (o cadeado fechado, sem entrar na edição; Codex, #415): os números dos
+    // pinos também (o catálogo dos CIs é lido ao abrir a página, não só ao ligar a edição)
+    // (um navegador novo com o cadeado fechado guardado, como quem travou a edição: maisim-simu-travado)
+    const cv = await b.newContext({ viewport: { width: 1500, height: 900 } });
+    await cv.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } });
+    const pv = await cv.newPage(); pv.on("pageerror", (e) => erros.push("só ver: " + e.message));
+    await pv.goto(B + "?modelo=" + encodeURIComponent("exemplos/exemplo_555_astavel.ipes"));
+    await pv.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"] && dados.folhas["0"].elementos.length > 0, null, { timeout: 30000 });
+    const ver = await pv.waitForFunction(() => document.querySelectorAll("text.pino-ci").length >= 8, null, { timeout: 15000 }).then(() => true, () => false);
+    const sv = await pv.evaluate(() => ({ ligado: !!ed.ligado, nums: [...document.querySelectorAll("text.pino-ci")].map((t) => +t.textContent).sort((a, b) => a - b),
+      ci: dados.folhas["0"].elementos.filter((e) => e.ci).map((e) => e.ci) }));
+    ok(ver && !sv.ligado && JSON.stringify(sv.nums) === "[1,2,3,4,5,6,7,8]",
+      `só para ver (editor travado: ${!sv.ligado}), o ${sv.ci.join(", ")} com os números dos pinos ${JSON.stringify(sv.nums)}`);
+    await pv.close();
     ok(!erros.length, `sem erro na página: ${erros.join(" | ") || "nenhum"}`);
   } catch (e) { ok(false, "erro: " + e.message); }
   finally { if (b) await b.close(); console.log(falhas ? `\n${falhas} FALHA(S)` : "\nOK: tudo certo"); process.exit(falhas ? 1 : 0); }

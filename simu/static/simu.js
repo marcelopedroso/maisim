@@ -1837,12 +1837,18 @@ function abreExemploCI(arq) {
 }
 // os CIs do MaiSim (ci/<id>.ipes, entregues com o MaiSim; ci/ci.json): itens da aba "CI", antes da Biblioteca. O nome do
 // chip é o número da peça (genérico, sem fabricante); o que ele é e a folha de dados vêm dos dicionários (simu.ci.<id>.*)
+// o catálogo dos CIs (a pinagem e o exemplo de cada um): lido uma vez, ao abrir a página, também com o editor travado (Codex,
+// #415: só no ligar, um circuito aberto só para ver ficava sem os números dos pinos); chegando, redesenha o que está aberto
 async function carregaCIs() {
-  try {
-    const lst = (await (await fetch("ci")).json()).filter((c) => !c.erro);
-    ed.ciInfo = Object.fromEntries(lst.map((c) => [c.id, c]));
-    ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, nome: c.id, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
-  } catch (e) { ed.cis = []; ed.ciInfo = {}; }
+  if (!ed.ciCarga) ed.ciCarga = (async () => {
+    try {
+      const lst = (await (await fetch("ci")).json()).filter((c) => !c.erro);
+      ed.ciInfo = Object.fromEntries(lst.map((c) => [c.id, c]));
+      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, nome: c.id, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
+    } catch (e) { ed.cis = []; ed.ciInfo = {}; ed.ciCarga = null; }   // (sem resposta: tenta de novo no próximo pedido)
+    if (dados && dados.folhas && dados.folhas[folhaAtual]) desenha();
+  })();
+  await ed.ciCarga;
   if (ed.catalogo) desenhaPaleta();
 }
 function escolhe(item) {
@@ -3600,6 +3606,7 @@ $("sel-modelo").onchange = async (e) => {
     avisaFora({ tipo: "pronta" });
     return;
   }
+  carregaCIs();                                          // a pinagem dos CIs, com o editor travado ou não
   // "+ Novo circuito" (?novo=1): enquanto o nome é pedido, a folha em branco atrás (não o circuito de antes; cancelando, ele volta)
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("novo")) { novoDaUrl = true; folhaEmBranco(1); }
   const lst = await api("modelos");
