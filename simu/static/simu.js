@@ -3484,9 +3484,19 @@ async function confereControleDoCircuito() {
   // à vista mudou, ela não vale mais
   document.body.classList.toggle("ctl-de-outro", !!e && !ed.ligado && $("sel-modelo").value === arq && (!!e.fechado || e.aberto !== arq));
 }
+// o circuito à vista com o cadeado fechado: o do editor, quando ele tem este mesmo aberto (com o que ainda não foi salvo:
+// Marcelo, 16/12, o 555 posto e não salvo sumia ao travar, porque a página lia o arquivo); senão, o arquivo
+async function leCircuito(arq) {
+  try { const e = await api("editor/aberto");
+    if (e && !e.fechado && e.aberto === arq) { const j = await api("editor/estado");
+      // (o mesmo circuito ainda: outra janela pode ter aberto outro entre as duas perguntas)
+      if (j && j.editor && j.folhas && j.arq === arq) { delete j.editor; return j; } }   // (dados.editor continua querendo dizer "editando")
+  } catch (er) { /* sem o editor: o arquivo */ }
+  return api("circuito?arq=" + encodeURIComponent(arq));
+}
 async function carrega(arq) {
   $("erro").textContent = ""; $("svg").innerHTML = ""; $("info").textContent = tr("simu.lendo_modelo");
-  let j; try { j = await api("circuito?arq=" + encodeURIComponent(arq)); }   // leitura: repete uma vez se a conexão cair
+  let j; try { j = await leCircuito(arq); }   // leitura: repete uma vez se a conexão cair
   catch (e) { $("erro").textContent = e.message || tr("simu.erro_ler_modelo"); $("info").textContent = ""; return; }
   dados = j; folhaAtual = "0"; desenha(); ajusta();
   try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }

@@ -36,6 +36,14 @@ const EX = "exemplos/exemplo_controle_pwm.ipes", OUTRO = "exemplos/exemplo_buck.
     await pg.click("#bt-editar"); await pg.waitForFunction(() => !ed.ligado, null, { timeout: 20000 }); await pg.waitForTimeout(1200);
     v = await ve();
     ok(!v.coberto && !v.ligado && v.srv.aberto === EX, `travado com o mesmo circuito no editor: o painel à vista (coberto ${v.coberto})`);
+    // 3b. uma peça posta e NÃO salva continua à vista ao travar (Marcelo, 16/12: o 555 sumia, porque a página travada lia o
+    // arquivo): travado, a página mostra o circuito do editor quando ele tem este mesmo aberto
+    await pg.click("#bt-editar"); await pg.waitForFunction(() => ed.ligado && dados && dados.editor, null, { timeout: 60000 });
+    await pg.evaluate(() => api("editor/ci", { acao: "inserir", id: "555", x: 70, y: 70, folha: "0", descr: "teste: 555 sem salvar" }));
+    await pg.click("#bt-editar"); await pg.waitForFunction(() => !ed.ligado, null, { timeout: 20000 }); await pg.waitForTimeout(1500);
+    const ci = await pg.evaluate(() => ({ el: dados.folhas["0"].elementos.some((e) => e.ci === "555"),
+      svg: [...document.querySelectorAll("#svg text")].some((t) => t.textContent === "555"), pinos: document.querySelectorAll("#svg text.pino-ci").length }));
+    ok(ci.el && ci.svg && ci.pinos === 8, `travado com um 555 posto e não salvo: ele continua no desenho (elemento ${ci.el}, bloco ${ci.svg}, ${ci.pinos} pinos)`);
     // 4. o editor passa a outro circuito (outra janela) e esta página, travada, é recarregada: coberto de novo
     await pg.evaluate((a) => api("editor/abrir", { arq: a, modo: "descartar" }), OUTRO);
     await pg.reload();
