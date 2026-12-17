@@ -3158,6 +3158,10 @@ const solverAtual = () => (dados && dados.simulacao && SOLVERS.includes(String(d
 const sim = { estado: "parada", timer: null, par: { dt: "1e-6", tfim: "0.04", nome: tr("simu.nome_rodada_padrao"), amostras: "4000", amostra: "1e-5", por_cima: "1" } };   // por_cima: a nova substitui a anterior de mesmo nome
 try { Object.assign(sim.par, JSON.parse(localStorage.getItem("maisim-simu-sim") || "{}")); } catch (e) { /* ok */ }
 delete sim.par.solver;                                 // a escolha guardada no navegador (antes de ser do circuito) não vale mais
+// ▶ com mudanças não salvas: pergunta se quer salvar antes (Marcelo, 16/12), ou roda sem perguntar ("0", escolhido na
+// pergunta ou no ⚙). Fica neste navegador, fora do sim.par (que vai ao servidor a cada rodada)
+const perguntaSalvar = () => { try { return localStorage.getItem("maisim-simu-salvar-antes") !== "0"; } catch (e) { return true; } };
+const guardaPerguntaSalvar = (sim_) => { try { localStorage.setItem("maisim-simu-salvar-antes", sim_ ? "1" : "0"); } catch (e) { /* vale até recarregar */ } };
 // ⚙ Parâmetros da simulação, em duas abas: "simulação" (Δt, tempo final… — valem ao iniciar) e "variáveis globais ($)", como
 // o Tools > Parameters do Gecko: criar, mudar, apagar (cada mudança vale na hora; Ctrl+Z desfaz). O $x abre na segunda aba
 // o nome da próxima depois de guardar uma rodada: rodada_teste → rodada_teste_2 → rodada_teste_3
@@ -3185,7 +3189,7 @@ async function parametrosSim(aba = "sim", op = {}) {
   // simulando: só para ver (Marcelo, 22/10) — as variáveis mexem no circuito na hora, e a rodada usa o do início; os
   // parâmetros da simulação travam junto (valeriam só para a próxima). Copiar o nome de uma variável continua
   const roda = sim.estado === "rodando" || sim.estado === "pausada";
-  let porCima = sim.par.por_cima !== "0", solver = solverAtual();
+  let porCima = sim.par.por_cima !== "0", solver = solverAtual(), salvarAntes = perguntaSalvar();
   if (op.nome) SIM.find((c) => c.nome === "nome").valor = op.nome;   // depois de guardar uma rodada: o nome da próxima
   const r = await modal({ titulo: escT(tr("simu.m_param")), foco: op.nome ? 'input[name="nome"]' : null, ok: escT(tr(roda ? "simu.fechar" : "simu.guardar")), cancelar: roda ? "" : escT(tr("simu.cancelar")), largo: comVars,
     html: `${roda ? `<p class="m-trava">${escT(tr("simu.m_trava"))}</p>` : ""}${comVars ? `<div class="m-abas" role="tablist"><button type="button" data-aba="sim">${escT(tr("simu.m_aba_sim"))}</button><button type="button" data-aba="vars">${escT(tr("simu.m_aba_vars"))}</button></div>` : ""}
@@ -3196,7 +3200,9 @@ async function parametrosSim(aba = "sim", op = {}) {
         <label><span>${escT(tr("simu.m_solver"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_solver"))}">i</span></span><select class="m-solver"${roda ? " disabled" : ""}>
           ${SOLVERS.map((k) => `<option value="${k}"${k === solver ? " selected" : ""}>${escT(tr(`simu.solver_${k}`))}</option>`).join("")}</select></label>
         <label><span>${escT(tr("simu.m_rodada_nova"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_porcima"))}">i</span></span><select class="m-porcima"${roda ? " disabled" : ""}>
-          <option value="1"${porCima ? " selected" : ""}>${escT(tr("simu.porcima_sim"))}</option><option value="0"${porCima ? "" : " selected"}>${escT(tr("simu.porcima_nao"))}</option></select></label></div>
+          <option value="1"${porCima ? " selected" : ""}>${escT(tr("simu.porcima_sim"))}</option><option value="0"${porCima ? "" : " selected"}>${escT(tr("simu.porcima_nao"))}</option></select></label>
+        <label><span>${escT(tr("simu.m_antes_rodar"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_antes_rodar"))}">i</span></span><select class="m-salvar-antes"${roda ? " disabled" : ""}>
+          <option value="1"${salvarAntes ? " selected" : ""}>${escT(tr("simu.antes_perguntar"))}</option><option value="0"${salvarAntes ? "" : " selected"}>${escT(tr("simu.antes_rodar"))}</option></select></label></div>
       ${comVars ? `<div class="m-aba" data-aba="vars"><p>${tr("simu.m_vars_html")}</p><div id="gv"></div></div>` : ""}`,
     monta: (fundo) => {
       const mostra = (a) => { fundo.querySelectorAll(".m-abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === a));
@@ -3205,6 +3211,7 @@ async function parametrosSim(aba = "sim", op = {}) {
         const f = fundo.querySelector(`.m-aba[data-aba="${a}"] input`); if (f) setTimeout(() => f.focus(), 0); };
       fundo.querySelectorAll(".m-abas button").forEach((b) => b.onclick = () => mostra(b.dataset.aba));
       fundo.querySelector(".m-porcima").onchange = (ev) => { porCima = ev.target.value === "1"; };
+      fundo.querySelector(".m-salvar-antes").onchange = (ev) => { salvarAntes = ev.target.value === "1"; };
       // os números com prefixo (0,5u, 20m, 2µ): embaixo de cada um, o que foi entendido; o da amostra, quantas dá e o aviso da
       // portadora (a amostra mais longa que meio período dela: os pulsos somem entre uma amostra e outra)
       const campo = (k) => fundo.querySelector(`.m-aba[data-aba="sim"] input[name="${k}"]`), avAm = fundo.querySelector(".m-aviso-amostra"), fP = fPortadora();
@@ -3231,6 +3238,7 @@ async function parametrosSim(aba = "sim", op = {}) {
   if (!r) return false;
   if (roda) return true;
   r.por_cima = porCima ? "1" : "0";
+  if (salvarAntes !== perguntaSalvar()) guardaPerguntaSalvar(salvarAntes);   // é do navegador, não da rodada: vale já
   // o que vai ao servidor é o número (o texto que não mudou fica com o valor exato de antes: o campo o mostra arredondado)
   const valor = (k, antes) => (r[k] === inicial[k] ? antes : lerNumero(r[k]));
   const dtN = valor("dt", lerNumero(sim.par.dt)), tfimN = valor("tfim", lerNumero(sim.par.tfim)), I = valor("amostra", intervalo);
@@ -3257,6 +3265,7 @@ async function iniciaSim() {
   sim.iniciando = true; $("bt-play").disabled = true;
   try {
     if (!(await garanteEdicao())) return;
+    if (!(await salvaAntesDeRodar())) return;
     if (typeof guardaControle === "function" && !(await guardaControle())) {            // o que está no editor é o que roda
       msg(tr("simu.controle_nao_gravou"), "erro"); mostraDoca("controle"); return; }
     msg(tr("simu.iniciando"));
@@ -3264,6 +3273,22 @@ async function iniciaSim() {
     try { const j = await api("editor/rodar", sim.par); acompanha(j); }
     catch (e) { msg(e.message, "erro"); }
   } finally { sim.iniciando = false; estadoBotoesSim(); }
+}
+// mudanças não salvas: Salvar e rodar (o Salvar de sempre: um exemplo ou um circuito novo pede o nome), Rodar sem salvar
+// ou Cancelar. "Não perguntar de novo" vale neste navegador (volta no ⚙). false: a rodada não começa
+async function salvaAntesDeRodar() {
+  if (!(ed.sujo || ed.novo) || !perguntaSalvar() || (dados && dados.fechado)) return true;
+  let chk = null;
+  const r = await modal({ titulo: escT(tr("simu.sa_titulo")), texto: escT(tr("simu.sa_texto")), ok: escT(tr("simu.sa_salvar")),
+    extra: [{ rotulo: escT(tr("simu.sa_rodar")), valor: "rodar" }],
+    html: `<label class="m-check m-sa-nao"><input type="checkbox" class="m-sa-chk"> ${escT(tr("simu.sa_nao_perguntar"))}</label>`,
+    monta: (fundo) => { chk = fundo.querySelector(".m-sa-chk"); } });
+  if (!r) { msg(tr("simu.sa_cancelado"), ""); return false; }
+  if (chk && chk.checked) guardaPerguntaSalvar(false);
+  if (r._botao === "rodar") return true;
+  await salvar();
+  if (ed.sujo || ed.novo) { msg(tr("simu.sa_nao_salvou"), "erro"); return false; }
+  return true;
 }
 async function controlaSim(acao) { try { acompanha(await api(`editor/${acao}`, {})); } catch (e) { msg(e.message, "erro"); } }
 // botões ▶ ⏸ ⏹ da barra: ▶ inicia (ou continua, se pausada); ⏸ pausa; ⏹ para

@@ -7,7 +7,10 @@ const LOCALE = L === "en" ? "en-US" : "pt-BR";
 let pw;
 try { pw = require("playwright"); } catch (e) { pw = null; console.error(`_lingua.js: sem o playwright (${e.message}); o teste roda sem fixar o idioma`); }
 if (pw && pw.chromium && !pw.chromium.__lingua) {
-  const fixa = (ctx) => ctx.addInitScript((l) => { try { if (!localStorage.getItem("maisim-lingua")) localStorage.setItem("maisim-lingua", l); } catch (e) { /* ok */ } }, L).then(() => ctx);
+  // e o ▶ roda sem perguntar se quer salvar antes (a escolha "Roda sem perguntar" do ⚙): os testes rodam circuitos mexidos
+  // e não salvos; quem testa a pergunta guarda "1" antes (salvar_antes_tela)
+  const fixa = (ctx) => ctx.addInitScript((l) => { try { if (!localStorage.getItem("maisim-lingua")) localStorage.setItem("maisim-lingua", l);
+    if (!localStorage.getItem("maisim-simu-salvar-antes")) localStorage.setItem("maisim-simu-salvar-antes", "0"); } catch (e) { /* ok */ } }, L).then(() => ctx);
   const launch = pw.chromium.launch.bind(pw.chromium);
   pw.chromium.launch = async (...a) => {
     const b = await launch(...a);
