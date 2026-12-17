@@ -2,7 +2,7 @@
 paleta não os oferece, mas um circuito que já os tem abre, desenha e roda. Monta um com três deles (a ponte com o
 Simulink, ToEXT e FromEXT, e o modulador de PMSM) e um CONST, salva, abre de novo (descartando) e confere os elementos
 no estado; roda 100 µs. O mesmo com os de 25/10 (v0.3.1): as janelas SV e UZI do Gecko, o CISPR16, os medidores e os
-elementos da relutância, a máquina de indução IM e a LISN. Se houver o código do Gecko (gecko/build/GeckoCIRCUITS, o do gecko/construir.sh), abre também o
+elementos da relutância, a máquina de indução IM e a LISN (soltos, a matriz é singular: a rodada para e diz por quê). Se houver o código do Gecko (gecko/build/GeckoCIRCUITS, o do gecko/construir.sh), abre também o
 exemplo dele da ponte com o Simulink (resources/GeckoSimulink/vr1_simulink.ipes), copiado para a pasta de circuitos."""
 import json, shutil, time, urllib.request
 from pathlib import Path
@@ -53,7 +53,12 @@ r = api("editor/rodar", {"dt": "1e-06", "tfim": "0.0001", "nome": "paleta_oculto
 for _ in range(200):
     if r.get("estado") not in ("preparando", "rodando", "pausada"): break
     time.sleep(0.3); r = api("editor/rodada")
-ok(r.get("estado") == "fim", f"roda (100 µs): {r.get('estado')} {r.get('erro') or ''}")
+# estes estão soltos (nenhum ligado a nada): a matriz do circuito é singular. Antes da correção 0015 do Gecko (#420) a
+# rodada "terminava" com zeros; agora ela para no começo e diz por quê, e o MaiSim continua de pé para a próxima
+ok(r.get("estado") != "fim" and "singular" in str(r.get("erro") or ""),
+   f"roda (100 µs): não termina com zeros, diz por quê: {r.get('estado')} {r.get('erro') or ''}")
+r = api("editor/rodada")
+ok(r.get("estado") not in ("preparando", "rodando", "pausada"), f"e não fica rodando: {r.get('estado')}")
 ex = RAIZ / "gecko/build/GeckoCIRCUITS/resources/GeckoSimulink/vr1_simulink.ipes"
 if ex.is_file():
     shutil.copy(ex, SALVOS / "paleta_oculto_simulink.ipes")
