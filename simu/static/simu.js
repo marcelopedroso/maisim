@@ -3464,7 +3464,8 @@ async function confereControleDoCircuito() {
 async function leCircuito(arq) {
   try { const e = await api("editor/aberto");
     if (e && !e.fechado && e.aberto === arq) { const j = await api("editor/estado");
-      if (j && j.editor && j.folhas) { delete j.editor; return j; } }   // (dados.editor continua querendo dizer "editando")
+      // (o mesmo circuito ainda: outra janela pode ter aberto outro entre as duas perguntas)
+      if (j && j.editor && j.folhas && j.arq === arq) { delete j.editor; return j; } }   // (dados.editor continua querendo dizer "editando")
   } catch (er) { /* sem o editor: o arquivo */ }
   return api("circuito?arq=" + encodeURIComponent(arq));
 }
