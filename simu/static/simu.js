@@ -683,7 +683,14 @@ function doisPinos(g, e) {
       poli([soma(p1, n, 0.6), soma(p1, n, -0.6), p2], { fill: COR.corpo });
       linha(soma(p2, n, 0.6), soma(p2, n, -0.6), Object.assign({}, corpo, { "stroke-width": 2.2 })); break;
     }
-    case "IGBT": case "MOSFET": case "THYR": {
+    case "THYR": {                               // o diodo (anodo no 1º terminal, catodo no 2º) com a porta saindo do catodo, do lado n
+      const p1 = soma(c, u, -0.6), p2 = soma(c, u, 0.6);
+      linha(t1, p1, corpo); linha(p2, t2, corpo);
+      poli([soma(p1, n, 0.6), soma(p1, n, -0.6), p2], { fill: COR.corpo });
+      linha(soma(p2, n, 0.6), soma(p2, n, -0.6), Object.assign({}, corpo, { "stroke-width": 2.2 }));
+      linha(soma(p2, n, 0.25), soma(soma(p2, u, 0.75), n, 0.75), corpo); break;
+    }
+    case "IGBT": case "MOSFET": {
       // coletor no 1º terminal, emissor no 2º; canal paralelo ao eixo, porta do lado n
       const k1 = soma(soma(c, u, -0.45), n, 0.35), k2 = soma(soma(c, u, 0.45), n, 0.35);
       linha(t1, a, corpo); linha(b, t2, corpo); linha(a, k1, corpo); linha(b, k2, corpo);
