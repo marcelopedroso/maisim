@@ -55,12 +55,15 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const m1 = await pg.evaluate(() => ({ modal: !!document.querySelector(".modal-fundo"), x: dados.folhas["0"].elementos.find((e) => e.nome === "R.1").x, sujo: ed.sujo }));
   ok(!m1.modal && m1.x === 22 && m1.sujo, `sair e voltar à edição: sem pergunta, a mudança fica (x = ${m1.x}), disquete marcado`);
   // reiniciar o servidor não faz perguntar à toa (ele lembra o que o editor viu)
-  await pg.click("#bt-editar"); await pg.waitForTimeout(500);
+  // fechar o cadeado relê o circuito do editor (editor/estado, que grava o visto.txt: #422); antes de mexer no visto.txt e
+  // reiniciar, espera essa leitura acabar (no Windows ela chegava ao servidor já reiniciado e apagava o "não visto")
+  const travado = () => pg.waitForFunction(() => !ed.ligado && dados && !dados.editor, null, { timeout: 30000 }).then(() => pg.waitForTimeout(300));
+  await pg.click("#bt-editar"); await travado();
   execFileSync(process.env.MAISIM_PYTHON || "python3", [REINICIA]);
   await pg.click("#bt-editar"); await pg.waitForTimeout(2500);
   ok(!(await pg.$(".modal-fundo")) && await pg.evaluate(() => dados.folhas["0"].elementos.find((e) => e.nome === "R.1").x) === 22, "servidor reiniciado: entra na edição sem perguntar, com a mudança");
   // mudança que o editor não viu (simulada: a lembrança apagada): pergunta; o foco começa em "manter" e Enter mantém
-  await pg.click("#bt-editar"); await pg.waitForTimeout(500);
+  await pg.click("#bt-editar"); await travado();
   require("fs").writeFileSync(require("os").homedir() + "/.cache/maisim_teste/visto.txt", "outro"); execFileSync(process.env.MAISIM_PYTHON || "python3", [REINICIA]);
   await pg.click("#bt-editar"); await pg.waitForSelector(".modal .m-extra", { timeout: 30000 }); await pg.waitForTimeout(200);
   const bts = await pg.$$eval(".modal .modal-botoes button", (l) => l.map((x) => x.textContent));
