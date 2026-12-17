@@ -11,5 +11,8 @@ for _ in $(seq 1 20); do ss -ltn | grep -q ":$MAISIM_PORTA_SIMU " || break; slee
 rm -f "$T/lingua.txt"                         # a última língua vista: os testes começam do zero (português)
 mkdir -p "$MAISIM_CLAUDE_DIR" "$T/circuitos"
 cp "$AQUI"/dados/exemplo_controle_*.* "$AQUI"/dados/exemplo_cascata_hb.ipes "$T/circuitos/"   # os exemplos como eram quando os testes foram escritos (congelados; o de células em cascata saiu de exemplos/ em 22/10: usa o SM-HB do MMC)
+# o registro de antes deste reinício não some: vai para o fim de <nome>.antes.log (o CI guarda os *.log; uma falha no
+# meio da bateria precisa do que o servidor e o Gecko disseram naquela hora)
+for f in simu.log; do [ -s "$T/$f" ] && { echo "=== $f até $(date '+%F %T') ==="; cat "$T/$f"; } >> "$T/${f%.log}.antes.log"; done
 cd "$R" && (setsid nohup python3 simu/servidor.py > "$T/simu.log" 2>&1 < /dev/null &)
 for _ in $(seq 1 30); do ss -ltn | grep -q ":$MAISIM_PORTA_SIMU " && break; sleep 0.5; done

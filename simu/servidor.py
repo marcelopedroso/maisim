@@ -617,6 +617,7 @@ def confere_gecko():
     gecko["falhas"] = 0
     _registra_gecko(ident)
     MOTOR.conferir = False
+    print(f"{time.strftime('%H:%M:%S')} Gecko novo ({ident}): o editor refeito nele ({aviso})", flush=True)  # i18n-ok (log)
     if aviso and not getattr(pedido_leitura, "sim", False):
         editor.pop("gecko_novo", None)               # a mensagem vai no erro
         raise ErroMotor(lingua.tr("editor.gecko_novo_pedido", aviso="; ".join(lingua.tr(k, **a) for k, a in aviso)),

@@ -12,6 +12,9 @@ for p in $MAISIM_PORTA_MOTOR $MAISIM_PORTA_GECKO; do
   for _ in $(seq 1 30); do ss -ltn | grep -q ":$p " || break; sleep 0.3; done
   ss -ltn | grep -q ":$p " && { echo "porta $p ocupada"; exit 1; }
 done
+# o registro de antes deste reinício não some: vai para o fim de <nome>.antes.log (o CI guarda os *.log; uma falha no
+# meio da bateria precisa do que o servidor e o Gecko disseram naquela hora)
+for f in gecko.log motor.log; do [ -s "$T/$f" ] && { echo "=== $f até $(date '+%F %T') ==="; cat "$T/$f"; } >> "$T/${f%.log}.antes.log"; done
 JAR=${MAISIM_GECKO_JAR:-$R/gecko/build/gecko-lote.jar}; [ -f "$JAR" ] || bash "$R/gecko/construir.sh"   # o Gecko: o original + o patch
 cp "$R/exemplos/exemplo_controle_pwm.ipes" "$T/modelo.ipes"; mkdir -p "$MAISIM_CACHE/gecko"
 # exec: o Gecko no lugar do subshell (um subshell esperando por ele segurava a saída de quem chamou, e o "| tail" não acabava);

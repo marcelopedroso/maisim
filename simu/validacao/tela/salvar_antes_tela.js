@@ -5,7 +5,7 @@ let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astavel.ipes", NOME = "salvar_antes_tela";
 (async () => {
-  let b, pg, arq = null;
+  let b, pg, arq = null, diag = async () => {};   // diag: o estado da página quando um passo falha (abaixo)
   try {
     b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } });
     // a pergunta ligada (o _lingua.js a desliga nos outros testes); só na 1ª carga, para a escolha feita aqui valer depois
@@ -21,11 +21,22 @@ const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astav
     await pg.evaluate((n) => { Object.assign(sim.par, { dt: "1e-6", tfim: "2e-4", nome: n, amostras: "200", amostra: "1e-6" }); }, NOME);
     const rodada = () => pg.evaluate(() => api("editor/rodada"));
     const terminou = async (antes) => { for (let i = 0; i < 120; i++) { const r = await rodada();
-      if (r.arquivo && r.arquivo !== antes && !["rodando", "pausada"].includes(r.estado)) return r; await pg.waitForTimeout(500); } return null; };
+      if (r.arquivo && r.arquivo !== antes && !["preparando", "rodando", "pausada"].includes(r.estado)) {
+        // e a página também viu o fim (ela acompanha a rodada a cada pouco: antes disso, o ⚙ abre só para ver e o ▶ fica travado)
+        await pg.waitForFunction(() => !simulando() && !sim.iniciando, null, { timeout: 30000 }).catch(() => {}); return r; }
+      await pg.waitForTimeout(500); } return null; };
     const temModal = async () => { await pg.waitForTimeout(800); return pg.evaluate(() => { const m = document.querySelector(".modal"); return m && {
       titulo: m.querySelector("h3").textContent, ok: m.querySelector(".m-ok").textContent, extra: [...m.querySelectorAll(".m-extra")].map((x) => x.textContent),
       cancela: (m.querySelector(".m-cancela") || {}).textContent, chk: (m.querySelector(".m-sa-nao") || {}).textContent }; }); };
     const suja = () => pg.evaluate(async () => { novoEstado(await api("editor/ci", { acao: "inserir", id: "555", x: 70 + Math.floor(Math.random() * 20), y: 70, folha: "0", descr: "teste" })); return ed.sujo; });
+    // quando um passo falha: o que a página e o servidor tinham (no CI, uma vez, o ▶ ficou travado depois do "Rodar sem salvar")
+    diag = async (passo) => { try { console.log("DIAG", passo, JSON.stringify(await pg.evaluate(async () => {
+      const m = document.querySelector(".modal"), r = await api("editor/rodada").catch((e) => ({ erro: e.message }));
+      return { sujo: ed.sujo, novo: !!ed.novo, ligado: ed.ligado, sim: sim.estado, iniciando: !!sim.iniciando, play: $("bt-play").disabled,
+        msg: $("msg").textContent, modal: m && m.textContent.slice(0, 200), rodada: { estado: r.estado, nome: r.nome, erro: r.erro, arquivo: r.arquivo },
+        elementos: dados && dados.folhas && dados.folhas["0"].elementos.filter((e) => e.ci === "555").length };
+    }))); } catch (e) { console.log("DIAG", passo, "sem a página:", e.message); } };
+    const okD = async (c, txt, passo) => { ok(c, txt); if (!c) await diag(passo); };
     const nCis = () => pg.evaluate(async (a) => (await api("circuito?arq=" + encodeURIComponent(a))).folhas["0"].elementos.filter((e) => e.ci === "555").length, arq);
 
     // 1. sem mudanças: o ▶ roda sem perguntar
@@ -43,12 +54,12 @@ const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astav
     // 3. Rodar sem salvar: roda o circuito do editor, o arquivo fica como estava
     await pg.click("#bt-play"); await temModal(); await pg.click(".modal .m-extra");
     let r = await terminou(antes);
-    ok(r && r.estado === "fim" && await pg.evaluate(() => ed.sujo) && await nCis() === 1, `Rodar sem salvar: rodou (${r && r.estado}), ainda com mudanças, o arquivo com 1 555`);
+    await okD(r && r.estado === "fim" && await pg.evaluate(() => ed.sujo) && await nCis() === 1, `Rodar sem salvar: rodou (${r && r.estado}), ainda com mudanças, o arquivo com 1 555 (${await nCis()})`, "3");
     // 4. Salvar e rodar: grava (2 555 no arquivo) e roda
     antes = r && r.arquivo;
     await pg.click("#bt-play"); await temModal(); await pg.click(".modal .m-ok");
     r = await terminou(antes);
-    ok(r && r.estado === "fim" && !(await pg.evaluate(() => ed.sujo)) && await nCis() === 2, `Salvar e rodar: salvou (o arquivo com 2 555) e rodou (${r && r.estado})`);
+    await okD(r && r.estado === "fim" && !(await pg.evaluate(() => ed.sujo)) && await nCis() === 2, `Salvar e rodar: salvou (o arquivo com 2 555: ${await nCis()}) e rodou (${r && r.estado})`, "4");
     // 5. Não perguntar de novo + Rodar sem salvar: fica guardado; o próximo ▶ com mudanças roda direto
     await suja(); antes = r && r.arquivo;
     await pg.click("#bt-play"); await temModal(); await pg.check(".modal .m-sa-chk"); await pg.click(".modal .m-extra");
@@ -75,7 +86,7 @@ const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astav
     await pg.click(".modal .m-cancela");
     await pg.evaluate(() => maisimI18n.muda("pt"));
     ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
-  } catch (e) { ok(false, "o teste caiu: " + e.message); }
+  } catch (e) { ok(false, "o teste caiu: " + e.message); if (pg) try { await diag("caiu"); } catch (e2) { /* ok */ } }
   try { if (pg && arq) await pg.evaluate(async (a) => { await api("editor/fechar", { modo: "descartar" }); await api("editor/apagar_arquivo", { arq: a, de_vez: true }); }, arq); } catch (e) { /* ok */ }
   if (b) await b.close();
   console.log(falhas ? `${falhas} falha(s)` : "OK: tudo certo");
