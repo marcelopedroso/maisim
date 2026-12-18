@@ -311,17 +311,8 @@ class Pagina(socketserver.BaseRequestHandler):
         Fechar com ele por ler faz o sistema mandar um RST, e no Windows o RST às vezes apaga a resposta a caminho
         (config/corpo_pedido.py)."""
         falta = getattr(self, "_falta", 0)
-        if not 0 < falta <= corpo_pedido.TETO:
-            return
-        try:
-            self.request.settimeout(corpo_pedido.PRAZO)
-            while falta > 0:
-                x = self.request.recv(min(falta, 1 << 16))
-                if not x:
-                    break
-                falta -= len(x)
-        except OSError:
-            pass
+        if 0 < falta <= corpo_pedido.TETO:
+            corpo_pedido.descarta(self.request, self.request.recv, falta)   # em até 5 s no total
         self._falta = 0
 
 

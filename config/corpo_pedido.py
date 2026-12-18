@@ -5,10 +5,11 @@ ainda por ler faz o sistema mandar um RST no lugar do fim limpo. No Linux a resp
 vezes apaga a resposta que já estava a caminho, e quem pediu fica com "Remote end closed connection without response" (o
 figura_api caiu assim na suíte do Windows da 0.8.0). Com o LeCorpoAteOFim na classe do manipulador, o corpo é contado ao
 ser lido, e o que sobrou é lido e jogado fora antes de fechar (até TETO, com um prazo: um pedido que mente o tamanho não
-prende a conexão)."""
+prende a conexão, nem um que manda aos pouquinhos: o prazo vale para a leitura toda)."""
+import time
 
 TETO = 64 << 20          # acima disso, fecha sem ler (um pedido desses já foi recusado pelo tamanho)
-PRAZO = 5                # s, para o resto chegar
+PRAZO = 5                # s, para o resto chegar (o total, não cada leitura)
 
 
 class _Contado:
@@ -52,13 +53,26 @@ class LeCorpoAteOFim:
             c = self.rfile
             falta = c.tamanho - c.lidos if isinstance(c, _Contado) else 0
             if 0 < falta <= TETO:
-                self.connection.settimeout(PRAZO)
-                while falta > 0:
-                    x = c.f.read(min(falta, 1 << 16))
-                    if not x:
-                        break
-                    falta -= len(x)
+                descarta(self.connection, getattr(c.f, "read1", c.f.read), falta)   # read1: uma leitura do socket por vez
         except (OSError, ValueError):
             pass
         finally:
             super().finish()
+
+
+def descarta(conexao, ler, falta):
+    """Lê e joga fora `falta` bytes com ler(n), em até PRAZO segundos no total: antes de cada leitura, o socket ganha só o
+    tempo que resta (um pedido que manda um byte de cada vez não segura a conexão além do prazo)."""
+    fim = time.monotonic() + PRAZO
+    try:
+        while falta > 0:
+            resta = fim - time.monotonic()
+            if resta <= 0:
+                break
+            conexao.settimeout(resta)
+            x = ler(min(falta, 1 << 16))
+            if not x:
+                break
+            falta -= len(x)
+    except (OSError, ValueError):
+        pass

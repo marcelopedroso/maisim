@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **A refused request no longer loses its answer on Windows** (`config/corpo_pedido.py`, `simu/servidor.py`, `scope/servidor.py`, `app/pagina.py`): when the simulator, the scope or the page refused a POST (403, 404, 421) before reading its body, they closed the connection with the body still unread, and the system sent a reset instead of a clean close. On Windows the reset sometimes wiped out the answer on its way, and the caller saw "Remote end closed connection without response" (the `figura_api` test failed this way in the 0.8.0 Windows suite). The three servers now read what is left of the body (up to 64 MB, 5 s at most) before closing. Test: `pedido_recusado_api` (fails without the change: the connection ends with a reset).
+- **A refused request no longer loses its answer on Windows** (`config/corpo_pedido.py`, `simu/servidor.py`, `scope/servidor.py`, `app/pagina.py`): when the simulator, the scope or the page refused a POST (403, 404, 421) before reading its body, they closed the connection with the body still unread, and the system sent a reset instead of a clean close. On Windows the reset sometimes wiped out the answer on its way, and the caller saw "Remote end closed connection without response" (the `figura_api` test failed this way in the 0.8.0 Windows suite). The three servers now read what is left of the body (up to 64 MB, 5 s at most in all, so a body sent a byte at a time cannot hold the connection) before closing. Test: `pedido_recusado_api` (fails without the change: the connection ends with a reset).
 
 ## [0.8.0] - 2026-12-17
 

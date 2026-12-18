@@ -65,4 +65,42 @@ casos = [
 for nome, p, rota, host, cabs, esperado in casos:
     cod, fim = pede(p, rota, host, cabs)
     ok(cod == esperado and fim == "limpo", f"{nome}: {cod} (esperado {esperado}), a conexão fechou {fim}")
+
+
+def aos_poucos(p, rota):
+    """Um corpo que chega um byte a cada 0,5 s (o pedido diz 1000), de uma origem de fora (recusado): o servidor responde, lê o resto por no máximo 5 s no
+    total e fecha. Devolve (código, segundos até o servidor fechar), ou (código, None) se em 15 s ele não fechou."""
+    import select
+    s = socket.create_connection(("127.0.0.1", p), timeout=30)
+    s.sendall((f"POST {rota} HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Type: application/json\r\n"
+               "Origin: http://exemplo.invalid\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n").encode())   # de fora: recusado
+    t0, dados = time.monotonic(), b""
+    try:
+        while time.monotonic() - t0 < 15:
+            try:
+                s.sendall(b"a")
+            except OSError:
+                return _cod(dados), time.monotonic() - t0
+            if select.select([s], [], [], 0.5)[0]:
+                x = s.recv(65536)
+                if not x:
+                    return _cod(dados), time.monotonic() - t0
+                dados += x
+        return _cod(dados), None
+    except OSError:
+        return _cod(dados), time.monotonic() - t0
+    finally:
+        s.close()
+
+
+def _cod(dados):
+    m = re.match(rb"HTTP/1\.[01] (\d{3})", dados)
+    return int(m.group(1)) if m else None
+
+
+for nome, p, rota in (("scope", SCOPE, "/maisim/figuras/figura"), ("simu", SIMU, "/maisim/simu/editor/cmd"),
+                      ("a página", PAGINA, "/maisim/gecko-senha")):
+    cod, seg = aos_poucos(p, rota)
+    ok(cod in (403, 421) and seg is not None and seg < 8,
+       f"{nome}: um corpo que chega aos poucos não segura a conexão ({cod}; fechou em {seg and round(seg, 1)} s, prazo 5 s)")
 raise SystemExit(1 if falhas else 0)
