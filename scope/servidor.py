@@ -30,6 +30,7 @@ import ler_config  # noqa: E402
 ler_config.aplica()                          # as portas e as pastas (config/padrao.env, o perfil, o .env)
 import lingua  # noqa: E402                    o idioma de cada pedido (português e inglês)
 from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentro das pastas daqui
+from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lido até o fim antes de fechar (o RST no Windows)
 import textos_scope  # noqa: E402,F401         os textos do scope nos dois idiomas (registra o catálogo)
 import figura  # noqa: E402                     as figuras para artigo (o módulo Figuras; o matplotlib só ao gerar)
 
@@ -276,7 +277,7 @@ def le_npz_bin(caminho):
     return b"MAIS" + struct.pack("<I", len(cab)) + cab + bytes(base - 8 - len(cab)), canais, vetores, desloc
 
 
-class Manipulador(BaseHTTPRequestHandler):
+class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 

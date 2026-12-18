@@ -34,6 +34,7 @@ import ler_config  # noqa: E402
 ler_config.aplica()                          # as portas e as pastas (config/padrao.env, o perfil, o .env), antes de ler o ambiente
 import lingua  # noqa: E402                    o idioma de cada pedido (português e inglês)
 from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentro das pastas daqui
+from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lido até o fim antes de fechar (o RST no Windows)
 import textos  # noqa: E402,F401               os textos do simu nos dois idiomas (registra o catálogo)
 
 from ipes import descomprime, monta, SOLVERS, solver_do_texto, solver_valido, troca_solver, TRAFOS
@@ -7381,7 +7382,7 @@ def nuvem_rota(rota, corpo):
     return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
 
 
-class Manipulador(BaseHTTPRequestHandler):
+class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
