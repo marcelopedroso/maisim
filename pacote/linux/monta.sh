@@ -65,7 +65,33 @@ D="$(dirname "$(readlink -f "$0")")"
 export MAISIM_JAVA="$D/jre/bin/java" MAISIM_GECKO_JAR="$D/maisim/gecko/build/gecko-lote.jar" PYTHONDONTWRITEBYTECODE=1
 if [ -z "${APPIMAGE:-}" ]; then                          # a pasta extraída (o .tar.gz do ARM): o Atualizar troca a pasta
   export MAISIM_PACOTE=pasta
-  rm -rf "$(dirname "$D")/.$(basename "$D").antigo"     # a pasta de antes da última atualização (já não roda)
+  # depois de uma atualização, a pasta de antes (.<pasta>.antigo) fica até esta versão subir com o Gecko e o motor (o
+  # lançador a apaga então). Cada partida sem isso conta uma tentativa; na terceira, esta versão não sobe (o Android a
+  # matou, faltou memória, um pacote do sistema não instalou): volta para a de antes, sozinha, e avisa (.<pasta>.voltou)
+  P="$(dirname "$D")"; N="$(basename "$D")"
+  case " $* " in *" --parar "*) ;; *)
+    rm -rf "$P/.$N.novo"                                 # uma extração interrompida no meio: só ocupava espaço
+    if [ -x "$P/.$N.antigo/AppRun" ]; then
+      T=$(cat "$P/.$N.tentativas" 2>/dev/null | tr -cd 0-9); T=${T:-0}
+      if [ "$T" -ge 2 ]; then
+        V=$(cat "$D/maisim/VERSION" 2>/dev/null)
+        fala "maisim: a versão $V não subiu em $T tentativas: voltando para a de antes" \
+             "maisim: version $V did not start in $T attempts: going back to the previous one" >&2
+        rm -rf "$P/.$N.falhou"
+        if mv "$D" "$P/.$N.falhou"; then
+          if mv "$P/.$N.antigo" "$D"; then
+            rm -f "$P/.$N.tentativas"; printf '%s\n' "$V" > "$P/.$N.voltou"; rm -rf "$P/.$N.falhou"
+            exec "$D/AppRun" "$@"
+          fi
+          mv "$P/.$N.falhou" "$D"                        # (não deu para pôr a de antes no lugar: esta fica)
+        fi
+      else
+        echo $((T + 1)) > "$P/.$N.tentativas"
+      fi
+    else
+      rm -rf "$P/.$N.antigo"; rm -f "$P/.$N.tentativas"  # (sem o AppRun, a pasta de antes não serve para voltar)
+    fi;;
+  esac
 fi
 # no Android (o Ubuntu do Termux): sem navegador para abrir (o do celular abre localhost:7100) e sem vigiar a janela (trocar
 # de app não é fechar o MaiSim); MAISIM_NAVEGADOR=nenhum, em qualquer lugar, faz o mesmo

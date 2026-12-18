@@ -16,6 +16,11 @@
     <string name="erro_espaco">Falta espaço: o MaiSim precisa de uns %1$s GB para se montar e o celular tem %2$s GB livres. Libere espaço e tente de novo.</string>
     <string name="aviso_memoria">Aviso: este celular tem %1$s GB de RAM; o MaiSim vai melhor com 4 GB (pode ficar lento ou fechar).</string>
     <string name="tentar">Tentar de novo</string>
+    <string name="religar">Religar o MaiSim</string>
+    <string name="enviar_registros">Enviar os registros</string>
+    <string name="registros_assunto">MaiSim: registros do celular</string>
+    <string name="restaurando">Pondo de volta o MaiSim de antes…</string>
+    <string name="erro_demorou">O MaiSim não respondeu em %1$d minutos (veja as linhas acima). Religue-o ou envie os registros.</string>
     <string name="parar">Parar</string>
     <string name="notif_canal">MaiSim ligado</string>
     <string name="notif_texto">O simulador está ligado. Toque para abrir; Parar desliga.</string>

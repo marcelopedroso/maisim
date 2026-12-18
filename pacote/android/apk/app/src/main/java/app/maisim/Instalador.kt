@@ -45,7 +45,17 @@ class Instalador(private val ctx: Context, private val c: Caminhos) {
         ajustaUbuntu()
         testaProot()
         ferramentas()
-        if (!File(c.app, "AppRun").exists()) instalaMaisim()
+        if (!File(c.app, "AppRun").exists() && !restaura()) instalaMaisim()
+    }
+
+    // o Atualizar do MaiSim troca a pasta do programa por dois rename (a de agora vira .maisim-app.antigo); se o Android
+    // matou tudo entre os dois, a pasta do programa sumiu mas a de antes está inteira: ela volta para o lugar
+    private fun restaura(): Boolean {
+        val antes = File(c.app.parentFile, ".${c.app.name}.antigo")
+        if (!File(antes, "AppRun").exists()) return false
+        Estado.etapa(ctx.getString(R.string.restaurando))
+        c.app.deleteRecursively()
+        return antes.renameTo(c.app)
     }
 
     // o mínimo do celular, antes de baixar: o espaço do que falta montar (o Ubuntu com o que o MaiSim instala nele, o MaiSim

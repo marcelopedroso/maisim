@@ -29,6 +29,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -42,6 +43,8 @@ class MainActivity : Activity() {
     private lateinit var barra: ProgressBar
     private lateinit var linhas: TextView
     private lateinit var tentar: Button
+    private lateinit var religar: Button
+    private lateinit var enviar: Button
     private var carregou = false
     private var escolha: ValueCallback<Array<Uri>>? = null
     private val h = Handler(Looper.getMainLooper())
@@ -69,7 +72,10 @@ class MainActivity : Activity() {
         barra = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         linhas = TextView(this).apply { textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#585d72")); setPadding(0, 32, 0, 0) }
         tentar = Button(this).apply { text = getString(R.string.tentar); visibility = View.GONE; setOnClickListener { visibility = View.GONE; liga() } }
-        listOf(logo, tit, nota, etapa, barra, linhas, tentar).forEach { preparo.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
+        religar = Button(this).apply { text = getString(R.string.religar); visibility = View.GONE
+            setOnClickListener { visibility = View.GONE; startForegroundService(Intent(this@MainActivity, MaiSimService::class.java).setAction("religar")) } }
+        enviar = Button(this).apply { text = getString(R.string.enviar_registros); visibility = View.GONE; setOnClickListener { enviaRegistros() } }
+        listOf(logo, tit, nota, etapa, barra, linhas, tentar, religar, enviar).forEach { preparo.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
         logo.layoutParams = LinearLayout.LayoutParams(220, 220)
         raiz.addView(preparo); raiz.addView(web)
         setContentView(raiz)
@@ -87,7 +93,7 @@ class MainActivity : Activity() {
         val erro = Estado.erro
         if (Estado.pronto && !carregou) { carregou = true; web.loadUrl("$base/movel.html") }
         if (Estado.pronto) { web.visibility = View.VISIBLE; preparo.visibility = View.GONE; return }
-        if (!Estado.pronto && carregou && erro != null) { carregou = false; web.visibility = View.GONE }
+        if (!Estado.pronto && carregou) { carregou = false; web.visibility = View.GONE }   // parou ou religando: a tela do preparo
         preparo.visibility = View.VISIBLE
         etapa.text = erro ?: Estado.etapa
         etapa.setTextColor(Color.parseColor(if (erro != null) "#c0303a" else "#1b1d2a"))
@@ -95,6 +101,24 @@ class MainActivity : Activity() {
         if (Estado.progresso >= 0) barra.progress = Estado.progresso
         linhas.text = Estado.ultimas()
         tentar.visibility = if (erro != null && !Estado.rodando) View.VISIBLE else View.GONE
+        religar.visibility = if (erro != null && Estado.rodando) View.VISIBLE else View.GONE      // ligado, mas sem responder
+        enviar.visibility = if (erro != null) View.VISIBLE else View.GONE
+    }
+
+    // os registros (o do app e os do MaiSim dentro do Ubuntu: o lançador, a atualização, o Gecko), o fim de cada um, pelo
+    // compartilhar do Android (e-mail, WhatsApp…): para quem ajuda ver o motivo sem cabo nem terminal
+    private fun enviaRegistros() {
+        val c = Caminhos(this)
+        val cache = File(c.ubuntu, "root/.cache/maisim/logs")
+        val arqs = listOf(File(c.logs, "maisim.log")) + (cache.listFiles()?.filter { it.name.endsWith(".log") }?.sortedBy { it.name } ?: emptyList())
+        val txt = StringBuilder("MaiSim ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n")
+        for (f in arqs) if (f.isFile) {
+            val l = try { f.readLines() } catch (_: Exception) { emptyList() }
+            txt.append("\n===== ${f.name} (${l.size})\n").append(l.takeLast(120).joinToString("\n")).append("\n")
+        }
+        val envio = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.registros_assunto)).putExtra(Intent.EXTRA_TEXT, txt.takeLast(100_000).toString())
+        startActivity(Intent.createChooser(envio, getString(R.string.enviar_registros)))
     }
 
     @SuppressLint("SetJavaScriptEnabled")

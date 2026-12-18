@@ -22,8 +22,10 @@ Atualizar: no Windows, baixa o instalador para o cache, confere o SHA-256 (recus
 (/SILENT: o PrepareToInstall dele desliga o MaiSim; a pasta e a porta ficam), por um cmd solto (fora da árvore do
 lançador, que o --parar derruba) que depois abre o MaiSim de novo; no AppImage, baixa para <AppImage>.novo, confere,
 marca como executável, troca pelo de agora (rename atômico) e reinicia (--parar e o novo com --abrir); na pasta, baixa o
-.tar.gz, confere, extrai ao lado, troca a pasta inteira (dois rename: a de agora vira .<nome>.antigo, que o AppRun novo
-apaga) e reinicia — os dados ficam fora da pasta (~/MaiSim); se estiverem dentro dela, recusa (apagaria os circuitos).
+.tar.gz, confere, extrai ao lado, troca a pasta inteira (dois rename: a de agora vira .<nome>.antigo) e reinicia — os dados ficam fora da pasta
+(~/MaiSim); se estiverem dentro dela, recusa (apagaria os circuitos). A de antes fica até a nova subir com o Gecko e o
+motor (o lançador a apaga então); se a nova não subir em duas partidas, o AppRun dela volta para a de antes e deixa a
+versão que falhou em .<nome>.voltou, que a janela da atualização mostra (uma vez).
 
 Na versão de programador (o git clone, aberto pelo lançador), pelo git (MAISIM_ATUALIZA_GIT: o remoto, "origin" no
 padrão; vazio, como no perfil de teste, só a dica do "git pull"): busca o main e as tags do remoto; o canal "teste" segue
@@ -280,7 +282,8 @@ def dados_na_pasta(pasta):
 def troca_pasta(tgz, pasta):
     """O .tar.gz baixado (já conferido) no lugar da pasta do programa: extrai ao lado (.<nome>.novo; sem caminhos para fora
     nem dispositivos: o filtro "data" do tarfile), confere que veio um MaiSim (o AppRun), e troca a pasta inteira: a de
-    agora vira .<nome>.antigo (o que roda segue com os arquivos abertos; o AppRun novo a apaga) e a nova toma o lugar."""
+    agora vira .<nome>.antigo (o que roda segue com os arquivos abertos; fica até a nova subir: o lançador dela a apaga, ou
+    o AppRun dela volta para ela) e a nova toma o lugar, com a contagem das tentativas zerada."""
     pasta = Path(pasta)
     novo, antigo = pasta.with_name(f".{pasta.name}.novo"), pasta.with_name(f".{pasta.name}.antigo")
     shutil.rmtree(novo, ignore_errors=True)
@@ -298,6 +301,7 @@ def troca_pasta(tgz, pasta):
         except OSError:
             os.rename(antigo, pasta)                 # volta a de antes
             raise
+        pasta.with_name(f".{pasta.name}.tentativas").unlink(missing_ok=True)
     finally:
         shutil.rmtree(novo, ignore_errors=True)
 
@@ -322,6 +326,21 @@ class Atualizacao:
         self._acorda = threading.Event()
         self._trava_arq = threading.Lock()
         self._escolha_do_instalador()
+        self._voltou()
+
+    def _voltou(self, pasta=None):
+        """A pasta do .tar.gz: o AppRun voltou para esta versão porque a nova não subiu (.<pasta>.voltou, com a versão que
+        falhou). A janela da atualização diz isso, uma vez; o Atualizar pode tentar de novo."""
+        if tipo_instalacao() != "pasta":
+            return
+        p = Path(pasta or RAIZ.parent)
+        arq = p.with_name(f".{p.name}.voltou")
+        try:
+            v = arq.read_text().strip()
+            arq.unlink()
+        except OSError:
+            return
+        self.aplicando = {"fase": "erro", "versao": v, "erro": lingua.tr("atualiza.voltou", versao=v or "?", atual=versao_atual())}
 
     def _le(self):
         try:

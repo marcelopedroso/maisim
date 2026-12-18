@@ -16,6 +16,11 @@
     <string name="erro_espaco">Not enough space: MaiSim needs about %1$s GB to set up and the phone has %2$s GB free. Free some space and try again.</string>
     <string name="aviso_memoria">Note: this phone has %1$s GB of RAM; MaiSim works best with 4 GB (it may be slow or close).</string>
     <string name="tentar">Try again</string>
+    <string name="religar">Restart MaiSim</string>
+    <string name="enviar_registros">Send the logs</string>
+    <string name="registros_assunto">MaiSim: phone logs</string>
+    <string name="restaurando">Putting the previous MaiSim back in place…</string>
+    <string name="erro_demorou">MaiSim did not answer in %1$d minutes (see the lines above). Restart it, or send the logs.</string>
     <string name="parar">Stop</string>
     <string name="notif_canal">MaiSim running</string>
     <string name="notif_texto">The simulator is on. Tap to open; Stop turns it off.</string>
