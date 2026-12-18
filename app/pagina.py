@@ -34,6 +34,7 @@ AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent / "config"))
 import ler_config  # noqa: E402
 import lingua  # noqa: E402
+import corpo_pedido  # noqa: E402  (o corpo de um pedido lido até o fim antes de fechar)
 import textos_pagina  # noqa: E402,F401  (os textos da página, no dicionário)
 
 ler_config.aplica()
@@ -209,6 +210,10 @@ class Pagina(socketserver.BaseRequestHandler):
         if campos is None:
             return self.resposta(400, b"", "text/plain")
         metodo, alvo, versao = linhas[0].split(" ")
+        try:                                              # o corpo que ainda não chegou (a resposta daqui lê antes de fechar)
+            self._falta = max(0, int(campos.get("content-length") or 0) - len(resto))
+        except ValueError:
+            self._falta = 0
         if campos["host"].lower() not in locais(PORTA["pagina"]):          # o DNS rebinding (um site no nome de outro IP)
             return self.resposta(421, b"", "text/plain")
         caminho = alvo.split("?", 1)[0]
@@ -299,6 +304,16 @@ class Pagina(socketserver.BaseRequestHandler):
             self.request.sendall(cab.encode("latin-1") + corpo)
         except OSError:
             pass
+        self.descarta_corpo()
+
+    def descarta_corpo(self):
+        """O corpo do pedido que ninguém leu (um POST recusado aqui, o aviso de fechar): lido e jogado fora antes de fechar.
+        Fechar com ele por ler faz o sistema mandar um RST, e no Windows o RST às vezes apaga a resposta a caminho
+        (config/corpo_pedido.py)."""
+        falta = getattr(self, "_falta", 0)
+        if 0 < falta <= corpo_pedido.TETO:
+            corpo_pedido.descarta(self.request, self.request.recv, falta)   # em até 5 s no total
+        self._falta = 0
 
 
 class Servidor(socketserver.ThreadingTCPServer):
