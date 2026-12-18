@@ -227,6 +227,33 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     return { band: document.querySelectorAll("#svg .conector-rot").length, nomes: ["a", "b", "c", "p"].filter((n) => txt.includes(n)).join("") }; });
   ok(ex.band === 0 && ex.nomes === "abcp", `o retificador trifásico com fios: ${ex.band} bandeirinha(s), os nós em texto "${ex.nomes}" (esperado abcp)`);
   await pg2.close();
+  // a etiqueta do scope na saída de um bloco já diz o nome do sinal: o texto do fio que sai dali não se repete em cima
+  // dela (Marcelo, 18/12: no TCA785, "g_pos" escrito duas vezes no mesmo lugar). Nenhum texto do desenho com o mesmo nome
+  // de uma etiqueta cruza a caixa dela
+  await post("editor/abrir", { arq: "exemplos/exemplo_tca785_ponte.ipes", modo: "descartar" });
+  const pgT = await pg.context().newPage(); pgT.on("pageerror", (e) => erros.push(e.message));
+  await pgT.goto(`http://localhost:7201/maisim/simu/?modelo=${encodeURIComponent("exemplos/exemplo_tca785_ponte.ipes")}`);
+  await pgT.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && document.querySelectorAll("#svg .tag-scope").length >= 8, null, { timeout: 30000 }).catch(() => {});
+  await pgT.waitForTimeout(500);
+  const repT = await pgT.evaluate(() => {
+    const caixa = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; };
+    const cruza = (p, q) => p[0] < q[1] && q[0] < p[1] && p[2] < q[3] && q[2] < p[3];
+    const tags = [...document.querySelectorAll("#svg .tag-scope")].map((g) => ({ nome: g.querySelector("text").textContent.replace(/\u200b/g, ""), c: caixa(g) }));
+    const txt = [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".tag-scope, .conector-rot, .tag-atuador"));
+    return { tags: tags.length, repetidos: txt.filter((t) => tags.some((g) => t.textContent.replace(/_/g, "") === g.nome && cruza(caixa(t), g.c))).map((t) => t.textContent) };
+  });
+  ok(repT.tags >= 8 && !repT.repetidos.length, `o TCA785: ${repT.tags} etiquetas do scope, nenhum nome de fio repetido em cima delas ${JSON.stringify(repT.repetidos)}`);
+  // só no mesmo domínio (Codex, #440): uma conexão do circuito (LK) com o mesmo nome, começando na saída do medidor v_q2, não
+  // é o sinal da etiqueta: o nome dela continua escrito (um fio de mentira, só na página, das saídas do VOLT.4 ao CONST.1)
+  const lk = await pgT.evaluate(() => {
+    const conta = () => [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".tag-scope, .conector-rot") && t.textContent === "v_q2").length;
+    const f = dados.folhas[folhaAtual], volt = f.elementos.find((e) => e.nome === "VOLT.4"), cst = f.elementos.find((e) => e.nome === "CONST.1");
+    const a = volt.terminais.find((t) => t.lado === "s"), b = cst.terminais.find((t) => t.lado === "s");
+    const antes = conta(); f.fios.push({ pts: [[a.x, a.y], [b.x, b.y]], dom: "LK", rotulo: "v_q2" }); desenha();
+    const depois = conta(); f.fios.pop(); desenha(); return { antes, depois };
+  });
+  ok(lk.depois === lk.antes + 1, `uma conexão do circuito com o nome de um sinal de controle, no mesmo ponto: o nome dela fica (${lk.antes} → ${lk.depois} "v_q2" em texto)`);
+  await pgT.close();
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   await b.close(); process.exit(falhas ? 1 : 0);
 })();
