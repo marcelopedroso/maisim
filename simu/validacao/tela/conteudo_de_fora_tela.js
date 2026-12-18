@@ -19,14 +19,18 @@ const S = "http://localhost:7201/maisim/simu/";
 const post = (rota, corpo) => fetch(S + rota, { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) })
   .then((r) => r.text());                               // lida até o fim (no Windows, o fetch do Node caía sem isso)
 
-// o circuito: o exemplo do buck com os textos trocados (cada troca acontece uma vez só, ou o teste para aqui)
+// o circuito: o exemplo do buck com os textos trocados (a troca que não acha o que procura para o teste aqui)
 const troca = (t, a, b) => { const n = t.split(a).length - 1; if (n !== 1) throw new Error(`a troca no .ipes achou ${n} vez(es): ${JSON.stringify(a)}`); return t.replace(a, () => b); };
+const trocaTodas = (t, a, b) => { if (!t.includes(a)) throw new Error(`a troca no .ipes não achou: ${JSON.stringify(a)}`); return t.split(a).join(b); };
 const montaCircuito = () => {
   let t = zlib.gunzipSync(fs.readFileSync(path.resolve(__dirname, "../../../exemplos/exemplo_buck.ipes"))).toString("utf8");
   const nl = t.includes("\r\n") ? "\r\n" : "\n";
   t = troca(t, `idStringDialog R.1${nl}`, `idStringDialog ${MARCA}${nl}`);                                        // o nome do resistor
-  t = troca(t, `e (13)${nl}<ElementLK>${nl}labelAnfangsKnoten[] /o${nl}`, `e (13)${nl}<ElementLK>${nl}labelAnfangsKnoten[] /${MARCA}${nl}`);   // o nó dele
-  t = troca(t, `verbindungLK  (3)${nl}<Verbindung>${nl}label o${nl}`, `verbindungLK  (3)${nl}<Verbindung>${nl}label ${MARCA}${nl}`);   // o rótulo de uma conexão
+  // o nó "o" (a saída: o do resistor, os fios dela e o que o VOLT.1 mede) renomeado em todo o circuito, pelo nome — não
+  // pela posição no arquivo, que muda quando o exemplo é redesenhado (#437)
+  t = trocaTodas(t, `labelAnfangsKnoten[] /o${nl}`, `labelAnfangsKnoten[] /${MARCA}${nl}`);
+  t = trocaTodas(t, `labelEndKnoten[] /o${nl}`, `labelEndKnoten[] /${MARCA}${nl}`);
+  t = trocaTodas(t, `${nl}label o${nl}`, `${nl}label ${MARCA}${nl}`);                                              // o rótulo das conexões
   t = troca(t, "parameterString[] /o/gnd/NIX_NIX_NIX", `parameterString[] /${MARCA}/gnd/NIX_NIX_NIX`);           // o nó que o VOLT.1 mede
   fs.writeFileSync(ARQ, zlib.gzipSync(Buffer.from(t, "utf8")));
   fs.writeFileSync(path.join(SALVOS, NOME + ".controle.json"), JSON.stringify({ ativo: false, Ts: 1e-4, codigo: "def passo(t, m, p, e):\n    return {}\n",
