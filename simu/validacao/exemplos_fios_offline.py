@@ -1,6 +1,7 @@
 """Os exemplos montados por exemplos_monta.py desenhados com fios, como numa placa (18/12), sem servidor: em cada
 exemplos/exemplo_<nome>.ipes, um rótulo de fio não junta pedaços que só o nome liga (o terra, a alimentação e os poucos nós
-que atravessam um CI de um lado ao outro são a exceção, listados aqui), e toda entrada de bloco de controle chega por um fio.
+que atravessam um CI de um lado ao outro são a exceção, listados aqui), e toda entrada de bloco de controle tem a ponta de um fio
+no seu terminal (não basta o mesmo nome noutro fio).
 Antes, o controle e boa parte da potência se ligavam por rótulos espalhados pela folha."""
 import collections
 import re
@@ -52,7 +53,8 @@ for nome in nomes:
     if not arq.exists():
         ok(False, f"{nome}: falta {arq.name}")
         continue
-    els, fios, _ = ipes.le(arq)
+    _, fios, _ = ipes.le(arq)
+    desenho = ipes.monta(arq)                                     # os terminais na folha (o ponto de cada entrada)
     fios = [f for f in fios if f["folha"] == "0"]
     r = pedacos(fios)
     grupos = collections.defaultdict(set)
@@ -61,9 +63,10 @@ for nome in nomes:
             grupos[(f["dom"], f["rotulo"])].add(r(k))
     livres = SIMBOLOS | ATRAVESSA.get(nome, set())
     so_nome = sorted(f"{d}:{rot}" for (d, rot), g in grupos.items() if len(g) > 1 and rot not in livres)
-    no_fio = {f["rotulo"] for f in fios if f["dom"] == "CONTROL"}
-    sem_fio = sorted({rot for e in els if e["dom"] == "CONTROL" and e["folha"] == "0" for rot in e["entradas"]
-                      if rot and rot not in no_fio})
+    # cada entrada ligada de bloco de controle: um fio de controle chega no ponto dela (o mesmo nome noutro fio não basta)
+    pontas = {p for f in fios if f["dom"] == "CONTROL" for p in (tuple(f["pts"][0]), tuple(f["pts"][-1]))}
+    sem_fio = sorted(f'{e["nome"]}:{t["rotulo"]}' for e in desenho["folhas"]["0"]["elementos"] if e["dom"] == "CONTROL"
+                     for t in e.get("terminais", []) if t.get("lado") == "e" and t.get("rotulo") and (t["x"], t["y"]) not in pontas)
     ok(not so_nome and not sem_fio, f"{nome}: ligado por fios" + (f" — só pelo nome: {so_nome}" if so_nome else "")
        + (f" — entradas de controle sem fio: {sem_fio}" if sem_fio else ""))
 
