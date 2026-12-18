@@ -49,6 +49,10 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   ok(q && q.x === 20 && q.y === 15 && q.seta === "b", `a ponta solta que desce ("q") ganha a casinha para baixo: ${JSON.stringify(q && [q.x, q.y, q.seta])}`);
   const temP = await pg.evaluate(() => [...document.querySelectorAll("#svg text")].some((t) => t.textContent === "p"));
   ok(!bs.some((c) => c.rot === "p") && temP, `"p", ligada dos dois lados, fica como texto (sem bandeirinha)`);
+  // o nome não se repete em texto nos fios e bornes ligados a uma bandeirinha (Marcelo, 28/10: "nível didático"): as duas
+  // conexões "a" terminam em bandeirinha, então nenhum "a" solto em texto
+  const aTexto = await pg.evaluate(() => [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".conector-rot") && t.textContent === "a").length);
+  ok(aTexto === 0, `o "a" das conexões com bandeirinha não se repete em texto (${aTexto} em texto)`);
   const cor = await pg.evaluate(() => ({ lk: COR.fioLK, ct: COR.fioCT, cartao: COR.cartao }));
   const c = bs.find((x) => x.rot === "c");
   ok(c && c.dom === "CONTROL" && c.stroke === cor.ct && c.x === 16 && c.seta === "d" && a.every((x) => x.stroke === cor.lk && x.fill === cor.cartao),
@@ -211,17 +215,17 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     texto: [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".conector-rot") && t.textContent === "x").length }));
   ok(dm.band.join() === "x:CONTROL" && dm.texto >= 1, `por domínio: a bandeirinha de controle (${dm.band.join()}) não esconde o "x" da conexão do circuito no mesmo ponto (${dm.texto} texto)`);
   await pg3.close();
-  // num exemplo, o retificador trifásico (Marcelo, 28/10: "nível didático"): a bandeirinha a da fonte e a da ponte (o nó do
-  // meio da perna com um toco), e o nome não se repete em texto nos fios e bornes ligados a uma bandeirinha; o "p" (ligado
-  // dos dois lados, sem bandeirinha) continua em texto. Numa página nova (a de cima tem mudanças: fechar perguntaria)
+  // num exemplo, o retificador trifásico: desenhado com fios, como uma placa (#437): as fases ligadas da fonte à ponte por
+  // fios, sem bandeirinha (nenhuma ponta solta com nome), e os nomes dos nós (a, b, c, p) nos fios, em texto. Numa página
+  // nova (a de cima tem mudanças: fechar perguntaria)
   await post("editor/abrir", { arq: "exemplos/exemplo_retificador_trifasico.ipes", modo: "descartar" });
   const pg2 = await pg.context().newPage(); pg2.on("pageerror", (e) => erros.push(e.message));
   await pg2.goto(`http://localhost:7201/maisim/simu/?modelo=${encodeURIComponent("exemplos/exemplo_retificador_trifasico.ipes")}`);
-  await pg2.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && document.querySelectorAll("#svg .conector-rot").length >= 6, null, { timeout: 30000 }).catch(() => {});
-  const ex = await pg2.evaluate(() => { const txt = [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".conector-rot"));
-    return { band: [...document.querySelectorAll("#svg .conector-rot")].map((c) => c.dataset.rot).sort().join(""),
-      soltos: txt.filter((t) => ["a", "b", "c"].includes(t.textContent)).length, p: txt.some((t) => t.textContent === "p") }; });
-  ok(ex.band === "aabbcc" && ex.soltos === 0 && ex.p, `o retificador trifásico: bandeirinhas ${ex.band} (fonte e ponte), ${ex.soltos} "a/b/c" em texto, "p" em texto ${ex.p}`);
+  await pg2.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && document.querySelectorAll("#svg text").length > 0, null, { timeout: 30000 }).catch(() => {});
+  await pg2.waitForTimeout(500);
+  const ex = await pg2.evaluate(() => { const txt = [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".conector-rot")).map((t) => t.textContent);
+    return { band: document.querySelectorAll("#svg .conector-rot").length, nomes: ["a", "b", "c", "p"].filter((n) => txt.includes(n)).join("") }; });
+  ok(ex.band === 0 && ex.nomes === "abcp", `o retificador trifásico com fios: ${ex.band} bandeirinha(s), os nós em texto "${ex.nomes}" (esperado abcp)`);
   await pg2.close();
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   await b.close(); process.exit(falhas ? 1 : 0);
