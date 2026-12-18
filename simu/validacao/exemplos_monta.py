@@ -615,6 +615,35 @@ def pmsm():
     return dict(dt=1e-6, tfim=0.12, amostras=12000)
 
 
+def inversor_svm():
+    """Inversor trifásico com modulação por vetores espaciais (SVM), em malha aberta (#287): o inversor de dois níveis (S.1 a
+    S.6, as pernas a, b, c) no barramento de 400 V e a carga RL em estrela (10 Ω, 10 mH; o centro: n). O PWM está no
+    código (o .controle.json: três ePWM da biblioteca pwm): ele escreve os CONST g_a…n_c de cada chave e o vetor da vez
+    (CONST "vetor", só para o scope). Desenhado com fios, como o exemplo_inversor_trifasico: cada fase desce do meio da sua
+    perna até a sua linha da carga; os CONST ligados por fio aos GATEs."""
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=400.0)
+    for k, f in enumerate("abc"):
+        perna(12 + 8 * k, f, f"S.{k + 1}", f"S.{k + 4}")
+    fio("p", (4, 8), (4, 4), (28, 4)); fio("neg", (4, 12), (4, 14), (28, 14))
+    for k, f in enumerate("abc"):                          # c em cima, a embaixo: os fios não se cruzam
+        yy = 26 - 4 * k
+        poe(f"R.{k + 1}", 36, yy, "R", 502, R=10.0); poe(f"L.{k + 1}", 42, yy, "L", 502, L=10e-3)
+        x = 14 + 8 * k
+        fio("", (x - 1, 9), (x, 9), (x, yy), (34, yy)); fio("", (38, yy), (40, yy))
+    fio("n", (44, 18), (44, 26))
+    sinal("CONST.7", 4, 30, "CONST", saida="vetor", const=0.0)
+    for k, f in enumerate("abc"):
+        yy = 34 + 4 * k
+        sinal(f"CONST.{k + 1}", 4, yy, "CONST", saida=f"g_{f}", const=0.0)
+        sinal(f"CONST.{k + 4}", 4, yy + 2, "CONST", saida=f"n_{f}", const=0.0)
+        gate(f"GATE.{k + 1}", 26, yy, None, f"S.{k + 1}"); gate(f"GATE.{k + 4}", 30, yy + 2, None, f"S.{k + 4}")
+        fio_c((6, yy), (24, yy)); fio_c((6, yy + 2), (28, yy + 2))
+    mede("VOLT.1", 50, 6, "v_ab", no1="a", no2="b"); mede("VOLT.2", 50, 10, "v_an", no1="a", no2="n")
+    for k, f in enumerate("abc"):
+        mede(f"AMP.{k + 1}", 50, 14 + 4 * k, f"i_{f}", componente=f"L.{k + 1}")
+    return dict(dt=1e-6, tfim=0.0667, amostras=10000)
+
+
 def ci_555_astavel():
     """O 555 astável (a categoria CI da paleta, ci/555.ipes): VCC 9 V, R1 1 kΩ, R2 10 kΩ, C 100 nF, CTRL com 10 nF para o
     GND e 1 kΩ de carga na saída. f ≈ 1,44/((R1 + 2·R2)·C) ≈ 686 Hz, razão cíclica (R1 + R2)/(R1 + 2·R2) ≈ 52 %; o
@@ -1742,7 +1771,7 @@ def ci_moc_triac():
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento, "ina240_meia_ponte": ci_ina240_meia_ponte, "mc34063_buck": ci_mc34063_buck}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "inversor_svm": inversor_svm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento, "ina240_meia_ponte": ci_ina240_meia_ponte, "mc34063_buck": ci_mc34063_buck}
 
 
 def monta(nome):
