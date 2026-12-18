@@ -925,6 +925,9 @@ function desenha() {
   };
   // os pinos dos CIs do MaiSim: o rótulo de um fio vai para a outra ponta (junto do pino fica o número dele)
   const pinoCI = new Set(f.elementos.filter((x) => x.ci).flatMap((x) => (x.terminais || []).map((t) => `${t.x},${t.y}`)));
+  // o texto de uma conexão começa na 1ª ponta dela; se ali é a saída de um bloco com a etiqueta do scope, a etiqueta já diz o
+  // nome (é o mesmo): o texto ficaria em cima dela, repetido (Marcelo, 18/12, no exemplo do TCA785). Os textos esperam os blocos
+  const textosFio = [], saidaComTag = new Set(), comTag = (t) => saidaComTag.add(`${t.x},${t.y}|${t.rotulo || ""}`);
   f.fios.forEach((w, k) => {
     if (w.dom === "CONTROL" && !mostrar.controle) return;
     const pts = w.pts.map(P).join(" "), sel = ed.fioSel === chaveFio(w) || ed.multiFios.has(chaveFio(w));
@@ -937,7 +940,7 @@ function desenha() {
         bandeiras.push({ x: p[0], y: p[1], nome: w.rotulo, lado: ladoPonta(w.pts, fim), dom: w.dom, at: { "data-k": k } }); });
       const p0 = pinoCI.has(w.pts[0].join(",")) && w.pts.length > 1 ? w.pts[w.pts.length - 1] : w.pts[0];
       if (!soltas.length && !naBandeira(w.dom, p0.join(","), w.rotulo))                 // ligada dos dois lados (e sem bandeirinha na rede): o texto
-        rotulo(camRot, p0[0] + 0.2, p0[1] - 0.45, w.rotulo, { fill: COR.rot, "font-size": 0.55 * G });
+        textosFio.push([p0, w.rotulo]);                                                 // (depois dos blocos: veja saidaComTag)
     }
     if (mostrar.medicoes && w.rotulo && medidos.V.has(w.rotulo) && !nosMarcados.has(w.rotulo)) { nosMarcados.add(w.rotulo); marcas.push([w.pts[0][0], w.pts[0][1] - 0.5, medidos.V.get(w.rotulo)]); }
   });
@@ -1087,14 +1090,14 @@ function desenha() {
       // (espelhado, a saída fica à esquerda: a etiqueta vai para a esquerda dela, sem cobrir o bloco; até 4,5 quadrados)
       const cs = dest !== "fora" ? canaisDe(e, "0") : [];
       const saiScope = mostrar.medicoes ? e.terminais.filter((t) => t.lado === "s").slice(0, cs.length) : [];
-      saiScope.forEach((t, i) => { const esq = t.x < e.x;
+      saiScope.forEach((t, i) => { const esq = t.x < e.x; comTag(t);
         if (cx) { tagScope(camRot, t.x + 0.35, t.y, cs[i], corSinal(cs[i], e), dest, { larg: 4.5 }); return; }   // em pé: ao lado do borne
         tagScope(camRot, t.x + (esq ? -0.25 : 0.25), t.y + (atuador ? 0.62 : -0.62), cs[i], corSinal(cs[i], e), dest, { larg: 4.5, fim: esq }); });
       for (const t of e.terminais) {
         const borda = t.lado === "e" ? e.x - 1 : e.x + 1;   // (girado, as pernas já estão no desenho dele)
         if (!giro && t.x !== borda) no("line", { x1: t.x * G, y1: t.y * G, x2: borda * G, y2: t.y * G, stroke: COR.ct, "stroke-width": 1.4 }, g);
         if (atuador && t.lado === "s") continue;                                                              // a etiqueta já diz o nome
-        if ((MEDIDOR.has(e.tipo) || ehTag(e)) && t.lado === "s") { if (mostrar.medicoes) tagScope(camRot, t.x + 0.35, t.y, canalScope(e), corSinal(canalScope(e), e), destinoDe(e)); }   // regra: medidor (e tag) vai para o /maisim/scope
+        if ((MEDIDOR.has(e.tipo) || ehTag(e)) && t.lado === "s") { if (mostrar.medicoes) comTag(t), tagScope(camRot, t.x + 0.35, t.y, canalScope(e), corSinal(canalScope(e), e), destinoDe(e)); }   // regra: medidor (e tag) vai para o /maisim/scope
         else if (mostrar.rotulos && t.rotulo && !saiScope.includes(t)) rotBorne(e, i, t, t.rotulo, t.lado === "e" ? t.x - 0.2 : t.x + 0.2, t.y - 0.42,
           { "text-anchor": t.lado === "e" ? "end" : "start", fill: COR.rot, "font-size": 0.5 * G }, t.x < e.x ? "e" : "d");
       }
@@ -1104,6 +1107,8 @@ function desenha() {
       no("circle", { class: "borne", cx: t.x * G, cy: t.y * G, r: (livre ? 0.2 : 0.13) * G, fill: livre ? COR.cartao : cor, stroke: cor, "stroke-width": livre ? 1.4 : 0 }, g);
     }
   });
+  for (const [p0, nome] of textosFio)
+    if (!saidaComTag.has(`${p0[0]},${p0[1]}|${nome}`)) rotulo(camRot, p0[0] + 0.2, p0[1] - 0.45, nome, { fill: COR.rot, "font-size": 0.55 * G });
   // as marcas dos voltímetros, as das pontas escolhidas e as automáticas dos nós, desenhadas juntas no fim (Marcelo, 24/10:
   // "uma ponteira de sinal ficou por baixo da outra" — o − embaixo de um resistor e o + em cima do seguinte, no mesmo nó): de
   // cima para baixo, uma que cairia sobre outra já posta (a caixa V± e o nome do sinal) desce até ficar livre
