@@ -1079,6 +1079,8 @@ T = {
     "atualiza.pasta_invalida": {"pt": "o pacote baixado não tem o MaiSim dentro (sem o AppRun): nada foi trocado",
                                 "en": "the downloaded package does not contain MaiSim (no AppRun): nothing was replaced"},
     "atualiza.em_andamento": {"pt": "a atualização já está em andamento", "en": "the update is already in progress"},
+    "atualiza.voltou": {"pt": "a versão {versao} não subiu depois da atualização (duas partidas sem o Gecko e o motor): o MaiSim voltou sozinho para a {atual}. Os circuitos não foram tocados; pode tentar atualizar de novo",
+                        "en": "version {versao} did not start after the update (two starts without Gecko and the engine): MaiSim went back to {atual} by itself. Your circuits were not touched; you can try updating again"},
     "atualiza.sem_salvar": {"pt": "salve antes de atualizar: {itens} sem salvar (o MaiSim fecha para atualizar)",
                             "en": "save before updating: {itens} not saved (MaiSim closes to update)"},
     "atualiza.rodando": {"pt": "espere a rodada acabar (ou pare) antes de atualizar", "en": "wait for the run to finish (or stop it) before updating"},

@@ -20,7 +20,7 @@ object Estado {
     private val linhas = ArrayDeque<String>()
     fun etapa(t: String) { etapa = t; progresso = -1; bytes = 0; total = 0 }
     fun progresso(p: Int, b: Long, t: Long) { progresso = p; bytes = b; total = t }
-    fun anota(l: String) = synchronized(linhas) { linhas.addLast(l); while (linhas.size > 8) linhas.removeFirst() }
+    fun anota(l: String) = synchronized(linhas) { linhas.addLast(l); while (linhas.size > 12) linhas.removeFirst() }
     fun ultimas(): String = synchronized(linhas) { linhas.joinToString("\n") }
 }
 
@@ -35,6 +35,7 @@ class MaiSimService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "parar") { para(); return START_NOT_STICKY }
+        if (intent?.action == "religar") { primeiroPlano(); religa(); return START_STICKY }
         primeiroPlano()
         if (!Estado.rodando) { parando = false; Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() }
         return START_STICKY
@@ -45,9 +46,11 @@ class MaiSimService : Service() {
         nm.createNotificationChannel(NotificationChannel("maisim", getString(R.string.notif_canal), NotificationManager.IMPORTANCE_LOW))
         val abrir = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val parar = PendingIntent.getService(this, 1, Intent(this, MaiSimService::class.java).setAction("parar"), PendingIntent.FLAG_IMMUTABLE)
+        val religar = PendingIntent.getService(this, 2, Intent(this, MaiSimService::class.java).setAction("religar"), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "maisim").setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(getString(R.string.notif_canal)).setContentText(getString(R.string.notif_texto))
             .setContentIntent(abrir).setOngoing(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.religar), religar).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.parar), parar).build()).build()
         if (android.os.Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)                                     // (o tipo specialUse só existe no Android 14+)
@@ -67,8 +70,11 @@ class MaiSimService : Service() {
             }
             val log = File(c.logs, "maisim.log").printWriter()
             Thread { p.inputStream.bufferedReader().forEachLine { Estado.anota(it); log.println(it); log.flush() } }.start()
+            val prazo = System.currentTimeMillis() + PRAZO_MIN * 60_000L
             while (p.isAlive && !Estado.pronto) {                      // pronto quando a tela do celular responde
-                if (responde()) Estado.pronto = true else Thread.sleep(1000)
+                if (responde()) { Estado.erro = null; Estado.pronto = true } else Thread.sleep(1000)
+                // demorou demais (preso instalando, sem memória): o aviso, com o Religar e os registros; segue esperando
+                if (!Estado.pronto && Estado.erro == null && System.currentTimeMillis() > prazo) Estado.erro = getString(R.string.erro_demorou, PRAZO_MIN)
             }
             val cod = p.waitFor(); log.close()
             if (!parando) Estado.erro = getString(R.string.erro_parou, cod)
@@ -84,6 +90,21 @@ class MaiSimService : Service() {
             connectTimeout = 1500; readTimeout = 1500; val ok = responseCode == 200; disconnect(); ok }
     } catch (_: Exception) { false }
 
+    // religar (o botão da tela ou da notificação): desliga o MaiSim como o Parar e liga de novo, sem sair do app (o motor
+    // caído, preso sem responder). Ainda preparando a primeira vez: nada a religar, a preparação segue
+    private fun religa() {
+        if (Estado.rodando && proc == null) return
+        Thread {
+            val ligado = synchronized(this) { parando = true; proc != null }
+            if (ligado) try { Proot.processo(Caminhos(this), listOf("/root/maisim-app/AppRun", "--parar")).start().waitFor() } catch (_: Exception) { }
+            proc?.destroy()
+            while (Estado.rodando) Thread.sleep(200)                   // o roda() de antes terminou
+            synchronized(this) { parando = false; proc = null }
+            Estado.erro = null; Estado.pronto = false; Estado.rodando = true
+            roda()
+        }.start()
+    }
+
     // parar: o lançador do MaiSim desliga os servidores (com a porta do app); depois o proot e o serviço
     private fun para() {
         val ligado = synchronized(this) { parando = true; proc != null }   // ainda preparando: não há MaiSim para desligar
@@ -94,6 +115,8 @@ class MaiSimService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
         }.start()
     }
+
+    companion object { const val PRAZO_MIN = 20 }                 // min: sem responder até aqui, o aviso
 
     override fun onDestroy() { trava?.let { if (it.isHeld) it.release() }; super.onDestroy() }
 }

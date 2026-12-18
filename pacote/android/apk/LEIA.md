@@ -9,6 +9,12 @@ o MaiSim ARM desta versão (`MaiSim-<versão>-aarch64.tar.gz`, conferido pelo SH
 (`/movel.html`) numa WebView. Um serviço em primeiro plano mantém o MaiSim ligado; os circuitos ficam fora do Ubuntu
 (`files/MaiSim`), e o botão Atualizar do MaiSim troca só o programa. Sem Termux.
 
+O Atualizar não deixa o celular sem MaiSim: a pasta do programa de antes (`root/.maisim-app.antigo`) fica até a nova subir
+com o Gecko e o motor; se a nova não subir em duas partidas, o AppRun dela volta sozinho para a de antes (e a janela da
+atualização avisa); se o Android matar tudo no meio da troca, o app põe a de antes no lugar, sem baixar de novo. Na tela de
+erro (e na notificação) há o **Religar o MaiSim** e o **Enviar os registros** (o fim do registro do app e dos do MaiSim,
+pelo compartilhar do Android); sem responder em 20 minutos, o app avisa.
+
 Montar (precisa do JDK 17 e do Android SDK; `ANDROID_HOME` ou `local.properties` com `sdk.dir`):
 
     ./proot.sh                    # o proot e o loader, conferidos (jniLibs; fora do git)

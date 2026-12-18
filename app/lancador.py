@@ -186,6 +186,17 @@ def wsl():
         return False
 
 
+def confirma_atualizacao(pasta=None):
+    """A pasta do .tar.gz (MAISIM_PACOTE=pasta, o celular): esta versão subiu com o Gecko e o motor, então a de antes de uma
+    atualização (.<pasta>.antigo, que o AppRun guarda até aqui para voltar a ela se esta não subir) e a contagem das
+    tentativas (.<pasta>.tentativas) já não fazem falta. Fora da pasta, nada."""
+    if os.environ.get("MAISIM_PACOTE") != "pasta":
+        return
+    p = Path(pasta or RAIZ.parent)
+    shutil.rmtree(p.with_name(f".{p.name}.antigo"), ignore_errors=True)
+    p.with_name(f".{p.name}.tentativas").unlink(missing_ok=True)
+
+
 def no_ar(porta):
     try:
         with socket.create_connection(("127.0.0.1", int(porta)), timeout=0.5):
@@ -829,6 +840,8 @@ def main():
     if not a.sem_gecko:
         lc.vigiar = lc.gecko()                           # a vigia só depois de subir (sem o jar, ela não insistiria à toa)
     lc.pronto = True                                     # (também se o Gecko falhou: a tela inicial mostra o erro)
+    if a.sem_gecko or lc.vigiar:                         # subiu inteira: a versão de antes de uma atualização pode ir
+        confirma_atualizacao()
     lc.grava()
     fala(f"no ar em http://localhost:{lc.porta('PAGINA')}/ — Ctrl+C (ou --parar) derruba o que subiu",
          f"running at http://localhost:{lc.porta('PAGINA')}/ — Ctrl+C (or --parar) stops what it started")
