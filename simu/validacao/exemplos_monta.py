@@ -1,6 +1,9 @@
 """Monta os modelos de exemplo do MaiSim (pedido de Marcelo, 22/10: "nós mesmos criamos uns modelos de exemplo, com scopes e
 tags: retificador trifásico, buck, boost, buck-boost e um inversor full-bridge monofásico"), em malha aberta, com o PWM no
 Gecko (portadora SIGNAL + comparador GE, a razão cíclica num CONST — sem código), os medidores nomeados para o scope.
+Todos desenhados com fios, como numa placa (18/12): potência e controle ligados por fio (fio, fio_c, fio_t), cada nó com o
+seu nome; rótulo sozinho só no terra, na alimentação e em nós que atravessam um CI de um lado ao outro. Os componentes vão
+antes dos fios que chegam neles: o Gecko põe o rótulo de um fio que já estava lá nos dois bornes de quem cai em cima.
 
 Na instância de teste (7201): monta cada um, roda uma vez (o .ipes guarda Δt e o tempo final) e salva em circuitos/; com
 --exemplos, copia para exemplos/ do repositório. A conferência dos números fica em exemplos_api.py.
@@ -55,6 +58,18 @@ def fio(rotulo, *pts):
     ok(api("editor/fio", {"acao": "novo", "cantos": [list(p) for p in pts], "dom": "LK", "rotulo": rotulo}), (rotulo, pts))
 
 
+def trilho(rotulo, y, terminais):
+    """Um barramento horizontal na altura y que passa por baixo (ou por cima) dos terminais [(x, y_terminal), ...]: um
+    pedaço de fio entre cada dois vizinhos e uma descida a cada terminal, todos se encontrando nas pontas (um terminal no
+    meio de um fio não se liga)."""
+    xs = sorted({x for x, _ in terminais})
+    for a, b in zip(xs, xs[1:]):
+        fio(rotulo if a == xs[0] else "", (a, y), (b, y))
+    for x, yt in terminais:
+        if yt != y:
+            fio("", (x, y), (x, yt))
+
+
 def sinal(nome, x, y, tipo, saida=None, entradas=(), **par):
     """Um bloco de controle ligado por rótulos (a saída e as entradas)."""
     cmd("CREATE", nome, x, y, tipo)
@@ -67,7 +82,7 @@ def sinal(nome, x, y, tipo, saida=None, entradas=(), **par):
 
 
 def gate(nome, x, y, entrada, chave):
-    sinal(nome, x, y, "GATE", entradas=(entrada,))
+    sinal(nome, x, y, "GATE", entradas=(entrada,) if entrada else ())
     ok(api("editor/mede", {"nome": nome, "tipo": "G", "componente": chave}), (nome, chave))
 
 
@@ -82,7 +97,8 @@ def pwm(x, y, d, fsw, saida="g"):
     sinal("CONST.1", x, y, "CONST", saida="d", const=d)
     # (a portadora uma linha abaixo da entrada b do GE: a etiqueta do scope da saída, em cima dela, não cobre o conector "portadora")
     sinal("SIGNAL.1", x, y + 5, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=fsw)
-    sinal("GE.1", x + 8, y + 2, "GE", saida=saida, entradas=("d", "portadora"))
+    sinal("GE.1", x + 8, y + 2, "GE", saida=saida)
+    fio_c((x + 2, y), (x + 4, y), (x + 4, y + 2), (x + 6, y + 2)); fio_c((x + 2, y + 5), (x + 5, y + 5), (x + 5, y + 3), (x + 6, y + 3))
 
 
 def tira_globais_sem_uso():
@@ -108,7 +124,7 @@ def buck_planta():
 def buck():
     """Buck: 48 V, d = 0,5 (V_o ≈ 24 V), 20 kHz, L 1 mH, C 100 µF, R 10 Ω."""
     buck_planta()
-    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, "g", "S.1")
+    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, None, "S.1"); fio_c((13, 22), (18, 22))
     mede("VOLT.1", 30, 6, "v_o", no1="o", no2="gnd"); mede("AMP.1", 30, 10, "i_L", componente="L.1"); mede("VOLT.2", 30, 14, "v_sw", no1="sw", no2="gnd")
     return dict(dt=0.5e-6, tfim=0.02, amostras=8000)
 
@@ -123,7 +139,7 @@ def buck_degrau():
     poe("S.2", 28, 8, "S", 503); poe("R.2", 28, 12, "R", 503, R=10.0)
     fio("o", (24, 6), (28, 6)); fio("gnd", (24, 14), (28, 14))
     sinal("SIGNAL.2", 4, 30, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=25.0, d=0.5, phase=90.0)
-    gate("GATE.2", 20, 30, "carga", "S.2")
+    gate("GATE.2", 20, 30, None, "S.2"); fio_c((6, 30), (18, 30))
     return dict(dt=0.5e-6, tfim=0.02, amostras=8000)
 
 
@@ -141,25 +157,30 @@ def buck_pi_blocos():
     buck_planta()
     poe("S.2", 28, 8, "S", 503); poe("R.2", 28, 12, "R", 503, R=10.0)
     fio("o", (24, 6), (28, 6)); fio("gnd", (24, 14), (28, 14))
-    # a referência e o degrau de carga (o tempo da simulação contra os instantes)
+    # a referência e o degrau de carga (o tempo da simulação contra os instantes), tudo por fio
     sinal("TIME.1", 4, 20, "TIME", saida="tempo")
     sinal("CONST.1", 4, 24, "CONST", saida="t_ref", const=0.02)
-    sinal("GE.1", 12, 22, "GE", saida="degrau_ref", entradas=("tempo", "t_ref"))
-    sinal("GAIN.1", 20, 22, "GAIN", saida="dv_ref", entradas=("degrau_ref",), r0=6.0)
-    sinal("CONST.2", 20, 27, "CONST", saida="v_ref0", const=24.0)         # (abaixo da entrada dv_ref do ADD, sem cobrir o conector dela)
-    sinal("ADD.1", 28, 24, "ADD", saida="v_ref", entradas=("v_ref0", "dv_ref"))
+    sinal("GE.1", 12, 22, "GE", saida="degrau_ref")
+    sinal("GAIN.1", 18, 22, "GAIN", saida="dv_ref", r0=6.0)
+    sinal("CONST.2", 18, 18, "CONST", saida="v_ref0", const=24.0)
+    sinal("ADD.1", 26, 22, "ADD", saida="v_ref")
     sinal("CONST.3", 4, 32, "CONST", saida="t_carga", const=0.04)
-    sinal("GE.2", 12, 32, "GE", saida="carga", entradas=("tempo", "t_carga"))
-    gate("GATE.2", 20, 32, "carga", "S.2")
-    # a malha de tensão e o PWM
-    sinal("SUB.1", 36, 24, "SUB", saida="erro", entradas=("v_ref", "v_o"))
-    sinal("PI.1", 44, 24, "PI", saida="u", entradas=("erro",), r0=0.005, a1=10.0)
-    sinal("LIMIT.1", 52, 24, "LIMIT", saida="d", entradas=("u",), min=0.0, max=0.95)
-    sinal("SIGNAL.1", 52, 29, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=20e3)
-    sinal("GE.3", 60, 26, "GE", saida="g", entradas=("d", "portadora"))
-    gate("GATE.1", 68, 26, "g", "S.1")
-    mede("VOLT.1", 34, 6, "v_o", no1="o", no2="gnd"); mede("AMP.1", 34, 10, "i_L", componente="L.1")
-    mede("VOLT.2", 34, 14, "v_sw", no1="sw", no2="gnd")
+    sinal("GE.2", 12, 30, "GE", saida="carga")
+    gate("GATE.2", 18, 30, None, "S.2")
+    fio_c((6, 20), (8, 20), (8, 22), (10, 22)); fio_c((7, 20), (7, 30), (10, 30)); fio_c((6, 24), (9, 24), (9, 23), (10, 23))
+    fio_c((6, 32), (9, 32), (9, 31), (10, 31)); fio_c((13, 30), (16, 30))
+    fio_c((13, 22), (16, 22)); fio_c((19, 22), (22, 22), (22, 23), (24, 23)); fio_c((20, 18), (23, 18), (23, 22), (24, 22))
+    # a malha de tensão e o PWM: erro = v_ref − v_o → PI → LIMIT → d contra a portadora → GATE.1
+    mede("VOLT.1", 24, 27, "v_o", no1="o", no2="gnd")
+    sinal("SUB.1", 32, 22, "SUB", saida="erro")
+    sinal("PI.1", 38, 22, "PI", saida="u", r0=0.005, a1=10.0)
+    sinal("LIMIT.1", 44, 22, "LIMIT", saida="d", min=0.0, max=0.95)
+    sinal("SIGNAL.1", 44, 26, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=20e3)
+    sinal("GE.3", 50, 22, "GE", saida="g")
+    gate("GATE.1", 56, 22, None, "S.1")
+    fio_c((27, 22), (30, 22)); fio_c((26, 27), (28, 27), (28, 23), (30, 23)); fio_c((33, 22), (36, 22)); fio_c((39, 22), (42, 22))
+    fio_c((45, 22), (48, 22)); fio_c((46, 26), (47, 26), (47, 23), (48, 23)); fio_c((51, 22), (54, 22))
+    mede("AMP.1", 34, 6, "i_L", componente="L.1"); mede("VOLT.2", 34, 10, "v_sw", no1="sw", no2="gnd")
     return dict(dt=0.5e-6, tfim=0.06, amostras=12000)
 
 
@@ -171,7 +192,7 @@ def boost():
     fio("vin", (4, 8), (4, 6), (6, 6)); fio("sw", (10, 6), (14, 6)); fio("", (12, 8), (12, 6))
     fio("o", (18, 6), (24, 6), (24, 8)); fio("", (20, 8), (20, 6))
     fio("gnd", (4, 12), (4, 14), (24, 14), (24, 12)); fio("", (12, 12), (12, 14)); fio("", (20, 12), (20, 14))
-    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, "g", "S.1")
+    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, None, "S.1"); fio_c((13, 22), (18, 22))
     mede("VOLT.1", 30, 6, "v_o", no1="o", no2="gnd"); mede("AMP.1", 30, 10, "i_L", componente="L.1"); mede("VOLT.2", 30, 14, "v_sw", no1="sw", no2="gnd")
     return dict(dt=0.5e-6, tfim=0.04, amostras=8000)
 
@@ -184,22 +205,24 @@ def buck_boost():
     fio("vin", (4, 8), (4, 6), (6, 6)); fio("sw", (10, 6), (14, 6)); fio("", (12, 8), (12, 6))
     fio("o", (18, 6), (24, 6), (24, 8)); fio("", (20, 8), (20, 6))
     fio("gnd", (4, 12), (4, 14), (24, 14), (24, 12)); fio("", (12, 12), (12, 14)); fio("", (20, 12), (20, 14))
-    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, "g", "S.1")
+    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, None, "S.1"); fio_c((13, 22), (18, 22))
     mede("VOLT.1", 30, 6, "v_o", no1="o", no2="gnd"); mede("AMP.1", 30, 10, "i_L", componente="L.1"); mede("VOLT.2", 30, 14, "v_sw", no1="sw", no2="gnd")
     return dict(dt=0.5e-6, tfim=0.04, amostras=8000)
 
 
 def retificador():
     """Retificador trifásico a diodos (ponte de 6 pulsos): 127/220 V, 60 Hz, carga RL (20 Ω, 50 mH): V_dc ≈ 1,35·220 ≈ 297 V."""
-    for k, (f, fase) in enumerate((("a", 0.0), ("b", -120.0), ("c", 120.0))):
-        x = 4 + 8 * k                                      # a cada 8: o valor de uma fonte não cobre a do lado
-        poe(f"U.{k + 1}", x, 6, "U", 503, type=402, uMAX=179.6, f=60.0, phase=fase)
-        fio(f, (x, 4), (x, 2))                             # o + de cada fase: o rótulo a, b, c (ligado à ponte pelo nome)
-    fio("n", (4, 8), (4, 10), (20, 10), (20, 8)); fio("", (12, 8), (12, 10))     # o neutro
-    for k, f in enumerate("abc"):                          # as pernas: diodo de cima (anodo na fase) e de baixo (catodo na fase)
-        x = 28 + 6 * k                                     # a cada 6: a bandeirinha do nó cabe entre as pernas
+    # as fontes embaixo à esquerda (o + embaixo, cada fase numa linha), o neutro em cima; cada fase sai do meio da sua perna,
+    # desce (cruzando o trilho neg) e volta pela sua linha até a fonte
+    for k, (f, fase, x) in enumerate((("a", 0.0, 20), ("b", -120.0, 12), ("c", 120.0, 4))):
+        poe(f"U.{k + 1}", x, 12, "U", 501, type=402, uMAX=179.6, f=60.0, phase=fase)
+    fio("n", (4, 10), (4, 8), (20, 8), (20, 10)); fio("", (12, 8), (12, 10))
+    for k in range(3):                                     # as pernas: diodo de cima (anodo na fase) e de baixo (catodo na fase)
+        x = 28 + 6 * k
         poe(f"D.{k + 1}", x, 6, "D", 501); poe(f"D.{k + 4}", x, 12, "D", 501)
-        no_meio(f, x)
+    for k, (f, x, yl) in enumerate((("a", 20, 18), ("b", 12, 20), ("c", 4, 22))):
+        xp = 28 + 6 * k
+        fio(f, (xp, 8), (xp, 9)); fio("", (xp, 9), (xp, 10)); fio("", (xp, 9), (xp + 2, 9), (xp + 2, yl), (x, yl), (x, 14))
     poe("R.1", 48, 6, "R", 503, R=20.0); poe("L.1", 48, 12, "L", 503, L=50e-3)
     fio("p", (28, 4), (48, 4)); fio("neg", (28, 14), (48, 14)); fio("", (48, 8), (48, 10))
     mede("VOLT.1", 54, 4, "v_dc", no1="p", no2="neg"); mede("AMP.1", 54, 8, "i_dc", componente="L.1")
@@ -214,13 +237,19 @@ def inversor():
     for nome, x, y in (("S.1", 12, 6), ("S.2", 12, 12), ("S.3", 20, 6), ("S.4", 20, 12)):
         poe(nome, x, y, "S", 503)
     fio("p", (4, 8), (4, 4), (20, 4)); fio("neg", (4, 12), (4, 14), (20, 14))
-    no_meio("a", 12); no_meio("b", 20)
-    poe("R.1", 14, 18, "R", 502, R=10.0); poe("L.1", 18, 18, "L", 502, L=10e-3)
-    fio("a", (12, 18), (10, 18)); fio("b", (20, 18), (22, 18))   # a carga: ligada às pernas pelos rótulos a e b
+    # a carga embaixo da ponte: o a desce do meio da perna da esquerda, o b do meio da da direita
+    poe("R.1", 16, 18, "R", 502, R=10.0); poe("L.1", 20, 18, "L", 502, L=10e-3)
+    for x, f in ((12, "a"), (20, "b")):
+        fio(f, (x, 8), (x, 9)); fio("", (x, 9), (x, 10))
+    fio("", (12, 9), (14, 9), (14, 18)); fio("", (20, 9), (22, 9), (22, 18))
+    # o PWM bipolar: g1 = ref ≥ portadora liga S.1 e S.4; o complementar g2, S.2 e S.3
     sinal("SIGNAL.1", 4, 24, "SIGNAL", saida="ref", type=402, amplMAX=0.8, offset=0.0, f=60.0)
     sinal("SIGNAL.2", 4, 29, "SIGNAL", saida="portadora", type=403, amplMAX=1.0, offset=0.0, f=5e3)
-    sinal("GE.1", 12, 26, "GE", saida="g1", entradas=("ref", "portadora")); sinal("NOT.1", 18, 30, "NOT", saida="g2", entradas=("g1",))
-    gate("GATE.1", 26, 24, "g1", "S.1"); gate("GATE.2", 26, 26, "g1", "S.4"); gate("GATE.3", 26, 28, "g2", "S.2"); gate("GATE.4", 26, 30, "g2", "S.3")
+    sinal("GE.1", 12, 26, "GE", saida="g1"); sinal("NOT.1", 18, 30, "NOT", saida="g2")
+    gate("GATE.1", 26, 24, None, "S.1"); gate("GATE.2", 26, 26, None, "S.4"); gate("GATE.3", 26, 28, None, "S.2"); gate("GATE.4", 26, 30, None, "S.3")
+    fio_c((6, 24), (8, 24), (8, 26), (10, 26)); fio_c((6, 29), (9, 29), (9, 27), (10, 27))
+    fio_c((13, 26), (24, 26)); fio_c((22, 26), (22, 24), (24, 24)); fio_c((15, 26), (15, 30), (16, 30))
+    fio_c((19, 30), (24, 30)); fio_c((21, 30), (21, 28), (24, 28))
     mede("VOLT.1", 30, 6, "v_ab", no1="a", no2="b"); mede("AMP.1", 30, 10, "i_o", componente="L.1")
     return dict(dt=1e-6, tfim=0.05, amostras=10000)
 
@@ -232,15 +261,18 @@ def liga_var(componente, parametro, nome, valor):
 
 def pontes_spwm(fases, m, fsw, f=60.0, y=30):
     """SPWM: uma referência senoidal por fase (amplitude m) contra a portadora triangular de −1 a 1; g_k = ref_k ≥ portadora e
-    o complementar n_k (NOT). Devolve {fase: (g, n)}."""
+    o complementar n_k (NOT). Desenha os fios até o NOT; devolve {fase: yy}: o g sai de (15, yy) e o n de (19, yy + 2)."""
     sinal("SIGNAL.9", 4, y, "SIGNAL", saida="portadora", type=403, amplMAX=1.0, offset=0.0, f=fsw)
     out = {}
+    yf = y + 5 + 4 * (len(fases) - 1)
+    fio_c((6, y), (8, y), (8, yf))                         # a portadora desce por um barramento até a entrada b de cada comparador
     for k, (fase, ang) in enumerate(fases):
         yy = y + 4 + 4 * k
         sinal(f"SIGNAL.{k + 1}", 4, yy, "SIGNAL", saida=f"ref_{fase}", type=402, amplMAX=m, offset=0.0, f=f, phase=ang)
-        sinal(f"GE.{k + 1}", 12, yy, "GE", saida=f"g_{fase}", entradas=(f"ref_{fase}", "portadora"))
-        sinal(f"NOT.{k + 1}", 18, yy + 2, "NOT", saida=f"n_{fase}", entradas=(f"g_{fase}",))
-        out[fase] = (f"g_{fase}", f"n_{fase}")
+        sinal(f"GE.{k + 1}", 12, yy, "GE", saida=f"g_{fase}")
+        sinal(f"NOT.{k + 1}", 18, yy + 2, "NOT", saida=f"n_{fase}")
+        fio_c((6, yy), (10, yy)); fio_c((8, yy + 1), (10, yy + 1)); fio_c((13, yy), (15, yy)); fio_c((15, yy), (15, yy + 2), (16, yy + 2))
+        out[fase] = yy                                     # quem chama liga o g de (15, yy) e o n de (19, yy + 2) aos GATEs
     return out
 
 
@@ -265,14 +297,18 @@ def inversor_trifasico():
     for k, f in enumerate("abc"):
         perna(12 + 8 * k, f, f"S.{k + 1}", f"S.{k + 4}")
     fio("p", (4, 8), (4, 4), (28, 4)); fio("neg", (4, 12), (4, 14), (28, 14))
-    for k, f in enumerate("abc"):                          # a carga em estrela (o centro: n), ligada às pernas pelos rótulos
-        yy = 18 + 4 * k
-        poe(f"R.{k + 1}", 36, yy, "R", 502, R=10.0); poe(f"L.{k + 1}", 42, yy, "L", 502, L=10e-3)
-        fio(f, (34, yy), (32, yy)); fio("", (38, yy), (40, yy))
-    fio("n", (44, 18), (44, 26))
-    g = pontes_spwm((("a", 0.0), ("b", -120.0), ("c", 120.0)), 0.8, 5e3)
+    # a carga em estrela (o centro: n) embaixo à direita: cada fase desce do meio da sua perna e entra na sua linha (c em
+    # cima, a embaixo: os fios não se cruzam)
     for k, f in enumerate("abc"):
-        gate(f"GATE.{k + 1}", 26, 34 + 4 * k, g[f][0], f"S.{k + 1}"); gate(f"GATE.{k + 4}", 30, 36 + 4 * k, g[f][1], f"S.{k + 4}")
+        yy = 26 - 4 * k
+        poe(f"R.{k + 1}", 36, yy, "R", 502, R=10.0); poe(f"L.{k + 1}", 42, yy, "L", 502, L=10e-3)
+        x = 14 + 8 * k
+        fio("", (x - 1, 9), (x, 9), (x, yy), (34, yy)); fio("", (38, yy), (40, yy))
+    fio("n", (44, 18), (44, 26))
+    yy = pontes_spwm((("a", 0.0), ("b", -120.0), ("c", 120.0)), 0.8, 5e3)
+    for k, f in enumerate("abc"):
+        gate(f"GATE.{k + 1}", 26, yy[f], None, f"S.{k + 1}"); gate(f"GATE.{k + 4}", 30, yy[f] + 2, None, f"S.{k + 4}")
+        fio_c((15, yy[f]), (24, yy[f])); fio_c((19, yy[f] + 2), (28, yy[f] + 2))
     mede("VOLT.1", 50, 6, "v_ab", no1="a", no2="b"); mede("VOLT.2", 50, 10, "v_an", no1="a", no2="n")
     for k, f in enumerate("abc"):
         mede(f"AMP.{k + 1}", 50, 14 + 4 * k, f"i_{f}", componente=f"L.{k + 1}")
@@ -286,10 +322,12 @@ def inversor_meia_ponte():
     no_meio("m", 4)
     perna(12, "a", "S.1", "S.2")
     fio("p", (4, 4), (12, 4)); fio("neg", (4, 14), (12, 14))
+    # a carga embaixo: o a desce do meio da perna; o m sai do ponto médio das fontes, pela esquerda e por baixo
     poe("R.1", 18, 18, "R", 502, R=10.0); poe("L.1", 22, 18, "L", 502, L=10e-3)
-    fio("a", (16, 18), (14, 18)); fio("m", (24, 18), (26, 18))
-    g = pontes_spwm((("a", 0.0),), 0.8, 5e3)
-    gate("GATE.1", 26, 34, g["a"][0], "S.1"); gate("GATE.2", 26, 38, g["a"][1], "S.2")
+    fio("", (13, 9), (14, 9), (14, 18), (16, 18)); fio("", (4, 9), (2, 9), (2, 20), (24, 20), (24, 18))
+    yy = pontes_spwm((("a", 0.0),), 0.8, 5e3)["a"]
+    gate("GATE.1", 26, yy, None, "S.1"); gate("GATE.2", 26, yy + 4, None, "S.2")
+    fio_c((15, yy), (24, yy)); fio_c((19, yy + 2), (22, yy + 2), (22, yy + 4), (24, yy + 4))
     mede("VOLT.1", 32, 6, "v_am", no1="a", no2="m"); mede("AMP.1", 32, 10, "i_o", componente="L.1")
     return dict(dt=1e-6, tfim=0.05, amostras=10000)
 
@@ -300,12 +338,16 @@ def ponte_h_cc():
     poe("U.1", 4, 10, "U", 503, type=401, uDC=100.0)
     perna(12, "a", "S.1", "S.2"); perna(20, "b", "S.3", "S.4")
     fio("p", (4, 8), (4, 4), (20, 4)); fio("neg", (4, 12), (4, 14), (20, 14))
-    poe("R.1", 14, 18, "R", 502, R=1.0); poe("L.1", 18, 18, "L", 502, L=10e-3); poe("U.2", 22, 18, "U", 502, type=401, uDC=40.0)
-    fio("a", (12, 18), (10, 18)); fio("b", (24, 18), (26, 18))
+    # a carga embaixo (R, L e a f.c.e.m. de 40 V): o a desce do meio da perna da esquerda; o b sai da da direita
+    poe("R.1", 16, 18, "R", 502, R=1.0); poe("L.1", 20, 18, "L", 502, L=10e-3); poe("U.2", 24, 18, "U", 502, type=401, uDC=40.0)
+    fio("", (12, 9), (14, 9), (14, 18)); fio("", (20, 9), (26, 9), (26, 18))
     sinal("CONST.1", 4, 30, "CONST", saida="d", const=0.75)
     sinal("SIGNAL.1", 4, 35, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=20e3)
-    sinal("GE.1", 12, 32, "GE", saida="g1", entradas=("d", "portadora")); sinal("NOT.1", 18, 34, "NOT", saida="g2", entradas=("g1",))
-    gate("GATE.1", 26, 30, "g1", "S.1"); gate("GATE.2", 26, 32, "g1", "S.4"); gate("GATE.3", 26, 34, "g2", "S.2"); gate("GATE.4", 26, 36, "g2", "S.3")
+    sinal("GE.1", 12, 32, "GE", saida="g1"); sinal("NOT.1", 18, 34, "NOT", saida="g2")
+    gate("GATE.1", 26, 30, None, "S.1"); gate("GATE.2", 26, 32, None, "S.4"); gate("GATE.3", 26, 34, None, "S.2"); gate("GATE.4", 26, 36, None, "S.3")
+    fio_c((6, 30), (8, 30), (8, 32), (10, 32)); fio_c((6, 35), (9, 35), (9, 33), (10, 33))
+    fio_c((13, 32), (24, 32)); fio_c((22, 32), (22, 30), (24, 30)); fio_c((15, 32), (15, 34), (16, 34))
+    fio_c((19, 34), (24, 34)); fio_c((21, 34), (21, 36), (24, 36))
     mede("VOLT.1", 32, 6, "v_ab", no1="a", no2="b"); mede("AMP.1", 32, 10, "i_a", componente="L.1")
     return dict(dt=0.5e-6, tfim=0.05, amostras=10000)
 
@@ -315,10 +357,12 @@ def retificador_monofasico():
     perto do pico (≈ 165 V) com a ondulação de 120 Hz e a corrente da rede em picos."""
     poe("U.1", 4, 10, "U", 503, type=402, uMAX=179.6, f=60.0, phase=0.0)
     poe("R.1", 8, 4, "R", 502, R=1.0)
-    fio("s", (4, 8), (4, 4), (6, 4)); fio("a", (10, 4), (12, 4)); fio("b", (4, 12), (4, 14), (6, 14))
     for k, (x, f) in enumerate(((16, "a"), (20, "b"))):
         poe(f"D.{k + 1}", x, 6, "D", 501); poe(f"D.{k + 3}", x, 12, "D", 501)
-        no_meio(f, x)
+        fio(f, (x, 8), (x, 9)); fio("", (x, 9), (x, 10))
+    # o a entra no meio da perna da esquerda pela esquerda; o b sai de baixo da fonte e sobe entre as pernas
+    fio("s", (4, 8), (4, 4), (6, 4)); fio("", (10, 4), (12, 4), (12, 9), (16, 9))
+    fio("", (4, 12), (4, 17), (18, 17), (18, 9), (20, 9))
     poe("C.1", 26, 6, "C", 503, C=1e-3); poe("R.2", 32, 6, "R", 503, R=100.0)
     fio("p", (16, 4), (32, 4)); fio("neg", (16, 14), (32, 14)); fio("", (26, 8), (26, 14)); fio("", (32, 8), (32, 14))
     mede("VOLT.1", 38, 4, "v_s", no1="s", no2="b"); mede("AMP.1", 38, 8, "i_s", componente="R.1")
@@ -330,26 +374,31 @@ def retificador_controlado():
     """Retificador trifásico controlado (ponte de 6 tiristores): 127/220 V, 60 Hz, carga RL (20 Ω, 50 mH), α = 30°:
     V_dc ≈ 1,35·220·cos α ≈ 257 V. Cada tiristor conduz numa janela de 120° (a referência senoidal dele ≥ 0,5) atrasada
     de α: o atraso é $t_alfa = α/(360·f) — mude-o para mudar α (30° a 60 Hz: 1,389 ms)."""
-    for k, (f, fase) in enumerate((("a", 0.0), ("b", -120.0), ("c", 120.0))):
-        x = 4 + 8 * k                                      # a cada 8: o valor de uma fonte não cobre a do lado
-        poe(f"U.{k + 1}", x, 6, "U", 503, type=402, uMAX=179.6, f=60.0, phase=fase)
-        fio(f, (x, 4), (x, 2))
-    fio("n", (4, 8), (4, 10), (20, 10), (20, 8)); fio("", (12, 8), (12, 10))
-    for k, f in enumerate("abc"):                          # T1, T2, T3 em cima (a, b, c); T4, T5, T6 embaixo
+    # as fontes embaixo à esquerda (o + embaixo, cada fase numa linha), o neutro em cima; cada fase sai do meio da sua perna,
+    # desce (cruzando o trilho neg) e volta pela sua linha até a fonte
+    for k, (f, fase, x) in enumerate((("a", 0.0, 20), ("b", -120.0, 12), ("c", 120.0, 4))):
+        poe(f"U.{k + 1}", x, 12, "U", 501, type=402, uMAX=179.6, f=60.0, phase=fase)
+    fio("n", (4, 10), (4, 8), (20, 8), (20, 10)); fio("", (12, 8), (12, 10))
+    for k in range(3):                                     # T1, T2, T3 em cima (a, b, c); T4, T5, T6 embaixo
         x = 28 + 6 * k
         poe(f"THYR.{k + 1}", x, 6, "THYR", 501); poe(f"THYR.{k + 4}", x, 12, "THYR", 501)
-        no_meio(f, x)
+    for k, (f, x, yl) in enumerate((("a", 20, 18), ("b", 12, 20), ("c", 4, 22))):
+        xp = 28 + 6 * k
+        fio(f, (xp, 8), (xp, 9)); fio("", (xp, 9), (xp, 10)); fio("", (xp, 9), (xp + 2, 9), (xp + 2, yl), (x, yl), (x, 14))
     poe("R.1", 48, 6, "R", 503, R=20.0); poe("L.1", 48, 12, "L", 503, L=50e-3)
     fio("p", (28, 4), (48, 4)); fio("neg", (28, 14), (48, 14)); fio("", (48, 8), (48, 10))
+    # o limiar de 0,5 desce por um barramento (x = 15) até a entrada b de cada comparador
     sinal("CONST.1", 4, 30, "CONST", saida="limiar", const=0.5)
+    fio_c((6, 30), (15, 30), (15, 55))
     # a janela de cada um: a fase da referência (o de cima conduz no pico da fase; o de baixo, no vale)
     for k, (t, fase) in enumerate((("T1", 0.0), ("T2", -120.0), ("T3", 120.0), ("T4", 180.0), ("T5", 60.0), ("T6", -60.0))):
         yy = 34 + 4 * k
         sinal(f"SIGNAL.{k + 1}", 4, yy, "SIGNAL", saida=f"ref_{t}", type=402, amplMAX=1.0, offset=0.0, f=60.0, phase=fase)
-        sinal(f"DELAY.{k + 1}", 12, yy, "DELAY", saida=f"atr_{t}", entradas=(f"ref_{t}",))
+        sinal(f"DELAY.{k + 1}", 12, yy, "DELAY", saida=f"atr_{t}")
         liga_var(f"DELAY.{k + 1}", "T", "$t_alfa", 30.0 / (360 * 60))
-        sinal(f"GE.{k + 1}", 18, yy, "GE", saida=f"g_{t}", entradas=(f"atr_{t}", "limiar"))
-        gate(f"GATE.{k + 1}", 26, yy, f"g_{t}", f"THYR.{k + 1}")
+        sinal(f"GE.{k + 1}", 18, yy, "GE", saida=f"g_{t}")
+        gate(f"GATE.{k + 1}", 26, yy, None, f"THYR.{k + 1}")
+        fio_c((6, yy), (10, yy)); fio_c((13, yy), (16, yy)); fio_c((15, yy + 1), (16, yy + 1)); fio_c((19, yy), (24, yy))
     mede("VOLT.1", 54, 4, "v_dc", no1="p", no2="neg"); mede("AMP.1", 54, 8, "i_dc", componente="L.1")
     mede("VOLT.2", 54, 12, "v_an", no1="a", no2="n"); mede("AMP.2", 54, 16, "i_a", componente="U.1")
     return dict(dt=1e-6, tfim=0.05, amostras=10000)
@@ -385,7 +434,7 @@ def buck_termico():
     fio("vin", (4, 8), (4, 6), (6, 6)); fio("sw", (10, 6), (14, 6)); fio("", (12, 8), (12, 6))
     fio("o", (18, 6), (24, 6), (24, 8)); fio("", (20, 8), (20, 6))
     fio("gnd", (4, 12), (4, 14), (24, 14), (24, 12)); fio("", (12, 12), (12, 14)); fio("", (20, 12), (20, 14))
-    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, "g", "IGBT.1")
+    pwm(4, 20, 0.5, 20e3); gate("GATE.1", 20, 22, None, "IGBT.1"); fio_c((13, 22), (18, 22))
     # a rede térmica (embaixo): Pv.1 → Tj → Rth.1 (jc) → Tc → Rth.2 (ca) → Tamb = DT.1 (25 °C) sobre a referência (TREF.1);
     # Cth.1 da junção à referência, começando no ambiente (Temp(0) = 25: sem isso a junção parte de 0 °C); Pv.2 → Tjd → Rth.3 → Tamb,
     # com a Cth.2 do Tjd à referência (o mesmo Temp(0))
@@ -428,27 +477,29 @@ def grandeza(nome, x, y, maq, q, saida):
 
 def motor_cc():
     """Motor CC de excitação independente com controle de velocidade em Python (v0.3.1): meia ponte (S.1/S.2
-    complementares, PWM de 20 kHz pelo Gecko: o CONST "d" que o controle.py escreve contra a portadora) no barramento de
-    240 V, armadura Ra 0,5 Ω, La 5 mH; campo próprio de 100 V (Re 100 Ω, Le 0,5 H, Ne 100, I_Le(0) = 1 A: ie = 1 A e
-    k = c·Le·ie/Ne = 1 V·s/rad com c = 200); J 0,005 kg·m², fr 0,001 N·m·s. O torque de carga é o sinal Tm (um CONST que o
-    acionamento muda de 0 para 8 N·m em 0,15 s); as medidas, n_MDC1, ia_MDC1 e Tel_MDC1 (blocos "Grandeza da máquina")."""
+    complementares; o PWM de 20 kHz está no código: o ePWM da biblioteca pwm escreve os CONST g e gn de cada chave) no
+    barramento de 240 V, armadura Ra 0,5 Ω, La 5 mH; campo próprio de 100 V (Re 100 Ω, Le 0,5 H, Ne 100, I_Le(0) = 1 A:
+    ie = 1 A e k = c·Le·ie/Ne = 1 V·s/rad com c = 200); J 0,005 kg·m², fr 0,001 N·m·s. O torque de carga é o sinal Tm
+    (um CONST que o acionamento muda de 0 para 8 N·m em 0,15 s); as medidas, n_MDC1, ia_MDC1 e Tel_MDC1 (blocos
+    "Grandeza da máquina")."""
     poe("U.1", 4, 10, "U", 503, type=401, uDC=240.0)
     perna(12, "a", "S.1", "S.2")
     fio("p", (4, 8), (4, 4), (12, 4)); fio("gnd", (4, 12), (4, 14), (30, 14))
     maquina("M-DC.1", 24, 10, "M-DC", carga="Tm", d=503, Ra=0.5, La=5e-3, Le=0.5, Re=100.0, Ne=100.0, I_Le=1.0, c=200.0,
             J=5e-3, fr=1e-3)
-    fio("a", (18, 10), (22, 10)); fio("", (26, 10), (30, 10), (30, 14))          # a armadura: + no nó a, − no gnd
-    poe("U.2", 16, 22, "U", 503, type=401, uDC=100.0)                            # o campo: a fonte própria (vf), − no gnd
-    fio("vf", (22, 6), (22, 8)); fio("gnd", (20, 9), (22, 9))
-    fio("vf", (16, 20), (16, 18)); fio("gnd", (16, 24), (16, 26))
-    sinal("CONST.1", 4, 30, "CONST", saida="d", const=0.0)
-    sinal("SIGNAL.1", 4, 35, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=20e3)
-    sinal("GE.1", 12, 32, "GE", saida="g", entradas=("d", "portadora")); sinal("NOT.1", 18, 34, "NOT", saida="gn", entradas=("g",))
-    gate("GATE.1", 26, 30, "g", "S.1"); gate("GATE.2", 26, 34, "gn", "S.2")
+    fio("", (13, 9), (17, 9), (17, 10), (22, 10)); fio("", (26, 10), (30, 10), (30, 14))   # a armadura: + no nó a, − no gnd
+    # o campo: a fonte própria (vf) ao lado da máquina, com o − no terra (o símbolo)
+    poe("U.2", 19, 4, "U", 503, type=401, uDC=100.0)
+    fio("vf", (19, 2), (21, 2), (21, 8), (22, 8)); fio("gnd", (19, 6), (20, 6), (20, 9), (22, 9))
+    # o PWM está no código (a biblioteca pwm, o ePWM): ele escreve os CONST g e gn de cada chave
+    sinal("CONST.1", 4, 30, "CONST", saida="g", const=0.0)
+    gate("GATE.1", 26, 30, None, "S.1"); gate("GATE.2", 26, 34, None, "S.2")
     sinal("CONST.2", 34, 30, "CONST", saida="Tm", const=0.0)
     grandeza("VIEWMOT.1", 34, 34, "M-DC.1", "n [rpm]", "n_MDC1"); grandeza("VIEWMOT.2", 34, 36, "M-DC.1", "ia [A]", "ia_MDC1")
     grandeza("VIEWMOT.3", 34, 38, "M-DC.1", "Tel [Nm]", "Tel_MDC1")
     mede("VOLT.1", 40, 6, "v_a", no1="a", no2="gnd")
+    sinal("CONST.3", 4, 34, "CONST", saida="gn", const=0.0)
+    fio_c((6, 30), (24, 30)); fio_c((6, 34), (24, 34))
     return dict(dt=1e-6, tfim=0.45, amostras=9000)
 
 
@@ -464,81 +515,103 @@ def motor_cc_blocos():
       abaixo do limiar: o I nunca trava fora dele).
     - corrente (os ganhos do Python: cruzamento em 500 Hz, Kp_i = La·ωc = 15,708 V/A e Ki_i = Ra·ωc = 1570,8 V/(A·s)):
       i_ref − ia_MDC1 → PI (r0 = Kp_i, a1 = Ki_i) + a f.c.e.m. k·ω à frente (GAIN k·π/30 sobre o n) = a tensão de armadura
-      → GAIN 1/Vdc → LIMIT de 0 a 0,98 = d → a portadora de 20 kHz (GE, NOT) → GATE.1/GATE.2 → S.1/S.2.
+      → GAIN 1/Vdc → LIMIT de 0 a 0,98 = d → a portadora de 20 kHz (GE, NOT) → GATE.1/GATE.2 → S.1/S.2. Desenhado com fios: os degraus à esquerda, a malha de velocidade numa linha e a de corrente embaixo dela (o i_ref volta por baixo).
     As medidas: n_MDC1, ia_MDC1 e Tel_MDC1 (VIEWMOT). Em regime: Tel = Tm + fr·ω."""
+    # a potência: o mesmo desenho do exemplo_motor_cc
     poe("U.1", 4, 10, "U", 503, type=401, uDC=240.0)
     perna(12, "a", "S.1", "S.2")
     fio("p", (4, 8), (4, 4), (12, 4)); fio("gnd", (4, 12), (4, 14), (30, 14))
     maquina("M-DC.1", 24, 10, "M-DC", carga="Tm", d=503, Ra=0.5, La=5e-3, Le=0.5, Re=100.0, Ne=100.0, I_Le=1.0, c=200.0,
             J=5e-3, fr=1e-3)
-    fio("a", (18, 10), (22, 10)); fio("", (26, 10), (30, 10), (30, 14))
-    poe("U.2", 16, 22, "U", 503, type=401, uDC=100.0)
-    fio("vf", (22, 6), (22, 8)); fio("gnd", (20, 9), (22, 9))
-    fio("vf", (16, 20), (16, 18)); fio("gnd", (16, 24), (16, 26))
-    grandeza("VIEWMOT.1", 40, 10, "M-DC.1", "n [rpm]", "n_MDC1"); grandeza("VIEWMOT.2", 40, 12, "M-DC.1", "ia [A]", "ia_MDC1")
-    grandeza("VIEWMOT.3", 40, 14, "M-DC.1", "Tel [Nm]", "Tel_MDC1")
+    fio("", (13, 9), (17, 9), (17, 10), (22, 10)); fio("", (26, 10), (30, 10), (30, 14))
+    poe("U.2", 19, 4, "U", 503, type=401, uDC=100.0)
+    fio("vf", (19, 2), (21, 2), (21, 8), (22, 8)); fio("gnd", (19, 6), (20, 6), (20, 9), (22, 9))
     mede("VOLT.1", 40, 6, "v_a", no1="a", no2="gnd")
-    # os degraus de carga e de referência (os CONST uma linha abaixo da entrada que os recebe: a etiqueta do scope da saída,
-    # em cima dela, não cobre o conector da entrada)
+    # as grandezas da máquina, à esquerda das malhas que as usam
+    grandeza("VIEWMOT.1", 22, 46, "M-DC.1", "n [rpm]", "n_MDC1"); grandeza("VIEWMOT.2", 22, 55, "M-DC.1", "ia [A]", "ia_MDC1")
+    grandeza("VIEWMOT.3", 22, 64, "M-DC.1", "Tel [Nm]", "Tel_MDC1")
+    # os degraus de carga e de referência: o tempo desce por um barramento até os dois comparadores
     sinal("TIME.1", 4, 30, "TIME", saida="tempo")
-    sinal("CONST.1", 4, 35, "CONST", saida="t_carga", const=0.15)
-    sinal("GE.1", 12, 32, "GE", saida="degrau_carga", entradas=("tempo", "t_carga"))
-    sinal("GAIN.1", 20, 32, "GAIN", saida="Tm", entradas=("degrau_carga",), r0=8.0)
-    sinal("CONST.2", 4, 38, "CONST", saida="t_ref", const=0.3)
-    sinal("GE.2", 12, 38, "GE", saida="degrau_ref", entradas=("tempo", "t_ref"))
-    sinal("GAIN.2", 20, 38, "GAIN", saida="dn_ref", entradas=("degrau_ref",), r0=500.0)
-    sinal("CONST.3", 20, 43, "CONST", saida="n_ref0", const=1000.0)
-    sinal("ADD.1", 28, 40, "ADD", saida="n_ref", entradas=("n_ref0", "dn_ref"))
+    sinal("CONST.1", 4, 33, "CONST", saida="t_carga", const=0.15)
+    sinal("GE.1", 12, 30, "GE", saida="degrau_carga")
+    sinal("GAIN.1", 18, 30, "GAIN", saida="Tm", r0=8.0)
+    sinal("CONST.2", 4, 41, "CONST", saida="t_ref", const=0.3)
+    sinal("GE.2", 12, 38, "GE", saida="degrau_ref")
+    sinal("GAIN.2", 18, 38, "GAIN", saida="dn_ref", r0=500.0)
+    sinal("CONST.3", 20, 34, "CONST", saida="n_ref0", const=1000.0)
+    sinal("ADD.1", 26, 40, "ADD", saida="n_ref")
     # a malha de velocidade: P + I com a integração só perto da referência → i_ref
-    sinal("SUB.1", 36, 40, "SUB", saida="erro_n", entradas=("n_ref", "n_MDC1"))
-    sinal("GAIN.3", 44, 40, "GAIN", saida="erro_w", entradas=("erro_n",), r0=math.pi / 30)
-    sinal("GAIN.4", 52, 38, "GAIN", saida="P_w", entradas=("erro_w",), r0=1.0)
-    sinal("ABS.1", 52, 44, "ABS", saida="erro_abs", entradas=("erro_w",))
-    sinal("CONST.4", 52, 49, "CONST", saida="erro_max", const=10.0)
-    sinal("GT.1", 60, 46, "GT", saida="integra", entradas=("erro_max", "erro_abs"))
-    sinal("MUL.1", 68, 42, "MUL", saida="erro_int", entradas=("erro_w", "integra"))
-    sinal("INT.1", 76, 42, "INT", saida="I_w", entradas=("erro_int",), a1=50.0, y0=0.0, min=-15.0, max=15.0)
-    sinal("ADD.2", 84, 40, "ADD", saida="i_ref_u", entradas=("P_w", "I_w"))
-    sinal("LIMIT.1", 92, 40, "LIMIT", saida="i_ref", entradas=("i_ref_u",), min=-15.0, max=15.0)
+    sinal("SUB.1", 32, 40, "SUB", saida="erro_n")
+    sinal("GAIN.3", 38, 40, "GAIN", saida="erro_w", r0=math.pi / 30)
+    sinal("GAIN.4", 46, 36, "GAIN", saida="P_w", r0=1.0)
+    sinal("ABS.1", 46, 50, "ABS", saida="erro_abs")
+    sinal("CONST.4", 46, 46, "CONST", saida="erro_max", const=10.0)
+    sinal("GT.1", 52, 46, "GT", saida="integra")
+    sinal("MUL.1", 58, 40, "MUL", saida="erro_int")
+    sinal("INT.1", 64, 40, "INT", saida="I_w", a1=50.0, y0=0.0, min=-15.0, max=15.0)
+    sinal("ADD.2", 72, 41, "ADD", saida="i_ref_u")
+    sinal("LIMIT.1", 78, 41, "LIMIT", saida="i_ref", min=-15.0, max=15.0)
     # a malha de corrente: PI + a f.c.e.m. à frente → d
-    sinal("SUB.2", 36, 54, "SUB", saida="erro_i", entradas=("i_ref", "ia_MDC1"))
-    sinal("PI.1", 44, 54, "PI", saida="v_pi", entradas=("erro_i",), r0=15.708, a1=1570.8)
-    sinal("GAIN.5", 44, 58, "GAIN", saida="fcem", entradas=("n_MDC1",), r0=1.0 * math.pi / 30)
-    sinal("ADD.3", 52, 56, "ADD", saida="v_a_ref", entradas=("v_pi", "fcem"))
-    sinal("GAIN.6", 60, 56, "GAIN", saida="d_u", entradas=("v_a_ref",), r0=1 / 240.0)
-    sinal("LIMIT.2", 68, 56, "LIMIT", saida="d", entradas=("d_u",), min=0.0, max=0.98)
-    sinal("SIGNAL.1", 68, 61, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=20e3)
-    sinal("GE.3", 76, 58, "GE", saida="g", entradas=("d", "portadora")); sinal("NOT.1", 84, 60, "NOT", saida="gn", entradas=("g",))
-    gate("GATE.1", 92, 56, "g", "S.1"); gate("GATE.2", 92, 60, "gn", "S.2")
+    sinal("SUB.2", 32, 54, "SUB", saida="erro_i")
+    sinal("PI.1", 38, 54, "PI", saida="v_pi", r0=15.708, a1=1570.8)
+    sinal("GAIN.5", 36, 60, "GAIN", saida="fcem", r0=1.0 * math.pi / 30)
+    sinal("ADD.3", 46, 54, "ADD", saida="v_a_ref")
+    sinal("GAIN.6", 52, 54, "GAIN", saida="d_u", r0=1 / 240.0)
+    sinal("LIMIT.2", 58, 54, "LIMIT", saida="d", min=0.0, max=0.98)
+    sinal("SIGNAL.1", 58, 58, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=20e3)
+    sinal("GE.3", 66, 54, "GE", saida="g"); sinal("NOT.1", 72, 56, "NOT", saida="gn")
+    gate("GATE.1", 78, 54, None, "S.1"); gate("GATE.2", 78, 58, None, "S.2")
+    # os fios (depois dos blocos): degraus
+    fio_c((6, 30), (10, 30)); fio_c((6, 33), (9, 33), (9, 31), (10, 31)); fio_c((13, 30), (16, 30))
+    fio_c((8, 30), (8, 38), (10, 38)); fio_c((6, 41), (9, 41), (9, 39), (10, 39)); fio_c((13, 38), (16, 38))
+    fio_c((22, 34), (23, 34), (23, 40), (24, 40)); fio_c((19, 38), (21, 38), (21, 41), (24, 41)); fio_c((27, 40), (30, 40))
+    # velocidade: o n entra no SUB.1 e desce até o GAIN.5 (o único cruzamento: com o ia, sem ligação)
+    fio_c((24, 46), (28, 46), (28, 41), (30, 41)); fio_c((26, 46), (26, 60), (34, 60))
+    fio_c((33, 40), (36, 40)); fio_c((39, 40), (56, 40))
+    fio_c((41, 40), (41, 36), (44, 36)); fio_c((41, 40), (41, 50), (44, 50))
+    fio_c((48, 46), (50, 46)); fio_c((47, 50), (49, 50), (49, 47), (50, 47)); fio_c((53, 46), (54, 46), (54, 41), (56, 41))
+    fio_c((59, 40), (62, 40)); fio_c((47, 36), (69, 36), (69, 41), (70, 41)); fio_c((65, 40), (67, 40), (67, 42), (70, 42))
+    fio_c((73, 41), (76, 41))
+    fio_c((79, 41), (81, 41), (81, 52), (29, 52), (29, 54), (30, 54))          # o i_ref volta por baixo até a malha de corrente
+    # corrente
+    fio_c((24, 55), (30, 55)); fio_c((33, 54), (36, 54)); fio_c((39, 54), (44, 54)); fio_c((37, 60), (42, 60), (42, 55), (44, 55))
+    fio_c((47, 54), (50, 54)); fio_c((53, 54), (56, 54)); fio_c((59, 54), (64, 54)); fio_c((60, 58), (62, 58), (62, 55), (64, 55))
+    fio_c((67, 54), (76, 54)); fio_c((69, 54), (69, 56), (70, 56)); fio_c((73, 56), (74, 56), (74, 58), (76, 58))
     return dict(dt=1e-6, tfim=0.45, amostras=9000)
 
 
 def pmsm():
     """PMSM com controle dq em Python (v0.3.1), adaptado do dq_control_pmsm.ipes do Gecko (a máquina dele: Psi 0,191 Wb,
     3 pares de polos, Rs 1 Ω, Ld = Lq = 5 mH; aqui J 2e-3 kg·m², para a velocidade não andar aos saltos com a carga): o
-    inversor trifásico de dois níveis (S.1 a S.6, as pernas a, b, c) no barramento de 400 V; o PWM pelo Gecko (os CONST
-    da, db e dc que o controle.py escreve contra a portadora triangular de 10 kHz: g_k = d_k ≥ portadora, n_k o
-    complementar); o torque de carga Tm (CONST: de 0 para 5 N·m em 40 ms, pelo acionamento); as medidas da máquina:
-    isa/isb/isc_PMSM1, theta_PMSM1, n_PMSM1 e Tel_PMSM1."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=400.0)
+    inversor trifásico de dois níveis (S.1 a S.6, as pernas a, b, c) no barramento de 400 V; o PWM de 10 kHz no código
+    (três ePWM da biblioteca pwm escrevem os CONST g_k e n_k de cada chave); o torque de carga Tm (CONST: de 0 para 5
+    N·m em 40 ms, pelo acionamento); as medidas da máquina: isa/isb/isc_PMSM1, theta_PMSM1, n_PMSM1 e Tel_PMSM1."""
+    # desenhado com fios: a ponte trifásica um pouco abaixo; cada fase sobe do meio da sua perna (o a mais alto), passa por
+    # cima e desce até a máquina, entrando em escada pela esquerda (a, b, c de cima para baixo: os fios não se cruzam)
+    poe("U.1", 4, 14, "U", 503, type=401, uDC=400.0)
     for k, f in enumerate("abc"):
-        perna(12 + 8 * k, f, f"S.{k + 1}", f"S.{k + 4}")
-    fio("p", (4, 8), (4, 4), (28, 4)); fio("neg", (4, 12), (4, 14), (28, 14))
-    maquina("PMSM.1", 40, 10, "PMSM", carga="Tm", d=503, Psi=0.191, p=3.0, Rs=1.0, Ld=5e-3, Lq=5e-3, J=2e-3, fr=2.1e-4)
-    for k, f in enumerate("abc"):                          # as fases da máquina (a, b, c de cima para baixo), pelos rótulos
-        fio(f, (35, 9 + k), (38, 9 + k))
-    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=10e3)
+        x = 12 + 8 * k
+        poe(f"S.{k + 1}", x, 10, "S", 503); poe(f"S.{k + 4}", x, 16, "S", 503)
+        fio(f, (x, 12), (x, 13)); fio("", (x, 13), (x, 14))
+    fio("p", (4, 12), (4, 8), (28, 8)); fio("neg", (4, 16), (4, 18), (28, 18))
+    maquina("PMSM.1", 44, 13, "PMSM", carga="Tm", d=503, Psi=0.191, p=3.0, Rs=1.0, Ld=5e-3, Lq=5e-3, J=2e-3, fr=2.1e-4)
+    for k, f in enumerate("abc"):
+        x = 12 + 8 * k; ya = 2 + 2 * k; xd = 40 - 2 * k
+        fio("", (x, 13), (x + 2, 13), (x + 2, ya), (xd, ya), (xd, 12 + k), (42, 12 + k))
+    # o PWM está no código (a biblioteca pwm, três ePWM): ele escreve os CONST g_a…n_c de cada chave
     for k, f in enumerate("abc"):
         yy = 28 + 4 * k
-        sinal(f"CONST.{k + 1}", 4, yy, "CONST", saida=f"d{f}", const=0.5)
-        sinal(f"GE.{k + 1}", 15, yy, "GE", saida=f"g_{f}", entradas=(f"d{f}", "portadora"))
-        sinal(f"NOT.{k + 1}", 21, yy + 2, "NOT", saida=f"n_{f}", entradas=(f"g_{f}",))
-        gate(f"GATE.{k + 1}", 28, yy, f"g_{f}", f"S.{k + 1}"); gate(f"GATE.{k + 4}", 33, yy + 2, f"n_{f}", f"S.{k + 4}")
+        sinal(f"CONST.{k + 1}", 4, yy, "CONST", saida=f"g_{f}", const=0.0)
+        gate(f"GATE.{k + 1}", 28, yy, None, f"S.{k + 1}"); gate(f"GATE.{k + 4}", 33, yy + 2, None, f"S.{k + 4}")
     sinal("CONST.4", 40, 26, "CONST", saida="Tm", const=0.0)
     for k, (q, s) in enumerate((("isa [A]", "isa"), ("isb [A]", "isb"), ("isc [A]", "isc"), ("theta [rad]", "theta"),
                                 ("n [rpm]", "n"), ("Tel [Nm]", "Tel"))):
         grandeza(f"VIEWMOT.{k + 1}", 40, 30 + 2 * k, "PMSM.1", q, f"{s}_PMSM1")
-    mede("VOLT.1", 48, 6, "v_ab", no1="a", no2="b")
+    mede("VOLT.1", 52, 6, "v_ab", no1="a", no2="b")
+    for k, f in enumerate("abc"):
+        yy = 28 + 4 * k
+        sinal(f"CONST.{k + 5}", 4, yy + 2, "CONST", saida=f"n_{f}", const=0.0)
+        fio_c((6, yy), (26, yy)); fio_c((6, yy + 2), (31, yy + 2))
     return dict(dt=1e-6, tfim=0.12, amostras=12000)
 
 
@@ -574,56 +647,52 @@ def ci_sg3525_buck():
     referência sobe devagar e o integrador não satura na partida); a realimentação: 37 kΩ / 10 kΩ no INV (V_o = 2,55·(1 +
     37/10) ≈ 12 V); a compensação tipo II entre COMP e INV (2,2 kΩ + 220 nF, com 1 nF em paralelo); partida suave com 47 nF;
     aos 20 ms a carga dobra (6 → 3 Ω)."""
+    # desenhado com fios: o buck em cima; o SG3525 embaixo, com a compensação tipo II em dois ramos entre o COMP e o INV
+    # (R.6 + C.4 em cima, C.3 embaixo) e o divisor do NI dentro desse laço; o divisor do V_o (R.4/R.5) à direita do INV;
+    # o oscilador embaixo do CI e as cargas das saídas à direita. VREF, SD, SYNC e GND pelos rótulos (os símbolos)
     buck_planta()
     for nome, k, v in (("U.1", "uDC", 24.0), ("L.1", "L", 220e-6), ("R.1", "R", 6.0)):
         cmd("SETP", nome, k, v)
-    ok(api("editor/ci", {"acao": "inserir", "id": "SG3525", "x": 36, "y": 22, "folha": "0"}), "SG3525")
-    u = els()["U1"]
-    pinos = {t["interno"]: (t["x"], t["y"]) for t in u["terminais"]}
-    assert pinos == {"INV": (35, 23), "NI": (35, 24), "COMP": (35, 25), "SS": (35, 26), "SD": (35, 27), "SYNC": (35, 28), "VREF": (46, 23),
-                     "OSC": (46, 24), "OUTA": (46, 26), "OUTB": (46, 27), "VIN": (38, 21), "VC": (43, 21), "RT": (37, 30), "CT": (39, 30),
-                     "DIS": (41, 30), "GND": (44, 30)}, pinos
-    rot = {"INV": "fb", "NI": "ref", "COMP": "comp", "SS": "ss", "SD": "gnd", "SYNC": "gnd", "VREF": "vref", "OUTA": "ga", "OUTB": "gb", "CT": "ct"}
-    for k, t in enumerate(u["terminais"]):
-        if t["interno"] in rot:
-            cmd("INNODE", "U1", k, rot[t["interno"]])
-
-    def liga(nome, a, b):
-        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
-    # o oscilador, embaixo do CI (os pinos ficam a 2 casas: os componentes descem e se afastam): RT, CT e o RD do DIS ao CT
-    poe("R.2", 34, 35, "R", 503, R=27e3); poe("C.2", 39, 35, "C", 503, C=1e-9); poe("R.3", 43, 35, "R", 503, R=470.0)
-    fio("", (37, 30), (37, 31), (34, 31), (34, 33)); fio("", (39, 33), (39, 30)); fio("", (41, 30), (41, 31), (43, 31), (43, 33))
-    cmd("OUTNODE", "R.3", 0, "ct")
-    fio("gnd", (34, 37), (39, 37)); fio("gnd", (44, 30), (44, 32))
-    fio("vin", (38, 21), (38, 19), (43, 19), (43, 21))
-    # realimentação, compensação tipo II e partida suave, à esquerda
-    poe("R.4", 13, 28, "R", 503, R=37e3); liga("R.4", "o", "fb")
-    poe("R.5", 13, 36, "R", 503, R=10e3); liga("R.5", "fb", "gnd")
-    poe("C.3", 18, 28, "C", 503, C=1e-9); liga("C.3", "comp", "fb")
-    poe("R.6", 23, 28, "R", 503, R=2.2e3); liga("R.6", "comp", "x_c")
-    poe("C.4", 23, 36, "C", 503, C=220e-9); liga("C.4", "x_c", "fb")
-    poe("C.5", 28, 36, "C", 503, C=47e-9); liga("C.5", "ss", "gnd")
-    # a referência (VREF / 2) e as cargas das saídas (as portas das chaves), à direita
-    poe("R.7", 52, 28, "R", 503, R=10e3); liga("R.7", "vref", "ref")
-    poe("R.8", 52, 36, "R", 503, R=10e3); liga("R.8", "ref", "gnd")
-    poe("C.6", 47, 36, "C", 503, C=470e-9); liga("C.6", "ref", "gnd")     # a referência sobe devagar (τ ≈ 2,4 ms): sem sobressinal na partida
-    poe("R.9", 57, 28, "R", 503, R=1e3); liga("R.9", "ga", "gnd")
-    poe("R.10", 62, 28, "R", 503, R=1e3); liga("R.10", "gb", "gnd")
+    p = ci("SG3525", 44, 36, {"VREF": "vref", "SD": "gnd", "SYNC": "gnd", "GND": "gnd"})
+    assert (p["INV"], p["NI"], p["COMP"], p["SS"], p["OUTA"], p["OUTB"], p["VIN"], p["VC"], p["RT"], p["CT"], p["DIS"]) == (
+        (43, 37), (43, 38), (43, 39), (43, 40), (54, 40), (54, 41), (46, 35), (51, 35), (45, 44), (47, 44), (49, 44)), p
+    fio("vin", (46, 35), (46, 34), (51, 34), (51, 35))
     # o degrau de carga: aos 20 ms a S.2 põe mais 6 Ω na saída
     poe("S.2", 28, 8, "S", 503); poe("R.11", 28, 12, "R", 503, R=6.0)
     fio("o", (24, 6), (28, 6)); fio("gnd", (24, 14), (28, 14))
+    # a realimentação: o divisor do V_o no INV e a compensação tipo II até o COMP
+    poe("R.4", 48, 24, "R", 503, R=37e3); poe("R.5", 48, 29, "R", 503, R=10e3)
+    fio("", (28, 6), (48, 6), (48, 22)); fio("", (48, 26), (48, 27)); fio("gnd", (48, 31), (48, 32))
+    poe("R.6", 32, 20, "R", 502, R=2.2e3); poe("C.4", 38, 20, "C", 502, C=220e-9); poe("C.3", 35, 24, "C", 502, C=1e-9)
+    fio("fb", (43, 37), (41, 37), (41, 26)); fio("", (41, 26), (41, 24)); fio("", (41, 24), (41, 20), (40, 20))
+    fio("", (41, 26), (48, 26)); fio("", (37, 24), (41, 24)); fio("x_c", (34, 20), (36, 20))
+    fio("comp", (43, 39), (29, 39), (29, 24)); fio("", (29, 24), (29, 20), (30, 20)); fio("", (29, 24), (33, 24))
+    # a referência do NI: VREF / 2, com 470 nF (sobe devagar, τ ≈ 2,4 ms: sem sobressinal na partida)
+    poe("R.7", 39, 29, "R", 503, R=10e3); poe("R.8", 35, 34, "R", 503, R=10e3); poe("C.6", 31, 34, "C", 503, C=470e-9)
+    fio("ref", (43, 38), (39, 38), (39, 32)); fio("", (39, 32), (39, 31)); fio("", (39, 32), (35, 32)); fio("", (35, 32), (31, 32))
+    fio("vref", (39, 27), (39, 26)); trilho("gnd", 37, [(31, 36), (35, 36)])
+    # a partida suave e o oscilador: RT, CT e o RD do DIS ao CT
+    poe("C.5", 38, 44, "C", 503, C=47e-9); fio("ss", (43, 40), (38, 40), (38, 42))
+    poe("R.2", 42, 48, "R", 503, R=27e3); poe("R.3", 49, 48, "R", 503, R=470.0); poe("C.2", 47, 54, "C", 503, C=1e-9)
+    fio("rt", (45, 44), (45, 45), (42, 45), (42, 46)); fio("", (49, 44), (49, 46))
+    fio("ct", (47, 44), (47, 50)); fio("", (49, 50), (47, 50)); fio("", (47, 50), (47, 52))
+    # as cargas das saídas A e B (as portas das chaves)
+    poe("R.9", 60, 44, "R", 503, R=1e3); poe("R.10", 56, 44, "R", 503, R=1e3)
+    fio("ga", (54, 40), (60, 40), (60, 42)); fio("gb", (54, 41), (56, 41), (56, 42))
+    trilho("gnd", 58, [(38, 46), (42, 50), (47, 56), (56, 46), (60, 46)])
     # o acionamento: A ou B acima de 5 V liga a chave (o papel de dois diodos e de um driver)
-    mede("VOLT.1", 68, 6, "v_ga", no1="ga", no2="gnd"); mede("VOLT.2", 68, 10, "v_gb", no1="gb", no2="gnd")
-    sinal("SIGNAL.1", 68, 14, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
-    sinal("GT.1", 78, 6, "GT", saida="g_a", entradas=("v_ga", "limiar")); sinal("GT.2", 78, 10, "GT", saida="g_b", entradas=("v_gb", "limiar"))
-    sinal("OR.1", 84, 8, "OR", saida="g", entradas=("g_a", "g_b")); gate("GATE.1", 90, 8, "g", "S.1")
-    sinal("SIGNAL.2", 68, 20, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=25.0, d=0.5, phase=180.0)
-    gate("GATE.2", 78, 20, "carga", "S.2")
-    mede("VOLT.3", 68, 26, "v_o", no1="o", no2="gnd"); mede("AMP.1", 68, 30, "i_L", componente="L.1")
-    mede("VOLT.4", 68, 34, "v_comp", no1="comp", no2="gnd"); mede("VOLT.5", 68, 38, "v_ss", no1="ss", no2="gnd")
-    mede("VOLT.6", 68, 42, "v_ct", no1="ct", no2="gnd")
-    # as pontas de prova nos próprios componentes (senão a marca vai no 1º ponto do nó: o V− de v_ga cairia no terra do buck
-    # e o V+ de v_ct dentro do CI)
+    mede("VOLT.1", 2, 64, "v_ga", no1="ga", no2="gnd"); mede("VOLT.2", 2, 70, "v_gb", no1="gb", no2="gnd")
+    sinal("SIGNAL.1", 2, 67, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 10, 64, "GT", saida="g_a"); sinal("GT.2", 10, 70, "GT", saida="g_b")
+    sinal("OR.1", 16, 67, "OR", saida="g"); gate("GATE.1", 22, 67, None, "S.1")
+    fio_c((4, 64), (8, 64)); fio_c((4, 70), (8, 70)); fio_c((4, 67), (6, 67)); fio_c((6, 67), (6, 65), (8, 65)); fio_c((6, 67), (6, 71), (8, 71))
+    fio_c((11, 64), (12, 64), (12, 67), (14, 67)); fio_c((11, 70), (13, 70), (13, 68), (14, 68)); fio_c((17, 67), (20, 67))
+    sinal("SIGNAL.2", 2, 76, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=25.0, d=0.5, phase=180.0)
+    gate("GATE.2", 10, 76, None, "S.2"); fio_c((4, 76), (8, 76))
+    mede("VOLT.3", 70, 4, "v_o", no1="o", no2="gnd"); mede("AMP.1", 70, 8, "i_L", componente="L.1")
+    mede("VOLT.4", 70, 12, "v_comp", no1="comp", no2="gnd"); mede("VOLT.5", 70, 16, "v_ss", no1="ss", no2="gnd")
+    mede("VOLT.6", 70, 20, "v_ct", no1="ct", no2="gnd")
+    # as pontas de prova nos próprios componentes (senão a marca vai no 1º ponto do nó)
     for canal, sinal_, comp in (("v_ga", "+", "R.9"), ("v_ga", "-", "R.9"), ("v_gb", "+", "R.10"), ("v_gb", "-", "R.10"),
                                 ("v_o", "+", "R.1"), ("v_o", "-", "R.1"), ("v_ct", "+", "R.3"), ("v_ct", "-", "C.2")):
         ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
@@ -650,8 +719,8 @@ def ci_pc817_isolado():
     # a onda quadrada de 0/5 V, 10 kHz: 0,5 contra uma triangular de 0 a 1, vezes 5
     sinal("CONST.1", 4, 24, "CONST", saida="d", const=0.5)
     sinal("SIGNAL.1", 4, 29, "SIGNAL", saida="tri", type=403, amplMAX=0.5, offset=0.5, f=10e3)
-    sinal("GE.1", 12, 26, "GE", saida="q", entradas=("d", "tri"))
-    sinal("GAIN.1", 18, 26, "GAIN", saida="u_in", entradas=("q",), r0=5.0)
+    sinal("GE.1", 12, 26, "GE", saida="q"); sinal("GAIN.1", 18, 26, "GAIN", saida="u_in", r0=5.0)
+    fio_c((6, 24), (8, 24), (8, 26), (10, 26)); fio_c((6, 29), (9, 29), (9, 27), (10, 27)); fio_c((13, 26), (16, 26))
     mede("VOLT.1", 48, 6, "v_in", no1="vin", no2="gnd"); mede("AMP.1", 48, 10, "i_F", componente="R.1")
     mede("VOLT.2", 48, 14, "v_out", no1="c", no2="gnd2"); mede("AMP.2", 48, 18, "i_C", componente="R.2")
     for canal, sinal_, comp in (("v_in", "+", "U.1"), ("v_in", "-", "U.1"), ("v_out", "+", "R.2"), ("v_out", "-", "U.2")):
@@ -682,8 +751,10 @@ def ci_tl431_shunt():
     mede("VOLT.1", 46, 6, "v_s", no1="vs", no2="gnd"); mede("VOLT.2", 46, 10, "v_k", no1="k", no2="gnd")
     mede("AMP.1", 46, 14, "i_R1", componente="R.1"); mede("AMP.2", 46, 18, "i_div", componente="R.2"); mede("AMP.3", 46, 22, "i_carga", componente="R.4")
     # a corrente do TL431: a que chega pelo R.1 menos a do divisor e a da carga
-    sinal("SUB.1", 54, 16, "SUB", saida="i_x", entradas=("i_R1", "i_div"))
-    sinal("SUB.2", 60, 18, "SUB", saida="i_K", entradas=("i_x", "i_carga"))
+    # (por fios de controle, dos medidores aos subtratores)
+    sinal("SUB.1", 54, 16, "SUB", saida="i_x"); sinal("SUB.2", 60, 18, "SUB", saida="i_K")
+    fio_c((48, 14), (50, 14), (50, 16), (52, 16)); fio_c((48, 18), (51, 18), (51, 17), (52, 17))
+    fio_c((55, 16), (56, 16), (56, 18), (58, 18)); fio_c((48, 22), (57, 22), (57, 19), (58, 19))
     for canal, sinal_, comp in (("v_s", "+", "U.1"), ("v_s", "-", "U.1"), ("v_k", "+", "R.4"), ("v_k", "-", "R.4")):
         ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
     return dict(dt=1e-6, tfim=4e-3, amostras=4000)
@@ -696,6 +767,9 @@ def ci_uc3843_boost():
     2,5·(1 + 39/5,6) ≈ 19,9 V) e a compensação tipo II entre COMP e VFB (62 kΩ + 10 nF, com 220 pF em paralelo). O VCC
     vem da própria entrada (acima dos 8,4 V do UVLO). O capacitor de saída parte de 12 V, a tensão que ele tem com a
     entrada ligada e a chave parada (sem o pico do LC da entrada, que não é do CI)."""
+    # desenhado com fios: o boost em cima; o UC3843 embaixo, com a compensação em dois ramos entre o COMP e o VFB (R.6 + C.2
+    # em cima, C.3 embaixo), o divisor do V_o à esquerda do VFB, o filtro do ISENSE (o fio do shunt vem pela esquerda) e o
+    # RT/CT descendo; VREF, VCC e GND pelos rótulos (os símbolos)
     poe("U.1", 4, 10, "U", 503, type=401, uDC=12.0)
     poe("L.1", 8, 6, "L", 502, L=100e-6); poe("D.1", 16, 6, "D", 502)
     poe("S.1", 12, 10, "S", 503); poe("R.1", 12, 16, "R", 503, R=0.33)
@@ -703,41 +777,38 @@ def ci_uc3843_boost():
     poe("R.2", 24, 10, "R", 503, R=40.0)
     poe("S.2", 28, 8, "S", 503); poe("R.3", 28, 12, "R", 503, R=40.0)
     fio("vin", (4, 8), (4, 6), (6, 6)); fio("sw", (10, 6), (14, 6)); fio("", (12, 8), (12, 6))
-    fio("cs", (12, 12), (12, 14))
+    fio("cs", (12, 12), (12, 13)); fio("", (12, 13), (12, 14))
     fio("o", (18, 6), (28, 6)); fio("", (20, 8), (20, 6)); fio("", (24, 8), (24, 6))
     fio("gnd", (4, 12), (4, 20), (28, 20), (28, 14)); fio("", (12, 18), (12, 20)); fio("", (20, 12), (20, 20)); fio("", (24, 12), (24, 20))
-    ok(api("editor/ci", {"acao": "inserir", "id": "UC3843", "x": 44, "y": 26, "folha": "0"}), "UC3843")
-    u = els()["U1"]
-    pinos = {t["interno"]: (t["x"], t["y"]) for t in u["terminais"]}
-    assert pinos == {"COMP": (43, 27), "VFB": (43, 28), "ISENSE": (43, 29), "RTCT": (43, 30), "VREF": (52, 27), "VCC": (52, 28),
-                     "OUTPUT": (52, 29), "GND": (52, 30)}, pinos
-    rot = {"COMP": "comp", "VFB": "fb", "ISENSE": "is", "RTCT": "ct", "VREF": "vref", "VCC": "vin", "OUTPUT": "g", "GND": "gnd"}
-    for k, t in enumerate(u["terminais"]):
-        cmd("INNODE", "U1", k, rot[t["interno"]])
-
-    def liga(nome, a, b):
-        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
-    # à esquerda do CI: a realimentação e a compensação (em cima), o filtro do ISENSE e o oscilador (embaixo)
-    poe("R.4", 14, 30, "R", 503, R=39e3); liga("R.4", "o", "fb")
-    poe("R.5", 19, 30, "R", 503, R=5.6e3); liga("R.5", "fb", "gnd")
-    poe("R.6", 24, 30, "R", 503, R=62e3); liga("R.6", "comp", "x_c")
-    poe("C.2", 29, 30, "C", 503, C=10e-9); liga("C.2", "x_c", "fb")
-    poe("C.3", 34, 30, "C", 503, C=220e-12); liga("C.3", "comp", "fb")
-    poe("R.7", 14, 38, "R", 503, R=1e3); liga("R.7", "cs", "is")
-    poe("C.4", 19, 38, "C", 503, C=470e-12); liga("C.4", "is", "gnd")
-    poe("R.8", 24, 38, "R", 503, R=10e3); liga("R.8", "vref", "ct")
-    poe("C.5", 29, 38, "C", 503, C=2.2e-9); liga("C.5", "ct", "gnd")
-    # à direita: a carga da saída do CI (a porta da chave)
-    poe("R.9", 58, 30, "R", 503, R=10e3); liga("R.9", "g", "gnd")
+    p = ci("UC3843", 50, 40, {"VREF": "vref", "VCC": "vin", "GND": "gnd"})
+    assert p == {"COMP": (49, 41), "VFB": (49, 42), "ISENSE": (49, 43), "RTCT": (49, 44), "VREF": (58, 41), "VCC": (58, 42),
+                 "OUTPUT": (58, 43), "GND": (58, 44)}, p
+    # a compensação entre o COMP e o VFB
+    poe("C.2", 39, 30, "C", 504, C=10e-9); poe("R.6", 44, 30, "R", 504, R=62e3); poe("C.3", 41, 34, "C", 504, C=220e-12)
+    fio("comp", (49, 41), (46, 41), (46, 34)); fio("", (46, 34), (46, 30)); fio("", (43, 34), (46, 34))
+    fio("fb", (49, 42), (36, 42), (36, 38)); fio("", (36, 38), (36, 34)); fio("", (36, 34), (36, 30), (37, 30)); fio("", (36, 34), (39, 34))
+    fio("x_c", (41, 30), (42, 30))
+    # o divisor do V_o (o fio do o desce pela direita da potência)
+    poe("R.4", 32, 36, "R", 503, R=39e3); poe("R.5", 32, 40, "R", 503, R=5.6e3)
+    fio("", (28, 6), (32, 6), (32, 34)); fio("", (32, 38), (36, 38)); fio("gnd", (32, 42), (32, 43))
+    # o filtro do ISENSE (1 kΩ do shunt, 470 pF) e o oscilador (10 kΩ do VREF, 2,2 nF)
+    poe("R.7", 38, 48, "R", 502, R=1e3); poe("C.4", 42, 50, "C", 503, C=470e-12)
+    fio("is", (49, 43), (42, 43), (42, 48)); fio("", (40, 48), (42, 48)); fio("", (12, 13), (8, 13), (8, 48), (36, 48))
+    poe("C.5", 46, 50, "C", 503, C=2.2e-9); poe("R.8", 50, 49, "R", 501, R=10e3)
+    fio("ct", (49, 44), (46, 44), (46, 47)); fio("", (46, 47), (46, 48)); fio("", (46, 47), (50, 47)); fio("vref", (50, 51), (50, 52))
+    # a carga da saída do CI (a porta da chave)
+    poe("R.9", 62, 46, "R", 503, R=10e3); fio("g", (58, 43), (62, 43), (62, 44))
+    trilho("gnd", 56, [(42, 52), (46, 52), (62, 48)])
     # o acionamento: o OUTPUT acima de 5 V liga a chave (o papel do driver e do MOSFET); o degrau de carga aos 10 ms
-    mede("VOLT.1", 64, 6, "v_g", no1="g", no2="gnd")
-    sinal("SIGNAL.1", 64, 10, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
-    sinal("GT.1", 74, 8, "GT", saida="g_s", entradas=("v_g", "limiar")); gate("GATE.1", 82, 8, "g_s", "S.1")
-    sinal("SIGNAL.2", 64, 16, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
-    gate("GATE.2", 74, 16, "carga", "S.2")
-    mede("VOLT.2", 64, 22, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 26, "i_L", componente="L.1")
-    mede("VOLT.3", 64, 30, "v_comp", no1="comp", no2="gnd"); mede("VOLT.4", 64, 34, "v_cs", no1="cs", no2="gnd")
-    mede("VOLT.5", 64, 38, "v_ct", no1="ct", no2="gnd")
+    mede("VOLT.1", 2, 62, "v_g", no1="g", no2="gnd")
+    sinal("SIGNAL.1", 2, 66, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 10, 62, "GT", saida="g_s"); gate("GATE.1", 16, 62, None, "S.1")
+    fio_c((4, 62), (8, 62)); fio_c((4, 66), (6, 66), (6, 63), (8, 63)); fio_c((11, 62), (14, 62))
+    sinal("SIGNAL.2", 2, 72, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
+    gate("GATE.2", 10, 72, None, "S.2"); fio_c((4, 72), (8, 72))
+    mede("VOLT.2", 70, 4, "v_o", no1="o", no2="gnd"); mede("AMP.1", 70, 8, "i_L", componente="L.1")
+    mede("VOLT.3", 70, 12, "v_comp", no1="comp", no2="gnd"); mede("VOLT.4", 70, 16, "v_cs", no1="cs", no2="gnd")
+    mede("VOLT.5", 70, 20, "v_ct", no1="ct", no2="gnd")
     for canal, sinal_, comp in (("v_g", "+", "R.9"), ("v_g", "-", "R.9"), ("v_o", "+", "R.2"), ("v_o", "-", "R.2"),
                                 ("v_cs", "+", "R.1"), ("v_cs", "-", "R.1"), ("v_ct", "+", "C.5"), ("v_ct", "-", "C.5"),
                                 ("v_comp", "+", "C.3"), ("v_comp", "-", "R.5")):
@@ -755,41 +826,58 @@ def ci_uc3844_flyback():
     divisor 38,3 kΩ / 10 kΩ (V_o = 2,495·(1 + 38,3/10) ≈ 12,05 V) e a compensação 4,7 kΩ + 10 nF do K ao REF; o LED do PC817
     com 1 kΩ do V_o e 1 kΩ em paralelo (a corrente mínima do TL431). O VCC do chip: uma fonte de 18 V (o papel do
     enrolamento auxiliar). Aos 10 ms a carga dobra (12 → 6 Ω)."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=48.0); _liga("U.1", "vin", "gnd")
-    poe("L.1", 10, 10, "L", 503, L=500e-6); _liga("L.1", "vin", "d")
+    # desenhado com fios: o primário em cima à esquerda (a chave e o shunt descendo do d), o secundário à direita com o
+    # TL431 e o LED do PC817; o UC3844 embaixo, com o fototransistor puxando o COMP. VREF, VCC e VFB pelo rótulo (os
+    # símbolos de alimentação e de terra do esquema)
+    p3 = ci("TL431", 40, 14); p2 = ci("PC817", 52, 15); p1 = ci("UC3844", 24, 30, {"VREF": "vref", "VCC": "vcc", "VFB": "gnd"})
+    assert p3 == {"K": (42, 13), "REF": (39, 16), "A": (42, 18)}, p3
+    assert p2 == {"A": (51, 16), "K": (51, 18), "C": (58, 16), "E": (58, 18)}, p2
+    assert p1 == {"COMP": (23, 31), "VFB": (23, 32), "ISENSE": (23, 33), "RTCT": (23, 34), "VREF": (32, 31), "VCC": (32, 32), "OUTPUT": (32, 33), "GND": (32, 34)}, p1
+    # o primário: a magnetizante em paralelo com o enrolamento (o ponto do d em cima)
+    poe("U.1", 10, 16, "U", 503, type=401, uDC=48.0); poe("L.1", 12, 10, "L", 501, L=500e-6)
     poe("TR.1", 16, 10, "Trans", 503, n1=2.0, n2=1.0)
-    cmd("INNODE", "TR.1", 1, "vin"); cmd("INNODE", "TR.1", 0, "d"); cmd("OUTNODE", "TR.1", 1, "gnd2"); cmd("OUTNODE", "TR.1", 0, "sa")
-    poe("S.1", 10, 18, "S", 503); _liga("S.1", "d", "cs"); poe("R.1", 10, 24, "R", 503, R=0.33); _liga("R.1", "cs", "gnd")
-    poe("D.1", 22, 6, "D", 503); _liga("D.1", "sa", "o")
-    poe("C.1", 26, 10, "C", 503, C=220e-6); _liga("C.1", "o", "gnd2")
-    poe("R.2", 30, 10, "R", 503, R=12.0); _liga("R.2", "o", "gnd2")
-    poe("S.2", 34, 8, "S", 503); _liga("S.2", "o", "x"); poe("R.3", 34, 14, "R", 503, R=12.0); _liga("R.3", "x", "gnd2")
-    poe("R.4", 20, 20, "R", 503, R=10e6); _liga("R.4", "gnd2", "gnd")
-    # o secundário: o TL431 e o LED do PC817
-    poe("R.5", 40, 6, "R", 503, R=38.3e3); _liga("R.5", "o", "ref")
-    poe("R.6", 40, 12, "R", 503, R=10e3); _liga("R.6", "ref", "gnd2")
-    poe("R.7", 44, 6, "R", 503, R=4.7e3); _liga("R.7", "k", "kc"); poe("C.2", 44, 12, "C", 503, C=10e-9); _liga("C.2", "kc", "ref")
-    poe("R.8", 48, 6, "R", 503, R=1e3); _liga("R.8", "o", "la"); poe("R.9", 48, 12, "R", 503, R=1e3); _liga("R.9", "la", "k")
-    ok(api("editor/ci", {"acao": "inserir", "id": "TL431", "x": 54, "y": 8, "folha": "0"}), "TL431")
-    ok(api("editor/ci", {"acao": "inserir", "id": "PC817", "x": 54, "y": 20, "folha": "0"}), "PC817")
-    ok(api("editor/ci", {"acao": "inserir", "id": "UC3844", "x": 30, "y": 30, "folha": "0"}), "UC3844")
-    for u, rot in (("U1", {"REF": "ref", "A": "gnd2", "K": "k"}), ("U2", {"A": "la", "K": "k", "C": "comp", "E": "gnd"}),
-                   ("U3", {"COMP": "comp", "VFB": "gnd", "ISENSE": "is", "RTCT": "ct", "VREF": "vref", "VCC": "vcc", "OUTPUT": "g", "GND": "gnd"})):
-        for k, t in enumerate(els()[u]["terminais"]):
-            cmd("INNODE", u, k, rot[t["interno"]])
-    poe("U.2", 4, 30, "U", 503, type=401, uDC=18.0); _liga("U.2", "vcc", "gnd")
-    poe("R.10", 10, 34, "R", 503, R=10e3); _liga("R.10", "vref", "ct"); poe("C.3", 10, 40, "C", 503, C=2.2e-9); _liga("C.3", "ct", "gnd")
-    poe("R.11", 16, 34, "R", 503, R=1e3); _liga("R.11", "cs", "is"); poe("C.4", 16, 40, "C", 503, C=470e-12); _liga("C.4", "is", "gnd")
-    poe("R.12", 44, 34, "R", 503, R=10e3); _liga("R.12", "g", "gnd")
-    poe("C.5", 22, 34, "C", 503, C=1e-9); _liga("C.5", "comp", "gnd")
+    poe("S.1", 6, 10, "S", 503); poe("R.1", 6, 16, "R", 503, R=0.33)
+    fio("d", (6, 8), (12, 8)); fio("", (12, 8), (15, 8)); fio("vin", (10, 14), (10, 12), (12, 12)); fio("", (12, 12), (15, 12))
+    fio("cs", (6, 12), (6, 14)); fio("gnd", (6, 18), (6, 20), (10, 20), (10, 18))
+    # o secundário: o diodo, a saída e o degrau de carga
+    poe("D.1", 20, 8, "D", 502); poe("C.1", 24, 12, "C", 503, C=220e-6); poe("R.2", 27, 12, "R", 503, R=12.0)
+    poe("S.2", 30, 12, "S", 503); poe("R.3", 30, 18, "R", 503, R=12.0)
+    fio("sa", (17, 8), (18, 8)); fio("o", (22, 8), (48, 8))
+    for x in (24, 27, 30, 36):
+        fio("", (x, 8), (x, 10))
+    fio("x", (30, 14), (30, 16))
+    # o TL431 com o divisor e a compensação; o LED do PC817 (1 kΩ do V_o e 1 kΩ em paralelo)
+    poe("R.5", 36, 12, "R", 503, R=38.3e3); poe("R.6", 36, 20, "R", 503, R=10e3)
+    poe("R.7", 40, 11, "R", 502, R=4.7e3); poe("C.2", 38, 13, "C", 503, C=10e-9)
+    fio("ref", (36, 14), (36, 18)); fio("", (36, 16), (39, 16))
+    fio("", (38, 15), (38, 16)); fio("k", (42, 13), (42, 11)); fio("", (42, 11), (45, 11), (45, 22), (48, 22))
+    poe("R.8", 48, 11, "R", 503, R=1e3); poe("R.9", 48, 19, "R", 503, R=1e3)
+    fio("", (48, 8), (48, 9)); fio("la", (48, 13), (48, 17)); fio("", (48, 16), (51, 16))
+    fio("", (48, 21), (48, 22), (50, 22), (50, 18), (51, 18))
+    fio("gnd2", (17, 12), (17, 24), (42, 24), (42, 18)); fio("", (24, 14), (24, 24)); fio("", (27, 14), (27, 24))
+    fio("", (30, 20), (30, 24)); fio("", (36, 22), (36, 24))
+    poe("R.4", 14, 27, "R", 503, R=10e6); fio("", (17, 24), (14, 24), (14, 25))
+    # o controlador: o fototransistor no COMP (com 1 nF), o RT/CT do VREF, o filtro do shunt no ISENSE
+    fio("comp", (58, 16), (60, 16), (60, 27), (21, 27), (21, 31), (23, 31))
+    poe("C.5", 40, 30, "C", 503, C=1e-9); fio("", (40, 27), (40, 28))
+    fio("is", (23, 33), (21, 33), (21, 36)); poe("C.4", 21, 38, "C", 503, C=470e-12)
+    poe("R.11", 18, 35, "R", 502, R=1e3); fio("", (20, 35), (21, 35)); fio("", (6, 13), (4, 13), (4, 35), (16, 35))
+    fio("ct", (23, 34), (22, 34), (22, 37), (24, 37)); poe("R.10", 26, 37, "R", 502, R=10e3); fio("vref", (28, 37), (29, 37))
+    poe("C.3", 24, 40, "C", 503, C=2.2e-9); fio("", (24, 37), (24, 38))
+    fio("g", (32, 33), (35, 33)); poe("R.12", 35, 35, "R", 503, R=10e3)
+    poe("U.2", 46, 34, "U", 503, type=401, uDC=18.0); cmd("INNODE", "U.2", 0, "vcc")
+    fio("", (58, 18), (58, 44)); fio("gnd", (2, 44), (58, 44)); fio("", (8, 20), (8, 22), (2, 22), (2, 44))
+    fio("", (14, 29), (14, 44)); fio("", (21, 40), (21, 44)); fio("", (24, 42), (24, 44)); fio("", (32, 34), (32, 44))
+    fio("", (35, 37), (35, 44)); fio("", (40, 32), (40, 44)); fio("", (46, 36), (46, 44))
     # o acionamento: o OUTPUT acima de 5 V liga a chave (o papel do MOSFET); o degrau de carga aos 10 ms
-    mede("VOLT.1", 4, 48, "v_g", no1="g", no2="gnd")
-    sinal("SIGNAL.1", 14, 48, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
-    sinal("GT.1", 24, 48, "GT", saida="g_s", entradas=("v_g", "limiar")); gate("GATE.1", 32, 48, "g_s", "S.1")
-    sinal("SIGNAL.2", 14, 54, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
-    gate("GATE.2", 24, 54, "carga", "S.2")
-    mede("VOLT.2", 40, 48, "v_o", no1="o", no2="gnd2"); mede("VOLT.3", 50, 48, "v_d", no1="d", no2="gnd")
-    mede("VOLT.4", 40, 54, "v_comp", no1="comp", no2="gnd"); mede("AMP.1", 50, 54, "i_Lm", componente="L.1")
+    mede("VOLT.1", 2, 50, "v_g", no1="g", no2="gnd")
+    sinal("SIGNAL.1", 2, 54, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 10, 50, "GT", saida="g_s"); gate("GATE.1", 16, 50, None, "S.1")
+    fio_c((4, 50), (8, 50)); fio_c((4, 54), (6, 54), (6, 51), (8, 51)); fio_c((11, 50), (14, 50))
+    sinal("SIGNAL.2", 2, 60, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
+    gate("GATE.2", 10, 60, None, "S.2"); fio_c((4, 60), (8, 60))
+    mede("VOLT.2", 66, 6, "v_o", no1="o", no2="gnd2"); mede("VOLT.3", 66, 10, "v_d", no1="d", no2="gnd")
+    mede("VOLT.4", 66, 14, "v_comp", no1="comp", no2="gnd"); mede("AMP.1", 66, 18, "i_Lm", componente="L.1")
     return dict(dt=0.1e-6, tfim=0.02, amostras=20000)
 
 
@@ -800,34 +888,36 @@ def ci_6n137_hcpl3120_acionamento():
     O HCPL-3120 (15 V) aciona a porta da chave por 10 Ω (4,7 nF, a capacitância de entrada de um MOSFET); a chave liga
     com a porta acima de 5 V e alimenta uma carga RL (10 Ω, 1 mH, com diodo de roda livre) de 48 V. Os dois terras só se
     ligam por 10 MΩ (o isolamento). Da borda do PWM à porta: ~50 ns do 6N137 e ~0,3 µs do HCPL-3120."""
-    # o controlador: o PWM no LED do 6N137
-    poe("U.1", 4, 10, "U", 503); _liga("U.1", "p", "gnd1")
-    ok(api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_pwm"}), "U.1")
-    poe("R.1", 10, 10, "R", 503, R=220.0); _liga("R.1", "p", "a1")
-    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="u_pwm", type=404, amplMAX=3.3, offset=0.0, f=50e3, d=0.4)
-    poe("R.2", 10, 20, "R", 503, R=10e6); _liga("R.2", "gnd1", "gnd2")
-    ok(api("editor/ci", {"acao": "inserir", "id": "6N137", "x": 22, "y": 8, "folha": "0"}), "6N137")
-    ok(api("editor/ci", {"acao": "inserir", "id": "HCPL-3120", "x": 42, "y": 8, "folha": "0"}), "HCPL-3120")
-    for u, rot in (("U1", {"A": "a1", "K": "gnd1", "VCC": "v5", "VE": "v5", "VO": "o6", "GND": "gnd2"}),
-                   ("U2", {"A": "a2", "K": "o6", "VCC": "v15", "VO": "vo", "VEE": "gnd2"})):
-        for k, t in enumerate(els()[u]["terminais"]):
-            cmd("INNODE", u, k, rot[t["interno"]])
-    # o lado isolado: 5 V e 15 V sobre o gnd2, o LED do HCPL-3120 e o pull-up do VO do 6N137
-    poe("U.2", 32, 24, "U", 503, type=401, uDC=5.0); _liga("U.2", "v5", "gnd2")
-    poe("R.3", 36, 24, "R", 503, R=330.0); _liga("R.3", "v5", "a2")
-    poe("R.4", 40, 24, "R", 503, R=1e3); _liga("R.4", "v5", "o6")
-    poe("U.3", 52, 24, "U", 503, type=401, uDC=15.0); _liga("U.3", "v15", "gnd2")
+    # desenhado com fios, da esquerda para a direita: o controlador (com o seu terra gnd1), o 6N137, o HCPL-3120, a porta e
+    # a carga, tudo do lado isolado sobre o gnd2; a alimentação dos chips (5 V e 15 V) pelo rótulo, como o símbolo de VCC
+    p1 = ci("6N137", 10, 8, {"VCC": "v5", "VE": "v5"}); p2 = ci("HCPL-3120", 30, 8, {"VCC": "v15"})
+    assert p1 == {"A": (9, 9), "K": (9, 10), "VCC": (16, 9), "VE": (16, 10), "VO": (16, 11), "GND": (16, 12)}, p1
+    assert p2 == {"A": (29, 9), "K": (29, 11), "VCC": (36, 9), "VO": (36, 10), "VEE": (36, 11)}, p2
+    sinal("SIGNAL.1", 2, 28, "SIGNAL", saida="u_pwm", type=404, amplMAX=3.3, offset=0.0, f=50e3, d=0.4)
+    poe("U.1", 2, 11, "U", 503); ok(api("editor/fonte_sinal", {"nome": "U.1", "sinal": "u_pwm"}), "U.1")
+    poe("R.1", 6, 9, "R", 502, R=220.0); poe("R.2", 12, 22, "R", 502, R=10e6)
+    fio("p", (2, 9), (4, 9)); fio("a1", (8, 9), (9, 9)); fio("gnd1", (2, 13), (2, 22), (10, 22)); fio("", (9, 10), (8, 10), (8, 22))
+    # o LED do HCPL-3120 puxado pelo VO do 6N137; o pull-up de 1 kΩ e os 330 Ω do 5 V
+    poe("R.4", 24, 7, "R", 503, R=1e3); poe("R.3", 27, 7, "R", 503, R=330.0)
+    fio("v5", (24, 5), (27, 5)); fio("o6", (16, 11), (29, 11)); fio("", (24, 9), (24, 11)); fio("a2", (27, 9), (29, 9))
+    poe("U.2", 21, 17, "U", 503, type=401, uDC=5.0); cmd("INNODE", "U.2", 0, "v5")
+    poe("U.3", 40, 17, "U", 503, type=401, uDC=15.0); cmd("INNODE", "U.3", 0, "v15")
     # a porta e a carga
-    poe("R.5", 56, 10, "R", 503, R=10.0); _liga("R.5", "vo", "g"); poe("C.1", 60, 10, "C", 503, C=4.7e-9); _liga("C.1", "g", "gnd2")
-    poe("U.4", 66, 10, "U", 503, type=401, uDC=48.0); _liga("U.4", "vdc", "gnd2")
-    poe("R.6", 70, 6, "R", 503, R=10.0); _liga("R.6", "vdc", "x"); poe("L.1", 70, 12, "L", 503, L=1e-3); _liga("L.1", "x", "d")
-    poe("D.1", 74, 8, "D", 503); _liga("D.1", "d", "vdc")
-    poe("S.1", 70, 18, "S", 503); _liga("S.1", "d", "gnd2")
-    mede("VOLT.1", 4, 50, "v_g", no1="g", no2="gnd2")
-    sinal("SIGNAL.2", 14, 50, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
-    sinal("GT.1", 24, 50, "GT", saida="g_s", entradas=("v_g", "limiar")); gate("GATE.1", 32, 50, "g_s", "S.1")
-    mede("VOLT.2", 40, 44, "v_pwm", no1="p", no2="gnd1"); mede("VOLT.3", 50, 44, "v_o6", no1="o6", no2="gnd2")
-    mede("VOLT.4", 40, 50, "v_d", no1="d", no2="gnd2"); mede("AMP.1", 50, 50, "i_L", componente="L.1")
+    poe("R.5", 40, 10, "R", 502, R=10.0); poe("C.1", 44, 13, "C", 503, C=4.7e-9)
+    fio("vo", (36, 10), (38, 10)); fio("g", (42, 10), (44, 10), (44, 11))
+    poe("U.4", 50, 12, "U", 503, type=401, uDC=48.0); poe("R.6", 56, 6, "R", 503, R=10.0); poe("L.1", 56, 12, "L", 503, L=1e-3)
+    poe("D.1", 60, 9, "D", 501); poe("S.1", 56, 18, "S", 503)
+    fio("vdc", (50, 10), (50, 4), (56, 4)); fio("", (56, 4), (60, 4), (60, 7))
+    fio("x", (56, 8), (56, 10)); fio("d", (56, 14), (56, 16)); fio("", (60, 11), (60, 15), (56, 15))
+    fio("gnd2", (14, 22), (56, 22), (56, 20)); fio("", (16, 12), (17, 12), (17, 22)); fio("", (21, 19), (21, 22))
+    fio("", (36, 11), (37, 11), (37, 22)); fio("", (40, 19), (40, 22)); fio("", (44, 15), (44, 22)); fio("", (50, 14), (50, 22))
+    # o MOSFET: a porta acima de 5 V liga a chave
+    mede("VOLT.1", 2, 34, "v_g", no1="g", no2="gnd2")
+    sinal("SIGNAL.2", 2, 38, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=5.0, f=50.0)
+    sinal("GT.1", 10, 34, "GT", saida="g_s"); gate("GATE.1", 16, 34, None, "S.1")
+    fio_c((4, 34), (8, 34)); fio_c((4, 38), (6, 38), (6, 35), (8, 35)); fio_c((11, 34), (14, 34))
+    mede("VOLT.2", 66, 6, "v_pwm", no1="p", no2="gnd1"); mede("VOLT.3", 66, 10, "v_o6", no1="o6", no2="gnd2")
+    mede("VOLT.4", 66, 14, "v_d", no1="d", no2="gnd2"); mede("AMP.1", 66, 18, "i_L", componente="L.1")
     return dict(dt=10e-9, tfim=1e-3, amostras=20000)
 
 
@@ -837,23 +927,33 @@ def ci_ina240_meia_ponte():
     entre a perna e a carga: as duas entradas sobem e descem 24 V a cada 50 µs, e a saída não vê isso. REF1 no 5 V e REF2
     no GND põem o zero em 2,5 V (a corrente nos dois sentidos); 50 · 10 mΩ = 0,5 V/A. O controle converte a saída de
     volta em ampères: (OUT − 2,5 V) / 0,5."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=24.0); _liga("U.1", "vin", "gnd")
-    poe("S.1", 10, 6, "S", 503); _liga("S.1", "vin", "sw")
-    poe("S.2", 10, 14, "S", 503); _liga("S.2", "sw", "gnd")
-    poe("R.1", 18, 12, "R", 503, R=0.01); _liga("R.1", "sw", "c")
-    poe("L.1", 22, 12, "L", 503, L=5e-3); _liga("L.1", "c", "y")
-    poe("R.2", 26, 12, "R", 503, R=4.0); _liga("R.2", "y", "m")
-    poe("U.2", 30, 12, "U", 503, type=401, uDC=12.0); _liga("U.2", "m", "gnd")
-    _ci_regulador("INA240A2", 44, 6, {"IN+": "sw", "IN-": "c", "REF1": "v5", "REF2": "gnd", "VS": "v5", "OUT": "out", "GND": "gnd"})
-    poe("U.3", 58, 22, "U", 503, type=401, uDC=5.0); _liga("U.3", "v5", "gnd")
-    poe("R.3", 62, 22, "R", 503, R=10e3); _liga("R.3", "out", "gnd")
-    g = pontes_spwm((("a", 0.0),), 0.8, 20e3, f=60.0, y=34)
-    gate("GATE.1", 26, 34, g["a"][0], "S.1"); gate("GATE.2", 26, 38, g["a"][1], "S.2")
-    mede("AMP.1", 4, 50, "i_L", componente="L.1"); mede("VOLT.1", 14, 50, "v_out", no1="out", no2="gnd")
-    mede("VOLT.2", 24, 50, "v_sw", no1="sw", no2="gnd")
-    sinal("SIGNAL.2", 34, 50, "SIGNAL", saida="zero", type=402, amplMAX=0.0, offset=2.5, f=50.0)
-    sinal("SUB.1", 44, 50, "SUB", saida="dv", entradas=("v_out", "zero"))
-    sinal("GAIN.1", 54, 50, "GAIN", saida="i_medida", entradas=("dv",), r0=2.0)
+    # desenhado com fios: a perna à esquerda, o shunt no nó chaveado e a carga indo ao meio do barramento (U.2); o INA240
+    # embaixo, com as entradas nos dois lados do shunt e o 5 V à direita (o REF1 no 5 V pelo rótulo)
+    p = ci("INA240A2", 14, 20, {"REF1": "v5"})
+    assert p == {"IN+": (13, 21), "IN-": (13, 22), "REF1": (13, 23), "REF2": (13, 24), "VS": (20, 21), "OUT": (20, 22), "GND": (20, 24)}, p
+    poe("U.1", 2, 12, "U", 503, type=401, uDC=24.0); poe("S.1", 8, 8, "S", 503); poe("S.2", 8, 16, "S", 503)
+    poe("R.1", 14, 12, "R", 502, R=0.01); poe("L.1", 20, 12, "L", 502, L=5e-3); poe("R.2", 26, 12, "R", 502, R=4.0)
+    poe("U.2", 32, 14, "U", 503, type=401, uDC=12.0)
+    fio("vin", (2, 10), (2, 6), (8, 6)); fio("sw", (8, 10), (8, 14)); fio("", (8, 12), (12, 12))
+    fio("c", (16, 12), (18, 12)); fio("y", (22, 12), (24, 12)); fio("m", (28, 12), (32, 12))
+    fio("", (10, 12), (10, 21), (13, 21)); fio("", (17, 12), (17, 16), (11, 16), (11, 22), (13, 22))
+    poe("R.3", 25, 25, "R", 503, R=10e3); poe("U.3", 30, 23, "U", 503, type=401, uDC=5.0)
+    fio("v5", (20, 21), (30, 21)); fio("out", (20, 22), (25, 22), (25, 23))
+    fio("gnd", (2, 14), (2, 28), (32, 28), (32, 16)); fio("", (8, 18), (8, 28)); fio("", (13, 24), (12, 24), (12, 28))
+    fio("", (20, 24), (20, 28)); fio("", (25, 27), (25, 28)); fio("", (30, 25), (30, 28))
+    # o SPWM: a referência contra a portadora; a chave de baixo com o complementar
+    sinal("SIGNAL.1", 2, 34, "SIGNAL", saida="ref_a", type=402, amplMAX=0.8, offset=0.0, f=60.0, phase=0.0)
+    sinal("SIGNAL.9", 2, 38, "SIGNAL", saida="portadora", type=403, amplMAX=1.0, offset=0.0, f=20e3)
+    sinal("GE.1", 10, 34, "GE", saida="g_a"); sinal("NOT.1", 16, 38, "NOT", saida="n_a")
+    gate("GATE.1", 22, 34, None, "S.1"); gate("GATE.2", 22, 38, None, "S.2")
+    fio_c((4, 34), (8, 34)); fio_c((4, 38), (6, 38), (6, 35), (8, 35)); fio_c((11, 34), (20, 34)); fio_c((13, 34), (13, 38), (14, 38))
+    fio_c((17, 38), (20, 38))
+    # a leitura de volta em ampères
+    mede("VOLT.1", 2, 44, "v_out", no1="out", no2="gnd")
+    sinal("SIGNAL.2", 2, 48, "SIGNAL", saida="zero", type=402, amplMAX=0.0, offset=2.5, f=50.0)
+    sinal("SUB.1", 10, 44, "SUB", saida="dv"); sinal("GAIN.1", 16, 44, "GAIN", saida="i_medida", r0=2.0)
+    fio_c((4, 44), (8, 44)); fio_c((4, 48), (6, 48), (6, 45), (8, 45)); fio_c((11, 44), (14, 44))
+    mede("AMP.1", 40, 6, "i_L", componente="L.1"); mede("VOLT.2", 40, 10, "v_sw", no1="sw", no2="gnd")
     return dict(dt=0.2e-6, tfim=0.04, amostras=20000)
 
 
@@ -863,18 +963,24 @@ def ci_mc34063_buck():
     com um diodo Schottky de roda livre e 470 µF na saída. O divisor de 3,8 kΩ e 1,2 kΩ leva a saída ao CII: 1,25 · (1 +
     3,8/1,2) ≈ 5,2 V. 470 pF no CT. O chip não tem amplificador de erro: liga a chave nos ciclos em que a saída está abaixo
     da referência, e a saída oscila em torno dela."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=25.0); _liga("U.1", "vin", "gnd")
-    poe("R.1", 10, 6, "R", 503, R=0.33); _liga("R.1", "vin", "ipk")
-    _ci_regulador("MC34063", 22, 6, {"VCC": "vin", "IPK": "ipk", "CII": "fb", "TC": "ct", "DRC": "ipk", "SWC": "ipk", "SWE": "sw", "GND": "gnd"})
-    poe("C.1", 16, 22, "C", 503, C=470e-12); _liga("C.1", "ct", "gnd")
-    poe("D.1", 34, 22, "D", 503, uF=0.3, rON=0.05); _liga("D.1", "gnd", "sw")
-    poe("L.1", 38, 12, "L", 503, L=220e-6); _liga("L.1", "sw", "out")
-    poe("C.2", 44, 22, "C", 503, C=470e-6); _liga("C.2", "out", "gnd")
-    poe("R.2", 48, 22, "R", 503, R=10.0); _liga("R.2", "out", "gnd")
-    poe("R.3", 52, 22, "R", 503, R=3.8e3); _liga("R.3", "out", "fb")
-    poe("R.4", 56, 22, "R", 503, R=1.2e3); _liga("R.4", "fb", "gnd")
-    mede("VOLT.1", 4, 40, "v_o", no1="out", no2="gnd"); mede("AMP.1", 14, 40, "i_L", componente="L.1")
-    mede("VOLT.2", 24, 40, "v_sw", no1="sw", no2="gnd"); mede("VOLT.3", 34, 40, "v_ct", no1="ct", no2="gnd")
+    # desenhado com fios: a entrada à esquerda (o shunt de 0,33 Ω entre o VCC e o IPK), o CI no meio, o SWE para o indutor
+    # e a saída à direita com o divisor; o IPK chega ao DRC e ao SWC pelo rótulo (o par Darlington do outro lado do chip)
+    p = ci("MC34063", 14, 10, {"CII": "fb"})
+    assert p == {"VCC": (13, 11), "IPK": (13, 12), "CII": (13, 13), "TC": (13, 14), "DRC": (20, 11), "SWC": (20, 12), "SWE": (20, 13), "GND": (20, 14)}, p
+    poe("U.1", 2, 14, "U", 503, type=401, uDC=25.0)
+    poe("R.1", 8, 10, "R", 503, R=0.33)
+    fio("vin", (2, 12), (2, 6), (12, 6), (12, 11), (13, 11)); fio("", (8, 6), (8, 8)); fio("ipk", (8, 12), (13, 12))
+    fio("ipk", (20, 11), (21, 11), (21, 12), (20, 12))
+    poe("C.1", 12, 18, "C", 503, C=470e-12); fio("ct", (13, 14), (12, 14), (12, 16))
+    poe("D.1", 24, 17, "D", 501, uF=0.3, rON=0.05); poe("L.1", 28, 13, "L", 502, L=220e-6)
+    fio("sw", (20, 13), (26, 13)); fio("", (24, 13), (24, 15))
+    poe("C.2", 34, 17, "C", 503, C=470e-6); poe("R.2", 38, 17, "R", 503, R=10.0)
+    poe("R.3", 42, 15, "R", 503, R=3.8e3); poe("R.4", 42, 21, "R", 503, R=1.2e3)
+    fio("out", (30, 13), (42, 13)); fio("", (34, 13), (34, 15)); fio("", (38, 13), (38, 15)); fio("fb", (42, 17), (42, 19))
+    fio("gnd", (2, 16), (2, 25), (42, 25), (42, 23)); fio("", (20, 14), (22, 14), (22, 25)); fio("", (12, 20), (12, 25))
+    fio("", (24, 19), (24, 25)); fio("", (34, 19), (34, 25)); fio("", (38, 19), (38, 25))
+    mede("VOLT.1", 50, 6, "v_o", no1="out", no2="gnd"); mede("AMP.1", 50, 10, "i_L", componente="L.1")
+    mede("VOLT.2", 50, 14, "v_sw", no1="sw", no2="gnd"); mede("VOLT.3", 50, 18, "v_ct", no1="ct", no2="gnd")
     return dict(dt=0.1e-6, tfim=10e-3, amostras=20000)
 
 
@@ -885,49 +991,58 @@ def ci_ir2110_meia_ponte():
     (15 V) quando a chave de baixo conduz; até lá o VBS está abaixo do UVLO e o HO fica parado. As portas: 22 Ω e 6,8 nF
     (a carga de porta de um MOSFET grande, ~100 nC com 15 V; ele liga com a porta acima de 4 V); as chaves têm diodo em antiparalelo (o tempo morto passa por eles). A carga:
     220 µH, 47 µF e 4 Ω."""
+    # desenhado com fios: a meia ponte em cima; o IR2110 embaixo, com as fontes da lógica descendo dos pinos da esquerda
+    # (VDD, HIN, LIN); SD, VSS e COM pelo rótulo do terra
     poe("U.1", 4, 10, "U", 503, type=401, uDC=48.0)
     poe("S.1", 12, 8, "S", 503); poe("D.1", 16, 8, "D", 501)
     poe("S.2", 12, 14, "S", 503); poe("D.2", 16, 14, "D", 501)
     poe("L.1", 22, 11, "L", 502, L=220e-6); poe("C.1", 26, 14, "C", 503, C=47e-6); poe("R.1", 30, 14, "R", 503, R=4.0)
     fio("vin", (4, 8), (4, 4), (16, 4), (16, 6)); fio("", (12, 6), (12, 4))
-    fio("sw", (12, 10), (12, 11), (16, 11), (16, 10)); fio("", (12, 11), (12, 12)); fio("", (16, 11), (16, 12)); fio("", (16, 11), (20, 11))
+    fio("sw", (12, 10), (12, 11), (16, 11), (16, 10)); fio("", (12, 11), (12, 12)); fio("", (16, 11), (16, 12))
+    fio("", (16, 11), (18, 11)); fio("", (18, 11), (20, 11))
     fio("o", (24, 11), (30, 11), (30, 12)); fio("", (26, 11), (26, 12))
     fio("gnd", (4, 12), (4, 18), (30, 18), (30, 16)); fio("", (12, 16), (12, 18)); fio("", (16, 16), (16, 18)); fio("", (26, 16), (26, 18))
-    ok(api("editor/ci", {"acao": "inserir", "id": "IR2110", "x": 44, "y": 24, "folha": "0"}), "IR2110")
-    u = els()["U1"]
-    pinos = {t["interno"]: (t["x"], t["y"]) for t in u["terminais"]}
-    assert pinos == {"VDD": (43, 25), "HIN": (43, 26), "SD": (43, 27), "LIN": (43, 28), "VSS": (43, 29), "VB": (54, 25), "HO": (54, 26),
-                     "VS": (54, 27), "VCC": (54, 28), "LO": (54, 29), "COM": (54, 30)}, pinos
-    rot = {"VDD": "vdd", "HIN": "hin", "SD": "gnd", "LIN": "lin", "VSS": "gnd", "VB": "vb", "HO": "ho", "VS": "sw", "VCC": "vcc", "LO": "lo", "COM": "gnd"}
-    for k, t in enumerate(u["terminais"]):
-        cmd("INNODE", "U1", k, rot[t["interno"]])
-
-    def liga(nome, a, b):
-        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
-    # à esquerda do CI: as fontes da lógica (5 V e as entradas) e do VCC (15 V)
-    poe("U.2", 20, 32, "U", 503, type=401, uDC=15.0); liga("U.2", "vcc", "gnd")
-    poe("U.3", 25, 32, "U", 503, type=401, uDC=5.0); liga("U.3", "vdd", "gnd")
-    poe("U.4", 30, 32, "U", 503); liga("U.4", "hin", "gnd"); ok(api("editor/fonte_sinal", {"nome": "U.4", "sinal": "u_hin"}), "U.4")
-    poe("U.5", 35, 32, "U", 503); liga("U.5", "lin", "gnd"); ok(api("editor/fonte_sinal", {"nome": "U.5", "sinal": "u_lin"}), "U.5")
-    # à direita: o bootstrap (diodo do VCC ao VB e 1 µF do VB ao nó da chave) e as portas (22 Ω + 6,8 nF)
-    poe("D.3", 60, 32, "D", 503); liga("D.3", "vcc", "vb")
-    poe("C.2", 65, 32, "C", 503, C=1e-6); liga("C.2", "vb", "sw")
-    poe("R.2", 70, 28, "R", 503, R=22.0); liga("R.2", "ho", "gh"); poe("C.3", 70, 36, "C", 503, C=6.8e-9); liga("C.3", "gh", "sw")
-    poe("R.3", 75, 28, "R", 503, R=22.0); liga("R.3", "lo", "gl"); poe("C.4", 75, 36, "C", 503, C=6.8e-9); liga("C.4", "gl", "gnd")
+    p = ci("IR2110", 44, 30, {"SD": "gnd", "VSS": "gnd", "COM": "gnd"})
+    assert p == {"VDD": (43, 31), "HIN": (43, 32), "SD": (43, 33), "LIN": (43, 34), "VSS": (43, 35), "VB": (54, 31), "HO": (54, 32),
+                 "VS": (54, 33), "VCC": (54, 34), "LO": (54, 35), "COM": (54, 36)}, p
+    # à esquerda: as fontes da lógica (5 V e as entradas HIN e LIN)
+    poe("U.3", 28, 40, "U", 503, type=401, uDC=5.0); poe("U.4", 34, 40, "U", 503); poe("U.5", 40, 40, "U", 503)
+    ok(api("editor/fonte_sinal", {"nome": "U.4", "sinal": "u_hin"}), "U.4"); ok(api("editor/fonte_sinal", {"nome": "U.5", "sinal": "u_lin"}), "U.5")
+    fio("vdd", (43, 31), (28, 31), (28, 38)); fio("hin", (43, 32), (34, 32), (34, 38)); fio("lin", (43, 34), (40, 34), (40, 38))
+    # à direita: o VB, o HO e o VS sobem (o bootstrap D.3/C.2 e a porta de cima R.2/C.3; o VS volta por cima até o nó da
+    # meia ponte); o LO desce (a porta de baixo R.3/C.4); o D.3 vem do VCC pelo rótulo vcc
+    poe("D.3", 57, 15, "D", 503); poe("C.2", 61, 18, "C", 502, C=1e-6)
+    poe("R.2", 61, 26, "R", 501, R=22.0); poe("C.3", 63, 22, "C", 502, C=6.8e-9)
+    poe("R.3", 57, 40, "R", 503, R=22.0); poe("C.4", 57, 46, "C", 503, C=6.8e-9)
+    fio("vb", (54, 31), (57, 31), (57, 18)); fio("", (57, 18), (57, 17)); fio("", (57, 18), (59, 18)); fio("vcc", (57, 13), (57, 12))
+    fio("ho", (54, 32), (61, 32), (61, 28)); fio("gh", (61, 24), (61, 22))
+    fio("sw", (54, 33), (65, 33), (65, 22)); fio("", (65, 22), (65, 18)); fio("", (63, 18), (65, 18))
+    fio("", (65, 18), (65, 2), (18, 2), (18, 11))
+    fio("lo", (54, 35), (57, 35), (57, 38)); fio("gl", (57, 42), (57, 44))
+    # o VCC (15 V) desce do pino VCC
+    poe("U.2", 61, 40, "U", 503, type=401, uDC=15.0); fio("vcc", (54, 34), (61, 34), (61, 38))
+    trilho("gnd", 50, [(28, 42), (34, 42), (40, 42), (57, 48), (61, 42)])
     # o PWM com tempo morto: a portadora (0 a 1, 50 kHz) contra d − 0,025 (HIN) e d + 0,025 (LIN), em 0/5 V
-    sinal("CONST.1", 4, 44, "CONST", saida="d", const=0.5)
-    sinal("SIGNAL.1", 4, 50, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=50e3)
-    sinal("SIGNAL.2", 4, 56, "SIGNAL", saida="dt", type=402, amplMAX=0.0, offset=0.025, f=50.0)
-    sinal("SUB.1", 14, 44, "SUB", saida="d_h", entradas=("d", "dt")); sinal("ADD.1", 14, 50, "ADD", saida="d_l", entradas=("d", "dt"))
-    sinal("GT.1", 22, 44, "GT", saida="h", entradas=("d_h", "portadora")); sinal("GT.2", 22, 50, "GT", saida="l", entradas=("portadora", "d_l"))
-    sinal("GAIN.1", 30, 44, "GAIN", saida="u_hin", entradas=("h",), r0=5.0); sinal("GAIN.2", 30, 50, "GAIN", saida="u_lin", entradas=("l",), r0=5.0)
+    sinal("CONST.1", 2, 58, "CONST", saida="d", const=0.5)
+    sinal("SIGNAL.2", 2, 64, "SIGNAL", saida="dt", type=402, amplMAX=0.0, offset=0.025, f=50.0)
+    sinal("SIGNAL.1", 10, 59, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=50e3)
+    sinal("SUB.1", 10, 56, "SUB", saida="d_h"); sinal("ADD.1", 10, 62, "ADD", saida="d_l")
+    sinal("GT.1", 16, 56, "GT", saida="h"); sinal("GT.2", 16, 62, "GT", saida="l")
+    sinal("GAIN.1", 22, 56, "GAIN", saida="u_hin", r0=5.0); sinal("GAIN.2", 22, 62, "GAIN", saida="u_lin", r0=5.0)
+    fio_c((4, 58), (6, 58)); fio_c((6, 58), (6, 56), (8, 56)); fio_c((6, 58), (6, 62), (8, 62))
+    fio_c((4, 64), (7, 64)); fio_c((7, 64), (7, 63)); fio_c((7, 63), (8, 63)); fio_c((7, 63), (7, 57), (8, 57))
+    fio_c((11, 56), (14, 56)); fio_c((11, 62), (12, 62), (12, 63), (14, 63))
+    fio_c((12, 59), (13, 59)); fio_c((13, 59), (13, 57), (14, 57)); fio_c((13, 59), (13, 62), (14, 62))
+    fio_c((17, 56), (20, 56)); fio_c((17, 62), (20, 62))
     # as chaves ligam com a porta acima de 4 V (o papel do MOSFET)
-    mede("VOLT.1", 84, 6, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 84, 10, "v_gl", no1="gl", no2="gnd")
-    sinal("SIGNAL.3", 84, 14, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
-    sinal("GT.3", 94, 6, "GT", saida="g_h", entradas=("v_gh", "vth")); sinal("GT.4", 94, 10, "GT", saida="g_l", entradas=("v_gl", "vth"))
-    gate("GATE.1", 102, 6, "g_h", "S.1"); gate("GATE.2", 102, 10, "g_l", "S.2")
-    mede("VOLT.3", 84, 20, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 84, 24, "v_bs", no1="vb", no2="sw")
-    mede("VOLT.5", 84, 28, "v_o", no1="o", no2="gnd"); mede("AMP.1", 84, 32, "i_L", componente="L.1")
+    mede("VOLT.1", 30, 56, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 30, 62, "v_gl", no1="gl", no2="gnd")
+    sinal("SIGNAL.3", 30, 59, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.3", 38, 56, "GT", saida="g_h"); sinal("GT.4", 38, 62, "GT", saida="g_l")
+    gate("GATE.1", 44, 56, None, "S.1"); gate("GATE.2", 44, 62, None, "S.2")
+    fio_c((32, 56), (36, 56)); fio_c((32, 62), (36, 62)); fio_c((32, 59), (34, 59)); fio_c((34, 59), (34, 57), (36, 57)); fio_c((34, 59), (34, 63), (36, 63))
+    fio_c((39, 56), (42, 56)); fio_c((39, 62), (42, 62))
+    mede("VOLT.3", 70, 4, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 70, 8, "v_bs", no1="vb", no2="sw")
+    mede("VOLT.5", 70, 12, "v_o", no1="o", no2="gnd"); mede("AMP.1", 70, 16, "i_L", componente="L.1")
     for canal, sinal_, comp in (("v_gh", "+", "C.3"), ("v_gh", "-", "C.3"), ("v_gl", "+", "C.4"), ("v_gl", "-", "C.4"), ("v_sw", "+", "D.2"),
                                 ("v_sw", "-", "D.2"), ("v_bs", "+", "C.2"), ("v_bs", "-", "C.2"), ("v_o", "+", "R.1"), ("v_o", "-", "R.1")):
         ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
@@ -939,36 +1054,49 @@ def ci_ir2104_meia_ponte():
     com bootstrap. O tempo morto vem de dentro do chip (~520 ns). O IN: a portadora (0 a 1) contra d = 0,5, em 0/5 V; o SD
     num 5 V (ativo em 0). O resto como o do IR2110: bootstrap de 1 µF pelo diodo a partir do VCC (15 V), portas de 22 Ω e
     6,8 nF (a chave liga com a porta acima de 4 V), chaves com diodo em antiparalelo; a carga: 220 µH, 47 µF e 4 Ω."""
+    # desenhado com fios: a meia ponte em cima; o IR2104 embaixo, com as fontes descendo dos pinos da esquerda (VCC 15 V,
+    # IN e o SD em 5 V); o COM pelo rótulo do terra
     poe("U.1", 4, 10, "U", 503, type=401, uDC=48.0)
     poe("S.1", 12, 8, "S", 503); poe("D.1", 16, 8, "D", 501)
     poe("S.2", 12, 14, "S", 503); poe("D.2", 16, 14, "D", 501)
     poe("L.1", 22, 11, "L", 502, L=220e-6); poe("C.1", 26, 14, "C", 503, C=47e-6); poe("R.1", 30, 14, "R", 503, R=4.0)
     fio("vin", (4, 8), (4, 4), (16, 4), (16, 6)); fio("", (12, 6), (12, 4))
-    fio("sw", (12, 10), (12, 11), (16, 11), (16, 10)); fio("", (12, 11), (12, 12)); fio("", (16, 11), (16, 12)); fio("", (16, 11), (20, 11))
+    fio("sw", (12, 10), (12, 11), (16, 11), (16, 10)); fio("", (12, 11), (12, 12)); fio("", (16, 11), (16, 12))
+    fio("", (16, 11), (18, 11)); fio("", (18, 11), (20, 11))
     fio("o", (24, 11), (30, 11), (30, 12)); fio("", (26, 11), (26, 12))
     fio("gnd", (4, 12), (4, 18), (30, 18), (30, 16)); fio("", (12, 16), (12, 18)); fio("", (16, 16), (16, 18)); fio("", (26, 16), (26, 18))
-    _ci_regulador("IR2104", 44, 24, {"VCC": "vcc", "IN": "in", "SD": "sd", "COM": "gnd", "VB": "vb", "HO": "ho", "VS": "sw", "LO": "lo"})
-
-    def liga(nome, a, b):
-        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
-    poe("U.2", 20, 32, "U", 503, type=401, uDC=15.0); liga("U.2", "vcc", "gnd")
-    poe("U.3", 25, 32, "U", 503, type=401, uDC=5.0); liga("U.3", "sd", "gnd")
-    poe("U.4", 30, 32, "U", 503); liga("U.4", "in", "gnd"); ok(api("editor/fonte_sinal", {"nome": "U.4", "sinal": "u_in"}), "U.4")
-    poe("D.3", 60, 32, "D", 503); liga("D.3", "vcc", "vb")
-    poe("C.2", 65, 32, "C", 503, C=1e-6); liga("C.2", "vb", "sw")
-    poe("R.2", 70, 28, "R", 503, R=22.0); liga("R.2", "ho", "gh"); poe("C.3", 70, 36, "C", 503, C=6.8e-9); liga("C.3", "gh", "sw")
-    poe("R.3", 75, 28, "R", 503, R=22.0); liga("R.3", "lo", "gl"); poe("C.4", 75, 36, "C", 503, C=6.8e-9); liga("C.4", "gl", "gnd")
-    sinal("CONST.1", 4, 44, "CONST", saida="d", const=0.5)
-    sinal("SIGNAL.1", 4, 50, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=50e3)
-    sinal("GT.1", 14, 44, "GT", saida="pwm", entradas=("d", "portadora"))
-    sinal("GAIN.1", 22, 44, "GAIN", saida="u_in", entradas=("pwm",), r0=5.0)
-    mede("VOLT.1", 84, 6, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 84, 10, "v_gl", no1="gl", no2="gnd")
-    sinal("SIGNAL.3", 84, 14, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
-    sinal("GT.3", 94, 6, "GT", saida="g_h", entradas=("v_gh", "vth")); sinal("GT.4", 94, 10, "GT", saida="g_l", entradas=("v_gl", "vth"))
-    gate("GATE.1", 102, 6, "g_h", "S.1"); gate("GATE.2", 102, 10, "g_l", "S.2")
-    mede("VOLT.3", 84, 20, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 84, 24, "v_bs", no1="vb", no2="sw")
-    mede("VOLT.5", 84, 28, "v_o", no1="o", no2="gnd"); mede("AMP.1", 84, 32, "i_L", componente="L.1")
-    mede("VOLT.6", 84, 36, "v_in", no1="in", no2="gnd")
+    p = ci("IR2104", 44, 30, {"COM": "gnd"})
+    assert p == {"VCC": (43, 31), "IN": (43, 32), "SD": (43, 33), "COM": (43, 34), "VB": (52, 31), "HO": (52, 32), "VS": (52, 33),
+                 "LO": (52, 34)}, p
+    poe("U.2", 28, 40, "U", 503, type=401, uDC=15.0); poe("U.4", 34, 40, "U", 503); poe("U.3", 40, 40, "U", 503, type=401, uDC=5.0)
+    ok(api("editor/fonte_sinal", {"nome": "U.4", "sinal": "u_in"}), "U.4")
+    fio("vcc", (43, 31), (28, 31), (28, 38)); fio("in", (43, 32), (34, 32), (34, 38)); fio("sd", (43, 33), (40, 33), (40, 38))
+    # à direita: o VB, o HO e o VS sobem (o bootstrap D.3/C.2 e a porta de cima R.2/C.3; o VS volta por cima até o nó da
+    # meia ponte); o LO desce (a porta de baixo R.3/C.4); o D.3 vem do VCC pelo rótulo vcc
+    poe("D.3", 55, 15, "D", 503); poe("C.2", 59, 18, "C", 502, C=1e-6)
+    poe("R.2", 59, 26, "R", 501, R=22.0); poe("C.3", 61, 22, "C", 502, C=6.8e-9)
+    poe("R.3", 55, 40, "R", 503, R=22.0); poe("C.4", 55, 46, "C", 503, C=6.8e-9)
+    fio("vb", (52, 31), (55, 31), (55, 18)); fio("", (55, 18), (55, 17)); fio("", (55, 18), (57, 18)); fio("vcc", (55, 13), (55, 12))
+    fio("ho", (52, 32), (59, 32), (59, 28)); fio("gh", (59, 24), (59, 22))
+    fio("sw", (52, 33), (63, 33), (63, 22)); fio("", (63, 22), (63, 18)); fio("", (61, 18), (63, 18))
+    fio("", (63, 18), (63, 2), (18, 2), (18, 11))
+    fio("lo", (52, 34), (55, 34), (55, 38)); fio("gl", (55, 42), (55, 44))
+    trilho("gnd", 50, [(28, 42), (34, 42), (40, 42), (55, 48)])
+    # o PWM: d contra a portadora (0 a 1, 50 kHz), em 0/5 V
+    sinal("CONST.1", 2, 56, "CONST", saida="d", const=0.5)
+    sinal("SIGNAL.1", 2, 60, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=50e3)
+    sinal("GT.1", 10, 56, "GT", saida="pwm"); sinal("GAIN.1", 16, 56, "GAIN", saida="u_in", r0=5.0)
+    fio_c((4, 56), (8, 56)); fio_c((4, 60), (6, 60), (6, 57), (8, 57)); fio_c((11, 56), (14, 56))
+    # as chaves ligam com a porta acima de 4 V (o papel do MOSFET)
+    mede("VOLT.1", 30, 56, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 30, 62, "v_gl", no1="gl", no2="gnd")
+    sinal("SIGNAL.3", 30, 59, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.3", 38, 56, "GT", saida="g_h"); sinal("GT.4", 38, 62, "GT", saida="g_l")
+    gate("GATE.1", 44, 56, None, "S.1"); gate("GATE.2", 44, 62, None, "S.2")
+    fio_c((32, 56), (36, 56)); fio_c((32, 62), (36, 62)); fio_c((32, 59), (34, 59)); fio_c((34, 59), (34, 57), (36, 57)); fio_c((34, 59), (34, 63), (36, 63))
+    fio_c((39, 56), (42, 56)); fio_c((39, 62), (42, 62))
+    mede("VOLT.3", 70, 4, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 70, 8, "v_bs", no1="vb", no2="sw")
+    mede("VOLT.5", 70, 12, "v_o", no1="o", no2="gnd"); mede("AMP.1", 70, 16, "i_L", componente="L.1")
+    mede("VOLT.6", 70, 20, "v_in", no1="in", no2="gnd")
     return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
 
 
@@ -978,54 +1106,100 @@ def ci_irs2153_meia_ponte():
     tempo morto); bootstrap de 100 nF pelo FET de dentro. Portas de 10 Ω e 1 nF (a chave liga com a porta acima de 4 V),
     chaves com diodo em antiparalelo. A carga, do nó da chave ao ponto médio: 1 mH e 100 Ω (a corrente atrasada passa
     pelos diodos no tempo morto). Aos 2 ms um transistor puxa o CT para o terra por 0,5 ms: o chip para e volta sozinho."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=310.0); _liga("U.1", "bus", "gnd")
-    poe("C.1", 8, 6, "C", 503, C=100e-6); _liga("C.1", "bus", "m"); poe("C.2", 8, 14, "C", 503, C=100e-6); _liga("C.2", "m", "gnd")
-    poe("S.1", 16, 6, "S", 503); _liga("S.1", "bus", "sw"); poe("D.1", 20, 6, "D", 503); _liga("D.1", "sw", "bus")
-    poe("S.2", 16, 14, "S", 503); _liga("S.2", "sw", "gnd"); poe("D.2", 20, 14, "D", 503); _liga("D.2", "gnd", "sw")
-    poe("L.1", 26, 10, "L", 503, L=1e-3); _liga("L.1", "sw", "x"); poe("R.1", 30, 10, "R", 503, R=100.0); _liga("R.1", "x", "m")
-    _ci_regulador("IRS2153D", 44, 24, {"VCC": "vcc", "RT": "rt", "CT": "ct", "COM": "gnd", "LO": "lo", "VS": "sw", "HO": "ho", "VB": "vb"})
-    poe("R.2", 30, 26, "R", 503, R=56e3); _liga("R.2", "bus", "vcc"); poe("C.3", 34, 30, "C", 503, C=0.47e-6); _liga("C.3", "vcc", "gnd")
-    poe("R.3", 30, 34, "R", 503, R=13.7e3); _liga("R.3", "rt", "ct"); poe("C.4", 34, 38, "C", 503, C=1e-9); _liga("C.4", "ct", "gnd")
-    poe("S.3", 38, 38, "S", 503, rON=10.0); _liga("S.3", "ct", "gnd")
-    poe("C.5", 60, 26, "C", 503, C=0.1e-6); _liga("C.5", "vb", "sw")
-    poe("R.4", 64, 24, "R", 503, R=10.0); _liga("R.4", "ho", "gh"); poe("C.6", 64, 30, "C", 503, C=1e-9); _liga("C.6", "gh", "sw")
-    poe("R.5", 68, 24, "R", 503, R=10.0); _liga("R.5", "lo", "gl"); poe("C.7", 68, 30, "C", 503, C=1e-9); _liga("C.7", "gl", "gnd")
-    # o desligamento: um pulso de 0,5 ms aos 2 ms no transistor do CT (a fonte de 100 Hz, d = 0,05, fase de 2 ms)
-    sinal("SIGNAL.1", 4, 44, "SIGNAL", saida="desliga", type=404, amplMAX=1.0, offset=0.0, f=100.0, d=0.05, phase=72.0)
-    gate("GATE.3", 14, 44, "desliga", "S.3")
-    mede("VOLT.1", 84, 6, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 84, 10, "v_gl", no1="gl", no2="gnd")
-    sinal("SIGNAL.2", 84, 14, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
-    sinal("GT.1", 94, 6, "GT", saida="g_h", entradas=("v_gh", "vth")); sinal("GT.2", 94, 10, "GT", saida="g_l", entradas=("v_gl", "vth"))
-    gate("GATE.1", 102, 6, "g_h", "S.1"); gate("GATE.2", 102, 10, "g_l", "S.2")
-    mede("VOLT.3", 84, 20, "v_sw", no1="sw", no2="gnd"); mede("AMP.1", 84, 24, "i_L", componente="L.1")
-    mede("VOLT.4", 84, 28, "v_cc", no1="vcc", no2="gnd"); mede("VOLT.5", 84, 32, "v_ct", no1="ct", no2="gnd")
+    # desenhado com fios: a perna (chaves e diodos) à esquerda, a carga indo do nó da chave ao ponto médio dos capacitores
+    # à direita; o IRS2153D mais à direita, com o RVCC, o RT/CT e o transistor do desligamento à esquerda dele e o
+    # bootstrap e as portas à direita (o VS no nó da chave pelo rótulo sw)
+    p = ci("IRS2153D", 46, 10)
+    assert p == {"VCC": (45, 11), "RT": (45, 12), "CT": (45, 13), "COM": (45, 14), "VB": (52, 11), "HO": (52, 12), "VS": (52, 13), "LO": (52, 14)}, p
+    poe("U.1", 2, 12, "U", 503, type=401, uDC=310.0)
+    poe("S.1", 8, 10, "S", 503); poe("S.2", 8, 16, "S", 503); poe("D.1", 12, 10, "D", 501); poe("D.2", 12, 16, "D", 501)
+    fio("sw", (8, 12), (8, 14)); fio("", (12, 12), (12, 14)); fio("", (8, 13), (12, 13)); fio("", (12, 13), (16, 13))
+    poe("L.1", 18, 13, "L", 502, L=1e-3); poe("R.1", 24, 13, "R", 502, R=100.0); fio("x", (20, 13), (22, 13))
+    poe("C.1", 30, 10, "C", 503, C=100e-6); poe("C.2", 30, 16, "C", 503, C=100e-6)
+    fio("m", (30, 12), (30, 14)); fio("", (26, 13), (30, 13))
+    # o VCC pelo RVCC; o RT/CT e o transistor que puxa o CT
+    poe("R.2", 34, 8, "R", 503, R=56e3); poe("C.3", 34, 18, "C", 503, C=0.47e-6)
+    fio("vcc", (34, 10), (34, 16)); fio("", (34, 11), (45, 11))
+    poe("R.3", 38, 15, "R", 503, R=13.7e3); poe("C.4", 41, 21, "C", 503, C=1e-9); poe("S.3", 38, 21, "S", 503, rON=10.0)
+    fio("rt", (45, 12), (38, 12), (38, 13)); fio("ct", (45, 13), (41, 13), (41, 19)); fio("", (38, 17), (38, 19)); fio("", (38, 19), (41, 19))
+    fio("", (44, 14), (45, 14))
+    # o bootstrap e as portas (10 Ω e 1 nF)
+    poe("R.4", 56, 10, "R", 503, R=10.0); poe("C.6", 60, 10, "C", 503, C=1e-9); poe("C.5", 66, 9, "C", 503, C=0.1e-6)
+    fio("ho", (52, 12), (56, 12)); fio("gh", (56, 8), (60, 8)); fio("vb", (52, 11), (54, 11), (54, 5), (66, 5), (66, 7))
+    fio("sw", (52, 13), (60, 13)); fio("", (60, 13), (66, 13)); fio("", (60, 12), (60, 13)); fio("", (66, 11), (66, 13))
+    poe("R.5", 57, 14, "R", 502, R=10.0); poe("C.7", 62, 16, "C", 503, C=1e-9)
+    fio("lo", (52, 14), (55, 14)); fio("gl", (59, 14), (62, 14))
+    trilho("bus", 6, [(2, 10), (8, 8), (12, 8), (30, 8), (34, 6)])
+    trilho("gnd", 25, [(2, 14), (8, 18), (12, 18), (30, 18), (34, 20), (38, 23), (41, 23), (44, 14), (62, 18)])
+    # as chaves ligam com a porta acima de 4 V; o desligamento: um pulso de 0,5 ms aos 2 ms no transistor do CT
+    mede("VOLT.1", 2, 32, "v_gh", no1="gh", no2="sw"); mede("VOLT.2", 2, 36, "v_gl", no1="gl", no2="gnd")
+    sinal("SIGNAL.2", 2, 40, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.1", 12, 32, "GT", saida="g_h"); sinal("GT.2", 12, 36, "GT", saida="g_l")
+    gate("GATE.1", 18, 32, None, "S.1"); gate("GATE.2", 18, 36, None, "S.2")
+    fio_c((4, 32), (10, 32)); fio_c((4, 36), (10, 36)); fio_c((4, 40), (7, 40), (7, 37)); fio_c((7, 37), (10, 37))
+    fio_c((7, 37), (7, 33), (10, 33)); fio_c((13, 32), (16, 32)); fio_c((13, 36), (16, 36))
+    sinal("SIGNAL.1", 2, 44, "SIGNAL", saida="desliga", type=404, amplMAX=1.0, offset=0.0, f=100.0, d=0.05, phase=72.0)
+    gate("GATE.3", 10, 44, None, "S.3"); fio_c((4, 44), (8, 44))
+    mede("VOLT.3", 74, 6, "v_sw", no1="sw", no2="gnd"); mede("AMP.1", 74, 10, "i_L", componente="L.1")
+    mede("VOLT.4", 74, 14, "v_cc", no1="vcc", no2="gnd"); mede("VOLT.5", 74, 18, "v_ct", no1="ct", no2="gnd")
     return dict(dt=0.05e-6, tfim=5e-3, amostras=20000)
+
+
+def fio_c(*pts):
+    """Um fio de controle (de um bloco de controle a outro), sem rótulo."""
+    ok(api("editor/fio", {"acao": "novo", "cantos": [list(p) for p in pts], "dom": "CONTROL", "rotulo": ""}), pts)
+
+
+def ci(ident, x, y, rotulos=None):
+    """Põe um CI da aba CI e devolve os pinos {nome: (x, y)}; rotulos: os pinos ligados só por rótulo (a alimentação, como
+    os símbolos de VCC e GND de um esquema), o resto vai por fio."""
+    r = ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x, "y": y, "folha": "0"}), ident)
+    u = r.get("inserido") or sorted((n for n, e in els().items() if e.get("ci") == ident), key=lambda n: int(n[1:]))[-1]
+    ts = els()[u]["terminais"]
+    for k, t in enumerate(ts):
+        if t["interno"] in (rotulos or {}):
+            cmd("INNODE", u, k, rotulos[t["interno"]])
+    return {t["interno"]: (t["x"], t["y"]) for t in ts}
 
 
 def ci_tc4420_boost():
     """O TC4420 (aba CI da paleta) acionando o MOSFET de um boost de 12 V para ~24 V a 100 kHz, a partir de um PWM de 3,3 V
-    (d = 0,5). O VDD vem da própria entrada (12 V); a porta: 2,2 Ω e 4,7 nF (a chave liga com a porta acima de 4 V). O
-    boost: 100 µH, diodo, 22 µF e 24 Ω."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=12.0); _liga("U.1", "vin", "gnd")
-    poe("L.1", 10, 6, "L", 503, L=100e-6); _liga("L.1", "vin", "sw")
-    poe("S.1", 16, 12, "S", 503); _liga("S.1", "sw", "gnd")
-    poe("D.1", 22, 6, "D", 503); _liga("D.1", "sw", "o")
-    poe("C.1", 28, 12, "C", 503, C=22e-6); _liga("C.1", "o", "gnd")
-    poe("R.1", 32, 12, "R", 503, R=24.0); _liga("R.1", "o", "gnd")
-    _ci_regulador("TC4420", 44, 24, {"IN": "in", "GND": "gnd", "VDD": "vin", "OUT": "out"})
-    poe("U.2", 30, 26, "U", 503); _liga("U.2", "in", "gnd")
-    sinal("CONST.1", 4, 36, "CONST", saida="d", const=0.5)
-    sinal("SIGNAL.1", 4, 42, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=100e3)
-    sinal("GT.1", 14, 36, "GT", saida="pwm", entradas=("d", "portadora"))
-    sinal("GAIN.1", 22, 36, "GAIN", saida="u_in", entradas=("pwm",), r0=3.3)
+    (d = 0,5). O VDD vem da própria entrada (12 V, o rótulo vin no pino); a porta: 2,2 Ω e 4,7 nF (a chave liga com a porta
+    acima de 4 V). O boost: 100 µH, diodo, 22 µF e 24 Ω. Desenhado com fios, como numa placa: a potência em cima (vin, sw,
+    o, gnd), o driver embaixo dela (in, out, g), o PWM e o comparador da porta por fios de controle (o v_g sai do medidor ao lado
+    dele), os outros medidores à direita.
+    Os pinos do TC4420 em (8, 20): IN (7, 21), GND (7, 23), VDD (14, 21), OUT (14, 22)."""
+    # a potência
+    poe("U.1", 4, 10, "U", 503, type=401, uDC=12.0)
+    poe("L.1", 10, 6, "L", 502, L=100e-6); poe("S.1", 14, 10, "S", 503); poe("D.1", 18, 6, "D", 502)
+    poe("C.1", 24, 10, "C", 503, C=22e-6); poe("R.1", 28, 10, "R", 503, R=24.0)
+    fio("vin", (4, 8), (4, 6), (8, 6)); fio("sw", (12, 6), (16, 6)); fio("", (14, 6), (14, 8))
+    fio("o", (20, 6), (28, 6), (28, 8)); fio("", (24, 6), (24, 8))
+    fio("gnd", (4, 12), (4, 14), (28, 14), (28, 12)); fio("", (14, 12), (14, 14)); fio("", (24, 12), (24, 14))
+    # o driver: o PWM de 3,3 V (U.2, a fonte que segue o u_in) no IN; OUT → 2,2 Ω → a porta (4,7 nF)
+    ok(api("editor/ci", {"acao": "inserir", "id": "TC4420", "x": 8, "y": 20, "folha": "0"}), "TC4420")
+    pinos = {t["interno"]: (t["x"], t["y"]) for t in els()["U1"]["terminais"]}
+    assert pinos == {"IN": (7, 21), "GND": (7, 23), "VDD": (14, 21), "OUT": (14, 22)}, pinos
+    cmd("INNODE", "U1", [t["interno"] for t in els()["U1"]["terminais"]].index("VDD"), "vin")
+    poe("U.2", 2, 24, "U", 503)
+    poe("R.2", 18, 22, "R", 502, R=2.2); poe("C.2", 24, 25, "C", 503, C=4.7e-9)
+    fio("in", (2, 22), (2, 21), (7, 21)); fio("", (7, 23), (5, 23), (5, 27)); fio("gnd", (2, 26), (2, 27), (24, 27))
+    fio("", (14, 22), (16, 22)); fio("g", (20, 22), (24, 22), (24, 23))
+    # o PWM: d = 0,5 contra a portadora de 100 kHz, × 3,3 V → u_in (a fonte U.2)
+    sinal("CONST.1", 2, 32, "CONST", saida="d", const=0.5)
+    sinal("SIGNAL.1", 2, 38, "SIGNAL", saida="portadora", type=403, amplMAX=0.5, offset=0.5, f=100e3)
+    sinal("GT.1", 12, 32, "GT", saida="pwm"); sinal("GAIN.1", 20, 32, "GAIN", saida="u_in", r0=3.3)
+    fio_c((4, 32), (10, 32)); fio_c((4, 38), (7, 38), (7, 33), (10, 33)); fio_c((13, 32), (18, 32))
     ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_in"}), "U.2")
-    poe("R.2", 56, 26, "R", 503, R=2.2); _liga("R.2", "out", "g")
-    poe("C.2", 60, 26, "C", 503, C=4.7e-9); _liga("C.2", "g", "gnd")
-    mede("VOLT.1", 4, 50, "v_in", no1="in", no2="gnd"); mede("VOLT.2", 14, 50, "v_g", no1="g", no2="gnd")
-    mede("VOLT.3", 24, 50, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 34, 50, "v_o", no1="o", no2="gnd")
-    mede("AMP.1", 44, 50, "i_L", componente="L.1")
-    sinal("SIGNAL.2", 54, 50, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
-    sinal("GT.2", 64, 50, "GT", saida="g_s", entradas=("v_g", "vth")); gate("GATE.1", 74, 50, "g_s", "S.1")
+    # a chave liga com a porta acima de 4 V (v_g, do medidor, contra vth)
+    sinal("SIGNAL.2", 24, 38, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=4.0, f=50.0)
+    sinal("GT.2", 34, 32, "GT", saida="g_s"); gate("GATE.1", 40, 32, None, "S.1")
+    mede("VOLT.2", 26, 32, "v_g", no1="g", no2="gnd")
+    fio_c((28, 32), (32, 32)); fio_c((26, 38), (29, 38), (29, 33), (32, 33)); fio_c((35, 32), (38, 32))
+    # os medidores (os sinais do scope)
+    mede("VOLT.1", 38, 6, "v_in", no1="in", no2="gnd")
+    mede("VOLT.3", 38, 14, "v_sw", no1="sw", no2="gnd"); mede("VOLT.4", 38, 18, "v_o", no1="o", no2="gnd")
+    mede("AMP.1", 38, 22, "i_L", componente="L.1")
     return dict(dt=0.02e-6, tfim=8e-3, amostras=20000)
 
 
@@ -1033,27 +1207,31 @@ def ci_lm358_lm393_corrente():
     """Condicionamento de sinal com dois CIs da paleta: a corrente de uma carga (uma triangular de 0 a 2 A, 200 Hz) passa
     por um shunt de 0,1 Ω; o LM358 amplifica a queda por 21 (não inversor, 10 kΩ e 200 kΩ: 2,1 V/A) e o LM393 compara com
     2,5 V (um divisor do 5 V): acima de ~1,19 A o alarme (coletor aberto com 10 kΩ ao 5 V) vai a 0. Os dois CIs com 12 V."""
-    poe("I.1", 4, 10, "I", 503); _liga("I.1", "gnd", "s")
-    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="i_ref", type=403, amplMAX=1.0, offset=1.0, f=200.0)
+    # desenhado com fios: o shunt à esquerda, o LM358 (não inversor, a realimentação por cima) e o LM393 com o divisor do
+    # 2,5 V e os pull-ups; o 12 V dos chips e as entradas que sobram pelo rótulo
+    p1 = ci("LM358", 14, 8, {"VCC": "vcc", "2IN+": "gnd", "2IN-": "x2"})
+    p2 = ci("LM393", 36, 8, {"VCC": "vcc", "2IN+": "gnd", "2IN-": "v5"})
+    assert p1 == {"1IN+": (13, 9), "1IN-": (13, 10), "2IN+": (13, 11), "2IN-": (13, 12), "VCC": (22, 9), "1OUT": (22, 10), "2OUT": (22, 11), "GND": (22, 12)}, p1
+    assert p2 == {"1IN+": (35, 9), "1IN-": (35, 10), "2IN+": (35, 11), "2IN-": (35, 12), "VCC": (44, 9), "1OUT": (44, 10), "2OUT": (44, 11), "GND": (44, 12)}, p2
+    poe("I.1", 1, 12, "I", 501); poe("R.1", 5, 12, "R", 503, R=0.1)
+    sinal("SIGNAL.1", 2, 28, "SIGNAL", saida="i_ref", type=403, amplMAX=1.0, offset=1.0, f=200.0)
     ok(api("editor/fonte_sinal", {"nome": "I.1", "sinal": "i_ref"}), "I.1")
-    poe("R.1", 10, 10, "R", 503, R=0.1); _liga("R.1", "s", "gnd")
-    poe("U.1", 16, 10, "U", 503, type=401, uDC=12.0); _liga("U.1", "vcc", "gnd")
-    poe("U.2", 22, 10, "U", 503, type=401, uDC=5.0); _liga("U.2", "v5", "gnd")
-    _ci_regulador("LM358", 40, 6, {"1IN+": "s", "1IN-": "fb", "1OUT": "amp", "2IN+": "gnd", "2IN-": "x2", "2OUT": "x2", "VCC": "vcc", "GND": "gnd"})
-    poe("R.2", 30, 22, "R", 503, R=10e3); _liga("R.2", "fb", "gnd")
-    poe("R.3", 34, 22, "R", 503, R=200e3); _liga("R.3", "amp", "fb")
-    poe("R.4", 38, 22, "R", 503, R=10e3); _liga("R.4", "x2", "gnd")
-    ok(api("editor/ci", {"acao": "inserir", "id": "LM393", "x": 60, "y": 6, "folha": "0"}), "LM393")
-    u = els()["U2"]
-    rot = {"1IN+": "ref", "1IN-": "amp", "1OUT": "alarme", "2IN+": "gnd", "2IN-": "v5", "2OUT": "x3", "VCC": "vcc", "GND": "gnd"}
-    for k, t in enumerate(u["terminais"]):
-        cmd("INNODE", "U2", k, rot[t["interno"]])
-    poe("R.5", 50, 22, "R", 503, R=10e3); _liga("R.5", "v5", "ref")
-    poe("R.6", 54, 22, "R", 503, R=10e3); _liga("R.6", "ref", "gnd")
-    poe("R.7", 58, 22, "R", 503, R=10e3); _liga("R.7", "v5", "alarme")
-    poe("R.8", 62, 22, "R", 503, R=10e3); _liga("R.8", "v5", "x3")
-    mede("AMP.1", 4, 46, "i_carga", componente="R.1"); mede("VOLT.1", 14, 46, "v_amp", no1="amp", no2="gnd")
-    mede("VOLT.2", 24, 46, "v_ref", no1="ref", no2="gnd"); mede("VOLT.3", 34, 46, "v_alarme", no1="alarme", no2="gnd")
+    fio("s", (1, 10), (1, 8), (5, 8)); fio("", (5, 8), (5, 10)); fio("", (5, 8), (10, 8), (10, 9), (13, 9))
+    # o ganho de 21: 200 kΩ do 1OUT ao 1IN− e 10 kΩ ao terra
+    poe("R.2", 9, 13, "R", 503, R=10e3); poe("R.3", 16, 5, "R", 502, R=200e3); poe("R.4", 25, 16, "R", 503, R=10e3)
+    fio("fb", (13, 10), (11, 10)); fio("", (11, 10), (9, 10), (9, 11)); fio("", (11, 10), (11, 5), (14, 5))
+    fio("amp", (22, 10), (24, 10)); fio("", (24, 10), (35, 10)); fio("", (18, 5), (24, 5), (24, 10))
+    fio("x2", (22, 11), (25, 11), (25, 14)); fio("", (22, 12), (23, 12))
+    # o comparador: 2,5 V do divisor no 1IN+, o alarme com 10 kΩ ao 5 V
+    poe("R.5", 31, 5, "R", 503, R=10e3); poe("R.6", 31, 13, "R", 503, R=10e3)
+    fio("ref", (31, 7), (31, 9)); fio("", (31, 9), (35, 9)); fio("", (31, 9), (31, 11))
+    poe("R.7", 48, 8, "R", 503, R=10e3); poe("R.8", 51, 9, "R", 503, R=10e3)
+    fio("alarme", (44, 10), (48, 10)); fio("x3", (44, 11), (51, 11)); fio("", (44, 12), (45, 12))
+    poe("U.2", 56, 8, "U", 503, type=401, uDC=5.0); poe("U.1", 60, 14, "U", 503, type=401, uDC=12.0); cmd("INNODE", "U.1", 0, "vcc")
+    trilho("v5", 3, [(31, 3), (48, 6), (51, 7), (56, 6)])
+    trilho("gnd", 20, [(1, 14), (5, 14), (9, 15), (23, 12), (25, 18), (31, 15), (45, 12), (56, 10), (60, 16)])
+    mede("AMP.1", 66, 4, "i_carga", componente="R.1"); mede("VOLT.1", 66, 8, "v_amp", no1="amp", no2="gnd")
+    mede("VOLT.2", 66, 12, "v_ref", no1="ref", no2="gnd"); mede("VOLT.3", 66, 16, "v_alarme", no1="alarme", no2="gnd")
     return dict(dt=1e-6, tfim=20e-3, amostras=20000)
 
 
@@ -1062,26 +1240,36 @@ def ci_tl072_filtro():
     m = 0,8 contra uma triangular) passa por um filtro passa-baixas Butterworth de 4ª ordem de ~1 kHz, duas seções
     Sallen-Key de ganho 1 (uma em cada amp-op), com R = 10 kΩ e capacitores comerciais: 18 nF / 15 nF (Q ≈ 0,55) e
     39 nF / 6,8 nF (Q ≈ 1,2). A 60 Hz passa o seno de 8 V; a 10 kHz o filtro tira ~80 dB. O TL072 com ±15 V."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=15.0); _liga("U.1", "vp", "gnd")
-    poe("U.2", 8, 10, "U", 503, type=401, uDC=15.0); _liga("U.2", "gnd", "vn")
-    poe("U.3", 12, 10, "U", 503); _liga("U.3", "pwm", "gnd")
-    poe("R.1", 18, 6, "R", 503, R=10e3); _liga("R.1", "pwm", "a1"); poe("R.2", 22, 6, "R", 503, R=10e3); _liga("R.2", "a1", "b1")
-    poe("C.1", 18, 14, "C", 503, C=18e-9); _liga("C.1", "a1", "f1"); poe("C.2", 22, 14, "C", 503, C=15e-9); _liga("C.2", "b1", "gnd")
-    poe("R.3", 28, 6, "R", 503, R=10e3); _liga("R.3", "f1", "a2"); poe("R.4", 32, 6, "R", 503, R=10e3); _liga("R.4", "a2", "b2")
-    poe("C.3", 28, 14, "C", 503, C=39e-9); _liga("C.3", "a2", "o"); poe("C.4", 32, 14, "C", 503, C=6.8e-9); _liga("C.4", "b2", "gnd")
-    poe("R.5", 36, 10, "R", 503, R=10e3); _liga("R.5", "o", "gnd")
-    _ci_regulador("TL072", 44, 24, {"1IN+": "b1", "1IN-": "f1", "1OUT": "f1", "2IN+": "b2", "2IN-": "o", "2OUT": "o", "VCC+": "vp", "VCC-": "vn"})
+    # desenhado com fios: a 1ª seção em cima e a 2ª embaixo, as duas entrando pela esquerda do TL072; a saída do amp-op 1
+    # volta por cima (o capacitor da 1ª seção) e desce pela esquerda até a 2ª; os seguidores (IN− na saída) e o capacitor
+    # da 2ª seção na saída o pelo rótulo; ±15 V pelo rótulo
+    p = ci("TL072", 30, 14, {"VCC+": "vp", "VCC-": "vn", "1IN-": "f1", "2IN-": "o"})
+    assert p == {"1IN+": (29, 15), "1IN-": (29, 16), "2IN+": (29, 17), "2IN-": (29, 18), "VCC+": (38, 15), "1OUT": (38, 16), "2OUT": (38, 17), "VCC-": (38, 18)}, p
+    poe("U.3", 3, 12, "U", 503); poe("R.1", 8, 8, "R", 502, R=10e3); poe("R.2", 14, 8, "R", 502, R=10e3)
+    poe("C.1", 11, 6, "C", 503, C=18e-9); poe("C.2", 18, 10, "C", 503, C=15e-9)
+    fio("pwm", (3, 10), (3, 8), (6, 8)); fio("a1", (10, 8), (11, 8)); fio("", (11, 8), (12, 8))
+    fio("b1", (16, 8), (18, 8)); fio("", (18, 8), (26, 8), (26, 15), (29, 15))
+    fio("f1", (38, 16), (41, 16), (41, 4), (11, 4)); fio("", (11, 4), (1, 4), (1, 22), (6, 22))
+    trilho("gnd", 14, [(3, 14), (18, 12)])
+    poe("R.3", 8, 22, "R", 502, R=10e3); poe("R.4", 14, 22, "R", 502, R=10e3)
+    poe("C.3", 11, 20, "C", 503, C=39e-9); poe("C.4", 18, 24, "C", 503, C=6.8e-9)
+    fio("a2", (10, 22), (11, 22)); fio("", (11, 22), (12, 22)); fio("o", (11, 18), (11, 17))
+    fio("b2", (16, 22), (18, 22)); fio("", (18, 22), (27, 22), (27, 17), (29, 17))
+    poe("R.5", 44, 19, "R", 503, R=10e3); fio("o", (38, 17), (44, 17))
+    poe("U.1", 48, 10, "U", 503, type=401, uDC=15.0); poe("U.2", 48, 16, "U", 503, type=401, uDC=15.0)
+    cmd("INNODE", "U.1", 0, "vp"); cmd("OUTNODE", "U.2", 0, "vn"); fio("", (48, 12), (48, 14)); fio("", (48, 13), (50, 13))
+    trilho("gnd", 28, [(18, 26), (44, 21), (50, 13)])
     # o PWM: o seno de 60 Hz (0,8) contra a triangular de 10 kHz (±1), em ±10 V
-    sinal("SIGNAL.1", 4, 36, "SIGNAL", saida="ref", type=402, amplMAX=0.8, offset=0.0, f=60.0)
-    sinal("SIGNAL.2", 4, 42, "SIGNAL", saida="portadora", type=403, amplMAX=1.0, offset=0.0, f=10e3)
-    sinal("GT.1", 14, 36, "GT", saida="p", entradas=("ref", "portadora"))
-    sinal("GAIN.1", 22, 36, "GAIN", saida="p20", entradas=("p",), r0=20.0)
-    sinal("CONST.1", 22, 42, "CONST", saida="dez", const=10.0)
-    sinal("SUB.1", 30, 36, "SUB", saida="u_pwm", entradas=("p20", "dez"))
+    sinal("SIGNAL.1", 2, 36, "SIGNAL", saida="ref", type=402, amplMAX=0.8, offset=0.0, f=60.0)
+    sinal("SIGNAL.2", 2, 40, "SIGNAL", saida="portadora", type=403, amplMAX=1.0, offset=0.0, f=10e3)
+    sinal("GT.1", 10, 36, "GT", saida="p"); sinal("GAIN.1", 16, 36, "GAIN", saida="p20", r0=20.0)
+    sinal("CONST.1", 16, 40, "CONST", saida="dez", const=10.0); sinal("SUB.1", 24, 36, "SUB", saida="u_pwm")
+    sinal("GAIN.2", 10, 32, "GAIN", saida="v_ref", r0=10.0)
+    fio_c((4, 36), (6, 36)); fio_c((6, 36), (8, 36)); fio_c((6, 36), (6, 32), (8, 32)); fio_c((4, 40), (7, 40), (7, 37), (8, 37))
+    fio_c((11, 36), (14, 36)); fio_c((17, 36), (22, 36)); fio_c((18, 40), (20, 40), (20, 37), (22, 37))
     ok(api("editor/fonte_sinal", {"nome": "U.3", "sinal": "u_pwm"}), "U.3")
-    sinal("GAIN.2", 30, 42, "GAIN", saida="v_ref", entradas=("ref",), r0=10.0)
-    mede("VOLT.1", 4, 50, "v_pwm", no1="pwm", no2="gnd"); mede("VOLT.2", 14, 50, "v_f1", no1="f1", no2="gnd")
-    mede("VOLT.3", 24, 50, "v_o", no1="o", no2="gnd")
+    mede("VOLT.1", 56, 6, "v_pwm", no1="pwm", no2="gnd"); mede("VOLT.2", 56, 10, "v_f1", no1="f1", no2="gnd")
+    mede("VOLT.3", 56, 14, "v_o", no1="o", no2="gnd")
     return dict(dt=0.5e-6, tfim=60e-3, amostras=20000)
 
 
@@ -1091,25 +1279,41 @@ def ci_lm324_lm339_pwm():
     2 compara o triângulo com 7,2 V (um divisor) e dá um PWM de ~70 %; o amp-op 2 é um passa-baixas Sallen-Key de 2ª ordem
     de ~100 Hz (10 kΩ, 220 nF e 100 nF) que devolve a média do PWM. O amp-op 4 segura a meia fonte (6 V) do divisor; o
     amp-op 3 e os comparadores 3 e 4 sobram, com as entradas presas, como se faz no chip."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=12.0); _liga("U.1", "vcc", "gnd")
-    poe("R.1", 10, 6, "R", 503, R=10e3); _liga("R.1", "vcc", "h"); poe("R.2", 10, 14, "R", 503, R=10e3); _liga("R.2", "h", "gnd")
-    poe("R.3", 16, 6, "R", 503, R=100e3); _liga("R.3", "sq", "n1"); poe("C.1", 16, 14, "C", 503, C=4.7e-9); _liga("C.1", "n1", "tri")
-    poe("R.4", 22, 6, "R", 503, R=10e3); _liga("R.4", "tri", "sp"); poe("R.5", 22, 14, "R", 503, R=20e3); _liga("R.5", "sq", "sp")
-    poe("R.6", 28, 6, "R", 503, R=1e3); _liga("R.6", "vcc", "sq")
-    poe("R.7", 34, 6, "R", 503, R=10e3); _liga("R.7", "vcc", "r"); poe("R.8", 34, 14, "R", 503, R=15e3); _liga("R.8", "r", "gnd")
-    poe("R.9", 40, 6, "R", 503, R=1e3); _liga("R.9", "vcc", "pwm")
-    poe("R.10", 46, 6, "R", 503, R=10e3); _liga("R.10", "pwm", "a"); poe("R.11", 50, 6, "R", 503, R=10e3); _liga("R.11", "a", "b")
-    poe("C.2", 46, 14, "C", 503, C=220e-9); _liga("C.2", "a", "media"); poe("C.3", 50, 14, "C", 503, C=100e-9); _liga("C.3", "b", "gnd")
-    _ci_regulador("LM324", 30, 26, {"1IN+": "vm", "1IN-": "n1", "1OUT": "tri", "2IN+": "b", "2IN-": "media", "2OUT": "media",
-                                    "3IN+": "vm", "3IN-": "x3", "3OUT": "x3", "4IN+": "h", "4IN-": "vm", "4OUT": "vm", "VCC": "vcc", "GND": "gnd"})
-    ok(api("editor/ci", {"acao": "inserir", "id": "LM339", "x": 48, "y": 26, "folha": "0"}), "LM339")
-    u = els()["U2"]
-    rot = {"1IN+": "sp", "1IN-": "vm", "1OUT": "sq", "2IN+": "r", "2IN-": "tri", "2OUT": "pwm", "3IN+": "gnd", "3IN-": "vm",
-           "3OUT": "gnd", "4IN+": "gnd", "4IN-": "vm", "4OUT": "gnd", "VCC": "vcc", "GND": "gnd"}
-    for k, t in enumerate(u["terminais"]):
-        cmd("INNODE", "U2", k, rot[t["interno"]])
-    mede("VOLT.1", 4, 44, "v_tri", no1="tri", no2="gnd"); mede("VOLT.2", 14, 44, "v_ref", no1="r", no2="gnd")
-    mede("VOLT.3", 24, 44, "v_pwm", no1="pwm", no2="gnd"); mede("VOLT.4", 34, 44, "v_media", no1="media", no2="gnd")
+    # desenhado com fios bloco a bloco: o integrador em cima do LM324, a histerese e o divisor de 7,2 V do lado do LM339,
+    # o pull-up do PWM à direita e o filtro Sallen-Key embaixo à esquerda; a meia fonte vm, as entradas que sobram, o 12 V
+    # e o terra pelo rótulo (como os símbolos de um esquema)
+    p1 = ci("LM324", 20, 14, {"VCC": "vcc", "1IN+": "vm", "2IN-": "media", "3IN+": "vm", "3IN-": "x3", "3OUT": "x3",
+                              "4IN+": "h", "4IN-": "vm", "4OUT": "vm"})
+    p2 = ci("LM339", 46, 14, {"VCC": "vcc", "1IN-": "vm", "3IN+": "gnd", "3IN-": "vm", "3OUT": "gnd", "4IN+": "gnd",
+                              "4IN-": "vm", "4OUT": "gnd"})
+    assert (p1["1IN-"], p1["1OUT"], p1["2IN+"], p1["2OUT"], p1["GND"]) == ((19, 16), (28, 16), (19, 17), (28, 17), (28, 20)), p1
+    assert (p2["1IN+"], p2["1OUT"], p2["2IN+"], p2["2IN-"], p2["2OUT"], p2["GND"]) == ((45, 15), (54, 16), (45, 17), (45, 18), (54, 17), (54, 20)), p2
+    poe("U.1", 2, 8, "U", 503, type=401, uDC=12.0); fio("vcc", (2, 6), (2, 5)); fio("gnd", (2, 10), (2, 11))
+    # o integrador: 100 kΩ do sq ao 1IN− e 4,7 nF do 1IN− ao 1OUT (o tri)
+    poe("R.3", 14, 10, "R", 502, R=100e3); poe("C.1", 22, 8, "C", 502, C=4.7e-9)
+    fio("n1", (19, 16), (17, 16), (17, 10)); fio("", (17, 10), (17, 8), (20, 8)); fio("", (16, 10), (17, 10)); fio("sq", (12, 10), (10, 10))
+    fio("tri", (24, 8), (30, 8)); fio("", (30, 8), (30, 16), (28, 16)); fio("", (30, 8), (34, 8)); fio("", (34, 8), (38, 8))
+    fio("", (34, 8), (34, 24), (42, 24), (42, 18), (45, 18))
+    # a histerese: 10 kΩ do tri e 20 kΩ do sq no 1IN+; 1 kΩ de pull-up no sq
+    poe("R.4", 40, 8, "R", 502, R=10e3); poe("R.5", 43, 5, "R", 503, R=20e3); poe("R.6", 60, 8, "R", 503, R=1e3)
+    fio("sp", (42, 8), (43, 8)); fio("", (43, 7), (43, 8)); fio("", (43, 8), (43, 15), (45, 15))
+    fio("sq", (54, 16), (57, 16), (57, 3), (43, 3)); fio("vcc", (60, 6), (60, 5)); fio("", (60, 10), (60, 11), (57, 11))
+    # o 7,2 V do divisor no 2IN+ e o PWM com 1 kΩ de pull-up
+    poe("R.7", 39, 13, "R", 503, R=10e3); poe("R.8", 37, 19, "R", 503, R=15e3)
+    fio("vcc", (39, 11), (39, 10)); fio("r", (37, 17), (39, 17)); fio("", (39, 15), (39, 17)); fio("", (39, 17), (45, 17))
+    fio("gnd", (37, 21), (37, 22))
+    poe("R.9", 62, 15, "R", 503, R=1e3); fio("pwm", (54, 17), (62, 17)); fio("vcc", (62, 13), (62, 12))
+    fio("gnd", (28, 20), (29, 20)); fio("gnd", (54, 20), (55, 20))
+    # o filtro: 10 kΩ, 10 kΩ, 220 nF (à saída) e 100 nF (ao terra) no 2IN+; o 2OUT é a média
+    poe("R.10", 7, 24, "R", 502, R=10e3); poe("R.11", 13, 24, "R", 502, R=10e3)
+    poe("C.2", 10, 22, "C", 503, C=220e-9); poe("C.3", 15, 26, "C", 503, C=100e-9)
+    fio("pwm", (5, 24), (3, 24)); fio("a", (9, 24), (10, 24)); fio("", (10, 24), (11, 24)); fio("media", (10, 20), (10, 19))
+    fio("b", (19, 17), (15, 17), (15, 24)); fio("gnd", (15, 28), (15, 29)); fio("media", (28, 17), (31, 17))
+    # a meia fonte (6 V) que o amp-op 4 segura
+    poe("R.1", 32, 26, "R", 503, R=10e3); poe("R.2", 32, 32, "R", 503, R=10e3)
+    fio("vcc", (32, 24), (32, 23)); fio("h", (32, 28), (32, 30)); fio("gnd", (32, 34), (32, 35))
+    mede("VOLT.1", 68, 4, "v_tri", no1="tri", no2="gnd"); mede("VOLT.2", 68, 8, "v_ref", no1="r", no2="gnd")
+    mede("VOLT.3", 68, 12, "v_pwm", no1="pwm", no2="gnd"); mede("VOLT.4", 68, 16, "v_media", no1="media", no2="gnd")
     return dict(dt=1e-6, tfim=30e-3, amostras=20000)
 
 
@@ -1118,22 +1322,27 @@ def ci_acs712_chopper():
     de roda livre). O caminho da corrente fica entre a fonte e a carga, isolado do lado do sensor (5 V). 10 nF no FILTER
     baixam a banda para ~8 kHz e tiram a ondulação do PWM; o controle converte a saída de volta em ampères:
     (VIOUT − 2,5 V) / 0,1 V/A."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=24.0); _liga("U.1", "vin", "gnd")
-    poe("S.1", 10, 6, "S", 503); _liga("S.1", "vin", "x")
-    poe("D.1", 16, 12, "D", 503); _liga("D.1", "gnd", "x")
-    poe("R.1", 22, 12, "R", 503, R=4.0); _liga("R.1", "c", "y")
-    poe("L.1", 26, 12, "L", 503, L=1e-3); _liga("L.1", "y", "gnd")
-    _ci_regulador("ACS712-20A", 40, 6, {"IP+": "x", "IP-": "c", "VCC": "v5", "VIOUT": "out", "FILTER": "filt", "GND": "gnd5"})
-    poe("U.2", 52, 22, "U", 503, type=401, uDC=5.0); _liga("U.2", "v5", "gnd5")
-    poe("C.1", 56, 22, "C", 503, C=10e-9); _liga("C.1", "filt", "gnd5")
-    poe("R.2", 60, 22, "R", 503, R=10e3); _liga("R.2", "out", "gnd5")
-    poe("R.3", 64, 22, "R", 503, R=1e6); _liga("R.3", "gnd5", "gnd")
-    sinal("SIGNAL.1", 4, 36, "SIGNAL", saida="g_pwm", type=404, amplMAX=1.0, offset=0.0, f=20e3, d=0.5)
-    gate("GATE.1", 14, 36, "g_pwm", "S.1")
-    mede("AMP.1", 4, 44, "i_carga", componente="R.1"); mede("VOLT.1", 14, 44, "v_out", no1="out", no2="gnd5")
-    sinal("SIGNAL.2", 24, 44, "SIGNAL", saida="zero", type=402, amplMAX=0.0, offset=2.5, f=50.0)
-    sinal("SUB.1", 34, 44, "SUB", saida="dv", entradas=("v_out", "zero"))
-    sinal("GAIN.1", 44, 44, "GAIN", saida="i_medida", entradas=("dv",), r0=10.0)
+    # desenhado com fios: o chopper à esquerda, o caminho da corrente (IP+ → IP−) descendo para a carga, o lado do sensor
+    # (5 V, o seu terra gnd5) à direita; os dois terras só se ligam pelo 1 MΩ, embaixo
+    p = ci("ACS712-20A", 20, 8)
+    assert p == {"IP+": (19, 9), "IP-": (19, 12), "VCC": (26, 9), "VIOUT": (26, 10), "FILTER": (26, 11), "GND": (26, 12)}, p
+    poe("U.1", 2, 12, "U", 503, type=401, uDC=24.0); poe("S.1", 8, 6, "S", 502); poe("D.1", 13, 10, "D", 501)
+    fio("vin", (2, 10), (2, 6), (6, 6)); fio("x", (10, 6), (16, 6), (16, 9), (19, 9)); fio("", (13, 6), (13, 8))
+    poe("R.1", 17, 18, "R", 503, R=4.0); poe("L.1", 17, 24, "L", 503, L=1e-3)
+    fio("c", (19, 12), (17, 12), (17, 16)); fio("y", (17, 20), (17, 22))
+    poe("C.1", 30, 15, "C", 503, C=10e-9); poe("R.2", 36, 14, "R", 503, R=10e3); poe("U.2", 44, 14, "U", 503, type=401, uDC=5.0)
+    fio("v5", (26, 9), (44, 9), (44, 12)); fio("out", (26, 10), (36, 10), (36, 12)); fio("filt", (26, 11), (30, 11), (30, 13))
+    fio("gnd5", (26, 12), (28, 12), (28, 19), (44, 19), (44, 16)); fio("", (30, 17), (30, 19)); fio("", (36, 16), (36, 19))
+    poe("R.3", 40, 23, "R", 503, R=1e6); fio("", (40, 19), (40, 21))
+    fio("gnd", (2, 14), (2, 28), (40, 28), (40, 25)); fio("", (13, 12), (13, 28)); fio("", (17, 26), (17, 28))
+    # o PWM da chave e a leitura de volta em ampères
+    sinal("SIGNAL.1", 2, 34, "SIGNAL", saida="g_pwm", type=404, amplMAX=1.0, offset=0.0, f=20e3, d=0.5)
+    gate("GATE.1", 10, 34, None, "S.1"); fio_c((4, 34), (8, 34))
+    mede("VOLT.1", 2, 40, "v_out", no1="out", no2="gnd5")
+    sinal("SIGNAL.2", 2, 44, "SIGNAL", saida="zero", type=402, amplMAX=0.0, offset=2.5, f=50.0)
+    sinal("SUB.1", 10, 40, "SUB", saida="dv"); sinal("GAIN.1", 16, 40, "GAIN", saida="i_medida", r0=10.0)
+    fio_c((4, 40), (8, 40)); fio_c((4, 44), (6, 44), (6, 41), (8, 41)); fio_c((11, 40), (14, 40))
+    mede("AMP.1", 50, 6, "i_carga", componente="R.1")
     return dict(dt=0.1e-6, tfim=10e-3, amostras=20000)
 
 
@@ -1142,24 +1351,26 @@ def ci_amc1301_shunt():
     1 mH, com diodo de roda livre). O shunt fica depois da chave: o lado de entrada do AMC1301 (GND1 no shunt, VDD1 de uma
     fonte isolada de 5 V) sobe e desce 48 V a cada ciclo, e a saída diferencial (8,2 · 10 mΩ = 82 mV/A) não vê isso. O
     controle converte a saída de volta em ampères: (OUTP − OUTN) / 0,082."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=48.0); _liga("U.1", "vin", "gnd")
-    poe("S.1", 10, 6, "S", 503); _liga("S.1", "vin", "sw")
-    poe("D.1", 16, 12, "D", 503); _liga("D.1", "gnd", "sw")
-    poe("R.1", 22, 12, "R", 503, R=0.01); _liga("R.1", "sw", "c")
-    poe("R.2", 26, 12, "R", 503, R=4.0); _liga("R.2", "c", "y")
-    poe("L.1", 30, 12, "L", 503, L=1e-3); _liga("L.1", "y", "gnd")
-    _ci_regulador("AMC1301", 44, 6, {"VDD1": "vdd1", "INP": "sw", "INN": "c", "GND1": "c", "VDD2": "v5", "OUTP": "op", "OUTN": "on", "GND2": "gnd"})
-    poe("U.2", 40, 22, "U", 503, type=401, uDC=5.0); _liga("U.2", "vdd1", "c")
-    poe("U.3", 58, 22, "U", 503, type=401, uDC=5.0); _liga("U.3", "v5", "gnd")
-    # as entradas do ADC (10 kΩ em cada saída; sem uma peça no nó o Gecko também não mediria um rótulo que só toca o CI)
-    poe("R.3", 62, 22, "R", 503, R=10e3); _liga("R.3", "op", "gnd")
-    poe("R.4", 66, 22, "R", 503, R=10e3); _liga("R.4", "on", "gnd")
-    sinal("SIGNAL.1", 4, 36, "SIGNAL", saida="g_pwm", type=404, amplMAX=1.0, offset=0.0, f=20e3, d=0.5)
-    gate("GATE.1", 14, 36, "g_pwm", "S.1")
-    mede("AMP.1", 4, 44, "i_carga", componente="R.2"); mede("VOLT.1", 14, 44, "v_sw", no1="sw", no2="gnd")
-    mede("VOLT.2", 24, 44, "v_outp", no1="op", no2="gnd"); mede("VOLT.3", 34, 44, "v_outn", no1="on", no2="gnd")
-    sinal("SUB.1", 44, 44, "SUB", saida="v_dif", entradas=("v_outp", "v_outn"))
-    sinal("GAIN.1", 54, 44, "GAIN", saida="i_medida", entradas=("v_dif",), r0=1 / 0.082)
+    # desenhado com fios: o chopper à esquerda, o shunt descendo do nó da chave para a carga; o lado de entrada do chip
+    # (INP no nó da chave, INN e GND1 no c, a fonte isolada U.2 entre o c e o VDD1, pelo rótulo vdd1) e a saída à direita
+    p = ci("AMC1301", 24, 8, {"VDD1": "vdd1"})
+    assert p == {"VDD1": (23, 9), "INP": (23, 10), "INN": (23, 11), "GND1": (23, 12), "VDD2": (32, 9), "OUTP": (32, 10), "OUTN": (32, 11), "GND2": (32, 12)}, p
+    poe("U.1", 2, 12, "U", 503, type=401, uDC=48.0); poe("S.1", 8, 6, "S", 502); poe("D.1", 13, 10, "D", 501)
+    poe("R.1", 16, 8, "R", 503, R=0.01); poe("R.2", 16, 14, "R", 503, R=4.0); poe("L.1", 16, 20, "L", 503, L=1e-3)
+    fio("vin", (2, 10), (2, 6), (6, 6)); fio("sw", (10, 6), (20, 6), (20, 10), (23, 10)); fio("", (13, 6), (13, 8))
+    fio("c", (16, 10), (16, 11), (23, 11)); fio("", (16, 11), (16, 12)); fio("", (23, 12), (21, 12), (21, 11)); fio("y", (16, 16), (16, 18))
+    poe("U.2", 19, 16, "U", 503, type=401, uDC=5.0); cmd("INNODE", "U.2", 0, "vdd1"); fio("", (19, 18), (21, 18), (21, 12))
+    poe("R.4", 38, 14, "R", 503, R=10e3); poe("R.3", 42, 14, "R", 503, R=10e3); poe("U.3", 48, 14, "U", 503, type=401, uDC=5.0)
+    fio("v5", (32, 9), (48, 9), (48, 12)); fio("op", (32, 10), (42, 10), (42, 12)); fio("on", (32, 11), (38, 11), (38, 12))
+    fio("gnd", (2, 14), (2, 24), (48, 24), (48, 16)); fio("", (13, 12), (13, 24)); fio("", (16, 22), (16, 24))
+    fio("", (32, 12), (34, 12), (34, 24)); fio("", (38, 16), (38, 24)); fio("", (42, 16), (42, 24))
+    # o PWM da chave e a leitura de volta em ampères
+    sinal("SIGNAL.1", 2, 32, "SIGNAL", saida="g_pwm", type=404, amplMAX=1.0, offset=0.0, f=20e3, d=0.5)
+    gate("GATE.1", 10, 32, None, "S.1"); fio_c((4, 32), (8, 32))
+    mede("VOLT.2", 2, 38, "v_outp", no1="op", no2="gnd"); mede("VOLT.3", 2, 42, "v_outn", no1="on", no2="gnd")
+    sinal("SUB.1", 10, 38, "SUB", saida="v_dif"); sinal("GAIN.1", 16, 38, "GAIN", saida="i_medida", r0=1 / 0.082)
+    fio_c((4, 38), (8, 38)); fio_c((4, 42), (6, 42), (6, 39), (8, 39)); fio_c((11, 38), (14, 38))
+    mede("AMP.1", 54, 6, "i_carga", componente="R.2"); mede("VOLT.1", 54, 10, "v_sw", no1="sw", no2="gnd")
     return dict(dt=0.1e-6, tfim=10e-3, amostras=20000)
 
 
@@ -1180,23 +1391,28 @@ def ci_7805_fonte():
     """O 7805 (aba CI da paleta) numa fonte linear completa: 12 V eficazes de 60 Hz (o secundário de um transformador, com
     0,5 Ω), uma ponte de diodos, 2200 µF, o 7805 com 0,33 µF na entrada e 0,1 µF na saída (os da folha de dados) e 10 Ω de
     carga (0,5 A); aos 50 ms entram mais 10 Ω (1 A). A ondulação de ~2 a ~4 V da entrada some na saída, que fica em 5 V."""
-    poe("U.1", 4, 10, "U", 503, type=402, uMAX=12 * 2 ** 0.5, f=60.0, phase=0.0); _liga("U.1", "ac1", "ac0")
-    poe("R.1", 8, 10, "R", 503, R=0.5); _liga("R.1", "ac0", "ac2")
-    poe("D.1", 14, 6, "D", 503); _liga("D.1", "ac1", "p"); poe("D.2", 18, 6, "D", 503); _liga("D.2", "ac2", "p")
-    poe("D.3", 14, 14, "D", 503); _liga("D.3", "n", "ac1"); poe("D.4", 18, 14, "D", 503); _liga("D.4", "n", "ac2")
-    poe("C.1", 24, 10, "C", 503, C=2200e-6); _liga("C.1", "p", "n")
-    poe("C.2", 28, 10, "C", 503, C=0.33e-6); _liga("C.2", "p", "n")
-    _ci_regulador("7805", 34, 8, {"IN": "p", "GND": "n", "OUT": "o"})
-    poe("C.3", 46, 10, "C", 503, C=0.1e-6); _liga("C.3", "o", "n")
-    poe("R.2", 50, 10, "R", 503, R=10.0); _liga("R.2", "o", "n")
-    poe("S.1", 54, 8, "S", 503); _liga("S.1", "o", "x"); poe("R.3", 54, 14, "R", 503, R=10.0); _liga("R.3", "x", "n")
-    sinal("SIGNAL.1", 4, 24, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=10.0, d=0.5, phase=180.0)
-    gate("GATE.1", 14, 24, "carga", "S.1")
-    mede("VOLT.1", 24, 24, "v_in", no1="p", no2="n"); mede("VOLT.2", 24, 28, "v_o", no1="o", no2="n")
-    mede("AMP.1", 34, 24, "i_1", componente="R.2"); mede("AMP.2", 34, 28, "i_2", componente="R.3")
-    sinal("ADD.1", 44, 24, "ADD", saida="i_o", entradas=("i_1", "i_2"))
-    # a potência no 7805: (v_in − v_o) · i_o (o consumo de ~4 mA fica de fora)
-    sinal("SUB.1", 44, 30, "SUB", saida="v_reg", entradas=("v_in", "v_o")); sinal("MUL.1", 52, 30, "MUL", saida="p_reg", entradas=("v_reg", "i_o"))
+    # desenhado com fios: o secundário e a ponte à esquerda (o ac1 no meio da coluna da esquerda, o ac2 na da direita),
+    # os capacitores no trilho p, o 7805 com o GND no trilho n e a saída com as duas cargas à direita
+    p = ci("7805", 30, 6)
+    assert p == {"IN": (29, 7), "OUT": (36, 7), "GND": (33, 10)}, p
+    poe("U.1", 2, 12, "U", 503, type=402, uMAX=12 * 2 ** 0.5, f=60.0, phase=0.0); poe("R.1", 6, 22, "R", 502, R=0.5)
+    poe("D.1", 12, 10, "D", 501); poe("D.3", 12, 16, "D", 501); poe("D.2", 16, 10, "D", 501); poe("D.4", 16, 16, "D", 501)
+    fio("ac1", (12, 12), (12, 14)); fio("", (2, 10), (10, 10), (10, 13), (12, 13))
+    fio("ac0", (2, 14), (2, 22), (4, 22)); fio("ac2", (16, 12), (16, 14)); fio("", (8, 22), (14, 22), (14, 13), (16, 13))
+    poe("C.1", 22, 10, "C", 503, C=2200e-6); poe("C.2", 26, 10, "C", 503, C=0.33e-6)
+    poe("C.3", 40, 10, "C", 503, C=0.1e-6); poe("R.2", 44, 10, "R", 503, R=10.0)
+    poe("S.1", 48, 10, "S", 503); poe("R.3", 48, 16, "R", 503, R=10.0); fio("x", (48, 12), (48, 14))
+    trilho("p", 6, [(12, 8), (16, 8), (22, 8), (26, 8), (29, 7)])
+    trilho("o", 7, [(36, 7), (40, 8), (44, 8), (48, 8)])
+    trilho("n", 20, [(12, 18), (16, 18), (22, 12), (26, 12), (33, 10), (40, 12), (44, 12), (48, 18)])
+    # aos 50 ms entram mais 10 Ω; a potência no 7805: (v_in − v_o) · i_o (o consumo de ~4 mA fica de fora)
+    sinal("SIGNAL.1", 2, 28, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=10.0, d=0.5, phase=180.0)
+    gate("GATE.1", 10, 28, None, "S.1"); fio_c((4, 28), (8, 28))
+    mede("VOLT.1", 2, 34, "v_in", no1="p", no2="n"); mede("VOLT.2", 2, 38, "v_o", no1="o", no2="n")
+    mede("AMP.1", 2, 42, "i_1", componente="R.2"); mede("AMP.2", 2, 46, "i_2", componente="R.3")
+    sinal("SUB.1", 10, 34, "SUB", saida="v_reg"); sinal("ADD.1", 10, 42, "ADD", saida="i_o"); sinal("MUL.1", 18, 38, "MUL", saida="p_reg")
+    fio_c((4, 34), (8, 34)); fio_c((4, 38), (6, 38), (6, 35), (8, 35)); fio_c((4, 42), (8, 42)); fio_c((4, 46), (6, 46), (6, 43), (8, 43))
+    fio_c((11, 34), (14, 34), (14, 38), (16, 38)); fio_c((11, 42), (15, 42), (15, 39), (16, 39))
     return dict(dt=1e-6, tfim=0.1, amostras=20000)
 
 
@@ -1205,24 +1421,32 @@ def ci_reguladores_simetrica():
     (duas fontes de 60 Hz em fase, com 0,5 Ω cada), uma ponte de diodos que dá os dois trilhos (+ e −, 2200 µF cada) e, em
     cada um, um regulador: o 7815 dá +15 V e o LM337 dá −1,25 V · (1 + 1,3 kΩ / 120 Ω) − 65 µA · 1,3 kΩ ≈ −14,9 V (com 1 µF na
     saída, o da folha). 30 Ω de carga em cada lado (0,5 A). A ondulação de ~2 V dos trilhos some nas duas saídas."""
-    poe("U.1", 4, 6, "U", 503, type=402, uMAX=18 * 2 ** 0.5, f=60.0, phase=0.0); _liga("U.1", "a0", "gnd")
-    poe("U.2", 4, 14, "U", 503, type=402, uMAX=18 * 2 ** 0.5, f=60.0, phase=0.0); _liga("U.2", "gnd", "b0")
-    poe("R.1", 8, 6, "R", 503, R=0.5); _liga("R.1", "a0", "a"); poe("R.2", 8, 14, "R", 503, R=0.5); _liga("R.2", "b0", "b")
-    poe("D.1", 14, 6, "D", 503); _liga("D.1", "a", "p"); poe("D.2", 18, 6, "D", 503); _liga("D.2", "b", "p")
-    poe("D.3", 14, 14, "D", 503); _liga("D.3", "n", "a"); poe("D.4", 18, 14, "D", 503); _liga("D.4", "n", "b")
-    poe("C.1", 24, 6, "C", 503, C=2200e-6); _liga("C.1", "p", "gnd"); poe("C.2", 24, 14, "C", 503, C=2200e-6); _liga("C.2", "gnd", "n")
-    poe("C.3", 28, 6, "C", 503, C=0.33e-6); _liga("C.3", "p", "gnd"); poe("C.4", 28, 14, "C", 503, C=1e-6); _liga("C.4", "gnd", "n")
-    _ci_regulador("7815", 34, 2, {"IN": "p", "GND": "gnd", "OUT": "op"})
-    ok(api("editor/ci", {"acao": "inserir", "id": "LM337", "x": 34, "y": 16, "folha": "0"}), "LM337")
-    u = els()["U2"]
-    rot = {"IN": "n", "ADJ": "adj", "OUT": "on"}
-    for k, t in enumerate(u["terminais"]):
-        cmd("INNODE", "U2", k, rot[t["interno"]])
-    poe("C.5", 46, 6, "C", 503, C=0.1e-6); _liga("C.5", "op", "gnd"); poe("R.3", 50, 6, "R", 503, R=30.0); _liga("R.3", "op", "gnd")
-    poe("R.4", 46, 22, "R", 503, R=120.0); _liga("R.4", "on", "adj"); poe("R.5", 46, 28, "R", 503, R=1.3e3); _liga("R.5", "adj", "gnd")
-    poe("C.6", 50, 22, "C", 503, C=1e-6); _liga("C.6", "gnd", "on"); poe("R.6", 54, 22, "R", 503, R=30.0); _liga("R.6", "on", "gnd")
-    mede("VOLT.1", 4, 36, "v_mais", no1="p", no2="gnd"); mede("VOLT.2", 14, 36, "v_menos", no1="n", no2="gnd")
-    mede("VOLT.3", 24, 36, "v_o_mais", no1="op", no2="gnd"); mede("VOLT.4", 34, 36, "v_o_menos", no1="on", no2="gnd")
+    # desenhado com fios: três trilhos (p em cima, o terra no meio, n embaixo); a derivação central e a ponte à esquerda,
+    # o 7815 entre o p e o terra, o LM337 entre o n e o terra com o divisor do ADJ embaixo
+    p1 = ci("7815", 32, 3); p2 = ci("LM337", 32, 27)
+    assert p1 == {"IN": (31, 4), "OUT": (38, 4), "GND": (35, 7)}, p1
+    assert p2 == {"IN": (31, 28), "OUT": (38, 28), "ADJ": (35, 31)}, p2
+    poe("U.1", 2, 10, "U", 503, type=402, uMAX=18 * 2 ** 0.5, f=60.0, phase=0.0)
+    poe("U.2", 2, 20, "U", 503, type=402, uMAX=18 * 2 ** 0.5, f=60.0, phase=0.0)
+    poe("R.1", 7, 8, "R", 502, R=0.5); poe("R.2", 8, 22, "R", 502, R=0.5)
+    fio("a0", (2, 8), (5, 8)); fio("b0", (2, 22), (6, 22)); fio("", (2, 12), (2, 16)); fio("", (2, 16), (2, 18))
+    poe("D.1", 12, 6, "D", 501); poe("D.3", 12, 12, "D", 501); poe("D.2", 16, 6, "D", 501); poe("D.4", 16, 26, "D", 501)
+    fio("a", (9, 8), (12, 8)); fio("", (12, 8), (12, 10))
+    fio("b", (10, 22), (16, 22)); fio("", (16, 8), (16, 22)); fio("", (16, 22), (16, 24))
+    poe("C.1", 22, 10, "C", 503, C=2200e-6); poe("C.3", 26, 10, "C", 503, C=0.33e-6)
+    poe("C.2", 22, 22, "C", 503, C=2200e-6); poe("C.4", 26, 22, "C", 503, C=1e-6)
+    poe("C.5", 42, 10, "C", 503, C=0.1e-6); poe("R.3", 46, 10, "R", 503, R=30.0)
+    poe("C.6", 46, 22, "C", 503, C=1e-6); poe("R.6", 50, 22, "R", 503, R=30.0)
+    # o LM337: 120 Ω do OUT ao ADJ e 1,3 kΩ do ADJ ao terra
+    poe("R.4", 40, 32, "R", 503, R=120.0); poe("R.5", 33, 36, "R", 503, R=1.3e3)
+    fio("adj", (35, 31), (35, 34), (40, 34)); fio("", (35, 34), (33, 34)); fio("gnd", (33, 38), (33, 39))
+    trilho("p", 4, [(12, 4), (16, 4), (22, 8), (26, 8), (31, 4)])
+    trilho("op", 4, [(38, 4), (42, 8), (46, 8)])
+    trilho("gnd", 16, [(2, 16), (22, 12), (26, 12), (22, 20), (26, 20), (35, 7), (42, 12), (46, 12), (46, 20), (50, 20)])
+    trilho("n", 28, [(12, 14), (16, 28), (22, 24), (26, 24), (31, 28)])
+    trilho("on", 28, [(38, 28), (40, 30), (46, 24), (50, 24)])
+    mede("VOLT.1", 58, 4, "v_mais", no1="p", no2="gnd"); mede("VOLT.2", 58, 8, "v_menos", no1="n", no2="gnd")
+    mede("VOLT.3", 58, 12, "v_o_mais", no1="op", no2="gnd"); mede("VOLT.4", 58, 16, "v_o_menos", no1="on", no2="gnd")
     return dict(dt=1e-6, tfim=0.1, amostras=20000)
 
 
@@ -1230,19 +1454,23 @@ def ci_lm317_ajustavel():
     """O LM317 (aba CI da paleta) numa fonte ajustável: 15 V na entrada, R1 = 240 Ω do OUT ao ADJ e R2 = 1,2 kΩ do ADJ ao
     terra: V_o = 1,25 V · (1 + R2/R1) + 50 µA · R2 ≈ 7,56 V. 1 µF na saída, 15 Ω de carga (0,5 A). Aos 10 ms
     entram 2 Ω em paralelo: a carga pede ~4 A e o limite de corrente (~2,3 A) segura a corrente; a tensão cai."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=15.0); _liga("U.1", "in", "gnd")
-    poe("C.1", 10, 10, "C", 503, C=0.1e-6); _liga("C.1", "in", "gnd")
-    _ci_regulador("LM317", 16, 8, {"IN": "in", "ADJ": "adj", "OUT": "o"})
-    poe("R.1", 28, 8, "R", 503, R=240.0); _liga("R.1", "o", "adj")
-    poe("R.2", 28, 16, "R", 503, R=1200.0); _liga("R.2", "adj", "gnd")
-    poe("C.3", 34, 10, "C", 503, C=1e-6); _liga("C.3", "o", "gnd")
-    poe("R.3", 38, 10, "R", 503, R=15.0); _liga("R.3", "o", "gnd")
-    poe("S.1", 42, 8, "S", 503); _liga("S.1", "o", "x"); poe("R.4", 42, 14, "R", 503, R=2.0); _liga("R.4", "x", "gnd")
-    sinal("SIGNAL.1", 4, 24, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
-    gate("GATE.1", 14, 24, "carga", "S.1")
-    mede("VOLT.1", 24, 24, "v_o", no1="o", no2="gnd"); mede("VOLT.2", 24, 28, "v_adj", no1="adj", no2="gnd")
-    mede("AMP.1", 34, 24, "i_1", componente="R.3"); mede("AMP.2", 34, 28, "i_2", componente="R.4")
-    sinal("ADD.1", 44, 24, "ADD", saida="i_o", entradas=("i_1", "i_2"))
+    # desenhado com fios: a entrada à esquerda, o LM317 com o divisor R1/R2 no ADJ, a saída com a carga e o degrau à direita
+    p = ci("LM317", 16, 5)
+    assert p == {"IN": (15, 6), "OUT": (22, 6), "ADJ": (19, 9)}, p
+    poe("U.1", 2, 10, "U", 503, type=401, uDC=15.0); poe("C.1", 8, 10, "C", 503, C=0.1e-6)
+    poe("R.1", 26, 10, "R", 503, R=240.0); poe("R.2", 19, 16, "R", 503, R=1200.0)
+    fio("adj", (19, 9), (19, 14)); fio("", (19, 14), (26, 14)); fio("", (26, 12), (26, 14))
+    poe("C.3", 30, 10, "C", 503, C=1e-6); poe("R.3", 34, 10, "R", 503, R=15.0)
+    poe("S.1", 38, 10, "S", 503); poe("R.4", 38, 16, "R", 503, R=2.0); fio("x", (38, 12), (38, 14))
+    trilho("in", 6, [(2, 8), (8, 8), (15, 6)])
+    trilho("o", 6, [(22, 6), (26, 8), (30, 8), (34, 8), (38, 8)])
+    trilho("gnd", 22, [(2, 12), (8, 12), (19, 18), (30, 12), (34, 12), (38, 18)])
+    # aos 10 ms entram 2 Ω em paralelo
+    sinal("SIGNAL.1", 2, 28, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.5, phase=180.0)
+    gate("GATE.1", 10, 28, None, "S.1"); fio_c((4, 28), (8, 28))
+    mede("AMP.1", 2, 34, "i_1", componente="R.3"); mede("AMP.2", 2, 38, "i_2", componente="R.4")
+    sinal("ADD.1", 10, 34, "ADD", saida="i_o"); fio_c((4, 34), (8, 34)); fio_c((4, 38), (6, 38), (6, 35), (8, 35))
+    mede("VOLT.1", 46, 6, "v_o", no1="o", no2="gnd"); mede("VOLT.2", 46, 10, "v_adj", no1="adj", no2="gnd")
     return dict(dt=1e-6, tfim=0.02, amostras=20000)
 
 
@@ -1262,25 +1490,32 @@ def ci_74hc_logica():
     capacitor vai e volta entre os limiares, ~11 kHz), o 74HC74 divide por 2 (o QN no D: o Q troca a cada subida) e dá
     duas fases opostas com 50 % cada, e o 74HC08 só as deixa passar com o ENABLE em 1 (a partir de 1 ms). As entradas que
     sobram vão ao GND (no CMOS nenhuma entrada fica solta); o PRE e o CLR, ao VCC."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=5.0); _liga("U.1", "vcc", "gnd")
-    _ci_74("74HC14", 12, 6, {"VCC": "vcc", "GND": "gnd", "1A": "osc", "1Y": "clk", "2A": "gnd", "3A": "gnd", "4A": "gnd", "5A": "gnd", "6A": "gnd"}, "U1")
-    poe("R.1", 22, 20, "R", 503, R=10e3); _liga("R.1", "clk", "osc")
-    poe("C.1", 12, 20, "C", 503, C=10e-9); _liga("C.1", "osc", "gnd")
-    _ci_74("74HC74", 30, 6, {"VCC": "vcc", "GND": "gnd", "1D": "fqn", "1CLK": "clk", "1PRE": "vcc", "1CLR": "vcc", "1Q": "fq", "1QN": "fqn",
-                             "2D": "gnd", "2CLK": "gnd", "2PRE": "vcc", "2CLR": "vcc"}, "U2")
-    _ci_74("74HC08", 48, 6, {"VCC": "vcc", "GND": "gnd", "1A": "fq", "1B": "en", "1Y": "fa", "2A": "fqn", "2B": "en", "2Y": "fb",
-                             "3A": "gnd", "3B": "gnd", "4A": "gnd", "4B": "gnd"}, "U3")
-    poe("U.2", 4, 20, "U", 503); _liga("U.2", "en", "gnd")
-    sinal("SIGNAL.1", 4, 30, "SIGNAL", saida="u_en", type=404, amplMAX=5.0, offset=0.0, f=125.0, d=0.5, phase=45.0)
+    # desenhado com fios: o oscilador em cima do 74HC14 (10 kΩ e 10 nF no 1A), o relógio descendo pela esquerda até o
+    # 1CLK do 74HC74, o QN de volta no D, as duas fases até o 74HC08 e as cargas das saídas; o VCC, o GND e as entradas
+    # presas pelo rótulo, como se desenha um esquema de lógica
+    p1 = ci("74HC14", 8, 8, {"VCC": "vcc", "GND": "gnd", "2A": "gnd", "3A": "gnd", "4A": "gnd", "5A": "gnd", "6A": "gnd"})
+    p2 = ci("74HC74", 26, 8, {"VCC": "vcc", "GND": "gnd", "1PRE": "vcc", "1CLR": "vcc", "2D": "gnd", "2CLK": "gnd", "2PRE": "vcc", "2CLR": "vcc"})
+    p3 = ci("74HC08", 46, 8, {"VCC": "vcc", "GND": "gnd", "1B": "en", "2B": "en", "3A": "gnd", "3B": "gnd", "4A": "gnd", "4B": "gnd"})
+    assert (p1["1A"], p1["1Y"]) == ((7, 9), (7, 10)), p1
+    assert (p2["1D"], p2["1CLK"], p2["1Q"], p2["1QN"]) == ((25, 10), (25, 11), (25, 13), (25, 14)), p2
+    assert (p3["1A"], p3["1Y"], p3["2A"], p3["2Y"]) == ((45, 9), (45, 11), (45, 12), (45, 14)), p3
+    poe("R.1", 4, 4, "R", 502, R=10e3); poe("C.1", 8, 4, "C", 502, C=10e-9)
+    fio("osc", (7, 9), (6, 9), (6, 4)); fio("gnd", (10, 4), (10, 3))
+    fio("clk", (7, 10), (2, 10), (2, 4)); fio("", (2, 10), (2, 20), (22, 20), (22, 11), (25, 11))
+    fio("fqn", (25, 14), (20, 14), (20, 10), (25, 10)); fio("", (20, 14), (20, 24), (41, 24), (41, 12), (45, 12))
+    fio("fq", (25, 13), (24, 13), (24, 22), (34, 22)); fio("", (34, 22), (39, 22), (39, 9), (45, 9))
+    poe("R.4", 34, 28, "R", 503, R=100e3); fio("", (34, 22), (34, 26)); fio("gnd", (34, 30), (34, 31))
+    poe("R.2", 56, 22, "R", 503, R=1e3); poe("R.3", 60, 22, "R", 503, R=1e3)
+    fio("fa", (45, 11), (43, 11), (43, 18), (56, 18), (56, 20)); fio("fb", (45, 14), (44, 14), (44, 16), (60, 16), (60, 20))
+    fio("gnd", (56, 24), (56, 25)); fio("gnd", (60, 24), (60, 25))
+    poe("U.1", 66, 10, "U", 503, type=401, uDC=5.0); fio("vcc", (66, 8), (66, 7)); fio("gnd", (66, 12), (66, 13))
+    # o ENABLE: uma fonte de 0/5 V controlada, em 1 a partir de 1 ms
+    poe("U.2", 66, 20, "U", 503); fio("en", (66, 18), (66, 17)); fio("gnd", (66, 22), (66, 23))
+    sinal("SIGNAL.1", 2, 32, "SIGNAL", saida="u_en", type=404, amplMAX=5.0, offset=0.0, f=125.0, d=0.5, phase=45.0)
     ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_en"}), "U.2")
-    poe("R.2", 60, 20, "R", 503, R=1e3); _liga("R.2", "fa", "gnd")
-    poe("R.3", 64, 20, "R", 503, R=1e3); _liga("R.3", "fb", "gnd")
-    # o Q vai de um CI ao outro e a nenhuma peça: o Gecko só mede um rótulo que toca uma peça (100 kΩ, como uma ponta de
-    # osciloscópio)
-    poe("R.4", 40, 20, "R", 503, R=100e3); _liga("R.4", "fq", "gnd")
-    mede("VOLT.1", 4, 36, "v_osc", no1="osc", no2="gnd"); mede("VOLT.2", 14, 36, "v_clk", no1="clk", no2="gnd")
-    mede("VOLT.3", 24, 36, "v_q", no1="fq", no2="gnd"); mede("VOLT.4", 34, 36, "v_en", no1="en", no2="gnd")
-    mede("VOLT.5", 44, 36, "v_fa", no1="fa", no2="gnd"); mede("VOLT.6", 54, 36, "v_fb", no1="fb", no2="gnd")
+    mede("VOLT.1", 74, 4, "v_osc", no1="osc", no2="gnd"); mede("VOLT.2", 74, 8, "v_clk", no1="clk", no2="gnd")
+    mede("VOLT.3", 74, 12, "v_q", no1="fq", no2="gnd"); mede("VOLT.4", 74, 16, "v_en", no1="en", no2="gnd")
+    mede("VOLT.5", 74, 20, "v_fa", no1="fa", no2="gnd"); mede("VOLT.6", 74, 24, "v_fb", no1="fb", no2="gnd")
     return dict(dt=0.1e-6, tfim=4e-3, amostras=20000)
 
 
@@ -1289,23 +1524,29 @@ def ci_tlp250_igbt():
     roda livre). O lado do microcontrolador (um PWM de 0/5 V com d = 0,6 e 330 Ω no LED: ~10 mA) tem o terra próprio, só
     ligado ao da potência pelo isolamento do chip; a saída tem uma fonte isolada de 15 V sobre o emissor. A porta: 10 Ω e
     10 nF (o IGBT conduz com a porta acima de 7 V)."""
-    poe("U.1", 4, 10, "U", 503, type=401, uDC=100.0); _liga("U.1", "vdc", "gnd")
-    poe("R.1", 12, 6, "R", 503, R=10.0); _liga("R.1", "vdc", "x")
-    poe("L.1", 12, 12, "L", 503, L=1e-3); _liga("L.1", "x", "c")
-    poe("D.1", 18, 9, "D", 503); _liga("D.1", "c", "vdc")
-    poe("IGBT.1", 24, 14, "IGBT", 503); _liga("IGBT.1", "c", "gnd")
-    _ci_regulador("TLP250", 40, 8, {"A": "a", "K": "k", "VCC": "vcc", "VO": "vo", "GND": "gnd"})
-    poe("U.2", 30, 26, "U", 503); _liga("U.2", "p", "k")
-    sinal("SIGNAL.1", 4, 30, "SIGNAL", saida="u_pwm", type=404, amplMAX=5.0, offset=0.0, f=10e3, d=0.6)
+    # desenhado com fios: o lado do microcontrolador à esquerda (com o seu terra k), o TLP250 no meio, a porta e o chopper
+    # à direita sobre o terra da potência; o 15 V isolado no VCC pelo rótulo
+    p = ci("TLP250", 10, 9, {"VCC": "vcc"})
+    assert p == {"A": (9, 10), "K": (9, 12), "VCC": (16, 10), "VO": (16, 11), "GND": (16, 12)}, p
+    poe("U.2", 2, 12, "U", 503); poe("R.2", 6, 10, "R", 502, R=330.0)
+    fio("p", (2, 10), (4, 10)); fio("a", (8, 10), (9, 10)); fio("k", (2, 14), (2, 16), (7, 16), (7, 12), (9, 12))
+    poe("R.3", 20, 11, "R", 502, R=10.0); poe("C.1", 24, 13, "C", 503, C=10e-9)
+    fio("vo", (16, 11), (18, 11)); fio("g", (22, 11), (24, 11)); fio("", (16, 12), (17, 12))
+    poe("U.3", 28, 14, "U", 503, type=401, uDC=15.0); cmd("INNODE", "U.3", 0, "vcc")
+    poe("U.1", 34, 12, "U", 503, type=401, uDC=100.0); poe("R.1", 40, 6, "R", 503, R=10.0); poe("L.1", 40, 11, "L", 503, L=1e-3)
+    poe("D.1", 44, 8, "D", 501); poe("IGBT.1", 40, 16, "IGBT", 503)
+    fio("x", (40, 8), (40, 9)); fio("c", (40, 13), (40, 14)); fio("", (44, 10), (44, 13), (40, 13))
+    trilho("vdc", 4, [(34, 10), (40, 4), (44, 6)])
+    trilho("gnd", 20, [(17, 12), (24, 15), (28, 16), (34, 14), (40, 18)])
+    # o IGBT conduz com a porta acima de 7 V
+    sinal("SIGNAL.1", 2, 34, "SIGNAL", saida="u_pwm", type=404, amplMAX=5.0, offset=0.0, f=10e3, d=0.6)
     ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_pwm"}), "U.2")
-    poe("R.2", 34, 26, "R", 503, R=330.0); _liga("R.2", "p", "a")
-    poe("U.3", 52, 26, "U", 503, type=401, uDC=15.0); _liga("U.3", "vcc", "gnd")
-    poe("R.3", 56, 26, "R", 503, R=10.0); _liga("R.3", "vo", "g")
-    poe("C.1", 60, 26, "C", 503, C=10e-9); _liga("C.1", "g", "gnd")
-    mede("VOLT.1", 4, 36, "v_pwm", no1="p", no2="k"); mede("VOLT.2", 14, 36, "v_ge", no1="g", no2="gnd")
-    mede("VOLT.3", 24, 36, "v_ce", no1="c", no2="gnd"); mede("AMP.1", 34, 36, "i_carga", componente="L.1")
-    sinal("SIGNAL.2", 44, 36, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=7.0, f=50.0)
-    sinal("GT.1", 54, 36, "GT", saida="g_igbt", entradas=("v_ge", "vth")); gate("GATE.1", 64, 36, "g_igbt", "IGBT.1")
+    mede("VOLT.2", 2, 26, "v_ge", no1="g", no2="gnd")
+    sinal("SIGNAL.2", 2, 30, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=7.0, f=50.0)
+    sinal("GT.1", 10, 26, "GT", saida="g_igbt"); gate("GATE.1", 16, 26, None, "IGBT.1")
+    fio_c((4, 26), (8, 26)); fio_c((4, 30), (6, 30), (6, 27), (8, 27)); fio_c((11, 26), (14, 26))
+    mede("VOLT.1", 52, 4, "v_pwm", no1="p", no2="k"); mede("VOLT.3", 52, 8, "v_ce", no1="c", no2="gnd")
+    mede("AMP.1", 52, 12, "i_carga", componente="L.1")
     return dict(dt=0.05e-6, tfim=6e-3, amostras=20000)
 
 
@@ -1318,93 +1559,91 @@ def ci_tl494_buck():
     amplificador 2 limita a corrente: 0,1 Ω em série com a carga no 2IN+ e 1 V no 2IN− (o REF por 4 kΩ / 1 kΩ): ~10 A. A
     partida suave no DTC: 2,2 µF e 10 kΩ do REF ao DTC, 1 kΩ ao GND (0,45 V no fim, ~81% de pulso no máximo). Aos 15 ms uma
     sobrecarga (mais 0,5 Ω em paralelo, que pediria 20 A) e o amplificador 2 assume: a corrente fica em ~10 A."""
-    ok(api("editor/ci", {"acao": "inserir", "id": "TL494", "x": 44, "y": 26, "folha": "0"}), "TL494")
-    u = els()["U1"]
-    rot = {"1IN+": "p1", "1IN-": "m1", "FEEDBACK": "fb", "DTC": "dtc", "2IN+": "s", "2IN-": "il", "REF": "ref", "OUTCTRL": "gnd",
-           "C1": "cq", "E1": "gnd", "C2": "cq", "E2": "gnd", "VCC": "vin", "CT": "ct", "RT": "rt", "GND": "gnd"}
-    for k, t in enumerate(u["terminais"]):
-        cmd("INNODE", "U1", k, rot[t["interno"]])
-
-    def liga(nome, a, b):
-        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
-    # em cima, a potência: a entrada, a chave, o diodo, o filtro, a carga com o shunt e a sobrecarga
-    poe("U.1", 4, 8, "U", 503, type=401, uDC=32.0); liga("U.1", "vin", "gnd")
-    poe("S.1", 9, 8, "S", 503); liga("S.1", "vin", "sw")
-    poe("D.1", 14, 8, "D", 503); liga("D.1", "gnd", "sw")
-    poe("L.1", 19, 8, "L", 503, L=150e-6); liga("L.1", "sw", "o")
-    poe("C.1", 24, 8, "C", 503, C=220e-6); liga("C.1", "o", "ce")
-    poe("R.1", 29, 8, "R", 503, R=0.074); liga("R.1", "ce", "gnd")
-    poe("R.2", 34, 8, "R", 503, R=0.5); liga("R.2", "o", "s")
-    poe("S.2", 39, 8, "S", 503); liga("S.2", "o", "x")
-    poe("R.3", 44, 8, "R", 503, R=0.5); liga("R.3", "x", "s")
-    poe("R.4", 49, 8, "R", 503, R=0.1); liga("R.4", "s", "gnd")
-    # à esquerda do CI: a realimentação de tensão (em cima), o limite de corrente e o oscilador (no meio), a partida suave (embaixo)
-    poe("R.5", 14, 26, "R", 503, R=5.1e3); liga("R.5", "o", "p1")
-    poe("R.6", 19, 26, "R", 503, R=5.1e3); liga("R.6", "p1", "gnd")
-    poe("R.7", 24, 26, "R", 503, R=5.1e3); liga("R.7", "ref", "r25")
-    poe("R.8", 29, 26, "R", 503, R=5.1e3); liga("R.8", "r25", "gnd")
-    poe("R.9", 34, 26, "R", 503, R=510.0); liga("R.9", "r25", "m1")
-    poe("R.10", 39, 26, "R", 503, R=51e3); liga("R.10", "fb", "m1")
-    poe("R.11", 14, 33, "R", 503, R=4e3); liga("R.11", "ref", "il")
-    poe("R.12", 19, 33, "R", 503, R=1e3); liga("R.12", "il", "gnd")
-    poe("R.13", 24, 33, "R", 503, R=62e3); liga("R.13", "rt", "gnd")
-    poe("C.2", 29, 33, "C", 503, C=1e-9); liga("C.2", "ct", "gnd")
-    poe("C.3", 14, 40, "C", 503, C=2.2e-6); liga("C.3", "ref", "dtc")
-    poe("R.14", 19, 40, "R", 503, R=10e3); liga("R.14", "ref", "dtc")
-    poe("R.15", 24, 40, "R", 503, R=1e3); liga("R.15", "dtc", "gnd")
-    # à direita: a base do PNP (100 Ω ao 32 V, 270 Ω até os coletores do CI)
-    poe("R.16", 60, 26, "R", 503, R=100.0); liga("R.16", "vin", "b")
-    poe("R.17", 65, 26, "R", 503, R=270.0); liga("R.17", "b", "cq")
+    # desenhado com fios: a potência em cima (o trilho o no alto, o terra embaixo, o shunt R.4 no fim); o TL494 embaixo à
+    # direita, com os pinos da esquerda saindo em escada (1IN+, 1IN−, FB e DTC sobem às suas redes; o 2IN+ recebe o fio do
+    # shunt; o 2IN− desce); o REF, o VCC e os terras do controle pelos rótulos, como os símbolos do esquema
+    p = ci("TL494", 60, 46, {"VCC": "vin", "REF": "ref", "OUTCTRL": "gnd", "E1": "gnd", "E2": "gnd", "GND": "gnd"})
+    assert (p["1IN+"], p["2IN-"], p["C1"], p["C2"], p["CT"], p["RT"]) == ((59, 47), (59, 52), (70, 49), (70, 51), (62, 54), (65, 54)), p
+    # a potência
+    poe("U.1", 2, 10, "U", 503, type=401, uDC=32.0); poe("S.1", 6, 4, "S", 502); poe("D.1", 10, 10, "D", 501)
+    poe("L.1", 14, 4, "L", 502, L=150e-6)
+    fio("vin", (2, 8), (2, 4), (4, 4)); fio("sw", (8, 4), (10, 4)); fio("", (10, 4), (12, 4)); fio("", (10, 4), (10, 8))
+    poe("C.1", 20, 8, "C", 503, C=220e-6); poe("R.1", 20, 14, "R", 503, R=0.074); fio("ce", (20, 10), (20, 12))
+    poe("R.2", 26, 8, "R", 503, R=0.5); poe("S.2", 30, 8, "S", 503); poe("R.3", 30, 14, "R", 503, R=0.5); fio("x", (30, 10), (30, 12))
+    poe("R.4", 34, 20, "R", 503, R=0.1)
+    fio("s", (26, 10), (26, 18)); fio("", (26, 18), (30, 18)); fio("", (30, 16), (30, 18)); fio("", (30, 18), (34, 18))
+    fio("", (26, 18), (26, 51), (59, 51))
+    # 1IN+: o divisor do V_o (R.5 do trilho o, R.6 ao terra)
+    poe("R.5", 56, 34, "R", 503, R=5.1e3); poe("R.6", 58, 42, "R", 503, R=5.1e3)
+    fio("p1", (59, 47), (56, 47), (56, 40)); fio("", (56, 40), (56, 36)); fio("", (56, 40), (58, 40)); fio("gnd", (58, 44), (58, 45))
+    # 1IN−: a referência de 2,5 V (R.7/R.8) pelo R.9, e o R.10 do FB
+    poe("R.9", 50, 36, "R", 503, R=510.0); poe("R.8", 50, 30, "R", 501, R=5.1e3); poe("R.7", 53, 35, "R", 501, R=5.1e3)
+    fio("m1", (59, 48), (50, 48), (50, 42)); fio("", (50, 42), (50, 38))
+    fio("r25", (50, 34), (50, 33)); fio("", (50, 33), (50, 32)); fio("", (50, 33), (53, 33)); fio("ref", (53, 37), (53, 38))
+    poe("R.10", 47, 42, "R", 502, R=51e3); fio("fb", (59, 49), (44, 49), (44, 42), (45, 42)); fio("", (49, 42), (50, 42))
+    # DTC: a partida suave (C.3 e R.14 do REF, R.15 ao terra)
+    poe("R.15", 38, 30, "R", 501, R=1e3); poe("C.3", 34, 40, "C", 501, C=2.2e-6); poe("R.14", 30, 40, "R", 501, R=10e3)
+    fio("dtc", (59, 50), (38, 50), (38, 38)); fio("", (38, 38), (38, 32)); fio("", (38, 38), (34, 38)); fio("", (34, 38), (30, 38))
+    trilho("ref", 44, [(30, 42), (34, 42)])
+    # 2IN−: o limite de corrente (R.11 do REF, R.12 ao terra); o oscilador (CT e RT) embaixo do CI
+    poe("R.12", 56, 58, "R", 503, R=1e3); poe("R.11", 52, 58, "R", 501, R=4e3)
+    fio("il", (59, 52), (56, 52), (56, 56)); fio("", (56, 56), (52, 56)); fio("ref", (52, 60), (52, 61))
+    poe("C.2", 62, 57, "C", 503, C=1e-9); poe("R.13", 66, 57, "R", 503, R=62e3)
+    fio("ct", (62, 54), (62, 55)); fio("rt", (65, 54), (65, 55), (66, 55))
+    # à direita: os coletores do CI na base do PNP (100 Ω ao 32 V, 270 Ω até os coletores)
+    poe("R.16", 79, 44, "R", 503, R=100.0); poe("R.17", 79, 50, "R", 503, R=270.0)
+    fio("vin", (79, 42), (79, 41)); fio("b", (79, 46), (79, 48))
+    fio("cq", (70, 49), (75, 49), (75, 51)); fio("", (70, 51), (75, 51)); fio("", (75, 51), (75, 54), (79, 54), (79, 52))
+    trilho("o", 2, [(16, 4), (20, 6), (26, 6), (30, 6), (56, 32)])
+    trilho("gnd", 24, [(2, 12), (10, 12), (20, 16), (34, 22), (38, 28), (50, 28)])
+    trilho("gnd", 62, [(56, 60), (62, 59), (66, 59)])
     # o acionamento: mais de 2 V entre o 32 V e a base liga a chave; a sobrecarga a partir dos 15 ms
-    mede("VOLT.1", 64, 40, "v_b", no1="vin", no2="b")
-    sinal("SIGNAL.1", 64, 44, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=2.0, f=50.0)
-    sinal("GT.1", 74, 42, "GT", saida="g_s", entradas=("v_b", "limiar")); gate("GATE.1", 82, 42, "g_s", "S.1")
-    sinal("SIGNAL.2", 64, 50, "SIGNAL", saida="sobre", type=404, amplMAX=1.0, offset=0.0, f=20.0, d=0.5, phase=108.0)
-    gate("GATE.2", 74, 50, "sobre", "S.2")
-    mede("VOLT.2", 64, 56, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 60, "i_L", componente="L.1")
-    mede("AMP.2", 64, 64, "i_carga", componente="R.4")
-    mede("VOLT.3", 74, 56, "v_fb", no1="fb", no2="gnd"); mede("VOLT.4", 74, 60, "v_dtc", no1="dtc", no2="gnd")
-    mede("VOLT.5", 74, 64, "v_ct", no1="ct", no2="gnd")
+    mede("VOLT.1", 2, 70, "v_b", no1="vin", no2="b")
+    sinal("SIGNAL.1", 2, 74, "SIGNAL", saida="limiar", type=402, amplMAX=0.0, offset=2.0, f=50.0)
+    sinal("GT.1", 10, 70, "GT", saida="g_s"); gate("GATE.1", 16, 70, None, "S.1")
+    fio_c((4, 70), (8, 70)); fio_c((4, 74), (6, 74), (6, 71), (8, 71)); fio_c((11, 70), (14, 70))
+    sinal("SIGNAL.2", 2, 80, "SIGNAL", saida="sobre", type=404, amplMAX=1.0, offset=0.0, f=20.0, d=0.5, phase=108.0)
+    gate("GATE.2", 10, 80, None, "S.2"); fio_c((4, 80), (8, 80))
+    mede("VOLT.2", 88, 4, "v_o", no1="o", no2="gnd"); mede("AMP.1", 88, 8, "i_L", componente="L.1")
+    mede("AMP.2", 88, 12, "i_carga", componente="R.4")
+    mede("VOLT.3", 88, 16, "v_fb", no1="fb", no2="gnd"); mede("VOLT.4", 88, 20, "v_dtc", no1="dtc", no2="gnd")
+    mede("VOLT.5", 88, 24, "v_ct", no1="ct", no2="gnd")
     for canal, sinal_, comp in (("v_b", "+", "R.16"), ("v_b", "-", "R.16"), ("v_o", "+", "R.2"), ("v_o", "-", "R.6"),
                                 ("v_fb", "+", "R.10"), ("v_fb", "-", "R.6"), ("v_dtc", "+", "R.15"), ("v_dtc", "-", "R.15"),
                                 ("v_ct", "+", "C.2"), ("v_ct", "-", "C.2")):
         ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
     return dict(dt=0.2e-6, tfim=0.03, amostras=15000)
 
+
 def ci_lm2596_buck():
     """O LM2596-ADJ (aba CI da paleta) nas condições da resposta a degrau de carga da folha de dados: 20 V para 5 V,
     L 33 µH, C 220 µF com 50 mΩ de ESR, diodo Schottky. A saída programada por R1 = 1 kΩ (FB ao GND) e R2 = 3,09 kΩ (da
     saída ao FB): V_o = 1,23·(1 + 3,09/1) ≈ 5,03 V. O ON/OFF vem de um sinal lógico de 5 V: desligado até 1 ms, depois
     em 0 V (ligado). A carga: 10 Ω (0,5 A) e, aos 6 ms, mais 3,33 Ω em paralelo (2 A)."""
-    ok(api("editor/ci", {"acao": "inserir", "id": "LM2596-ADJ", "x": 40, "y": 24, "folha": "0"}), "LM2596-ADJ")
-    u = els()["U1"]
-    rot = {"VIN": "vin", "OUTPUT": "sw", "GND": "gnd", "FB": "fb", "ONOFF": "on"}
-    for k, t in enumerate(u["terminais"]):
-        cmd("INNODE", "U1", k, rot[t["interno"]])
-
-    def liga(nome, a, b):
-        cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
-    # em cima, a potência: a entrada, o diodo, o filtro (com o ESR), a carga e o degrau
-    poe("U.1", 4, 8, "U", 503, type=401, uDC=20.0); liga("U.1", "vin", "gnd")
-    poe("D.1", 9, 8, "D", 503, uF=0.4, rON=0.03); liga("D.1", "gnd", "sw")
-    poe("L.1", 14, 8, "L", 503, L=33e-6); liga("L.1", "sw", "o")
-    poe("C.1", 19, 8, "C", 503, C=220e-6); liga("C.1", "o", "ce")
-    poe("R.1", 24, 8, "R", 503, R=0.05); liga("R.1", "ce", "gnd")
-    poe("R.2", 29, 8, "R", 503, R=10.0); liga("R.2", "o", "gnd")
-    poe("S.1", 34, 8, "S", 503); liga("S.1", "o", "x")
-    poe("R.3", 39, 8, "R", 503, R=10.0 / 3); liga("R.3", "x", "gnd")
-    # o divisor do FB e o ON/OFF (uma fonte controlada pelo sinal lógico)
-    poe("R.4", 54, 22, "R", 503, R=3.09e3); liga("R.4", "o", "fb")
-    poe("R.5", 54, 30, "R", 503, R=1e3); liga("R.5", "fb", "gnd")
-    poe("U.2", 30, 26, "U", 503); liga("U.2", "on", "gnd")
+    # desenhado com fios: a entrada e o ON/OFF à esquerda do LM2596, o diodo e o indutor no OUTPUT, o filtro e as cargas no
+    # trilho o; o divisor do FB à direita, com o fio do FB passando por baixo
+    p = ci("LM2596-ADJ", 10, 8)
+    assert p == {"VIN": (9, 9), "ONOFF": (9, 10), "OUTPUT": (16, 9), "FB": (16, 10), "GND": (13, 12)}, p
+    poe("U.1", 2, 12, "U", 503, type=401, uDC=20.0); poe("U.2", 6, 14, "U", 503)
+    fio("vin", (2, 10), (2, 9), (9, 9)); fio("on", (9, 10), (6, 10), (6, 12))
+    poe("D.1", 19, 13, "D", 501, uF=0.4, rON=0.03); poe("L.1", 23, 9, "L", 502, L=33e-6)
+    fio("sw", (16, 9), (19, 9)); fio("", (19, 9), (21, 9)); fio("", (19, 9), (19, 11))
+    poe("C.1", 28, 13, "C", 503, C=220e-6); poe("R.1", 28, 19, "R", 503, R=0.05); fio("ce", (28, 15), (28, 17))
+    poe("R.2", 32, 13, "R", 503, R=10.0); poe("S.1", 36, 13, "S", 503); poe("R.3", 36, 19, "R", 503, R=10.0 / 3)
+    fio("x", (36, 15), (36, 17))
+    poe("R.4", 44, 13, "R", 503, R=3.09e3); poe("R.5", 44, 26, "R", 503, R=1e3)
+    fio("fb", (16, 10), (17, 10), (17, 24), (44, 24)); fio("", (44, 15), (44, 24)); fio("gnd", (44, 28), (44, 29))
+    trilho("o", 9, [(25, 9), (28, 11), (32, 11), (36, 11), (44, 11)])
+    trilho("gnd", 22, [(2, 14), (6, 16), (13, 12), (19, 15), (28, 21), (32, 15), (36, 21)])
+    # o ON/OFF: em 0 V (ligado) a partir de 1 ms; o degrau de carga aos 6 ms
+    sinal("SIGNAL.1", 2, 32, "SIGNAL", saida="liga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.95, phase=18.0)
+    sinal("NOT.1", 8, 32, "NOT", saida="desliga"); sinal("GAIN.1", 14, 32, "GAIN", saida="u_on", r0=5.0)
+    fio_c((4, 32), (6, 32)); fio_c((9, 32), (12, 32))
     ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_on"}), "U.2")
-    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="liga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.95, phase=18.0)
-    sinal("NOT.1", 14, 40, "NOT", saida="desliga", entradas=("liga",))
-    sinal("GAIN.1", 22, 40, "GAIN", saida="u_on", entradas=("desliga",), r0=5.0)
-    sinal("SIGNAL.2", 4, 46, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.2, phase=108.0)
-    gate("GATE.1", 14, 46, "carga", "S.1")
-    mede("VOLT.1", 64, 40, "v_o", no1="o", no2="gnd"); mede("AMP.1", 64, 44, "i_L", componente="L.1")
-    mede("VOLT.2", 64, 48, "v_sw", no1="sw", no2="gnd"); mede("VOLT.3", 64, 52, "v_on", no1="on", no2="gnd")
+    sinal("SIGNAL.2", 2, 36, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=50.0, d=0.2, phase=108.0)
+    gate("GATE.1", 10, 36, None, "S.1"); fio_c((4, 36), (8, 36))
+    mede("VOLT.1", 52, 4, "v_o", no1="o", no2="gnd"); mede("AMP.1", 52, 8, "i_L", componente="L.1")
+    mede("VOLT.2", 52, 12, "v_sw", no1="sw", no2="gnd"); mede("VOLT.3", 52, 16, "v_on", no1="on", no2="gnd")
     for canal, sinal_, comp in (("v_o", "+", "R.2"), ("v_o", "-", "R.2"), ("v_sw", "+", "D.1"), ("v_sw", "-", "D.1"),
                                 ("v_on", "+", "U.2"), ("v_on", "-", "U.2")):
         ok(api("editor/ponta", {"canal": canal, "sinal": sinal_, "componente": comp}), f"ponta {canal}")
@@ -1417,30 +1656,40 @@ def ci_tca785_ponte():
     0,2 a ~10 V em cada meia onda): V11 = 3,5 V dispara em ~2,8 ms, α ≈ 61°. Q2 dispara T1 e T2 (meia onda positiva), Q1
     dispara T3 e T4 (negativa); 150 pF no C12 dão pulsos de ~120 µs. Cada porta é um resistor de 200 Ω (a corrente de
     porta); o tiristor conduz com a tensão dele acima de 1 V. Com a corrente contínua na carga: V_dc = 0,9·127·cos α ≈ 56 V."""
-    poe("U.1", 4, 10, "U", 503, type=402, uMAX=179.6, f=60.0, phase=0.0); _liga("U.1", "a", "n")
-    for k, (an, ca, x, y) in enumerate((("a", "p", 14, 6), ("neg", "n", 20, 12), ("n", "p", 20, 6), ("neg", "a", 14, 12))):
-        poe(f"THYR.{k + 1}", x, y, "THYR", 501); _liga(f"THYR.{k + 1}", an, ca)
-    poe("R.1", 28, 6, "R", 503, R=10.0); _liga("R.1", "p", "y")
-    poe("L.1", 28, 12, "L", 503, L=0.1); _liga("L.1", "y", "neg")
-    _ci_regulador("TCA785", 44, 6, {"VS": "vs", "GND": "n", "VSYNC": "s", "V11": "v11", "R9": "r9", "C10": "c10", "I": "inh",
-                                    "L": "l", "C12": "c12", "Q1": "q1", "Q2": "q2", "Q1N": "q1n", "Q2N": "q2n", "QU": "qu",
-                                    "QZ": "qz", "VREF": "vref"})
-    poe("U.2", 36, 26, "U", 503, type=401, uDC=15.0); _liga("U.2", "vs", "n")
-    poe("R.2", 40, 26, "R", 503, R=1e6); _liga("R.2", "a", "s")
-    poe("U.3", 44, 26, "U", 503, type=401, uDC=3.5); _liga("U.3", "v11", "n")
-    poe("R.3", 48, 26, "R", 503, R=60.4e3); _liga("R.3", "r9", "n")
-    poe("C.1", 52, 26, "C", 503, C=47e-9); _liga("C.1", "c10", "n")
-    poe("C.2", 56, 26, "C", 503, C=150e-12); _liga("C.2", "c12", "n")
-    poe("R.4", 60, 26, "R", 503, R=10e3); _liga("R.4", "vs", "inh")
-    poe("R.5", 64, 26, "R", 503, R=200.0); _liga("R.5", "q2", "n")
-    poe("R.6", 68, 26, "R", 503, R=200.0); _liga("R.6", "q1", "n")
-    mede("VOLT.1", 4, 34, "v_ac", no1="a", no2="n"); mede("VOLT.2", 14, 34, "v_dc", no1="p", no2="neg")
-    mede("AMP.1", 24, 34, "i_dc", componente="L.1"); mede("VOLT.3", 34, 34, "v_rampa", no1="c10", no2="n")
-    mede("VOLT.4", 44, 34, "v_q2", no1="q2", no2="n"); mede("VOLT.5", 54, 34, "v_q1", no1="q1", no2="n")
-    sinal("SIGNAL.1", 4, 42, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=1.0, f=50.0)
-    sinal("GT.1", 14, 42, "GT", saida="g_pos", entradas=("v_q2", "vth")); sinal("GT.2", 14, 46, "GT", saida="g_neg", entradas=("v_q1", "vth"))
-    gate("GATE.1", 24, 42, "g_pos", "THYR.1"); gate("GATE.2", 30, 42, "g_pos", "THYR.2")
-    gate("GATE.3", 24, 46, "g_neg", "THYR.3"); gate("GATE.4", 30, 46, "g_neg", "THYR.4")
+    # desenhado com fios: a rede e a ponte de tiristores à esquerda, a carga RL entre o p e o neg; o TCA785 à direita com
+    # cada pino da esquerda descendo numa coluna (V11, I, C12), o R9 e o C10 embaixo e os disparos Q2 e Q1 à direita; o VS
+    # pelo rótulo e os pinos sem uso com o rótulo deles
+    p = ci("TCA785", 32, 10, {"VS": "vs", "L": "l", "Q1N": "q1n", "Q2N": "q2n", "QU": "qu", "QZ": "qz", "VREF": "vref"})
+    assert (p["VSYNC"], p["V11"], p["I"], p["C12"], p["Q2"], p["Q1"], p["R9"], p["C10"], p["GND"]) == (
+        (31, 11), (31, 12), (31, 13), (31, 15), (42, 11), (42, 12), (34, 18), (36, 18), (39, 18)), p
+    poe("U.1", 2, 12, "U", 503, type=402, uMAX=179.6, f=60.0, phase=0.0)
+    poe("THYR.1", 10, 8, "THYR", 501); poe("THYR.4", 10, 14, "THYR", 501); poe("THYR.3", 14, 8, "THYR", 501); poe("THYR.2", 14, 14, "THYR", 501)
+    fio("a", (2, 10), (4, 10)); fio("", (4, 10), (4, 11), (10, 11)); fio("", (10, 10), (10, 12)); fio("n", (14, 10), (14, 12)); fio("", (12, 11), (14, 11))
+    poe("R.1", 20, 8, "R", 503, R=10.0); poe("L.1", 20, 14, "L", 503, L=0.1); fio("y", (20, 10), (20, 12))
+    trilho("p", 4, [(10, 6), (14, 6), (20, 6)])
+    trilho("neg", 18, [(10, 16), (14, 16), (20, 16)])
+    # a sincronia (1 MΩ da rede), o V11 de 3,5 V, o inibir com 10 kΩ do VS, os pulsos no C12 e a rampa no R9/C10
+    poe("R.2", 27, 11, "R", 502, R=1e6); fio("", (4, 10), (4, 2), (23, 2), (23, 11), (25, 11)); fio("s", (29, 11), (31, 11))
+    poe("U.3", 24, 28, "U", 503, type=401, uDC=3.5); fio("v11", (31, 12), (24, 12), (24, 26))
+    poe("R.4", 28, 17, "R", 503, R=10e3); poe("U.2", 28, 24, "U", 503, type=401, uDC=15.0)
+    fio("inh", (31, 13), (28, 13), (28, 15)); fio("vs", (28, 19), (28, 22))
+    poe("C.2", 31, 28, "C", 503, C=150e-12); fio("c12", (31, 15), (30, 15), (30, 24), (31, 24), (31, 26))
+    poe("R.3", 34, 22, "R", 503, R=60.4e3); poe("C.1", 37, 22, "C", 503, C=47e-9)
+    fio("r9", (34, 18), (34, 20)); fio("c10", (36, 18), (36, 19), (37, 19), (37, 20))
+    poe("R.5", 48, 22, "R", 503, R=200.0); poe("R.6", 45, 22, "R", 503, R=200.0)
+    fio("q2", (42, 11), (48, 11), (48, 20)); fio("q1", (42, 12), (45, 12), (45, 20))
+    trilho("n", 32, [(2, 14), (12, 11), (24, 30), (28, 26), (31, 30), (34, 24), (37, 24), (39, 18), (45, 24), (48, 24)])
+    # o tiristor conduz com a tensão do resistor de porta acima de 1 V: Q2 dispara T1 e T2, Q1 dispara T3 e T4
+    mede("VOLT.4", 2, 40, "v_q2", no1="q2", no2="n")
+    sinal("SIGNAL.1", 2, 44, "SIGNAL", saida="vth", type=402, amplMAX=0.0, offset=1.0, f=50.0)
+    mede("VOLT.5", 2, 48, "v_q1", no1="q1", no2="n")
+    sinal("GT.1", 10, 40, "GT", saida="g_pos"); sinal("GT.2", 10, 48, "GT", saida="g_neg")
+    fio_c((4, 40), (8, 40)); fio_c((4, 48), (8, 48)); fio_c((4, 44), (6, 44)); fio_c((6, 44), (6, 41), (8, 41)); fio_c((6, 44), (6, 49), (8, 49))
+    gate("GATE.1", 16, 40, None, "THYR.1"); gate("GATE.2", 16, 43, None, "THYR.2")
+    gate("GATE.3", 16, 48, None, "THYR.3"); gate("GATE.4", 16, 51, None, "THYR.4")
+    fio_c((11, 40), (14, 40)); fio_c((13, 40), (13, 43), (14, 43)); fio_c((11, 48), (14, 48)); fio_c((13, 48), (13, 51), (14, 51))
+    mede("VOLT.1", 56, 4, "v_ac", no1="a", no2="n"); mede("VOLT.2", 56, 8, "v_dc", no1="p", no2="neg")
+    mede("AMP.1", 56, 12, "i_dc", componente="L.1"); mede("VOLT.3", 56, 16, "v_rampa", no1="c10", no2="n")
     return dict(dt=1e-6, tfim=0.08, amostras=16000)
 
 
@@ -1451,34 +1700,42 @@ def ci_moc_triac():
     ~3,6 A); o MOC3041 espera a próxima passagem por zero (8,3 ms) e liga sem degrau. Cada TRIAC de potência: dois
     tiristores em antiparalelo; 180 Ω entre o MT2 dele e o do MOC (a corrente de porta) e 47 Ω no lugar da porta: ele
     conduz com mais de 30 mA (1,4 V nos 47 Ω)."""
-    poe("U.1", 4, 10, "U", 503, type=402, uMAX=179.6, f=60.0, phase=0.0); _liga("U.1", "ac", "n")
-    sinal("SIGNAL.1", 4, 40, "SIGNAL", saida="sq", type=404, amplMAX=5.0, offset=0.0, f=1.0, d=0.5)
-    sinal("DELAY.1", 12, 40, "DELAY", saida="u_led", entradas=("sq",), T=4.2e-3)
-    poe("U.2", 4, 26, "U", 503); _liga("U.2", "p", "k")
+    # desenhado com fios: a rede em cima (ac) e embaixo (n), cada canal com a carga, o TRIAC (dois tiristores) e o MOC
+    # embaixo dele, a porta (180 Ω e 47 Ω) à direita; o lado do microcontrolador nos trilhos p e k, mais abaixo
+    poe("U.1", 2, 12, "U", 503, type=402, uMAX=179.6, f=60.0, phase=0.0)
+    poe("U.2", 2, 36, "U", 503)
+    sinal("SIGNAL.1", 2, 46, "SIGNAL", saida="sq", type=404, amplMAX=5.0, offset=0.0, f=1.0, d=0.5)
+    sinal("DELAY.1", 10, 46, "DELAY", saida="u_led", T=4.2e-3); fio_c((4, 46), (8, 46))
     ok(api("editor/fonte_sinal", {"nome": "U.2", "sinal": "u_led"}), "U.2")
-    for j, (ident, x0) in enumerate((("MOC3021", 14), ("MOC3041", 46)), start=1):
-        poe(f"R.{j}", x0, 6, "R", 503, R=50.0); _liga(f"R.{j}", "ac", f"m{j}")
-        poe(f"THYR.{2 * j - 1}", x0 + 6, 12, "THYR", 501); _liga(f"THYR.{2 * j - 1}", f"m{j}", "n")
-        poe(f"THYR.{2 * j}", x0 + 10, 12, "THYR", 501); _liga(f"THYR.{2 * j}", "n", f"m{j}")
-        poe(f"R.{2 + j}", x0 + 16, 6, "R", 503, R=180.0); _liga(f"R.{2 + j}", f"m{j}", f"o{j}")
-        poe(f"R.{4 + j}", x0 + 20, 12, "R", 503, R=47.0); _liga(f"R.{4 + j}", f"g{j}", "n")
-        poe(f"R.{6 + j}", x0, 26, "R", 503, R=220.0); _liga(f"R.{6 + j}", "p", f"a{j}")
-        ok(api("editor/ci", {"acao": "inserir", "id": ident, "x": x0 + 8, "y": 22, "folha": "0"}), ident)
-        u = f"U{j}"; e = els()[u]; rot = {"A": f"a{j}", "K": "k", "MT2": f"o{j}", "MT1": f"g{j}"}
-        assert e.get("ci") == ident and sorted(t["interno"] for t in e["terminais"]) == sorted(rot), e
-        for k, t in enumerate(e["terminais"]):
-            cmd("INNODE", u, k, rot[t["interno"]])
+    for j, (ident, X) in enumerate((("MOC3021", 8), ("MOC3041", 36)), start=1):
+        p = ci(ident, X + 9, 23)
+        assert p == {"A": (X + 8, 24), "K": (X + 8, 26), "MT2": (X + 15, 24), "MT1": (X + 15, 26)}, p
+        poe(f"R.{j}", X, 8, "R", 503, R=50.0)
+        poe(f"THYR.{2 * j - 1}", X, 16, "THYR", 503); poe(f"THYR.{2 * j}", X + 4, 16, "THYR", 501)
+        fio(f"m{j}", (X, 10), (X, 12)); fio("", (X, 12), (X, 14)); fio("", (X, 12), (X + 4, 12)); fio("", (X + 4, 12), (X + 4, 14))
+        fio("", (X + 4, 12), (X + 18, 12), (X + 18, 13))
+        poe(f"R.{2 + j}", X + 18, 15, "R", 503, R=180.0); fio(f"o{j}", (X + 18, 17), (X + 18, 24), (X + 15, 24))
+        poe(f"R.{4 + j}", X + 20, 23, "R", 503, R=47.0); fio(f"g{j}", (X + 15, 26), (X + 20, 26), (X + 20, 25))
+        poe(f"R.{6 + j}", X + 6, 28, "R", 503, R=220.0); fio(f"a{j}", (X + 8, 24), (X + 6, 24), (X + 6, 26))
+        # o TRIAC conduz com mais de 1,4 V nos 47 Ω (nos dois sentidos)
         num = ident[3:]
-        mede(f"AMP.{j}", 4 + 10 * (j - 1), 34, f"i_{num}", componente=f"R.{j}")
-        mede(f"VOLT.{j}", 24 + 10 * (j - 1), 34, f"v_g{j}", no1=f"g{j}", no2="n")
-        yy = 44 + 8 * (j - 1)
-        sinal(f"SIGNAL.{2 * j}", 4, yy, "SIGNAL", saida=f"lim{j}", type=402, amplMAX=0.0, offset=1.4, f=50.0)
-        sinal(f"SIGNAL.{2 * j + 1}", 4, yy + 4, "SIGNAL", saida=f"mlim{j}", type=402, amplMAX=0.0, offset=-1.4, f=50.0)
-        sinal(f"GT.{2 * j - 1}", 12, yy, "GT", saida=f"gp{j}", entradas=(f"v_g{j}", f"lim{j}"))
-        sinal(f"GT.{2 * j}", 12, yy + 4, "GT", saida=f"gn{j}", entradas=(f"mlim{j}", f"v_g{j}"))
-        sinal(f"OR.{j}", 20, yy, "OR", saida=f"g_triac{j}", entradas=(f"gp{j}", f"gn{j}"))
-        gate(f"GATE.{2 * j - 1}", 28, yy, f"g_triac{j}", f"THYR.{2 * j - 1}"); gate(f"GATE.{2 * j}", 34, yy, f"g_triac{j}", f"THYR.{2 * j}")
-    mede("VOLT.3", 44, 34, "v_ac", no1="ac", no2="n"); mede("VOLT.4", 54, 34, "v_led", no1="p", no2="k")
+        Y = 52 + 14 * (j - 1)
+        mede(f"VOLT.{j}", 2, Y, f"v_g{j}", no1=f"g{j}", no2="n")
+        sinal(f"SIGNAL.{2 * j}", 2, Y + 2, "SIGNAL", saida=f"lim{j}", type=402, amplMAX=0.0, offset=1.4, f=50.0)
+        sinal(f"SIGNAL.{2 * j + 1}", 2, Y + 5, "SIGNAL", saida=f"mlim{j}", type=402, amplMAX=0.0, offset=-1.4, f=50.0)
+        sinal(f"GT.{2 * j - 1}", 10, Y, "GT", saida=f"gp{j}"); sinal(f"GT.{2 * j}", 10, Y + 5, "GT", saida=f"gn{j}")
+        sinal(f"OR.{j}", 16, Y + 2, "OR", saida=f"g_triac{j}")
+        gate(f"GATE.{2 * j - 1}", 22, Y + 2, None, f"THYR.{2 * j - 1}"); gate(f"GATE.{2 * j}", 22, Y + 5, None, f"THYR.{2 * j}")
+        fio_c((4, Y), (6, Y)); fio_c((6, Y), (8, Y)); fio_c((6, Y), (6, Y + 6), (8, Y + 6))
+        fio_c((4, Y + 2), (7, Y + 2), (7, Y + 1), (8, Y + 1)); fio_c((4, Y + 5), (8, Y + 5))
+        fio_c((11, Y), (13, Y), (13, Y + 2), (14, Y + 2)); fio_c((11, Y + 5), (12, Y + 5), (12, Y + 3), (14, Y + 3))
+        fio_c((17, Y + 2), (19, Y + 2)); fio_c((19, Y + 2), (20, Y + 2)); fio_c((19, Y + 2), (19, Y + 5), (20, Y + 5))
+        mede(f"AMP.{j}", 64, 4 + 4 * (j - 1), f"i_{num}", componente=f"R.{j}")
+    trilho("ac", 4, [(2, 10), (8, 6), (36, 6)])
+    trilho("n", 20, [(2, 14), (8, 18), (12, 18), (28, 21), (36, 18), (40, 18), (56, 21)])
+    trilho("p", 32, [(2, 34), (14, 30), (42, 30)])
+    trilho("k", 40, [(2, 38), (16, 26), (44, 26)])
+    mede("VOLT.3", 64, 12, "v_ac", no1="ac", no2="n"); mede("VOLT.4", 64, 16, "v_led", no1="p", no2="k")
     return dict(dt=1e-6, tfim=0.05, amostras=10000)
 
 
