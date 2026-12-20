@@ -137,6 +137,25 @@ continuam (quem publica rodadas de fora usa `/publicar`).
   `exemplo_inversor_trifasico` abre com o αβ e o dq (f = −60 Hz) das correntes e o U–Z·i de v_an; o
   `exemplo_inversor_ponte_completa`, com o U–Z·i da carga RL (|Z| = 10,69 Ω, média de 200 µs). Teste: `scope_xy_tela` (os
   dois exemplos, pelo padrão, e o inversor trifásico montado à mão).
+- **Gatilho** (19/12, a F2 do plano dos controles ao vivo): um painel do tempo vira a tela de um osciloscópio com gatilho, em
+  **Gatilho ▾** (explicado no **?**). Fonte (qualquer sinal da rodada, mesmo fora do painel), borda (subida, descida,
+  qualquer), nível com histerese (como um Schmitt: só dispara depois de a fonte ir além do outro lado do nível por essa
+  margem; a ondulação de um PWM não dispara várias vezes), janela e pré-disparo, holdoff e persistência (1 a 16 varreduras
+  sobrepostas, as de antes mais apagadas; na legenda, só a mais nova). O eixo vira t − t_disparo, com o instante do disparo
+  interpolado entre duas amostras. **Ajustar**: o nível no meio da faixa (percentis 1 e 99), a histerese em 3 % dela e a
+  janela de dois períodos (pelos disparos). Numa gravação, ◀ ▶ ▶| andam de um disparo a outro (mudar o nível fica no mesmo
+  ponto da rodada); ao vivo, **Auto** (sem disparo, desenha o fim), **Normal** (só com disparo; senão fica a última) e
+  **Único** (arma, captura o 1º disparo e congela a tela com a rodada andando). Cursores A e B (Δt, 1/Δt); o nível se arrasta
+  pela linha tracejada com o T; arrastar = zoom; duplo clique volta. A conta é no servidor do scope (`gatilho.py`, numpy;
+  `GET /gatilho` e `/gatilho/ajuste`), sobre todas as amostras: com mais amostras que pontos na tela, cada ponto leva o mínimo
+  e o máximo delas (a envoltória: um pulso de uma amostra não some), e a resposta é binária (float32, com um cabeçalho em
+  JSON); a mesma conta serve ao modo bancada (F4). Numa gravação, os canais ficam num cache (duas gravações) e os disparos
+  também: andar de um disparo ao outro custa ~2 ms; ao vivo, um pedido por vez no ritmo do redesenho (≥ 400 ms), sobre o fim
+  da rodada. Os sinais do passo fino (que a página reconstrói) ficam fora; comparando, a B dispara pela mesma regra, separada.
+  Medir e o tempo comum saem do painel com gatilho; o PNG leva uma linha com o gatilho e os cursores. No layout, nas visões
+  exportadas e no padrão do circuito (`gat` no item): o `exemplo_tca785_ponte` abre com um ciclo disparado na subida da rede
+  (a rampa e os pulsos parados na tela; o cursor B no pulso Q2: 2,812 ms = 60,7°). Testes: `gatilho_offline` (a conta e as
+  rotas), `scope_gatilho_tela` (gravação, comparação e ao vivo).
 
 ## Arquivos
 `servidor.py` (HTTP + Server-Sent Events, só biblioteca padrão), `publica.py` (fila com envio em lotes e as máscaras de

@@ -50,6 +50,7 @@ maisimI18n.add({
       "Ctrl + roda: zoom no tempo. Ctrl + Shift + roda: vertical.\n" +
       "O tempo é comum aos painéis ligados (corrente); clique na corrente para dar a um painel o seu próprio tempo (corrente partida, laranja).\n" +
       "Medir: média, série de Fourier, THD e espectro num intervalo; Shift + arrastar no gráfico escolhe o intervalo.\n" +
+      "Gatilho ▾: o painel mostra varreduras em volta de cada disparo, como um osciloscópio (fonte, borda, nível, janela, pré-disparo, holdoff, persistência); arraste a linha do nível no gráfico.\n" +
       "Sinais ▾ troca as variáveis; Y fixo guarda uma escala vertical; ⋯ tem largura, altura e PNG do painel.\n" +
       "A alça ⠿ arrasta o painel para outro lugar, outra seção ou para uma seção no índice; a ⠿ da seção a leva inteira, com os painéis (no índice, arraste o nome da seção).\n" +
       "A seta ▾ recolhe a seção (os painéis somem até abrir de novo) ou o painel (fica só o título); fica guardado no layout.\n" +
@@ -60,6 +61,7 @@ maisimI18n.add({
       "Ctrl + wheel: zoom in time. Ctrl + Shift + wheel: vertical.\n" +
       "Time is shared by the linked panels (chain); click the chain to give a panel its own time (broken chain, orange).\n" +
       "Measure: mean, Fourier series, THD and spectrum over an interval; Shift + drag on the chart picks the interval.\n" +
+      "Trigger ▾: the panel shows sweeps around each trigger, like an oscilloscope (source, edge, level, window, pre-trigger, holdoff, persistence); drag the level line on the chart.\n" +
       "Signals ▾ changes the variables; Fixed Y keeps a vertical scale; ⋯ has the panel's width, height and PNG.\n" +
       "The ⠿ handle drags the panel to another place, another section or onto a section in the index; the section's ⠿ moves it whole, with its panels (in the index, drag the section's name).\n" +
       "The ▾ arrow collapses the section (its panels disappear until it is opened again) or the panel (only the title stays); this is kept in the layout.\n" +
@@ -430,4 +432,55 @@ maisimI18n.add({
   "scope.xy.aj_vetor": { pt: "O vetor espacial de três fases a, b, c (Clarke invariante em amplitude, a mesma do Space Vector Diagram do Gecko): α = (2a − b − c)/3, β = (b − c)/√3; β contra α. Um conjunto equilibrado de amplitude V dá um círculo de raio V em volta da origem. Com dq (Park), o vetor girado pelo ângulo θ (um sinal em rad, ou 2π·f·t + φ₀; f negativa na sequência negativa): d = α cos θ + β sin θ, q = −α sin θ + β cos θ; na frequência certa, um ponto. A seta vai da origem ao vetor no fim da janela.", en: "The space vector of three phases a, b, c (amplitude-invariant Clarke, the same as Gecko's Space Vector Diagram): α = (2a − b − c)/3, β = (b − c)/√3; β against α. A balanced set of amplitude V gives a circle of radius V around the origin. With dq (Park), the vector rotated by the angle θ (a signal in rad, or 2π·f·t + φ₀; negative f for a negative sequence): d = α cos θ + β sin θ, q = −α sin θ + β cos θ; at the right frequency, a point. The arrow goes from the origin to the vector at the end of the window." },
   "scope.xy.aj_uzi": { pt: "O U-Z*i Diagram do Gecko (bloco UZI): para cada par, o ponto (u, Z·i) — a tensão u na horizontal e a corrente vezes a impedância Z na vertical, as duas em volts, na mesma escala; o Gecko desenha dois pares (vermelho e azul), cada um com o seu Z e a sua média (Average time). Numa carga resistiva igual a Z o ponto anda na reta de 45°; uma elipse mostra a defasagem entre u e i (indutiva ou capacitiva), e a inclinação, |Z_carga| comparada com Z.", en: "Gecko's U-Z*i Diagram (UZI block): for each pair, the point (u, Z·i) — the voltage u on the horizontal and the current times the impedance Z on the vertical, both in volts, on the same scale; Gecko draws two pairs (red and blue), each with its own Z and its own average (Average time). On a resistive load equal to Z the point moves along the 45° line; an ellipse shows the phase shift between u and i (inductive or capacitive), and the tilt, |Z_load| compared with Z." },
   "scope.xy.aj_comum": { pt: "Calculado no navegador com os dados já gravados (ao vivo também, a cada lote). ○ é o início da janela e ● o fim; o cursor de tempo de um painel do tempo marca o mesmo instante aqui. Janela: a rodada inteira, os últimos N períodos de f (ao vivo, acompanha o fim), de t₀ a t₁, ou o zoom do tempo dos painéis ligados.", en: "Computed in the browser from the data already recorded (live too, at each batch). ○ is the start of the window and ● the end; the time cursor of a time panel marks the same instant here. Window: the whole run, the last N periods of f (live, it follows the end), from t₀ to t₁, or the time zoom of the linked panels." },
+  // ---- o gatilho de um painel (Gatilho ▾, a linha embaixo do gráfico; scope.js, o bloco do gatilho)
+  "scope.gat.botao": { pt: "Gatilho ▾", en: "Trigger ▾" },
+  "scope.gat.t_botao": { pt: "gatilho de osciloscópio: o painel mostra varreduras em volta de cada disparo", en: "oscilloscope trigger: the panel shows sweeps around each trigger" },
+  "scope.gat.config": { pt: "Gatilho", en: "Trigger" },
+  "scope.gat.ligado": { pt: "Gatilho ligado", en: "Trigger on" },
+  "scope.gat.t_ligado": { pt: "no lugar da rodada inteira, o painel mostra a janela em volta de cada disparo; desligado, volta ao tempo da rodada", en: "instead of the whole run, the panel shows the window around each trigger; off, it goes back to the run time" },
+  "scope.gat.fonte": { pt: "Fonte", en: "Source" },
+  "scope.gat.b_subida": { pt: "subida", en: "rising" },
+  "scope.gat.b_descida": { pt: "descida", en: "falling" },
+  "scope.gat.b_qualquer": { pt: "qualquer", en: "either" },
+  "scope.gat.t_b_subida": { pt: "dispara quando a fonte sobe e passa do nível", en: "triggers when the source rises past the level" },
+  "scope.gat.t_b_descida": { pt: "dispara quando a fonte desce e passa do nível", en: "triggers when the source falls past the level" },
+  "scope.gat.t_b_qualquer": { pt: "dispara nas duas bordas", en: "triggers on both edges" },
+  "scope.gat.nivel": { pt: "Nível", en: "Level" },
+  "scope.gat.hist": { pt: "histerese", en: "hysteresis" },
+  "scope.gat.t_nivel": { pt: "o nível, nas unidades da fonte (também se arrasta no gráfico, pela linha tracejada com o T). A histerese arma o gatilho só depois de a fonte passar do outro lado do nível por essa margem: a ondulação de um PWM não dispara várias vezes", en: "the level, in the source's units (you can also drag it on the chart, by the dashed line with the T). The hysteresis arms the trigger only after the source goes past the other side of the level by that margin: the ripple of a PWM does not trigger many times" },
+  "scope.gat.janela": { pt: "Janela", en: "Window" },
+  "scope.gat.pre": { pt: "Pré-disparo", en: "Pre-trigger" },
+  "scope.gat.t_janela": { pt: "a largura da varredura (o tempo da tela) e quanto dela fica antes do disparo", en: "the width of the sweep (the screen time) and how much of it comes before the trigger" },
+  "scope.gat.holdoff": { pt: "Holdoff", en: "Holdoff" },
+  "scope.gat.t_holdoff": { pt: "depois de um disparo, o próximo só vale passado o fim da varredura e mais este tempo: para disparar sempre no mesmo ponto de um ciclo com várias bordas", en: "after a trigger, the next one only counts after the end of the sweep plus this time: to trigger always at the same point of a cycle with several edges" },
+  "scope.gat.persist": { pt: "Persistência", en: "Persistence" },
+  "scope.gat.t_persist": { pt: "quantas varreduras ficam sobrepostas: a mais nova na cor do sinal, as de antes cada vez mais apagadas (mostra o quanto o disparo varia)", en: "how many sweeps stay overlaid: the newest in the signal's color, the older ones fainter and fainter (shows how much the trigger varies)" },
+  "scope.gat.ajusta": { pt: "Ajustar", en: "Auto set" },
+  "scope.gat.t_ajusta": { pt: "o nível no meio da faixa da fonte, a histerese em 3 % dela e a janela de dois períodos (pelos disparos)", en: "the level in the middle of the source's range, the hysteresis at 3 % of it and a window of two periods (from the triggers)" },
+  "scope.gat.ajuda": { pt: "A conta é feita no servidor do scope, com todas as amostras; o instante do disparo é interpolado entre duas amostras. Com mais amostras do que pontos na tela, cada ponto é o mínimo e o máximo das suas amostras (a envoltória). Ao vivo: Auto desenha mesmo sem disparo, Normal só com disparo, Único captura uma vez e congela (a rodada continua). Numa gravação, ◀ ▶ andam de um disparo ao outro.", en: "The computation runs in the scope server, with every sample; the trigger instant is interpolated between two samples. With more samples than points on screen, each point is the minimum and the maximum of its samples (the envelope). Live: Auto draws even without a trigger, Normal only with a trigger, Single captures once and freezes (the run goes on). In a recording, ◀ ▶ step from one trigger to the next." },
+  "scope.gat.eixo": { pt: "t − t_disparo (ms)", en: "t − t_trigger (ms)" },
+  "scope.gat.m_auto": { pt: "Auto", en: "Auto" },
+  "scope.gat.m_normal": { pt: "Normal", en: "Normal" },
+  "scope.gat.m_unico": { pt: "Único", en: "Single" },
+  "scope.gat.t_m_auto": { pt: "desenha a cada disparo e, se a fonte parar, desenha o fim mesmo sem disparo", en: "draws at each trigger and, if the source stops, draws the end even without a trigger" },
+  "scope.gat.t_m_normal": { pt: "só desenha quando dispara; sem disparo, fica a última varredura", en: "draws only when it triggers; without a trigger, the last sweep stays" },
+  "scope.gat.t_m_unico": { pt: "arma agora, captura o primeiro disparo e congela a tela (a rodada continua); clique de novo para armar outra vez", en: "arms now, captures the first trigger and freezes the screen (the run goes on); click again to arm once more" },
+  "scope.gat.t_ant": { pt: "o disparo anterior", en: "the previous trigger" },
+  "scope.gat.t_prox": { pt: "o próximo disparo", en: "the next trigger" },
+  "scope.gat.t_ult": { pt: "o último disparo da gravação", en: "the last trigger in the recording" },
+  "scope.gat.cursores": { pt: "Cursores", en: "Cursors" },
+  "scope.gat.t_cursores": { pt: "duas linhas, A e B, para medir o tempo desde o disparo e entre dois pontos (arraste no gráfico)", en: "two lines, A and B, to measure the time since the trigger and between two points (drag them on the chart)" },
+  "scope.gat.st_sem_fonte": { pt: "escolha a fonte em Gatilho ▾", en: "choose the source in Trigger ▾" },
+  "scope.gat.st_pedindo": { pt: "calculando…", en: "computing…" },
+  "scope.gat.st_erro": { pt: "o gatilho não respondeu: {erro}", en: "the trigger did not answer: {erro}" },
+  "scope.gat.st_armado": { pt: "armado: esperando o disparo (Único)", en: "armed: waiting for the trigger (Single)" },
+  "scope.gat.st_esperando": { pt: "esperando o disparo (Normal)", en: "waiting for the trigger (Normal)" },
+  "scope.gat.st_auto": { pt: "sem disparo: o fim da rodada, sem gatilho (Auto)", en: "no trigger: the end of the run, untriggered (Auto)" },
+  "scope.gat.st_nenhum": { pt: "nenhum disparo nesta gravação: confira a fonte e o nível (mostra o fim)", en: "no trigger in this recording: check the source and the level (showing the end)" },
+  "scope.gat.st_capturado": { pt: "capturado em t = {t} ms (Único arma de novo)", en: "captured at t = {t} ms (Single arms again)" },
+  "scope.gat.st_vivo": { pt: "disparou em t = {t} ms", en: "triggered at t = {t} ms" },
+  "scope.gat.st_grav": { pt: "disparo {k} de {n}, em t = {t} ms", en: "trigger {k} of {n}, at t = {t} ms" },
+  "scope.gat.env": { pt: "envoltória (mín. e máx. por ponto)", en: "envelope (min and max per point)" },
+  "scope.gat.varreduras": { pt: { one: "{n} varredura", other: "{n} varreduras" }, en: { one: "{n} sweep", other: "{n} sweeps" } },
+  "scope.gat.sem_finos": { pt: "fora do gatilho: {lista} (do passo fino)", en: "not in the trigger: {lista} (fine step)" },
 });

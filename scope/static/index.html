@@ -290,6 +290,18 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
   .menu-xy select { flex:1; min-width:0; } .menu-xy input[type=number] { width:76px; }
   .menu-xy .seg { display:flex; gap:4px; flex-wrap:wrap; } .menu-xy .seg button { font-size:12px; padding:2px 8px; }
   .menu-xy .rec { padding-left:20px; }
+  /* o gatilho (Gatilho ▾ e a linha embaixo do gráfico; scope.js): sem a medição e a corrente do tempo comum (o eixo é o tempo desde o disparo) */
+  .cartao.xy .b-gat, .cartao:not(.gat) .gat-barra { display:none; }
+  .cartao.gat .b-med, .cartao.gat .b-solto, .cartao.gat .medicao { display:none !important; }
+  .gat-barra { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; font-size:12px; padding:3px 6px; min-height:22px; }
+  .gat-barra button { font-size:12px; padding:1px 7px; } .gat-barra button:disabled { opacity:.4; cursor:default; }
+  .gat-barra .g-nav, .gat-barra .g-modos { display:inline-flex; gap:2px; } .gat-barra [hidden] { display:none; }
+  .gat-barra .g-estado { color:var(--sutil); } .gat-barra .g-estado.alerta { color:var(--aviso2); } .gat-barra .g-leitura { font-variant-numeric:tabular-nums; }
+  .menu-gat { width:330px; display:flex; flex-direction:column; gap:6px; }
+  .menu-gat label { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:12px; }
+  .menu-gat select { flex:1; min-width:0; } .menu-gat input[type=number] { width:76px; }
+  .menu-gat .seg { display:flex; gap:4px; flex-wrap:wrap; } .menu-gat .seg button { font-size:12px; padding:2px 8px; }
+  .menu-gat .g-ajusta { align-self:flex-start; } .menu-gat p { margin:2px 0 0; font-size:11.5px; color:var(--sutil); }
   .menu-xy .xy-par, .menu-xy .xy-th { display:flex; flex-direction:column; gap:4px; border-left:2px solid var(--borda); padding-left:8px; }
   /* o celular (/movel.html, ?movel=1): o scope numa aba da casca. Painéis na largura toda, botões do tamanho do dedo, sem o
      título nem a ajuda do mouse; dois dedos dão zoom no tempo e um dedo lê os valores (scope.js, o bloco do celular) */

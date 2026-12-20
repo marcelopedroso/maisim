@@ -2767,7 +2767,8 @@ def carrega_aparencia_de(arq_ipes):
 # o layout padrão do scope de um circuito (Marcelo, 23/10), ao lado do .ipes (<nome>.scope.json): o scope o guarda
 # ("guardar como padrão deste circuito") e volta a ele; um circuito sem layout no navegador começa por ele; vai junto no
 # "salvar como"; os exemplos vêm com o deles (só leitura). O do dia a dia continua no navegador, livre para mexer
-CHAVES_PAINEL = ("titulo", "sinais", "altura", "largura", "yFixo", "pFixo", "ganhos", "modo", "solto", "recolhido", "med", "xy")   # xy: o painel XY (o scope confere campo a campo, novoXY)
+CHAVES_PAINEL = ("titulo", "sinais", "altura", "largura", "yFixo", "pFixo", "ganhos", "modo", "solto", "recolhido", "med", "xy", "gat")
+# xy: o painel XY (o scope confere campo a campo, novoXY); gat: o gatilho do painel (aqui só os tipos, _limpa_gat; novoGat confere)
 
 
 def arquivo_scope(arq_ipes):
@@ -2821,6 +2822,23 @@ def _limpa_med(m):
     return out
 
 
+def _limpa_gat(g):
+    """O gatilho de um painel (Gatilho ▾ do scope): só as chaves dele, com o tipo de cada uma; o que não serve sai (o scope usa o
+    padrão). Os limites de cada número o scope confere (novoGat)."""
+    if not isinstance(g, dict):
+        return None
+    out = {k: bool(g[k]) for k in ("on",) if k in g}
+    if isinstance(g.get("fonte"), str):
+        out["fonte"] = g["fonte"][:200]
+    out.update({k: g[k] for k, ok in (("borda", ("subida", "descida", "qualquer")), ("modo", ("auto", "normal", "unico"))) if g.get(k) in ok})
+    out.update({k: v for k in ("nivel", "hist", "janela", "pre", "holdoff", "n") if (v := _numero_layout(g.get(k))) is not None})
+    if isinstance(g.get("cur"), dict):
+        c = g["cur"]
+        out["cur"] = {**({"on": bool(c["on"])} if "on" in c else {}),
+                      **{k: v for k in ("a", "b") if (v := _numero_layout(c.get(k))) is not None}}
+    return out
+
+
 def limpa_layout(L):
     """Só o que o scope entende, com tamanhos limitados (o arquivo vai para o repositório nos exemplos)."""
     if not isinstance(L, dict) or not isinstance(L.get("itens"), list) or not 0 < len(L["itens"]) <= 500:
@@ -2862,10 +2880,11 @@ def limpa_layout(L):
             for k in ("solto", "recolhido"):
                 if k in p:
                     p[k] = bool(p[k])
-            if "med" in p:
-                p["med"] = _limpa_med(p["med"])
-                if p["med"] is None:
-                    del p["med"]
+            for k, limpa in (("med", _limpa_med), ("gat", _limpa_gat)):
+                if k in p:
+                    p[k] = limpa(p[k])
+                    if p[k] is None:
+                        del p[k]
             itens.append(p)
     if not itens:
         raise ErroMotor(lingua.tr("scope.layout_vazio"))

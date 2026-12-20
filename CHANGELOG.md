@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Added
+- **Oscilloscope trigger in the Scope** (`scope/gatilho.py`, `scope/servidor.py`, `scope/static/scope.js`, `scope/static/index.html`, `scope/static/textos_scope.js`, `scope/textos_scope.py`, `simu/servidor.py`, `exemplos/exemplo_tca785_ponte.scope.json`): a time panel can show a triggered view, as on a bench oscilloscope, under **Trigger ▾**: source (any signal of the run), edge (rising, falling or either), level with hysteresis, window and pre-trigger, holdoff, and persistence (up to 16 overlaid sweeps, the older ones fainter). The x axis becomes the time since the trigger, interpolated between two samples. In a recording, ◀ ▶ step from one trigger to the next; on a live run, **Auto**, **Normal** and **Single** work as on a bench scope (Single captures once and freezes the screen while the run goes on). Cursors A and B read Δt and 1/Δt, the level is dragged on the chart, and **Auto set** picks the level, the hysteresis and a two-period window from the signal. The computation runs in the scope server with numpy, over every sample: when there are more samples than pixels each point keeps the min and max of its samples, so a one-sample pulse does not vanish. The reply is binary (float32), and the bench mode can reuse the same code. The setting is kept in the layout, in exported views and in a circuit's default layout. The TCA785 example now opens with one mains cycle triggered on the rising mains: the ramp and the pulses stand still, and cursor B on the Q2 pulse reads 2.812 ms (60.7°). With the trigger off nothing changes: no request is made and the chart is the same. Tests: `gatilho_offline` (new), `scope_gatilho_tela` (new), `controle_de_fora_offline`.
+
 ## [0.8.1] - 2026-12-18
 
 ### Changed
