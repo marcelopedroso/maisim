@@ -4434,6 +4434,10 @@ def velocidade_do_pedido(v):
 vivos_fila = {"trava": threading.Lock(), "rodada": None, "def": {}, "pend": {}, "seq": {}, "valores": {}}
 
 
+LOG_TETO = 2 << 20                                     # bytes: o controle.log de uma bancada guarda só o fim (apara_log)
+LOG_OLHA = 0.1                                         # s de relógio entre duas olhadas no tamanho do controle.log
+QUADRO_PERIODO = 0.25                                  # s de relógio: a bancada em quadros mostra um quadro novo a cada ~0,25 s
+SALTO_AMOSTRAS = 2000                                  # por s de relógio, no máximo, no salto entre os quadros (só a tendência)
 VIVOS_ARQ = "vivos.jsonl"                              # na pasta da rodada: o cabeçalho e um movimento por linha
 VIVOS_META = 500                                       # os primeiros movimentos também no meta do .npz (o resumo, a IA)
 
@@ -4527,13 +4531,17 @@ def rodar(c, ctl_de_fora=None):
 MEDIDA_SEM_PECA = re.compile(r'Error in measurement component (\S+)\s+The label reference "([^"]*)" references to a disabled component')
 
 
-def inicia_gecko(dt, tfim):
+def inicia_gecko(dt, tfim, bancada=False):
     """O INIT da rodada. Um medidor de um nó que só toca pinos de CI ou de subcircuito o Gecko recusa ("references to a
     disabled component"); antes do patch 0015 ele só imprimia o erro e a rodada andava num núcleo sem preparo, toda em zero
-    e sem aviso. Agora o erro volta pelo motor: com a mensagem do MaiSim, que diz o que fazer."""
+    e sem aviso. Agora o erro volta pelo motor: com a mensagem do MaiSim, que diz o que fazer.
+    bancada: o INIT sem fim (INITB, patch 0016) — o Gecko anda até o END, sem a gravação por passo dele (a parede de 2³¹
+    passos, ~36 min com Δt = 1 µs) e sem gravar o tfim no circuito (o Salvar gravaria o tfim enorme de um INIT comum)."""
     try:
-        MOTOR.cmd(f"INIT {dt!r} {tfim!r}")
+        MOTOR.cmd(f"INITB {dt!r}" if bancada else f"INIT {dt!r} {tfim!r}")
     except ErroMotor as e:
+        if bancada and ("SEM_BANCADA" in str(e) or "unknown command: INITB" in str(e)):
+            raise ErroMotor(lingua.tr("rodada.bancada_sem_patch")) from e
         m = MEDIDA_SEM_PECA.search(str(e))
         if m:
             raise ErroMotor(lingua.tr("rodada.medida_sem_peca", med=m.group(1), rotulo=m.group(2))) from e
@@ -4550,7 +4558,17 @@ def _rodar(c, ctl_de_fora=None):
         raise ErroMotor(lingua.tr("rodada.nome_invalido"))
     if not (1e-9 <= dt <= 1e-2) or not (dt < tfim <= 10.0):
         raise ErroMotor(lingua.tr("rodada.passo_tfim_faixa"))
-    n = arred(tfim / dt)
+    # a bancada (o modo run, §9 do plano): uma simulação só, sem fim, que anda em blocos até o Parar; o tfim do pedido vira a
+    # janela da tela (o Scope mostra os últimos tfim segundos, e só isso fica na memória e na gravação do fim). A IA no modo
+    # autônomo só roda com fim (o resultado dela tem que acabar); o MaiSim online ainda não tem a bancada (o gateway acha a
+    # máquina "ocupada" para sempre e as horas do plano iriam embora: F6 do plano)
+    bancada = str(c.get("bancada", "")).lower() in ("1", "true", "sim")
+    if bancada and ctl_de_fora:
+        raise ErroMotor(lingua.tr("rodada.bancada_ia"))
+    if bancada and passos_max():
+        raise ErroMotor(lingua.tr("rodada.bancada_online"))
+    n_tela = arred(tfim / dt)                       # os passos da janela (numa rodada com fim, os da rodada inteira)
+    n = math.inf if bancada else n_tela
     teto = passos_max()
     if teto and n > teto:
         mil = "." if lingua.atual() == "pt" else ","        # 10.000.000 / 10,000,000
@@ -4567,9 +4585,15 @@ def _rodar(c, ctl_de_fora=None):
         raise ErroMotor(lingua.tr("rodada.laco_invalido", v=laco, lista=", ".join(LACOS)))
     velocidade = None if ctl_de_fora else velocidade_do_pedido(c.get("velocidade"))   # s simulados por s de relógio (None: sem limite)
     r = estado()
-    amostras = max(10, min(n, int(c.get("amostras", 4000))))
-    m = max(1, math.ceil(n / amostras))
-    por_cima = str(c.get("por_cima", "")).lower() in ("1", "true", "sim") and not ctl_de_fora   # o autônomo sempre cria nova
+    if bancada:                                     # o CISPR16 guarda tfim/Δt amostras: sem fim, estouraria no INIT
+        cispr = sorted(e["nome"] for fl in r["folhas"].values() for e in fl["elementos"]   # o desativado não conta: o
+                       if e["tipo"] == "CISPR16" and (e.get("ativo", True) or e.get("curto")))   # Gecko nem o monta
+        if cispr:
+            raise ErroMotor(lingua.tr("rodada.bancada_cispr16", nome=cispr[0]))
+    amostras = max(10, min(n_tela, int(c.get("amostras", 4000))))
+    m = max(1, math.ceil(n_tela / amostras))
+    # o autônomo sempre cria nova; a bancada também (a gravação dela é só a última janela: não substitui uma rodada inteira)
+    por_cima = str(c.get("por_cima", "")).lower() in ("1", "true", "sim") and not ctl_de_fora and not bancada
     ctl = completa_controle(confere_controle(dict(ctl_de_fora))) if ctl_de_fora else le_controle()
     if ctl["ativo"]:                                 # o código de outra pessoa: só confirmado (a proposta da IA parte do de trabalho)
         confere_de_fora(le_controle() if ctl_de_fora else ctl)
@@ -4745,6 +4769,7 @@ def _rodar(c, ctl_de_fora=None):
             if ARQ_C.match(str(arq_c)):
                 (pasta / arq_c).write_text(cod)
         (pasta / "controle.json").write_text(json.dumps({k: v for k, v in ctl.items() if k != "codigo"}, ensure_ascii=False, indent=1))
+        (pasta / "controle.log.1").unlink(missing_ok=True)   # o começo cortado de uma bancada de antes nesta pasta
         log = open(pasta / "controle.log", "w")
         params = {q["nome"]: q["valor"] for q in ctl["parametros"]}
         params["Ts"] = nTs * dt
@@ -4773,7 +4798,7 @@ def _rodar(c, ctl_de_fora=None):
     if f_fontes > 0:
         meta["f_fontes"] = f_fontes
     if trab:
-        cada = max(1, math.ceil(math.ceil(n / nTs) / amostras))      # amostras publicadas: a cada "cada" períodos de controle
+        cada = max(1, math.ceil(math.ceil(n_tela / nTs) / amostras))   # amostras publicadas: a cada "cada" períodos de controle
         meta.update(dt=dt * nTs * cada, Ts=dt * nTs * cada, controle=dict(Ts=nTs * dt, atuacoes=ctl["atuacoes"],
                     parametros={q["nome"]: q["valor"] for q in ctl["parametros"]}, atraso_passos=d_atu, atraso=d_atu * dt,
                     escrita_passos=desl, destinos={a["nome"]: a["destinos"] for a in todos_atu if a["nome"] in ctl["atuacoes"]},
@@ -4784,7 +4809,7 @@ def _rodar(c, ctl_de_fora=None):
         meta["solver"] = SOLVERS[aplica_solver(pasta / (nome + ".ipes"), solver)]   # e com o método de integração dela
         if valores_antes:                                # se o servidor cair no meio, a próxima partida devolve os CONST
             DEVOLVER.write_text(json.dumps(valores_antes))
-        inicia_gecko(dt, tfim)
+        inicia_gecko(dt, tfim, bancada)
         # a amostra de t = 0: o estado INICIAL do circuito, com as condições iniciais dele (o uC(0) de um capacitor, o
         # Temp(0) de uma Cth, a velocidade inicial da máquina, o y0 de um integrador) e, sem condição inicial, o valor
         # natural de partida — nunca o resto da rodada anterior nem o efeito de um passo (Marcelo, 26/10). Antes do 1º
@@ -4827,7 +4852,7 @@ def _rodar(c, ctl_de_fora=None):
                 canais_ctl[:] = [k for k in canais_ctl if k not in sem]
                 meta["sinais"] = [x for x in meta["sinais"] if x["canal"] not in sem]
                 iniciais = valores_gecko(le_t0(sinais))
-            inicia_gecko(dt, tfim)
+            inicia_gecko(dt, tfim, bancada)
     except BaseException:
         if trab:
             trab.fecha()
@@ -4903,7 +4928,8 @@ def _rodar(c, ctl_de_fora=None):
                           **{"def": {a: {k: x for k, x in v.items() if k != "bloco"} for a, v in vivos_def.items()}})
     ritmo = controle_rodada["ritmo"] = dict(vel=velocidade, t0=None, r0=None, mt=None, mr=None)
     rodada.clear()
-    rodada.update(estado="rodando", nome=nome, t=0.0, tfim=tfim, dt=dt, passos=n, amostras=0, sinais=list(canais_scope),
+    rodada.update(estado="rodando", nome=nome, t=0.0, tfim=tfim, dt=dt, passos=None if bancada else n, amostras=0, sinais=list(canais_scope),
+                  bancada=bancada,
                   arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), inicio=inicio, avisos=avisos_rodada,
                   laco=laco, controle_py=bool(trab), velocidade=velocidade, ritmo=None, vivos_n=0,
                   vivos=[dict({k: x for k, x in v.items() if k != "bloco"}, valor=valores_vivos[a]) for a, v in vivos_def.items()])
@@ -4993,9 +5019,15 @@ def _rodar(c, ctl_de_fora=None):
     def escritas_do_trecho(k0, npassos):
         """As escritas que caem em [k0, k0 + npassos): as do controle (agenda) e as dos acionamentos de CONST."""
         esc = {w - k0: agenda.pop(w) for w in sorted(agenda) if k0 <= w < k0 + npassos}
-        for w in eventos[bisect.bisect_left(eventos, k0):bisect.bisect_left(eventos, k0 + npassos)]:
+        i1 = bisect.bisect_left(eventos, k0 + npassos)
+        for w in eventos[bisect.bisect_left(eventos, k0):i1]:
             esc.setdefault(w - k0, []).extend(escritas_ev[w])   # na mesma escrita, o acionamento vem depois (prevalece); só os
-        return esc                                              # do trecho (uma rodada longa junta muitos movimentos)
+        if bancada and i1:                                      # do trecho (uma rodada longa junta muitos movimentos); na
+            for w in eventos[:i1]:                              # bancada, os já escritos saem (horas de botão não acumulam)
+                escritas_ev.pop(w, None)
+                eventos_set.discard(w)
+            del eventos[:i1]
+        return esc
 
     stepc = dict(usa=laco == "novo", idx={b: i for i, b in enumerate(escritos)})   # o Ts numa chamada (PREP/STEPC, patch 0010)
     # as amostras de dentro do Ts (patch 0011, STEPCS): com controle em Python, o scope grava no intervalo pedido (m passos)
@@ -5033,10 +5065,12 @@ def _rodar(c, ctl_de_fora=None):
                 raise
             stepc["usa"] = False
 
-    def anda_stepc(npassos, escritas):
+    def anda_stepc(npassos, escritas, sem_dentro=False):
         """Um Ts numa chamada (STEPC): os mesmos trechos, escritas e leituras do anda() + le_gecko() — cada escrita antes do
         passo dela, na ordem da lista (o controle, depois o acionamento: o último prevalece); as médias das perdas pela mesma
-        conta (soma_trecho, trecho a trecho). Devolve (o tempo no fim, os valores), ou None se o Gecko não tem o patch."""
+        conta (soma_trecho, trecho a trecho). Devolve (o tempo no fim, os valores), ou None se o Gecko não tem o patch.
+        sem_dentro: sem as amostras de dentro do Ts (o salto da bancada em quadros: o trecho que a tela não mostra)."""
+        kd = 0 if sem_dentro else dentro["k"]
         offs = sorted(x for x in escritas if 0 <= x < npassos)
         fora = {o: [e_ for e_ in escrita_ok(escritas[o]) if e_.split(":")[1] != "const"] for o in offs}
         if any(fora[o] for o in offs if o > 0):
@@ -5055,7 +5089,7 @@ def _rodar(c, ctl_de_fora=None):
             qs.append(npassos - feito)
         pedido = f"{npassos} {len(ws)} {' '.join(ws)}".rstrip()
         try:
-            v = MOTOR.cmd(f"STEPCS {dentro['k']} {pedido}" if dentro["k"] else f"STEPC {pedido}").split()
+            v = MOTOR.cmd(f"STEPCS {kd} {pedido}" if kd else f"STEPC {pedido}").split()
         except ErroMotor as e:
             if "SEM_STEPC" not in str(e):                # SEM_STEPC ou SEM_STEPCS: o Gecko não andou
                 raise
@@ -5073,7 +5107,7 @@ def _rodar(c, ctl_de_fora=None):
                 soma_trecho(q, tt, reg[2:])
         pos = 1 + len(qs) * w
         vals_ = valores_gecko(v[pos:pos + np_])
-        if not dentro["k"]:
+        if not kd:
             return tt, vals_, [], None
         # as amostras de dentro do Ts: {t, passo, pontos, médias das perdas desde a anterior}; e a cauda (as médias desde a
         # última até o fim do Ts: as perdas da amostra do instante do Ts)
@@ -5088,10 +5122,48 @@ def _rodar(c, ctl_de_fora=None):
         cauda = {k_: f * float(x) for (k_, f), x in zip(canal_media, v[pos + 1:pos + 1 + na])} if int(float(v[pos])) else {}
         return tt, vals_, subs, cauda
 
+    teto_log = dict(prox=0.0)
+
+    def apara_log():
+        """A bancada: o controle.log guarda só o fim (um print() a cada Ts por horas encheria o disco). Olha a cada 0,1 s
+        de relógio (o tamanho do arquivo aberto: ~1 µs); passou de LOG_TETO, o que veio até ali vai para controle.log.1 (o de
+        antes sai) e o controle.log recomeça com o aviso: no máximo ~2 × LOG_TETO no disco, mais o que o código imprimir em
+        0,1 s (o controle só escreve quando o laço pede um Ts). O corte é pelo arquivo aberto aqui (o log), que o processo do controle
+        herdou: a posição de escrita é uma só para os dois (no Linux e no Windows), e ela volta ao começo junto com o corte
+        (cortado por fora, o controle seguiria escrevendo na posição antiga, depois de um buraco de zeros, no Windows).
+        Roda entre dois Ts, com o controle parado esperando o pedido seguinte: ninguém escreve no meio."""
+        if not (bancada and trab):
+            return                                       # a rodada com fim: nada (nem o relógio)
+        agora = time.monotonic()
+        if agora < teto_log["prox"]:
+            return
+        teto_log["prox"] = agora + LOG_OLHA
+        arq_log = pasta / "controle.log"
+        try:
+            if os.fstat(log.fileno()).st_size <= LOG_TETO:
+                return
+            shutil.copyfile(arq_log, arq_log.with_name("controle.log.1"))
+            fd = log.fileno()
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, (lingua.tr("rodada.bancada_log_cortado") + "\n").encode())
+        except OSError:
+            pass
+
+    def espera_parar_no_erro(e):
+        """A bancada não acaba num erro do código do controle: pausa e mostra a linha (erro_pausa), com a tela (a última
+        janela) como estava, para ver o que aconteceu antes. Seguir não dá (o código teria que mudar e a rodada só usa o do
+        início): só o Parar encerra, e a janela é gravada."""
+        rodada.update(estado="pausada", erro_pausa=dict(erro=str(e), erro_controle=dict(linha=e.linha, rastro=e.rastro, arquivo=e.arquivo)))
+        ritmo.update(t0=None, mt=None)
+        while not controle_rodada["parar"].is_set():
+            time.sleep(0.1)
+
     def laco_controle(pub):
         """A cada Ts: medidas → passo() do usuário → atuações nos CONST → Ts no Gecko. Publica a cada "cada" períodos."""
         k, j, tt, regs, avisados = 0, 0, 0.0, None, set()
         cauda = None                                     # amostras de dentro do Ts: as perdas da amostra do instante do Ts
+        veio_do_salto = False                            # o Ts de antes foi do salto (sem as de dentro, sem cauda)
         vals = dict(iniciais) if iniciais else le_gecko()       # t = 0: o estado inicial (INICIAL), não os zeros
         media(soma_ts)
         mts = {}                                         # as perdas do m[...]: a média do último Ts (em t = 0, o ponto)
@@ -5100,6 +5172,7 @@ def _rodar(c, ctl_de_fora=None):
                 pausado(); continue
             rodada["estado"] = "rodando"
             aplica_vivos(k)                              # os controles ao vivo: escritos no começo deste Ts
+            salto = saltando(pub)                        # a bancada em quadros: entre um quadro e outro, sem as de dentro do Ts
             if j in params_ev:                           # acionamentos de p[...]: valem a partir desta amostra
                 trab.pede({"op": "parametros", "p": params_ev[j]})
             res = trab.pede({"op": "passo", "t": tt, "m": ao_controle(dict(vals, **mts))})
@@ -5132,42 +5205,59 @@ def _rodar(c, ctl_de_fora=None):
                     usadas.add(col)
                     regs[x] = col
                 avisados = set(regs)
-            for x in sorted(set(sreg) - avisados):       # o que não vai para o scope: avisa uma vez (não some calado)
-                avisados.add(x)
-                if len(avisados) - len(regs) > 5:       # nome novo a cada amostra: não enche a lista de avisos
-                    if len(avisados) - len(regs) == 6:
-                        avisos_rodada.append(lingua.tr("rodada.scope_mais_nomes"))
-                    continue
+            for x in (sorted(set(sreg) - avisados) if len(avisados) - len(regs) < 6 else ()):   # o que não vai para o
+                avisados.add(x)                          # scope: avisa uma vez (não some calado)
+                if len(avisados) - len(regs) == 6:       # nome novo a cada amostra: um aviso só, e o conjunto para de crescer
+                    avisos_rodada.append(lingua.tr("rodada.scope_mais_nomes"))   # (a bancada não tem fim)
+                    break
                 avisos_rodada.append(lingua.tr("rodada.scope_nome_invalido", x=x) if not IDENT.match(x) else
                                      lingua.tr("rodada.scope_nome_tarde", x=x, t=f"{tt:g}"))
+            no_quadro = False
             if j % cada == 0:
-                pub.amostra(dict(t=tt, **ao_scope(dict(vals, **(media() if cauda is None else cauda))),
-                                 **{col: sreg.get(x, float("nan")) for x, col in regs.items()}))
+                if salto and time.monotonic() < quadro["prox"]:   # no salto, no máximo SALTO_AMOSTRAS/s; a que não vai
+                    if cauda is None:                    # zera as médias das perdas: a próxima cobre só o trecho dela
+                        media()
+                else:                                    # a 1ª do quadro, com as de dentro do Ts, vem depois de um Ts do salto
+                    # (sem cauda: as perdas dela seriam a média do Ts inteiro, não do trecho de k passos das vizinhas): só na
+                    # tendência; o quadro começa na 1ª de dentro do Ts
+                    no_quadro = not salto and not (veio_do_salto and dentro["k"] and stepc["usa"])
+                    (pub.amostra if no_quadro else pub.salto)(dict(t=tt, **ao_scope(dict(vals, **(media() if cauda is None else cauda))),
+                                                                  **{col: sreg.get(x, float("nan")) for x, col in regs.items()}))
+                    if salto:
+                        quadro["prox"] = time.monotonic() + 1 / SALTO_AMOSTRAS
+                    elif no_quadro:
+                        conta_quadro(1)
             esc = escritas_do_trecho(k, passo)
-            r_ = anda_stepc(passo, esc) if stepc["usa"] else None
+            r_ = anda_stepc(passo, esc, sem_dentro=salto) if stepc["usa"] else None
             if r_ is None:                               # o caminho de antes: STEP/SETM por trecho e o GETM no fim
                 r_ = anda(k, passo, esc), le_gecko(), [], None
             tt, vals, subs, cauda_ = r_
             for ts, vs, fs in subs:                      # dentro do Ts: o circuito a cada k passos; o controle, o do instante do Ts
                 pub.amostra(dict(t=ts, **ao_scope(dict(vs, **fs)), **{col: sreg.get(x, float("nan")) for x, col in regs.items()}))
+            conta_quadro(len(subs))
             if cauda_ is not None:
                 media()                                  # as somas das perdas por trecho: o scope usa as médias de dentro do Ts
                 cauda = cauda_
+            elif salto:                                  # o salto anda sem as de dentro: a amostra do Ts volta às médias do Ts
+                cauda = None
             k += passo; j += 1
+            veio_do_salto = salto
             mts = media(soma_ts)
-            rodada.update(t=tt, amostras=rodada["amostras"] + (1 if j % cada == 0 else 0) + len(subs))
+            rodada.update(t=tt, amostras=rodada["amostras"] + (1 if (no_quadro if bancada else j % cada == 0) else 0) + len(subs))
             compassa(tt)
-        pub.amostra(dict(t=tt, **ao_scope(dict(vals, **(media() if cauda is None else cauda))),
-                         **{col: float("nan") for col in (regs or {}).values()}))
+            apara_log()
+        # a amostra do fim; parada num salto da bancada, só na tendência (emendada no último quadro, a tela teria um buraco)
+        (pub.salto if quadro["ate"] is not None else pub.amostra)(dict(t=tt, **ao_scope(dict(vals, **(media() if cauda is None else cauda))),
+                                                                     **{col: float("nan") for col in (regs or {}).values()}))
         return k
 
     lote = dict(usa=laco == "novo", q=8)                # amostras por bloco (STEPS): cresce até o bloco levar ~0,05–0,2 s
 
-    def amostras_do_bloco(k):
+    def amostras_do_bloco(k, teto=None):
         """Quantas amostras inteiras (m passos cada) a partir do passo k cabem num bloco: sem escrita de CONST dentro (a amostra
         com uma escrita, mesmo no 1º passo dela, vai pelo caminho de uma a uma, que a faz no passo certo) e sem a última
         amostra mais curta."""
-        q = min(lote["q"], (n - k) // m)
+        q = min(lote["q"] if teto is None else teto, (n - k) // m)
         i = bisect.bisect_left(eventos, k)
         if i < len(eventos):
             q = min(q, (eventos[i] - k) // m)
@@ -5175,13 +5265,15 @@ def _rodar(c, ctl_de_fora=None):
             q = min(q, max(1, int(ritmo["vel"] * 0.05 / (m * dt))))   # ao vivo responde rápido
         return q
 
-    def anda_bloco(pub, k, q):
+    def anda_bloco(pub, k, q, mm=None, salto=False):
         """q amostras de m passos numa chamada (STEPS): as mesmas contas da amostra a amostra (soma_trecho, valores_gecko,
-        media), publicadas uma a uma; devolve o passo seguinte, ou None se o Gecko não tem o lote (jar sem o patch 0008)."""
+        media), publicadas uma a uma; devolve o passo seguinte, ou None se o Gecko não tem o lote (jar sem o patch 0008).
+        salto: o trecho entre dois quadros da bancada, em amostras de mm passos (esparsas: só a tendência e o valor atual)."""
+        mm = mm or m
         nomes = [el for el, _ in sinais]
         t0 = time.perf_counter()
         try:
-            v = MOTOR.cmd(f"STEPS {m} {q} {len(nomes)} {' '.join(nomes)} {len(els_media)} {' '.join(els_media)}".rstrip()).split()
+            v = MOTOR.cmd(f"STEPS {mm} {q} {len(nomes)} {' '.join(nomes)} {len(els_media)} {' '.join(els_media)}".rstrip()).split()
         except ErroMotor as e:
             if "SEM_LOTE" not in str(e):
                 raise
@@ -5190,18 +5282,69 @@ def _rodar(c, ctl_de_fora=None):
         w, np_ = 2 + len(nomes) + len(els_media), len(nomes)
         regs = int(v[0])
         tt = None
+        destino = pub.salto if salto else pub.amostra
         for i in range(regs):
             reg = v[1 + i * w: 1 + (i + 1) * w]
             tt = float(reg[0])
             if els_media:
-                soma_trecho(m, tt, reg[2 + np_:])
-            k += m
-            pub.amostra(dict(dict(t=tt, **valores_gecko(reg[2:2 + np_])), **media()))
+                soma_trecho(mm, tt, reg[2 + np_:])
+            k += mm
+            destino(dict(dict(t=tt, **valores_gecko(reg[2:2 + np_])), **media()))
         if regs:
-            rodada.update(t=tt, amostras=rodada["amostras"] + regs)
+            rodada.update(t=tt, amostras=rodada["amostras"] + (0 if salto else regs))
         gasto = time.perf_counter() - t0                 # o bloco seguinte: ~0,05–0,2 s (a pausa, o parar e o ao vivo entre blocos)
-        lote["q"] = min(lote["q"] * 2, 100_000) if gasto < 0.05 else max(1, lote["q"] // 2) if gasto > 0.2 else lote["q"]
+        if salto:                                        # no salto, blocos curtos (~20–50 ms): o quadro seguinte começa na hora;
+            qm = q * mm // m                             # em amostras de m passos (a medida do quadro)
+            quadro["q"] = min(qm * 2, 10_000_000) if gasto < 0.02 else max(1, qm // 2) if gasto > 0.05 else max(1, qm)
+            quadro["taxa"] = qm / max(gasto, 1e-6)
+        else:
+            lote["q"] = min(lote["q"] * 2, 100_000) if gasto < 0.05 else max(1, lote["q"] // 2) if gasto > 0.2 else lote["q"]
         return k
+
+    quadro = dict(janela=0, n=0, t0=None, ate=None, q=1000, taxa=None, prox=0.0)   # a bancada em quadros (conta_quadro)
+
+    def conta_quadro(nq):
+        """A bancada em quadros (a janela curta, como um osciloscópio): nq amostras entraram na tela. Com a janela cheia em
+        menos de QUADRO_PERIODO de relógio, a rodada anda sem ler até completar o período (o salto: o mesmo circuito, passo a
+        passo no Gecko, só sem trazer cada amostra ao Python) e captura a seguinte; a tela mostra um quadro novo a cada
+        ~0,25 s, e a janela curta não deixa a bancada mais lenta. A janela que leva mais que isso (a longa, ou a rodada
+        lenta) rola, como antes."""
+        if not quadro["janela"] or not nq:
+            return
+        agora = time.monotonic()
+        if quadro["t0"] is None:
+            quadro["t0"] = agora
+        quadro["n"] += nq
+        if quadro["n"] >= quadro["janela"]:
+            if agora - quadro["t0"] < QUADRO_PERIODO:
+                quadro["ate"] = quadro["t0"] + QUADRO_PERIODO
+            quadro.update(n=0, t0=None if quadro["ate"] else agora)
+
+    def saltando(pub):
+        """True no salto entre dois quadros; acabado o período, começa a captura do quadro seguinte."""
+        if quadro["ate"] is None:
+            return False
+        if time.monotonic() < quadro["ate"]:
+            return True
+        quadro.update(ate=None, n=0, t0=time.monotonic())
+        pub.quadro_novo()
+        return False
+
+    def anda_salto(pub, k):
+        """Um bloco do salto: amostras de mm passos (um múltiplo de m: a grade das amostras não muda), esparsas — umas 8 por
+        coluna da tendência, e no máximo SALTO_AMOSTRAS por segundo de relógio (as colunas do começo são estreitas: a regra
+        das 8 sozinha leria quase todo passo). O bloco não passa do fim do período. None: nada cabe (uma escrita logo ali):
+        o caminho de uma a uma, que a faz no passo certo."""
+        livre = amostras_do_bloco(k, teto=quadro["q"])  # em amostras de m passos (até uma escrita, o limite de velocidade)
+        if quadro["taxa"]:
+            livre = min(livre, max(1, int(quadro["taxa"] * (quadro["ate"] - time.monotonic()))))
+        if livre <= 0:
+            return None
+        f_tend = int(pub.tendencia.largura / (8 * m * dt)) if pub.tendencia else 1
+        f_orc = quadro["taxa"] / SALTO_AMOSTRAS if quadro["taxa"] else livre / 20   # o 1º bloco: no máximo 20 amostras
+        f = max(1, min(livre, max(f_tend, math.ceil(f_orc))))   # ao menos uma amostra no bloco; o orçamento arredondado
+                                                         # para cima (com int, entre 2000 e 4000 amostras/s passava tudo)
+        return anda_bloco(pub, k, livre // f, mm=m * f, salto=True)
 
     def laco_simples(pub):
         """Sem controle: anda m passos, lê e publica — em blocos de amostras (STEPS, laco "novo") ou uma a uma."""
@@ -5212,18 +5355,30 @@ def _rodar(c, ctl_de_fora=None):
                 pausado(); continue
             rodada["estado"] = "rodando"
             aplica_vivos(k)                              # os controles ao vivo: escritos antes do passo k (o bloco para ali)
+            salto = saltando(pub)                        # a bancada em quadros: entre um quadro e outro, sem ler
             if lote["usa"]:
-                q = amostras_do_bloco(k)
-                if q > 0:
-                    k2 = anda_bloco(pub, k, q)
+                if salto:
+                    k2 = anda_salto(pub, k)
+                else:
+                    q = amostras_do_bloco(k)
+                    if quadro["janela"]:                 # o bloco para no fim do quadro (a decisão de saltar vem ali)
+                        q = min(q, quadro["janela"] - quadro["n"])
+                    k2 = anda_bloco(pub, k, q) if q > 0 else None
                     if k2 is not None:
-                        k = k2
-                        compassa(rodada["t"])
-                        continue
+                        conta_quadro((k2 - k) // m)
+                if k2 is not None:
+                    k = k2
+                    compassa(rodada["t"])
+                    continue
             passo = min(m, n - k)
             tt = anda(k, passo, escritas_do_trecho(k, passo)); k += passo
-            pub.amostra(dict(dict(t=tt, **le_gecko()), **media()))
-            rodada.update(t=tt, amostras=rodada["amostras"] + 1)
+            amostra = dict(dict(t=tt, **le_gecko()), **media())
+            if salto:
+                pub.salto(amostra)
+            else:
+                pub.amostra(amostra)
+                conta_quadro(1)
+            rodada.update(t=tt, amostras=rodada["amostras"] + (0 if salto else 1))
             compassa(tt)
         return k
 
@@ -5234,13 +5389,23 @@ def _rodar(c, ctl_de_fora=None):
                 prepara_controle()                       # o PREP antes do meta ir ao scope (o intervalo de dentro do Ts)
             except Exception as e:
                 erro_prep = e
-        pub = PublicadorScope(SCOPE, meta)
+        janela = None
+        if bancada:                                      # as amostras da janela da tela (tfim): o que fica, até o fim
+            janela = max(10, math.ceil(tfim / meta["dt"] - 1e-9) + 1)
+            meta["bancada"] = {"janela": janela}
+            quadro["janela"] = janela
+        pub = PublicadorScope(SCOPE, meta, janela=janela)
+        if bancada:                                      # outra rodada no Scope ao vivo (um run.py com --scope): a bancada
+            cedeu, voltou = lingua.tr("rodada.scope_cedido"), lingua.tr("rodada.scope_retomado")   # cede, e volta quando
+            pub.ao_ceder = lambda c: avisos_rodada.append(cedeu if c else voltou)   # ela terminar; o aviso diz
         try:
             if erro_prep is not None:
                 raise erro_prep
             k = laco_controle(pub) if trab else laco_simples(pub)
             final = dict(estado="fim" if k >= n else "parada")
         except ErroControle as e:                                # erro no código do usuário: linha e rastro para o editor
+            if bancada and erro_prep is None:
+                espera_parar_no_erro(e)
             final = dict(estado="erro", erro=str(e), erro_controle=dict(linha=e.linha, rastro=e.rastro, arquivo=e.arquivo))
         except Exception as e:                                   # simulação que o Gecko recusa (ex.: circuito sem referência)
             final = dict(estado="erro", erro=str(e))
@@ -5283,6 +5448,7 @@ def _rodar(c, ctl_de_fora=None):
                     fim_["substituidas"] = substitui_anteriores(nome, meta["modelo"], pasta)
                 except OSError as e:
                     rodada.setdefault("avisos", []).append(lingua.tr("rodada.nao_tirou_anterior", erro=e))
+            rodada.pop("erro_pausa", None)
             rodada.update(fim_)
     lingua.thread(laco).start()                       # os avisos da rodada no idioma de quem a começou
     return dict(rodada)
@@ -8671,6 +8837,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             def muda():
                 if rodada.get("estado") not in ("rodando", "pausada"):
                     raise ErroMotor(lingua.tr("rodada.nenhuma_rodando"))
+                if rota == "/editor/continuar" and rodada.get("erro_pausa"):
+                    raise ErroMotor(lingua.tr("rodada.bancada_erro_continuar"))
                 {"/editor/pausar": controle_rodada["pausa"].set, "/editor/continuar": controle_rodada["pausa"].clear,
                  "/editor/parar": controle_rodada["parar"].set}[rota]()
                 return dict(rodada)

@@ -1782,7 +1782,7 @@ async function comparaPyC() {
   const umaRodada = async (comC, n, qual) => {          // a rodada diz a linguagem (linguagem): o que está guardado não muda
     res.textContent = tr("ctl.c_rodando", { n, qual });
     await esperaLivre();
-    let j = await api("editor/rodar", { ...sim.par, velocidade: "", linguagem: comC ? "c" : "python", nome: `${sim.par.nome || "rodada"}_${comC ? "c" : "python"}` });   // sem limite de velocidade: só a comparação
+    let j = await api("editor/rodar", { ...sim.par, velocidade: "", bancada: "", linguagem: comC ? "c" : "python", nome: `${sim.par.nome || "rodada"}_${comC ? "c" : "python"}` });   // sem limite de velocidade e com fim (a bancada não acabaria): só a comparação
     acompanha(j);
     while (["preparando", "rodando", "pausada"].includes(j.estado)) { await new Promise((ok) => setTimeout(ok, 500)); j = await api("editor/rodada"); }
     if (j.estado !== "fim") throw new Error(j.erro || j.estado);

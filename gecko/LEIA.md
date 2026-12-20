@@ -51,7 +51,12 @@ de dentro se chama pelo caminho, `SUBCIRCUIT.1#GATE.2`). `0014`: o fim da simula
 espera com uma delas na tela; cada rodada termina ~0,25 s antes, os números iguais bit a bit). `0015`: o erro do início
 da simulação volta a quem pediu (o `initializeSimulation` da interface remota só o imprimia: um medidor num nó que só toca
 pinos de CI ou de subcircuito — "references to a disabled component" — deixava a rodada andar num núcleo sem preparo, toda
-em zero e sem aviso; agora o simu mostra o medidor, o nó e o que fazer).
+em zero e sem aviso; agora o simu mostra o medidor, o nó e o que fazer). `0016`: a rodada sem fim (a bancada, o INITB do motor): o
+`initSimulationEndless` inicia a simulação sem o tempo final (o fim do núcleo vai para 1e30 s), desliga a cópia por passo dos
+sinais para o contêiner global do Gecko (o `writeData`: um índice `int` que parava o Gecko depois de 2³¹ passos, ~36 min com
+Δt = 1 µs, e uma memória sem fim com blocos SCOPE do Gecko — as janelas SCOPE dele ficam vazias na bancada; o MaiSim lê pelos
+medidores) e não grava o tempo final no circuito (o INIT comum o grava: o Salvar levaria o tfim enorme). Um circuito com o bloco
+CISPR16 ativo é recusado (ele guarda tfim/Δt amostras; o desativado o Gecko nem monta). O INIT seguinte é o comum de novo.
 
 **Tudo de uma vez (recomendado):** em `app/`, `npm run maisim` sobe o scope, o simulador, este Gecko e a página, e o
 Ctrl+C derruba o que ele subiu (o Gecko só se não houver circuito sem salvar; ver `app/scripts/maisim.sh`).

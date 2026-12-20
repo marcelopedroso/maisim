@@ -3214,6 +3214,9 @@ function intervaloAmostra() {
 // a frequência da fonte de sinal mais rápida (a portadora do PWM): a mesma conta do f_sinais do servidor (o aviso do scope)
 const fPortadora = () => Math.max(0, ...Object.values((dados && dados.folhas) || {}).flatMap((f) => f.elementos
   .filter((e) => e.tipo === "SIGNAL" && e.ativo !== false).map((e) => Number(e.par && e.par.frequenz) || 0)));
+// o tempo de uma bancada (horas de simulação): 12,3 s · 5 min 07 s · 2 h 05 min
+const duracao = (x) => (x < 60 ? si(x, "s") : x < 3600 ? `${Math.floor(x / 60)} min ${String(Math.floor(x % 60)).padStart(2, "0")} s`
+  : `${Math.floor(x / 3600)} h ${String(Math.floor((x % 3600) / 60)).padStart(2, "0")} min`);
 const milhar = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");   // 10 000 (o espaço fino: nem ponto nem vírgula)
 async function parametrosSim(aba = "sim", op = {}) {
   const intervalo = intervaloAmostra();
@@ -3226,7 +3229,7 @@ async function parametrosSim(aba = "sim", op = {}) {
   // simulando: só para ver (Marcelo, 22/10) — as variáveis mexem no circuito na hora, e a rodada usa o do início; os
   // parâmetros da simulação travam junto (valeriam só para a próxima). Copiar o nome de uma variável continua
   const roda = sim.estado === "rodando" || sim.estado === "pausada";
-  let porCima = sim.par.por_cima !== "0", solver = solverAtual(), salvarAntes = perguntaSalvar();
+  let porCima = sim.par.por_cima !== "0", bancada = sim.par.bancada === "1", solver = solverAtual(), salvarAntes = perguntaSalvar();
   if (op.nome) SIM.find((c) => c.nome === "nome").valor = op.nome;   // depois de guardar uma rodada: o nome da próxima
   const r = await modal({ titulo: escT(tr("simu.m_param")), foco: op.nome ? 'input[name="nome"]' : null, ok: escT(tr(roda ? "simu.fechar" : "simu.guardar")), cancelar: roda ? "" : escT(tr("simu.cancelar")), largo: comVars,
     html: `${roda ? `<p class="m-trava">${escT(tr("simu.m_trava"))}</p>` : ""}${comVars ? `<div class="m-abas" role="tablist"><button type="button" data-aba="sim">${escT(tr("simu.m_aba_sim"))}</button><button type="button" data-aba="vars">${escT(tr("simu.m_aba_vars"))}</button></div>` : ""}
@@ -3236,6 +3239,8 @@ async function parametrosSim(aba = "sim", op = {}) {
         <p class="m-aviso-amostra" role="status" hidden></p>
         <label><span>${escT(tr("simu.m_solver"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_solver"))}">i</span></span><select class="m-solver"${roda ? " disabled" : ""}>
           ${SOLVERS.map((k) => `<option value="${k}"${k === solver ? " selected" : ""}>${escT(tr(`simu.solver_${k}`))}</option>`).join("")}</select></label>
+        <label><span>${escT(tr("simu.m_fim"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_bancada"))}">i</span></span><select class="m-bancada"${roda ? " disabled" : ""}>
+          <option value="0"${bancada ? "" : " selected"}>${escT(tr("simu.bancada_nao"))}</option><option value="1"${bancada ? " selected" : ""}>${escT(tr("simu.bancada_sim"))}</option></select></label>
         <label><span>${escT(tr("simu.m_rodada_nova"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_porcima"))}">i</span></span><select class="m-porcima"${roda ? " disabled" : ""}>
           <option value="1"${porCima ? " selected" : ""}>${escT(tr("simu.porcima_sim"))}</option><option value="0"${porCima ? "" : " selected"}>${escT(tr("simu.porcima_nao"))}</option></select></label>
         <label><span>${escT(tr("simu.m_antes_rodar"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_antes_rodar"))}">i</span></span><select class="m-salvar-antes"${roda ? " disabled" : ""}>
@@ -3248,6 +3253,7 @@ async function parametrosSim(aba = "sim", op = {}) {
         const f = fundo.querySelector(`.m-aba[data-aba="${a}"] input`); if (f) setTimeout(() => f.focus(), 0); };
       fundo.querySelectorAll(".m-abas button").forEach((b) => b.onclick = () => mostra(b.dataset.aba));
       fundo.querySelector(".m-porcima").onchange = (ev) => { porCima = ev.target.value === "1"; };
+      fundo.querySelector(".m-bancada").onchange = (ev) => { bancada = ev.target.value === "1"; };
       fundo.querySelector(".m-salvar-antes").onchange = (ev) => { salvarAntes = ev.target.value === "1"; };
       // os números com prefixo (0,5u, 20m, 2µ): embaixo de cada um, o que foi entendido; o da amostra, quantas dá e o aviso da
       // portadora (a amostra mais longa que meio período dela: os pulsos somem entre uma amostra e outra)
@@ -3278,7 +3284,7 @@ async function parametrosSim(aba = "sim", op = {}) {
       conf.aba(); if (i) setTimeout(() => i.focus(), 0); return false; }) });
   if (!r) return false;
   if (roda) return true;
-  r.por_cima = porCima ? "1" : "0";
+  r.por_cima = porCima ? "1" : "0"; r.bancada = bancada ? "1" : "0";
   if (salvarAntes !== perguntaSalvar()) guardaPerguntaSalvar(salvarAntes);   // é do navegador, não da rodada: vale já
   // o que vai ao servidor é o número (o texto que não mudou fica com o valor exato de antes: o campo o mostra arredondado)
   const valor = (k, antes) => (r[k] === inicial[k] ? antes : lerNumero(r[k]));
@@ -3293,7 +3299,7 @@ async function parametrosSim(aba = "sim", op = {}) {
     catch (e) { msg(e.message, "erro"); return false; }
   }
   const igual = (k) => r[k] === undefined || String(r[k]) === String(sim.par[k]) || (["dt", "tfim", "amostra"].includes(k) && lerNumero(r[k]) === lerNumero(sim.par[k]));
-  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima"].every(igual) && String(r.velocidade) === String(sim.par.velocidade || "")) {   // nada mais mudou
+  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima", "bancada"].every((k) => k !== "bancada" ? igual(k) : String(r.bancada) === String(sim.par.bancada || "0")) && String(r.velocidade) === String(sim.par.velocidade || "")) {   // nada mais mudou
     if (mudouSolver) msg(tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) }), "ok");
     return true;
   }
@@ -3371,9 +3377,16 @@ function acompanha(j) {
   pg.classList.toggle("ativo", vivo); pg.classList.toggle("pausada", j.estado === "pausada");
   const dd = pg.querySelector(".sim-diodo");              // o diodo animado (claude.js), o "carregando" do MaiSim
   if (vivo && !dd.firstChild && typeof diodoIA === "function") dd.innerHTML = diodoIA(18);
-  if (j.tfim) { pg.querySelector("i").style.width = `${Math.min(100, 100 * (j.t || 0) / j.tfim)}%`;
+  if (j.bancada) {                                       // a bancada não tem fim: o tempo que já andou, sem a barra de %
+    pg.querySelector("i").style.width = "100%"; pg.classList.add("bancada");
+    pg.querySelector(".sim-t").textContent = tr("simu.bancada_t", { icone: j.estado === "pausada" ? "⏸" : "▶", t: duracao(j.t || 0), janela: si(j.tfim, "s") });
+  } else if (j.tfim) { pg.classList.remove("bancada"); pg.querySelector("i").style.width = `${Math.min(100, 100 * (j.t || 0) / j.tfim)}%`;
     pg.querySelector(".sim-t").textContent = `${j.estado === "pausada" ? "⏸" : "▶"} ${si(j.t || 0, "s")} / ${si(j.tfim, "s")}`; }
-  if (vivo) { if (!(sim.avisoAte > Date.now())) msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); clearTimeout(sim.timer);
+  if (j.erro_pausa && sim.erroPausa !== j.inicio) {        // a bancada pausou num erro do código: a linha, uma vez
+    sim.erroPausa = j.inicio; anota(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro");
+    if (typeof mostraErroControle === "function") mostraErroControle({ ...j.erro_pausa, saida_controle: "" });
+  }
+  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa) msg(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro"); else msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
     sim.timer = setTimeout(async () => {
       try { const r = await api("editor/rodada"); sim.falhas = 0; acompanha(r); }
       catch (e) {
@@ -4044,7 +4057,7 @@ if (MOVEL) (() => {
   // o andamento da rodada, para a barra de cima da casca
   const acompanhaOriginal = acompanha;
   acompanha = function (j) { const r = acompanhaOriginal.apply(this, arguments);
-    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0 }); return r; };
+    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0, bancada: !!j.bancada }); return r; };
   // dentro de um subcircuito: o "‹ principal" (no PC, a trilha do cabeçalho, que aqui não aparece)
   const volta = document.createElement("button"); volta.id = "mv-volta"; volta.type = "button"; volta.hidden = true; volta.onclick = () => abre("0");
   document.body.append(volta);

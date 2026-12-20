@@ -733,12 +733,15 @@ function celulasMed(r, hs) {                         // as colunas de uma linha 
          `<td>${isFinite(r.thd) ? r.thd.toFixed(2) + " %" : "–"}</td>` + n;
 }
 const fmtDt = (dt) => dt >= 1e-3 ? `${+(dt * 1e3).toPrecision(4)} ms` : `${+(dt * 1e6).toPrecision(4)} µs`;
+// a marca dos dados de uma rodada nas chaves das medições: o tamanho e o primeiro e o último tempo (na bancada a janela
+// cheia não muda de tamanho: cada lote e cada quadro mudam os tempos, e a tabela recalcula)
+const marcaDados = (F) => F && F.dados.t && F.dados.t.length ? [F.dados.t.length, F.dados.t[0], F.dados.t[F.dados.t.length - 1]] : 0;
 function mede(p) {
   const M = p.med, box = p.el.querySelector(".medicao");
   if (!box || !M.aberto) return;
   const hs = hsDe(M);
   const chave = JSON.stringify([M.t0, M.n, M.f0, hs, M.esp.aberto && M.esp.hmax, M.comb, seriesMed(p).map((se) => [se.canal, se.F === A ? "A" : "B"]),
-                                A && A.dados.t ? A.dados.t.length : 0, B && B.dados.t ? B.dados.t.length : 0, A && A.meta.rotulo, B && B.meta.rotulo,
+                                marcaDados(A), marcaDados(B), A && A.meta.rotulo, B && B.meta.rotulo,
                                 A && A.ger, [...p.espFora].sort()]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ
   const tab = box.querySelector(".med-tab");
   if (tab.dataset.chave === chave) return;
@@ -827,7 +830,7 @@ function medePot(p) {
   const M = p.med, box = p.el.querySelector(".medicao"), el = box && box.querySelector(".med-pot");
   if (!el || !M.aberto || !M.pot.on) return;
   const pares = paresDe(p), nomes = nomesPot(pares), ss = sinaisPot(p), manual = Array.isArray(M.pot.pares);
-  const chave = JSON.stringify([M.t0, M.n, M.f0, pares, manual, ss, A && A.dados.t ? A.dados.t.length : 0, B && B.dados.t ? B.dados.t.length : 0,
+  const chave = JSON.stringify([M.t0, M.n, M.f0, pares, manual, ss, marcaDados(A), marcaDados(B),
                                 A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, temaAtual()]);
   if (el.dataset.chave === chave) return;
   el.dataset.chave = chave;
@@ -1072,6 +1075,26 @@ function valorEm(p, k, t) {                             // a série k do painel 
   v = (v - (se.desloc || 0)) / (se.ganho || 1);
   return se.soma && Math.abs(v) <= 1e-9 * (se.escala || 0) ? 0 : v;   // Σ: o resíduo numérico vira 0 (como na legenda)
 }
+// a tendência da bancada chega por pedaços (as colunas novas; i0 = 0 é a inteira): a mesma emenda do servidor
+// (junta_tendencia, scope/publica.py); um pedaço fora de passo não entra, e a próxima inteira acerta (no máximo ~30 s)
+function juntaTendencia(velha, nova) {
+  if (!nova) return velha || null;
+  const i0 = nova.i0 || 0;
+  if (!i0) return nova;
+  if (!velha || velha.versao !== nova.versao || velha.t0.length < i0) return velha || null;
+  const n = nova.t0.length, out = { versao: nova.versao, largura: nova.largura, i0: 0,
+    t0: velha.t0.slice(0, i0).concat(nova.t0), t1: velha.t1.slice(0, i0).concat(nova.t1) };
+  for (const lado of ["min", "max"]) {
+    const a = velha[lado] || {}, b = nova[lado] || {};
+    out[lado] = {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)]))
+      out[lado][k] = (a[k] ? a[k].slice(0, i0) : Array(i0).fill(null)).concat(b[k] || Array(n).fill(null));
+  }
+  return out;
+}
+// a duração de uma bancada (horas de simulação): 12,3 s · 5 min 07 s · 2 h 05 min
+const fmtDur = (s) => (!isFinite(s) ? "–" : s < 60 ? `${+s.toPrecision(4)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, "0")} s`
+  : `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`);
 const fmtT = (ms) => (ms == null || !isFinite(ms) ? "–" : Math.abs(ms) < 1 ? `${+(ms * 1e3).toPrecision(4)} µs` : `${+ms.toPrecision(5)} ms`);
 const fmtF = (hz) => (!isFinite(hz) ? "–" : Math.abs(hz) >= 1e3 ? `${+(hz / 1e3).toPrecision(4)} kHz` : `${+hz.toPrecision(4)} Hz`);
 function cursoresMed(u, p) {                           // gancho draw: as linhas, as etiquetas e as bolinhas nas curvas
@@ -2213,7 +2236,9 @@ function conectaVivo() {
   // aberto sozinho (pelo trilho: sem ?so=rodada nem ?a=), só a rodada em andamento; sem nenhuma, vazio (Marcelo, 22/10: "se
   // não tiver nada, vir vazio"); no simu (?so=rodada), também a última que terminou
   const q = new URLSearchParams(location.search);
-  fonteEventos = new EventSource(q.get("so") || q.get("a") ? "eventos" : "eventos?ativa=1");
+  // (a aba que volta com a rodada na tela manda qual é: se ela terminou enquanto estava escondida, vem assim mesmo, com o fim)
+  const tinha = A && A.meta && A.meta._rodada_vivo ? `&rodada=${encodeURIComponent(A.meta._rodada_vivo)}` : "";
+  fonteEventos = new EventSource(q.get("so") || q.get("a") ? "eventos" : `eventos?ativa=1${tinha}`);
   // ao conectar, o servidor repete a rodada em curso ("inicio" e tudo o que já veio): só esse 1º "inicio", com a meta
   // igual (o servidor numera cada rodada), é a mesma rodada; qualquer outro "inicio" é rodada nova
   fonteEventos.onopen = () => { repeticao = true; setTimeout(() => { repeticao = false; }, 3000);
@@ -2229,17 +2254,38 @@ function conectaVivo() {
     for (const p of paineis()) { p.xZoom = null; p.yZoom = null; p.pZoom = null; }
     st("scope.st.vivo_aguardando", { nome: nomePlanta(A.meta) });
   });
-  fonteEventos.addEventListener("dados", (ev) => {
-    if (modo !== "vivo" || !A) return;
-    const lote = JSON.parse(ev.data);
-    for (const k in lote) { const dst = (A.dados[k] = A.dados[k] || []); for (const v of lote[k]) dst.push(v); }
+  // as amostras novas (dados: emendadas no fim) ou, na bancada em quadros (a janela curta), a tela inteira (quadro: substitui)
+  const recebe = (lote, quadro) => {
+    if (quadro) { for (const k in A.dados) if (!(k in lote)) delete A.dados[k]; for (const k in lote) A.dados[k] = lote[k]; }   // o mesmo objeto
+    else for (const k in lote) { const dst = (A.dados[k] = A.dados[k] || []); for (const v of lote[k]) dst.push(v); }
+    // a bancada (a rodada sem fim): só a última janela fica na página, como no servidor (a memória não cresce com as horas)
+    const janela = A.meta.bancada && A.meta.bancada.janela;
+    if (janela > 0) for (const k in A.dados) { const d = A.dados[k]; if (d.length > janela) d.splice(0, d.length - janela); }
     limpaCaches(A);
     const t = A.dados.t || [];
-    if (t.length) st("scope.st.vivo_t", { nome: nomePlanta(A.meta), t: (t[t.length - 1] * 1e3).toFixed(2), n: t.length });
+    if (t.length && janela > 0) st("scope.st.bancada_t", { nome: nomePlanta(A.meta), t: fmtDur(t[t.length - 1]), n: t.length });
+    else if (t.length) st("scope.st.vivo_t", { nome: nomePlanta(A.meta), t: (t[t.length - 1] * 1e3).toFixed(2), n: t.length });
     redesenha();
+  };
+  fonteEventos.addEventListener("dados", (ev) => { if (modo === "vivo" && A) recebe(JSON.parse(ev.data), false); });
+  fonteEventos.addEventListener("quadro", (ev) => { if (modo === "vivo" && A) recebe(JSON.parse(ev.data), true); });
+  // a bancada: o mostrador (o valor atual, a média e o eficaz da janela) e a tendência de toda a sessão, guardados para os
+  // painéis da bancada
+  fonteEventos.addEventListener("bancada", (ev) => {
+    if (modo !== "vivo" || !A) return;
+    const b = JSON.parse(ev.data);
+    A.bancada = { ...b, tendencia: juntaTendencia(A.bancada && A.bancada.tendencia, b.tendencia) };
   });
   fonteEventos.addEventListener("fim", () => { if (modo === "vivo" && A) st("scope.st.terminou", { nome: nomePlanta(A.meta), n: (A.dados.t || []).length }); });
-  fonteEventos.onerror = () => st("scope.st.sem_conexao");
+  // caiu (a rede, o proxy, o scope que reiniciou): o EventSource reconectaria sozinho no MESMO endereço, sem a rodada que a
+  // página tem agora (se ela terminou nesse meio tempo, não viria). Fecha e reconecta daqui, com o endereço refeito
+  const esta = fonteEventos;
+  fonteEventos.onerror = () => {
+    st("scope.st.sem_conexao");
+    if (esta.readyState !== EventSource.CONNECTING || fonteEventos !== esta) return;
+    esta.close(); fonteEventos = null;           // (escondida, reconecta quando aparecer: visibilitychange)
+    setTimeout(() => { if (!fonteEventos && modo === "vivo" && !document.hidden) conectaVivo(); }, 2000);
+  };
 }
 // a conexão ao vivo só com a aba à vista: o navegador abre no máximo 6 conexões por endereço (somando as abas, HTTP/1.1)
 // e cada EventSource aberto segura uma; com 6 abas do scope (ou do simu com o scope embutido) em segundo plano, a próxima

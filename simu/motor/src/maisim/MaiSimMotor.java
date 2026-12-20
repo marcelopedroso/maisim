@@ -215,6 +215,21 @@ public final class MaiSimMotor {
         return sb.toString();
     }
 
+    /** INITB dt: o INIT sem fim da bancada (patch 0016: initSimulationEndless) — a simulação anda até o END, sem a gravação
+     *  por passo do Gecko (a parede de 2^31 passos) e sem mexer no tfim do circuito. Sem o método (jar sem o patch), o erro
+     *  "SEM_BANCADA": o servidor recusa a bancada (um INIT com um tfim enorme bateria na parede e gravaria o tfim no modelo). */
+    private String iniciaSemFim(double dt) throws Exception {
+        java.lang.reflect.Method mm;
+        try { mm = GeckoRemoteInterface.class.getMethod("initSimulationEndless", double.class); }
+        catch (NoSuchMethodException semPatch) { throw new IllegalStateException("SEM_BANCADA"); }
+        try { mm.invoke(g, dt); }
+        catch (java.lang.reflect.InvocationTargetException e) {
+            if (metodoDesconhecido(e.getCause())) throw new IllegalStateException("SEM_BANCADA");
+            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+        }
+        return "";
+    }
+
     /** PREP np ponto… na média… nc const… e STEPC n nw (deslocamento índice valor)… → um período de amostragem do controle em
      *  Python numa chamada só (patch 0010: prepareControlSteps / stepControl): as escritas nos CONST (índices do PREP)
      *  antes dos passos certos, os trechos entre elas como o STEP/STEPA, e a leitura do GETM no fim. Resposta do STEPC:
@@ -328,6 +343,7 @@ public final class MaiSimMotor {
             case "SHEET": { int[] q = g.getWorksheetSize(); return q[0] + " " + q[1]; }
             case "CLEAR": g.deleteAllComponents(null); return "";                    // folha em branco (como arquivo novo)
             case "INIT": g.initSimulation(Double.parseDouble(p[1]), Double.parseDouble(p[2])); return "";   // INIT dt tfim
+            case "INITB": return iniciaSemFim(Double.parseDouble(p[1]));          // INITB dt: sem fim (a bancada, patch 0016)
             case "STEP": g.simulateSteps(Integer.parseInt(p[1])); return Double.toString(g.getSimulationTime());
             case "STEPA": return stepMedia(Integer.parseInt(p[1]), Arrays.copyOfRange(p, 2, p.length));   // STEPA n nome… → t médias
             case "STEPS": return stepAmostras(p);                                    // STEPS m q np ponto… na média… → r registros
@@ -379,7 +395,7 @@ public final class MaiSimMotor {
             }
             default: throw new IllegalArgumentException("unknown command: " + p[0] + " (commands: " + Arrays.toString(
                     new String[]{"PING", "OPEN", "SAVEAS", "CREATE", "DELETE", "MOVE", "POS", "ROTATE", "ORIENT", "RENAME", "PARAMS",
-                            "ACCPARAMS", "GETP", "SETP", "GETG", "SETG", "INNODE", "OUTNODE", "GETIN", "GETOUT", "LIST", "SHEET", "CLEAR", "INIT", "STEP", "STEPA", "STEPS", "INICIAL", "PREP", "STEPC", "STEPCS", "TIME", "END", "GET", "GETM", "SETM", "QUIT"}) + ")");
+                            "ACCPARAMS", "GETP", "SETP", "GETG", "SETG", "INNODE", "OUTNODE", "GETIN", "GETOUT", "LIST", "SHEET", "CLEAR", "INIT", "INITB", "STEP", "STEPA", "STEPS", "INICIAL", "PREP", "STEPC", "STEPCS", "TIME", "END", "GET", "GETM", "SETM", "QUIT"}) + ")");
         }
     }
 }

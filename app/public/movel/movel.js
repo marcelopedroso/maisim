@@ -263,7 +263,8 @@
       const vivo = ["preparando", "rodando", "pausada"].includes(m.estado), era = est.vivo; est.vivo = vivo;
       $("prog").hidden = !vivo; $("rodar").classList.toggle("ativo", vivo); $("rodar").setAttribute("aria-label", tr(vivo ? "mv.a_parar" : "mv.a_rodar"));
       $("rodar").innerHTML = vivo ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>' : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
-      if (vivo && m.tfim) { $("progi").style.width = `${Math.min(100, 100 * m.t / m.tfim)}%`; $("sub").textContent = tr("mv.sub_sim", { a: si(m.t), b: si(m.tfim) }); }
+      if (vivo && m.bancada) { $("progi").style.width = "100%"; $("sub").textContent = tr("mv.sub_bancada", { a: si(m.t) }); }   // a bancada: sem fim, sem %
+      else if (vivo && m.tfim) { $("progi").style.width = `${Math.min(100, 100 * m.t / m.tfim)}%`; $("sub").textContent = tr("mv.sub_sim", { a: si(m.t), b: si(m.tfim) }); }
       if (!vivo && era) { if (m.estado === "fim") $("sub").textContent = tr("mv.sub_fim", { n: m.amostras }); else topo();
         if (m.estado === "fim") {
           aviso(tr("mv.pronta", { n: m.amostras }), tr("mv.ver_scope"), () => aba("scope"), 6000); } }
