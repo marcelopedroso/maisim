@@ -15,6 +15,10 @@ T = {
     "scope_srv.nao_gravacao": {"pt": "não é uma gravação do scope", "en": "not a scope recording"},
     "scope_srv.rodando": {"pt": "está rodando", "en": "running"},
     "scope_srv.guardada": {"pt": "guardada", "en": "kept"},
+    # o gatilho (GET gatilho): o pedido com um campo fora do lugar, a fonte que a rodada não tem, a rodada que já mudou
+    "scope_srv.gatilho_campo": {"pt": "gatilho: o campo {campo} está fora do esperado", "en": "trigger: the {campo} field is out of range"},
+    "scope_srv.gatilho_sem_fonte": {"pt": "gatilho: a rodada não tem o sinal {fonte}", "en": "trigger: the run has no signal {fonte}"},
+    "scope_srv.gatilho_outra_rodada": {"pt": "gatilho: a rodada ao vivo já é outra", "en": "trigger: the live run is another one now"},
     # o nome de uma rodada gravada na lista (planta · circuito · pasta · data e hora · intervalo)
     "scope_srv.planta_python": {"pt": "planta Python", "en": "Python plant"},
     "scope_srv.planta_script": {"pt": "MaiSim / script", "en": "MaiSim / script"},
