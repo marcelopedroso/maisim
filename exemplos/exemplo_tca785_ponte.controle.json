@@ -1,0 +1,22 @@
+{
+ "ativo": false,
+ "Ts": 0.0001,
+ "atuacoes": [],
+ "parametros": [],
+ "codigo": "# Controle do circuito (MaiSim / simu). O MaiSim chama iniciar() uma vez e passo() a cada Ts:\n#   t  tempo (s) da amostra\n#   m  medidas no instante t: m[\"nome no scope\"] (os medidores e as saídas dos blocos de controle)\n#   p  parâmetros da tela: p[\"nome\"]; p[\"Ts\"] é o período de amostragem efetivo\n#   e  estado seu: guarde o que quiser de uma amostra para a outra (integrais, valores anteriores…)\n# passo() devolve as atuações {nome do atuador: valor}, escritas nos blocos CONST marcados como atuação. O circuito sente\n# a atuação em t + d·Δt (d no painel: logo = 1 Δt, amostra = Ts, ou uma latência) e ela fica até a próxima.\n# scope(\"nome\", valor) manda uma variável sua para o scope (os mesmos nomes em toda amostra); print() vai para a saída.\n# Uma amostra, como num DSP: leitura (ADC e sensores) → controle → escrita (PWM/DAC). Os outros .py da árvore são\n# módulos: importe e chame aqui (ou de dentro de outro módulo), na ordem que quiser — rodam neste processo, na MESMA\n# amostra, sem atraso. Guia completo (tempo, Ts × Δt, módulos, cuidados, exemplos): o \"?\" do painel, ou GUIA_CONTROLE.md.\nimport leitura\nimport escrita\n\n\ndef iniciar(p, e):\n    e[\"leitura\"] = leitura.iniciar(p)\n    e[\"escrita\"] = escrita.iniciar(p)\n\n\ndef passo(t, m, p, e):\n    x = leitura.passo(m, p, e[\"leitura\"])        # 1. ler: as medidas tratadas (veja leitura.py)\n    u = {}                                       # 2. controlar: com x, calcule as atuações {nome do atuador: valor}\n    return escrita.passo(u, p, e[\"escrita\"])     # 3. escrever: os limites do atuador (veja escrita.py)\n",
+ "atraso": {
+  "modo": "logo",
+  "tempo": 0.0
+ },
+ "acionamentos": [],
+ "vivos": [
+  {
+   "alvo": "v11_ref",
+   "tipo": "botao",
+   "min": 0.0,
+   "max": 10.0,
+   "passo": 0.0,
+   "unidade": "V"
+  }
+ ]
+}

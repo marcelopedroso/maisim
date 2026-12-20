@@ -39,8 +39,8 @@ const COD = 'import leitura\nimport escrita\n\n\ndef iniciar(p, e):\n    e["leit
       indice: Object.fromEntries([...document.querySelectorAll("#ctl-var-lista .ctl-vi")].map((x) => [x.dataset.tabela, x.querySelector(".n").textContent])) }));
     // 1. o índice
     let v = await vista();
-    ok(v.editor && !v.tabela && JSON.stringify(v.indice) === '{"ent":"2","par":"4","atu":"⚠ 0/1","ac":"2"}',
-      `índice na coluna: ${JSON.stringify(v.indice)} (⚠: o código escreve u_ctrl, não marcada; medidas: i_L e a saída do CONST); o código à vista`);
+    ok(v.editor && !v.tabela && JSON.stringify(v.indice) === '{"ent":"2","par":"4","atu":"⚠ 0/1","ac":"2","vivo":"0"}',
+      `índice na coluna: ${JSON.stringify(v.indice)} (⚠: o código escreve u_ctrl, não marcada; medidas: i_L e a saída do CONST; nenhum controle ao vivo); o código à vista`);
     // 2. parâmetros: abre numa aba, no lugar do código; onde é usado
     await pg.click('#ctl-var-lista [data-tabela="par"]'); await pg.waitForTimeout(400);
     v = await vista();
