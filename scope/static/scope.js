@@ -571,7 +571,7 @@ function reseta(p) { if (p.xy) { p.xyZoom = null; escalaXY(p); return; } if (rol
 // 20/10: "a média da soma no instante, 10 sinais: soma os 10 e divide por 10"), "ambos" ou "nenhum" (o padrão, 23/10); oculta: as
 // curvas escondidas na legenda ({soma, media, "pot:p_a"…}), guardadas no layout. pot: a Potência (on) e os pares v/i escolhidos
 // à mão ([{v, i}]; null = os automáticos, pelos nomes)
-const MED_PADRAO = { aberto: false, t0: 0, n: 1, f0: 50, hs: "1, 2, 3", comb: "nenhum", oculta: {}, imp: { on: false, ate: 15 }, par: { on: false, ate: 10 },
+const MED_PADRAO = { aberto: false, t0: 0, tg: 0, n: 1, f0: 50, hs: "1, 2, 3", comb: "nenhum", oculta: {}, imp: { on: false, ate: 15 }, par: { on: false, ate: 10 },
                      esp: { aberto: false, hmax: 50, log: true, dec: 4 }, cur: { on: false, a: null, b: null, yon: false, ya: null, yb: null }, fourier: true,
                      pot: { on: false, pares: null } };
 const novaMed = (cfg) => { const c = cfg || {}, m = Object.assign({}, MED_PADRAO, c); m.oculta = Object.assign({}, c.oculta || {});
@@ -739,13 +739,27 @@ const fmtDt = (dt) => dt >= 1e-3 ? `${+(dt * 1e3).toPrecision(4)} ms` : `${+(dt 
 // a marca dos dados de uma rodada nas chaves das medições: o tamanho e o primeiro e o último tempo (na bancada a janela
 // cheia não muda de tamanho: cada lote e cada quadro mudam os tempos, e a tabela recalcula)
 const marcaDados = (F) => F && F.dados.t && F.dados.t.length ? [F.dados.t.length, F.dados.t[0], F.dados.t[F.dados.t.length - 1]] : 0;
+// o Medir no painel com gatilho (o eixo é o tempo desde o disparo): a janela começa tg ms depois do disparo que está na tela
+// (o da varredura mais nova; no Comparar, o de cada rodada), e mede as amostras da rodada em resolução cheia, não os pontos
+// da varredura (que vêm reduzidos à largura do gráfico). Sem disparo na tela não há o que medir: o Auto sem disparo varre
+// livre (o instante dele não é um disparo) e o Único armado ainda não capturou; o Normal esperando mostra o último disparo
+function disparoMed(p, F) {
+  const R = p.gatRes || {}, r = F === B ? R.B : R.A;
+  return r && r.status === 200 && r.cab.t.length && (r.cab.estado === "disparo" || r.cab.estado === "esperando") ? r.cab.t[r.cab.t.length - 1] : null;
+}
+function medDe(p, F) {
+  const M = p.med; if (!gatOn(p)) return M;
+  const td = disparoMed(p, F); return td == null ? null : Object.assign({}, M, { t0: td * 1e3 + M.tg });
+}
+const t0Med = (p) => (gatOn(p) ? p.med.tg : p.med.t0);   // o t₀ da tela: desde o disparo (gatilho) ou o tempo da rodada
+const chaveGatMed = (p) => (gatOn(p) ? [p.med.tg, disparoMed(p, A), disparoMed(p, B)] : 0);
 function mede(p) {
   const M = p.med, box = p.el.querySelector(".medicao");
   if (!box || !M.aberto) return;
   const hs = hsDe(M);
   const chave = JSON.stringify([M.t0, M.n, M.f0, hs, M.esp.aberto && M.esp.hmax, M.comb, seriesMed(p).map((se) => [se.canal, se.F === A ? "A" : "B"]),
                                 marcaDados(A), marcaDados(B), A && A.meta.rotulo, B && B.meta.rotulo,
-                                A && A.ger, [...p.espFora].sort()]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ
+                                A && A.ger, [...p.espFora].sort(), chaveGatMed(p)]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ; o disparo
   const tab = box.querySelector(".med-tab");
   if (tab.dataset.chave === chave) return;
   tab.dataset.chave = chave;
@@ -754,7 +768,7 @@ function mede(p) {
   if (!seriesMed(p).length) { tab.innerHTML = `<i>${escH(tr("scope.med.sem_sinais"))}</i>`; desenhaEspectro(p); return; }
   let html = `<table><thead><tr><th>${escH(tr("scope.med.sinal"))}</th><th>${escH(tr("scope.med.media"))}</th>${hs.map((h) => `<th>h${h} · ${+(h * M.f0).toPrecision(5)} Hz<br><span>${escH(tr("scope.med.pico_fase"))}</span></th>`).join("")}<th>THD<br><span>h 2–50</span></th><th>N<br><span>${escH(tr("scope.med.passo"))}</span></th></tr></thead><tbody>`;
   for (const se of seriesMed(p)) {
-    const r = mede1(se.F, se.canal, M, hs);
+    const Mf = medDe(p, se.F), r = Mf ? mede1(se.F, se.canal, Mf, hs) : { erro: tr("scope.med.e_sem_disparo") };
     const nome = rotulo(se.canal) + (B ? (se.F === A ? " · A" : " · B") : ""), ch = `${se.canal}|${se.F === A ? "A" : "B"}`;
     p.medRes.push({ se, r, nome, chave: ch });
     html += `<tr data-chave="${escH(ch)}" class="${p.espFora.has(ch) ? "fora" : ""}"><td class="nome" title="${escH(tr("scope.med.t_nome"))}"><i style="background:${se.cor}"></i>${htmlMat(nome)}</td>`;   // o nome do sinal vem da rodada: escapado (o dataset devolve o nome como é)
@@ -784,8 +798,8 @@ function mede(p) {
 }
 
 function poeJanela(p) {                               // o "= t₀ … t₁ ms" ao lado de t₀, n e f₀
-  const M = p.med, fim = M.t0 + M.n * 1e3 / M.f0;
-  p.el.querySelector(".medicao .med-jan").textContent = `= ${+M.t0.toFixed(3)} … ${+fim.toFixed(3)} ms`;
+  const M = p.med, t0 = t0Med(p), fim = t0 + M.n * 1e3 / M.f0, a = +t0.toFixed(3), b = +fim.toFixed(3);
+  p.el.querySelector(".medicao .med-jan").textContent = gatOn(p) ? tr("scope.med.jan_gat", { a, b }) : `= ${a} … ${b} ms`;
 }
 
 // ---- potência de cada par v/i na janela da medição (a mesma do Fourier: t₀, n períodos de f₀), com os valores reais:
@@ -834,7 +848,7 @@ function medePot(p) {
   if (!el || !M.aberto || !M.pot.on) return;
   const pares = paresDe(p), nomes = nomesPot(pares), ss = sinaisPot(p), manual = Array.isArray(M.pot.pares);
   const chave = JSON.stringify([M.t0, M.n, M.f0, pares, manual, ss, marcaDados(A), marcaDados(B),
-                                A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, temaAtual()]);
+                                A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, temaAtual(), chaveGatMed(p)]);
   if (el.dataset.chave === chave) return;
   el.dataset.chave = chave;
   poeJanela(p);
@@ -857,7 +871,7 @@ function medePot(p) {
     p.potRes = [];
     pares.forEach((par, k) => { for (const F of B ? [A, B] : [A]) {
       if (!grossa(F, par.v) || !grossa(F, par.i)) continue;
-      const r = medePot1(F, par, M), suf = B ? (F === A ? " · A" : " · B") : "";
+      const Mf = medDe(p, F), r = Mf ? medePot1(F, par, Mf) : { erro: tr("scope.med.e_sem_disparo") }, suf = B ? (F === A ? " · A" : " · B") : "";
       p.potRes.push({ nome: nomes[k] + suf, par, F, r });
       const n = `<td${r.aprox ? ` title="${escH(tr("scope.med.t_aprox"))}"` : ""}>${r.aprox ? "≈ " : ""}${r.N || "–"}${r.dt ? ` <span>· ${fmtDt(r.dt)}</span>` : ""}</td>`;
       html += `<tr data-par="${k}" data-f="${F === A ? "A" : "B"}"><td class="nome-pot" title="${escH(`${rotulo(par.v)} · ${rotulo(par.i)}`)}"><i style="background:${corPot(k)}"></i>${htmlMat(nomes[k] + suf)}</td>`;
@@ -962,7 +976,7 @@ function mudaMed(p, guarda = true) {                   // depois de mudar t₀, 
   box.querySelectorAll(".m-modo").forEach((bt) => bt.classList.toggle("ativo", { fourier: M.fourier, ct: M.cur.on, cy: M.cur.yon, pot: M.pot.on }[bt.dataset.k]));
   if (M.aberto) { leituraCur(p); box.querySelector(".m-comb").value = M.comb || "nenhum"; marcaComb(p); }
   if (M.aberto && (M.fourier || M.pot.on)) {
-    box.querySelector(".m-t0").value = +M.t0.toFixed(3); box.querySelector(".m-n").value = M.n;
+    box.querySelector(".m-t0").value = +t0Med(p).toFixed(3); box.querySelector(".m-n").value = M.n;
     box.querySelector(".m-f0").value = M.f0; box.querySelector(".m-hs").value = M.hs;
     for (const k of ["imp", "par"]) { box.querySelector(`.m-${k}`).checked = M[k].on; box.querySelector(`.m-${k}-n`).value = M[k].ate; }
   }
@@ -975,7 +989,7 @@ function mudaMed(p, guarda = true) {                   // depois de mudar t₀, 
 function intervaloMed(p, a, b) {                       // a, b em ms: começa em a, períodos inteiros de f₀ (pelo menos 1)
   const M = p.med; M.aberto = true;
   if (!M.pot.on) M.fourier = true;                       // escolher o intervalo é do Fourier (ou da Potência): liga se estava desligado
-  M.t0 = Math.round(Math.min(a, b) * 1e3) / 1e3;
+  M[gatOn(p) ? "tg" : "t0"] = Math.round(Math.min(a, b) * 1e3) / 1e3;   // no gatilho, a e b já são o tempo desde o disparo
   M.n = Math.max(1, Math.floor(Math.abs(b - a) * M.f0 / 1e3 + 1e-9));
   mudaMed(p);
 }
@@ -1018,7 +1032,7 @@ function caixaMed(p) {
   const cv = box.querySelector(".esp canvas");
   cv.addEventListener("mousemove", (e) => dicaEspectro(p, e));
   cv.addEventListener("mouseleave", () => { box.querySelector(".esp-dica").style.display = "none"; });
-  box.querySelector(".m-t0").onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) M.t0 = Math.round(v * 1e3) / 1e3; mudaMed(p); };
+  box.querySelector(".m-t0").onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) M[gatOn(p) ? "tg" : "t0"] = Math.round(v * 1e3) / 1e3; mudaMed(p); };
   box.querySelector(".m-n").onchange = (e) => { const v = Math.round(+e.target.value); if (v >= 1) M.n = v; mudaMed(p); };
   box.querySelector(".m-f0").onchange = (e) => { const v = parseFloat(e.target.value); if (v > 0) M.f0 = v; mudaMed(p); };
   box.querySelector(".m-hs").onchange = (e) => { const v = e.target.value.trim(); if (!v || leHs(v)) M.hs = v; mudaMed(p); };
@@ -1043,7 +1057,7 @@ function caixaMed(p) {
 }
 function faixaMed(u, p) {                              // gancho draw: faixa sombreada da janela de medição
   const M = p.med; if (!M || !M.aberto || !(M.fourier || M.pot.on)) return;
-  const a = u.valToPos(M.t0, "x", true), b = u.valToPos(M.t0 + M.n * 1e3 / M.f0, "x", true);
+  const t0 = t0Med(p), a = u.valToPos(t0, "x", true), b = u.valToPos(t0 + M.n * 1e3 / M.f0, "x", true);
   const { left, top, width, height } = u.bbox, x0 = Math.max(left, a), x1 = Math.min(left + width, b);
   if (!(x1 > x0)) return;
   const g = u.ctx, r = devicePixelRatio || 1;
@@ -1195,6 +1209,10 @@ function eixosTempo(p, rotX) {
   return axes;
 }
 function criaGrafico(p, manter) {
+  // o Medir aberto e o painel trocando entre o tempo da rodada e o tempo desde o disparo: o t₀, a janela e a tabela mudam
+  // de referência (cada um guarda o seu: t0 e tg)
+  if (p.med && p.med.aberto && p.medGat !== undefined && p.medGat !== gatOn(p)) setTimeout(() => { if (p.u) mudaMed(p, false); }, 0);
+  if (p.med) p.medGat = gatOn(p);
   if (p.xy) return criaGraficoXY(p);                    // o painel XY: o seu desenho (as trajetórias), mais abaixo
   if (mostOn(p)) return criaMostrador(p);               // a bancada: o mostrador (uma tabela) e a rolagem (a tendência)
   if (rolOn(p)) return criaGraficoRol(p);
@@ -2197,7 +2215,8 @@ function poeAjudaXY(p) {                                 // o (i) aberto: o que 
 // disparo ao outro. O nível se arrasta no gráfico (a linha tracejada com o T, quando a fonte é um sinal do painel); os
 // cursores A e B medem o tempo desde o disparo (no TCA785, o ângulo de disparo: da passagem por zero ao pulso).
 // Comparando, a B tem as suas varreduras (o mesmo gatilho, na mesma fonte e no mesmo índice de disparo), tracejadas como
-// sempre. Fora do gatilho: a medição (Fourier, potência) e o tempo comum entre painéis (o eixo aqui é o tempo desde o disparo)
+// sempre. O Medir (Fourier, potência) mede a partir do disparo na tela; fora do gatilho fica o tempo comum entre painéis (o
+// eixo aqui é o tempo desde o disparo)
 const GAT_BORDAS = ["subida", "descida", "qualquer"], GAT_MODOS = ["auto", "normal", "unico"], GAT_PERSIST = [1, 2, 4, 8, 16];
 const GAT_SIMBOLO = { subida: "↑", descida: "↓", qualquer: "↕" };
 const GAT_PADRAO = { on: false, fonte: "", borda: "subida", nivel: 0, hist: 0, janela: 0.02, pre: 0.1, holdoff: 0, modo: "auto", n: 1,
@@ -2341,6 +2360,8 @@ function desenhaGat(p) {
   if (fy) p.u.setScale("y", fy);
   if (fp) p.u.setScale("p", fp);
   barraGat(p);
+  const M = p.med;                                        // o Medir: a tabela acompanha o disparo na tela (refaz só se ele mudou)
+  if (M && M.aberto) { if (M.fourier) mede(p); if (M.pot.on) medePot(p); }
 }
 // o disparo (t = 0, vertical), o nível (horizontal, com o T, na escala da fonte quando ela está no painel) e os cursores A e B
 function marcasGat(u, p) {
@@ -2394,8 +2415,14 @@ function criaGraficoGat(p) {
     cursor: { drag: dragDe(p.modo), bind: { dblclick: () => null } },
     legend: { live: true },
     hooks: {
-      draw: [(u) => marcasGat(u, p)],
+      draw: [(u) => faixaMed(u, p), (u) => marcasGat(u, p)],
       setSelect: [(u) => {                                // o retângulo arrastado: o zoom deste painel (no tempo desde o disparo)
+        if (p.arrastoMed) {                               // Shift: a janela do Medir, como fora do gatilho
+          p.arrastoMed = false; const s = u.select, largura = s.width, a = u.posToVal(s.left, "x"), b = u.posToVal(s.left + s.width, "x");
+          u.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);   // (zera o u.select: a largura foi lida antes)
+          if (largura > 2) intervaloMed(p, a, b);
+          return;
+        }
         const s = u.select, fazX = u.cursor.drag.x && s.width > 2, fazY = u.cursor.drag.y && s.height > 2;
         if (!fazX && !fazY) return;
         if (fazX) p.gatZoom = [u.posToVal(s.left, "x"), u.posToVal(s.left + s.width, "x")];
@@ -2461,6 +2488,13 @@ function criaGraficoGat(p) {
     };
     const solta = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", solta); p.gatArrasta = null; guardaLayout(); };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", solta);
+  }, true);
+  p.u.over.addEventListener("mousedown", (e) => {     // Shift: o arrasto escolhe a janela do Medir (só no tempo)
+    if (!e.shiftKey || e.button !== 0 || p.gatArrasta) return;
+    p.arrastoMed = true; p.u.cursor.drag.x = true; p.u.cursor.drag.y = false;
+    window.addEventListener("mouseup", () => setTimeout(() => {
+      p.arrastoMed = false; if (p.u) { const d = dragDe(p.modo); p.u.cursor.drag.x = d.x; p.u.cursor.drag.y = d.y; }
+    }, 0), { once: true });
   }, true);
   p.u.over.addEventListener("dblclick", (e) => { if (!perto(e)) reseta(p); });
   p.u.over.addEventListener("wheel", (e) => {           // Ctrl + roda: zoom no tempo desde o disparo; com Shift, na vertical
