@@ -370,9 +370,41 @@ class PublicadorScope:
         if not self.cedida:                # cedida, o ao vivo é de outra rodada: o fim desta não vai
             self._post({"tipo": "fim"})
         if arquivo is not None:
-            if self.janela and self.tudo.get("t"):   # a bancada: a gravação é a última janela, e o meta diz de quando a quando
-                t = self.tudo["t"]
-                self.meta.setdefault("bancada", {}).update(t0=t[0], t1=t[-1], janela=self.janela)
-            np.savez_compressed(arquivo, meta=np.array(json.dumps(self.meta, ensure_ascii=False)),
-                                **{k: np.array(v) for k, v in self.tudo.items()})
+            if self.janela:                # a bancada: a gravação é a última janela (o meta diz de quando a quando), com o
+                self.meta["origem"] = "bancada"   # mostrador e a tendência da sessão
+            self._grava(arquivo, self.meta, *self.foto_tela())
             print("scope gravado:", arquivo)
+
+    def foto_tela(self):
+        """O que a bancada tem agora (a trava só para copiar): a janela, o valor atual de cada sinal e a tendência inteira."""
+        with self.trava:
+            janela = {k: list(v) for k, v in self.tudo.items()}
+            return janela, dict(self.ultimo), (self.tendencia.foto(0) if self.tendencia is not None else None)
+
+    def _grava(self, arquivo, meta, janela, ultimo, tend):
+        """O .npz. Na bancada, o meta diz de quando a quando é a janela, e a chave bancada (JSON) leva o mostrador e a
+        tendência (os painéis Mostrador e Rolagem de quem abrir a gravação): fora dos canais e fora do meta, que a lista
+        de rodadas lê de cada gravação."""
+        extra = {}
+        if self.janela:
+            t = janela.get("t") or []
+            if t:
+                meta.setdefault("bancada", {}).update(t0=t[0], t1=t[-1], janela=self.janela)
+            most = self._foto_bancada(ultimo, {k: v for k, v in janela.items() if k != "t"}, None)
+            most.pop("tipo", None)
+            extra["bancada"] = np.array(json.dumps(_limpo({"mostrador": most, "tendencia": tend}), separators=(",", ":")))
+        np.savez_compressed(arquivo, meta=np.array(json.dumps(meta, ensure_ascii=False)), **extra,
+                            **{k: np.array(v) for k, v in janela.items()})
+
+    def captura(self, arquivo, extra=None):
+        """Capturar a tela da bancada (a rodada segue): a janela, o mostrador e a tendência de agora num .npz que abre no
+        Comparar e no Figuras. O meta diz que é uma captura e em que instante (extra: o que o simu acrescenta, como a posição
+        dos controles ao vivo). Devolve (o instante simulado, o número de amostras)."""
+        if not self.janela:
+            raise ValueError("captura: só na bancada")   # i18n-ok (erro de programação: o simu só chama na bancada)
+        janela, ultimo, tend = self.foto_tela()
+        t = janela.get("t") or []
+        meta = json.loads(json.dumps(self.meta))           # uma cópia: o meta da rodada (o do Parar) não muda
+        meta.update(extra or {}, origem="captura", t_captura=ultimo.get("t", t[-1] if t else None))
+        self._grava(arquivo, meta, janela, ultimo, tend)
+        return meta["t_captura"], len(t)

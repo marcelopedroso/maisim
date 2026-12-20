@@ -24,6 +24,10 @@ T = {
     "scope_srv.planta_script": {"pt": "MaiSim / script", "en": "MaiSim / script"},
     "scope_srv.quando": {"pt": "{dia}/{mes} {hora}:{min}", "en": "{mes}/{dia} {hora}:{min}"},
     "scope_srv.circuito_novo": {"pt": "novo (sem arquivo)", "en": "new (no file)"},
+    # de onde veio uma gravação da bancada (na lista de rodadas e no Figuras: uma captura não é uma rodada completa)
+    # (a janela é o último quadro em resolução cheia: numa bancada rápida, de antes do "agora" da captura — o texto diz os dois)
+    "scope_srv.origem_bancada": {"pt": "bancada: a última janela ({jan} em {t0})", "en": "bench: the last window ({jan} at {t0})"},
+    "scope_srv.origem_captura": {"pt": "captura {n} da bancada em {t} (janela de {jan} em {t0})", "en": "bench capture {n} at {t} ({jan} window at {t0})"},
     # o módulo Figuras (figura.py)
     "figura.sem_matplotlib": {"pt": "as figuras para artigo usam o matplotlib, que não está instalado (na versão de programador: pip install matplotlib)",
                               "en": "the paper figures use matplotlib, which is not installed (in the developer version: pip install matplotlib)"},
@@ -32,6 +36,7 @@ T = {
     "figura.janela": {"pt": "a janela de tempo está vazia (o fim tem de vir depois do começo)", "en": "the time window is empty (the end must come after the start)"},
     "figura.sem_tempo": {"pt": "a gravação não tem o tempo (t)", "en": "the recording has no time (t)"},
     "figura.eixo.tempo": {"pt": "Tempo", "en": "Time"},
+    "figura.eixo.tempo_desde": {"pt": "Tempo desde t = {t}", "en": "Time since t = {t}"},
     "figura.eixo.tensao": {"pt": "Tensão", "en": "Voltage"},
     "figura.eixo.corrente": {"pt": "Corrente", "en": "Current"},
     "figura.eixo.potencia": {"pt": "Potência", "en": "Power"},

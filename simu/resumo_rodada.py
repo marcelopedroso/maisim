@@ -90,7 +90,7 @@ def escreve(npz, destino=None, estado=None, saida_controle=""):
     z = np.load(npz, allow_pickle=True)
     meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
     t = np.asarray(z["t"], dtype=float)
-    canais = [k for k in z.files if k not in ("meta", "t")]
+    canais = [k for k in z.files if k not in ("meta", "t", "bancada")]   # bancada: o mostrador e a tendência (JSON)
     ctl = meta.get("controle") or {}
     f0, origem = frequencia_fasores(meta)
     ok_t = np.isfinite(t)

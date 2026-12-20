@@ -5417,6 +5417,20 @@ def _rodar(c, ctl_de_fora=None):
         if bancada:                                      # outra rodada no Scope ao vivo (um run.py com --scope): a bancada
             cedeu, voltou = lingua.tr("rodada.scope_cedido"), lingua.tr("rodada.scope_retomado")   # cede, e volta quando
             pub.ao_ceder = lambda c: avisos_rodada.append(cedeu if c else voltou)   # ela terminar; o aviso diz
+            capturas = {"n": 0, "trava": threading.Lock()}
+
+            def captura():                               # "Capturar a tela" (o Scope): a janela, o mostrador e a tendência
+                with capturas["trava"]:                  # de agora, na pasta da rodada; a bancada segue
+                    capturas["n"] += 1
+                    f = pasta / f"scope_{nome}_captura{capturas['n']}.npz"
+                    while f.exists():                    # (uma pasta antiga com capturas de uma bancada de mesmo nome)
+                        capturas["n"] += 1
+                        f = pasta / f"scope_{nome}_captura{capturas['n']}.npz"
+                    vivos_agora = [dict(x) for x in rodada.get("vivos") or []]
+                    t, n_am = pub.captura(f, {"captura": capturas["n"], "vivos_agora": vivos_agora} if vivos_agora
+                                          else {"captura": capturas["n"]})
+                return {"ok": True, "arq": relativo(f), "t": t, "amostras": n_am, "captura": capturas["n"]}
+            controle_rodada["captura"] = captura
         try:
             if erro_prep is not None:
                 raise erro_prep
@@ -5429,6 +5443,7 @@ def _rodar(c, ctl_de_fora=None):
         except Exception as e:                                   # simulação que o Gecko recusa (ex.: circuito sem referência)
             final = dict(estado="erro", erro=str(e))
         finally:
+            controle_rodada.pop("captura", None)         # a bancada acabou: uma captura pedida agora é recusada
             with vivos_fila["trava"]:                    # a rodada acabou: um valor que chegar agora é recusado (não vale
                 vivos_fila.update(rodada=None, pend={}, seq={}, valores={}, **{"def": {}})   # para a próxima)
             if log_vivos is not None:
@@ -8843,6 +8858,13 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                                              corpo.get("descr") or lingua.tr("pot.descr", nome=str(corpo.get("nome", "")))))
         if rota == "/editor/vivo":                     # um controle ao vivo mexido: o laço o escreve no bloco seguinte
             return self._editor(lambda: vivo_recebe(corpo))
+        if rota == "/editor/captura":                  # "Capturar a tela" da bancada (o Scope): grava a tela de agora
+            def captura_pede():
+                f = controle_rodada.get("captura")
+                if rodada.get("estado") not in ("rodando", "pausada") or f is None:
+                    raise ErroMotor(lingua.tr("rodada.captura_sem_bancada"))
+                return f()
+            return self._editor(captura_pede)
         if rota == "/editor/ritmo":                    # {velocidade}: o limite de velocidade da rodada em andamento
             def ritmo_muda():
                 vel = velocidade_do_pedido(corpo.get("velocidade"))
