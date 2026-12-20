@@ -1841,6 +1841,24 @@ function folhaDeDados(id) {
     ${SECOES_CI.filter(tem).map((s) => `<h5>${escT(tr("simu.ci.h_" + s))}</h5>${lista(s)}`).join("")}</details>
     ${info.exemplo ? `<div class="botoes"><button id="p-ci-exemplo" data-exemplo="${escT(info.exemplo)}">${escT(tr("simu.ci.abre_exemplo"))}</button></div>` : ""}`;
 }
+// o potenciômetro (o CI POT): o R e a posição do cursor, lidos do servidor (o rON das duas chaves de dentro) e escritos por
+// editor/pot (com desfazer). Com a rodada andando o servidor recusa: a posição muda pelo controle ao vivo do painel Controle
+async function camposPot(e, iR, iP, vez) {
+  const folha = folhaAtual, q = `nome=${encodeURIComponent(e.nome)}&folha=${encodeURIComponent(folha)}`;
+  let j;
+  try { j = await api(`editor/pot?${q}`); } catch (er) { msg(er.message, "erro"); return; }
+  if (ed.sel !== e.nome || vez !== vezProps) return;
+  iR.value = j.R; iP.value = j.pos; iR.disabled = iP.disabled = simulando();   // com a rodada andando, só o controle ao vivo
+  campoNumero(iR, { un: "Ω" }); campoNumero(iP);
+  const muda = async (campo, i) => {
+    const x = lerNumero(i.value);
+    if (!Number.isFinite(x)) { if (i._confere) i._confere(true); msg(tr("simu.par_numero", { p: tr(campo === "R" ? "simu.pot.r" : "simu.pot.pos") }), "erro"); return; }
+    const descr = tr(campo === "R" ? "simu.pot.d_r" : "simu.pot.d_pos", { nome: e.nome, v: campo === "R" ? si(x, "Ω") : `${x} %` });
+    try { const r = await api("editor/pot", { nome: e.nome, folha, [campo]: x, descr }); novoEstado(r); msg(descr, "ok"); }
+    catch (er) { msg(er.message, "erro"); i.value = j[campo]; if (i._confere) i._confere(); }
+  };
+  iR.onchange = () => muda("R", iR); iP.onchange = () => muda("pos", iP);
+}
 // abrir o circuito de exemplo do CI pela lista de circuitos (o mesmo caminho da troca de circuito: pergunta antes de perder
 // o que não foi salvo)
 function abreExemploCI(arq) {
@@ -2106,6 +2124,10 @@ async function montaProps() {
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
     ${e.tipo !== "TERM" ? `<label class="p-desat" title="${escT(tr(e.tipo === "SUBCIRCUIT" ? "simu.t_desat_sub" : "simu.t_desat"))}"><input type="checkbox" id="p-desat" ${e.ativo === false ? "checked" : ""}> ${escT(tr("simu.desativado"))}${e.curto ? ` <small>${escT(tr("simu.curto_gecko"))}</small>` : ""}</label>` : ""}
     ${e.ci ? folhaDeDados(e.ci) : ""}
+    ${e.ci === "POT" ? `<h4>${escT(tr("simu.pot.h"))}</h4>
+      <label title="${escT(tr("simu.pot.t_r"))}"><span>${escT(tr("simu.pot.r"))} [Ω]</span><input id="p-pot-r" autocomplete="off" disabled></label>
+      <label title="${escT(tr("simu.pot.t_pos"))}"><span>${escT(tr("simu.pot.pos"))} [%]</span><input id="p-pot-pos" autocomplete="off" disabled></label>
+      <div class="aviso">${escT(tr("simu.pot.aviso"))}</div>` : ""}
     ${e.tipo === "SUBCIRCUIT" ? `${e.ci ? "" : `<div class="botoes"><button id="p-lib" title="${escT(tr("simu.t_p_lib"))}">${escT(tr("simu.p_lib"))}</button></div>`}
       <h4>${escT(tr("simu.h_bloco"))}</h4><label><span>${escT(tr("simu.p_larg_alt"))}</span><input id="p-bloco" value="${e.tamanho[0]} × ${e.tamanho[1]}" title="${escT(tr("simu.t_p_bloco"))}"></label>
       <div class="aviso">${resumoBornes(e)}</div>
@@ -2186,6 +2208,7 @@ async function montaProps() {
   if (v("#p-lib")) v("#p-lib").onclick = () => salvaNaBiblioteca(e);
   if (v("#p-folha-ci")) v("#p-folha-ci").ontoggle = (ev) => { ed.folhaCiAberta = ev.target.open; };   // fica aberta de um CI para outro
   if (v("#p-ci-exemplo")) v("#p-ci-exemplo").onclick = (ev) => abreExemploCI(ev.currentTarget.dataset.exemplo);
+  if (v("#p-pot-r")) camposPot(e, v("#p-pot-r"), v("#p-pot-pos"), vez);
   // o rótulo de fora de cada borne do subcircuito (Marcelo, 19/10: um "+Vcc" ficou preso no borne depois de apagar o fio — era
   // a ligação por rótulo, que a tela não deixava tirar): o Gecko guarda no terminal de dentro (OUTNODE no SM#terminal)
   P.querySelectorAll("[data-borne]").forEach((inp) => inp.onchange = () => {
