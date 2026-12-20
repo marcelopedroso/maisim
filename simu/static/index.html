@@ -685,6 +685,10 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #vivos .vv { display:flex; align-items:center; gap:8px; white-space:nowrap; }
   #vivos .vv input[type=range] { width:180px; } #vivos .vv output { min-width:64px; font-variant-numeric:tabular-nums; }
   #vivos .vv button { font-size:12px; padding:3px 10px; border-radius:6px; border:1px solid var(--borda); background:var(--suave); cursor:pointer; }
+  #vivos .vv-banc { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  #vivos .vv-banc button { font-size:12px; padding:3px 10px; border-radius:6px; border:1px solid var(--borda); background:var(--suave); cursor:pointer; }
+  #vivos .vv-banc button:disabled { opacity:.5; cursor:default; } #vivos .vv-trecho { color:var(--sutil); font-variant-numeric:tabular-nums; }
+  .modal ul.m-virar { margin:4px 0 10px; padding-left:20px; font-variant-numeric:tabular-nums; }
   #vivos .vv button[aria-pressed="true"] { background:var(--acento); color:#fff; border-color:var(--acento); }
   #vivos .vv button.vv-aceso { background:#e8a33d; color:#fff; border-color:#e8a33d; }
   body.movel #vivos { bottom:76px; } body.movel #vivos .vv input[type=range] { width:140px; }

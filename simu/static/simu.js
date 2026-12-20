@@ -3363,7 +3363,7 @@ $("bt-guardar").onclick = () => guardaRodada(sim.guardarJ);
 $("bt-parar").onclick = () => controlaSim("parar");
 function acompanha(j) {
   sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso");
-  sim.ultimaRodada = j; desenhaVivos(j);
+  sim.ultimaRodada = j; desenhaVivos(j); avisaTrechos(j);
   if (typeof travaControle === "function") travaControle(j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando");
   if (j.avisos && j.avisos.length) {
     let vistos = {}; try { vistos = JSON.parse(sessionStorage.getItem("maisim-simu-avisos") || "{}"); } catch (e) { /* ok */ }
@@ -3406,7 +3406,9 @@ function acompanha(j) {
       ` · <a href="${urlScope(j.arquivo, false)}" target="_blank">${escT(tr("simu.nova_aba"))}</a>${(j.substituidas || []).length ? " · " + escT(tr("simu.substituiu", { mb: (subst / 1e6).toFixed(1) })) : ""}`;
     // "guardar esta rodada": um botão do cabeçalho (na mensagem, ele ficava depois do corte "…" quando a linha é curta)
     if (j.arquivo && sim.guardarDe !== j.arquivo) { sim.guardarDe = j.arquivo; sim.guardarJ = j; $("bt-guardar").hidden = false; $("bt-guardar").classList.remove("ativo"); tituloGuardar(); }
-    $("msg").className = "ok"; anota(tr(j.estado === "fim" ? "simu.anota_fim" : "simu.anota_parada", p), "ok");
+    $("msg").className = "ok";
+    const fimDe = `${j.inicio}|${j.estado}`;             // uma linha por rodada (o Virar rodada e a consulta da página podem
+    if (sim.fimAnotado !== fimDe) { sim.fimAnotado = fimDe; anota(tr(j.estado === "fim" ? "simu.anota_fim" : "simu.anota_parada", p), "ok"); }   // ver o mesmo fim)
     if (j.arquivo) { sim.ultimo = j.arquivo; mostraScope(true, urlScope(j.arquivo)); }
   } else if (j.estado === "erro") { msg(tr("simu.sim_nao_rodou", { erro: j.erro }), "erro"); if (j.erro_controle && typeof mostraErroControle === "function") mostraErroControle(j); }
   if ((j.estado === "fim" || j.estado === "parada") && j.saida_controle !== undefined && typeof saidaControle === "function") saidaControle(j.saida_controle || "");
@@ -3424,7 +3426,7 @@ const textoRitmo = (v) => (v === 1 ? tr("simu.vv_tempo_real") : tr("simu.vv_vel_
 function desenhaVivos(j) {
   const box = $("vivos"), viva = j.estado === "rodando" || j.estado === "pausada", lista = (viva && j.vivos) || [];
   const repetir = !viva && (j.estado === "fim" || j.estado === "parada") && j.vivos_n > 0 && !!j.arquivo && vivosUi.fechado !== j.inicio;
-  if (!(viva && (lista.length || j.velocidade)) && !repetir) { box.hidden = true; if (!viva) vivosUi.rodada = null; return; }
+  if (!(viva && (lista.length || j.velocidade || j.bancada)) && !repetir) { box.hidden = true; if (!viva) vivosUi.rodada = null; return; }
   const chave = `${j.inicio}|${viva ? "rodando" : "fim"}|${tr("simu.vv_titulo")}`;   // monta uma vez por rodada (e no fim; e no idioma novo)
   if (box.dataset.chave !== chave) {
     box.dataset.chave = chave; vivosUi.rodada = viva ? j.inicio : null; vivosUi.mexeu = {}; vivosUi.fila = {};
@@ -3444,12 +3446,18 @@ function desenhaVivos(j) {
       box.innerHTML = `<div class="vv-cab"><b>${escT(tr("simu.vv_titulo"))}</b>
         <label title="${escT(tr("simu.t_vv_velocidade"))}">${escT(tr("simu.vv_velocidade"))} <select class="vv-vel"><option value="">${escT(tr("simu.vv_sem_limite"))}</option>${opts.map((v) =>
           `<option value="${v}"${v === vel ? " selected" : ""}>${escT(textoRitmo(v))}</option>`).join("")}</select></label><span class="vv-medido"></span></div>
-        ${lista.length ? `<div class="vv-lista">${lista.map(linha).join("")}</div>` : ""}`;
+        ${lista.length ? `<div class="vv-lista">${lista.map(linha).join("")}</div>` : ""}
+        ${j.bancada ? `<div class="vv-banc"><button type="button" class="vv-gravar" title="${escT(tr("simu.t_vv_gravar"))}">${escT(tr("simu.vv_gravar"))}</button>
+          <button type="button" class="vv-virar" title="${escT(tr("simu.t_vv_virar"))}">${escT(tr("simu.vv_virar"))}</button><span class="vv-trecho" role="status"></span></div>` : ""}`;
     }
   }
   box.hidden = false;
   if (!viva) return;
-  const agora = Date.now(), med = box.querySelector(".vv-medido");
+  const agora = Date.now(), med = box.querySelector(".vv-medido"), gt = box.querySelector(".vv-trecho"), g = j.gravando;
+  if (gt) {                                              // o "Gravar daqui" em andamento: quanto já foi (o botão espera ele acabar)
+    gt.textContent = g ? tr("simu.vv_gravando", { n: g.n, feito: duracao(Math.max(0, Math.min(g.segundos, g.feito || 0))), total: duracao(g.segundos) }) : "";
+    box.querySelector(".vv-gravar").disabled = !!g;
+  }
   if (med) { const lento = j.velocidade && j.ritmo && j.ritmo < 0.7 * j.velocidade;
     med.innerHTML = j.estado === "rodando" && j.ritmo ? `${escT(tr("simu.vv_medido", { t: si(j.ritmo, "s") }))}${lento ? ` · <span class="vv-lento">${escT(tr("simu.vv_lento"))}</span>` : ""}` : ""; }
   for (const v of lista) {
@@ -3497,6 +3505,10 @@ $("vivos").addEventListener("click", (ev) => {
   } else if (b.classList.contains("vv-pulso")) {
     b.classList.add("vv-aceso"); setTimeout(() => b.classList.remove("vv-aceso"), 300);
     mandaVivo(lin.dataset.alvo, true);
+  } else if (b.classList.contains("vv-gravar")) {
+    gravaDaqui();
+  } else if (b.classList.contains("vv-virar")) {
+    viraRodada();
   } else if (b.classList.contains("vv-repetir")) {
     const j = vivosUi.ultimo; if (j && j.arquivo) iniciaSim({ vivos_de: j.arquivo });
   } else if (b.classList.contains("vv-fecha")) {
@@ -3508,6 +3520,58 @@ $("vivos").addEventListener("change", async (ev) => {     // a velocidade no mei
   sim.par.velocidade = s.value; try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* ok */ }
   try { await api("editor/ritmo", { velocidade: s.value || null }); } catch (e) { msg(e.message, "erro"); }
 });
+// ---------------------------------------------------------------- da bancada para o artigo (F5b; Marcelo, 19/12/2026: "o scope já
+// salva prints… para um resultado de artigo"). A bancada é para explorar; a figura sai de algo gravado e reproduzível:
+// "Gravar daqui" grava os próximos N s simulados em resolução cheia numa pasta de rodada à parte (o Comparar, o Figuras e o
+// resumo a leem como uma rodada); "Virar rodada" põe as posições de agora dos controles no circuito (Ctrl+Z desfaz), para a
+// bancada e roda de t = 0 até o fim pedido: o resultado se refaz só com o .ipes
+async function gravaDaqui() {
+  const j = sim.ultimaRodada; if (!j || !j.bancada || j.gravando) return;
+  const I = intervaloAmostra(); let conf = null;
+  const r = await modal({ titulo: escT(tr("simu.trecho_titulo")), texto: escT(tr("simu.trecho_texto")), ok: escT(tr("simu.trecho_ok")),
+    campos: [{ nome: "segundos", rotulo: escT(tr("simu.trecho_segundos")), valor: escT(numCampo(10 * (j.tfim || I * 100))) }],
+    monta: (fundo) => { conf = campoNumero(fundo.querySelector('input[name="segundos"]'), { un: "s", positivo: true,
+      extra: (s) => tr("simu.trecho_amostras", { n: milhar(Math.floor(s / I + 1e-9) + 1) }) }); conf(); },
+    valida: () => !conf || conf(true) });
+  if (!r) return;
+  try {
+    const g = await api("editor/gravar_daqui", { segundos: lerNumero(r.segundos) });
+    sim.avisoAte = Date.now() + 4000; msg(tr("simu.trecho_comecou", { n: g.trecho, s: duracao(g.segundos) }));
+  } catch (e) { sim.avisoAte = Date.now() + 8000; msg(e.message, "erro"); }
+}
+// cada trecho gravado: uma linha no histórico e, na mensagem, o link para abrir no Scope (uma vez por trecho)
+function avisaTrechos(j) {
+  const ts = j.trechos || []; if (!ts.length) return;
+  const vistos = sim.trechosVistos && sim.trechosVistos.inicio === j.inicio ? sim.trechosVistos : (sim.trechosVistos = { inicio: j.inicio, n: 0 });
+  for (const t of ts.slice(vistos.n)) {
+    const p = { n: t.n, dur: duracao(t.t1 - t.t0), t0: duracao(t.t0) }, chave = t.completo ? "simu.trecho_gravado" : "simu.trecho_parado";
+    anota(tr(chave, p), "ok"); sim.avisoAte = Date.now() + 8000;
+    $("msg").innerHTML = `${escT(tr(chave, p))} · <a href="${urlScope(t.arq, false)}" target="_blank">${escT(tr("simu.nova_aba"))}</a>`; $("msg").className = "ok";
+  }
+  vistos.n = ts.length;
+}
+async function viraRodada() {
+  const j = sim.ultimaRodada; if (!j || !j.bancada) return;
+  const pos = (j.vivos || []).filter((v) => v.tipo !== "pulso"), I = intervaloAmostra(); let conf = null;
+  const tfim0 = Number(dados && dados.simulacao && dados.simulacao.tfim) > 0 ? Number(dados.simulacao.tfim) : 10 * (j.tfim || I * 100);
+  const lista = pos.length ? `<ul class="m-virar">${pos.map((v) => `<li>${htmlMat(v.alvo)} = ${escT(si(v.valor, v.unidade || ""))}</li>`).join("")}</ul>`
+    : `<p class="sutil">${escT(tr("simu.virar_sem_controles"))}</p>`;
+  const r = await modal({ titulo: escT(tr("simu.virar_titulo")), ok: escT(tr("simu.virar_ok")),
+    html: `<p>${escT(tr(pos.length ? "simu.virar_texto" : "simu.virar_texto_sem"))}</p>${lista}`,
+    campos: [{ nome: "tfim", rotulo: escT(tr("simu.virar_tfim")), valor: escT(numCampo(tfim0)) }],
+    monta: (fundo) => { conf = campoNumero(fundo.querySelector('input[name="tfim"]'), { un: "s", positivo: true,
+      extra: (s) => tr("simu.amostras_n", { n: milhar(amostrasDe(s, I)) }) }); conf(); },
+    valida: () => !conf || conf(true) });
+  if (!r) return;
+  const tfim = lerNumero(r.tfim);
+  msg(tr("simu.virar_parando"));
+  let v;
+  try { v = await api("editor/virar_rodada", {}); }
+  catch (e) { msg(e.message, "erro"); return; }
+  if (v.rodada) acompanha(v.rodada);                     // a bancada parada (antes da linha do que mudou, como aconteceu)
+  if (v.posicoes && v.posicoes.length) { novoEstado(v); anota(tr("simu.virar_feito", { lista: v.posicoes.map((q) => `${q.alvo} = ${si(q.valor, "")}`).join(", ") }), "ok"); }
+  await iniciaSim({ bancada: "0", tfim: String(tfim), amostras: String(amostrasDe(tfim, I)) });
+}
 // guardar a rodada (Marcelo, 22/10: "caso queira comparar ou salvar um resultado"): a pasta dela ganha .guardada e a ⚙ abre
 // com o nome da próxima (rodada_teste → rodada_teste_2), para a próxima não cair por cima desta
 async function guardaRodada(j) {
