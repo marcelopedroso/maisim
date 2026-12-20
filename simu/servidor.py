@@ -7,6 +7,7 @@ import argparse
 import atexit
 import base64
 import bisect
+import glob
 import gzip
 import hashlib
 import json
@@ -5550,6 +5551,8 @@ def substitui_anteriores(nome, modelo, pasta_nova):
     for d in RODADAS.iterdir() if RODADAS.is_dir() else []:
         if not d.is_dir() or d == pasta_nova or not padrao.match(d.name) or (d / GUARDADA).exists():
             continue
+        if any(d.glob(f"scope_{glob.escape(nome)}_captura*.npz")):   # uma bancada com capturas ("Capturar a tela", o Scope):
+            continue                                     # o usuário pediu para guardar aquela tela — fica, como uma guardada
         f = d / f"scope_{nome}.npz"
         try:
             meta = json.loads(str(np.load(f, allow_pickle=False)["meta"]))
