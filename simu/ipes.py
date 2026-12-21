@@ -338,6 +338,23 @@ def ci_da_folha(elementos):
     return None
 
 
+LED_CORES = {"vermelho": 1.8, "amarelo": 1.9, "verde": 2.0, "azul": 3.0, "branco": 3.1}   # a cor do LED é a tensão do diodo
+
+
+def estado_da_peca(ci, elementos):
+    """O que o desenho mostra de uma CHAVE (ligada: a posição, o CONST CMD de dentro) ou de um LED (cor); None nos outros CIs."""
+    dentro = {e["nome"]: e for e in elementos}
+    try:
+        if ci == "CHAVE":
+            return {"ligada": float(dentro["CMD"]["par"]["constantValue"]) >= 0.5}
+        if ci == "LED":
+            v = float(next(x.split()[1] for x in dentro["D_led"]["bruto"] if x.startswith("forwardVoltageDrop ")))
+            return {"cor": min(LED_CORES, key=lambda c: abs(LED_CORES[c] - v))}
+    except (KeyError, ValueError, IndexError, StopIteration):
+        pass
+    return None
+
+
 def monta(caminho):
     """Folhas prontas para desenhar: {"folhas": {id: {"nome", "tamanho", "elementos", "fios"}}, "principal": "0", "encaixe": …}."""
     elementos, fios, extra = le(caminho)
@@ -429,6 +446,9 @@ def monta(caminho):
             ci = ci_da_folha(els)
             if ci:                                       # um CI do MaiSim (ci/<id>.ipes): a folha e o bloco dele levam o id
                 folhas[fid]["ci"] = subs[fid]["ci"] = ci
+                peca = estado_da_peca(ci, els)
+                if peca:
+                    subs[fid]["peca"] = peca
     # encaixe: pontas de fio que caem num terminal ou noutro fio (conferência do desenho)
     alvo = {}
     for e in elementos:
