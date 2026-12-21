@@ -670,6 +670,8 @@ T = {
                                 "en": "speed limit: empty (no limit) or from 1e-9 to 1000 simulated seconds per second"},
     "rodada.bancada_ia": {"pt": "a IA no modo autônomo roda só rodadas com fim (o Run não acaba sozinho)",
                           "en": "the AI in autonomous mode only runs with an end time (a continuous run never ends by itself)"},
+    "rodada.run_teto_invalido": {"pt": "o teto do Run tem que ser de 1 a 1440 minutos",
+                                 "en": "the Run cap must be from 1 to 1440 minutes"},
     "rodada.bancada_online": {"pt": "o Run (rodada sem fim) ainda não está no MaiSim online: rode no MaiSim do computador",
                               "en": "Continuous mode (a run without an end) is not in the online MaiSim yet: run it in the desktop MaiSim"},
     "rodada.bancada_cispr16": {"pt": "o Run não roda com o bloco CISPR16 ({nome}): ele guarda o tempo todo da rodada, e o Run não tem fim. Tire ou desative o bloco, ou rode com tempo final",

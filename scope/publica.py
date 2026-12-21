@@ -147,6 +147,7 @@ class PublicadorScope:
         self.url = url.rstrip("/") + "/publicar"
         self.meta = meta
         self.periodo = periodo
+        self.visto = 0.0                   # a última vez que o scope disse ter uma página aberta (time.monotonic)
         self.janela = int(janela) if janela else None
         self.tudo = {}                     # para o .npz (na bancada: só as últimas janela amostras)
         self.lote = {}
@@ -207,9 +208,12 @@ class PublicadorScope:
             with urllib.request.urlopen(req, timeout=5) as r:
                 resp = r.read()
             try:
-                return json.loads(resp or b"null")
+                j = json.loads(resp or b"null")
             except ValueError:
                 return None
+            if isinstance(j, dict) and j.get("vendo"):   # uma página do Scope aberta: alguém olhando (o Run online pausa sem ninguém)
+                self.visto = time.monotonic()
+            return j
         except Exception as e:             # o scope é opcional: avisa uma vez e segue
             codigo = None
             if isinstance(e, urllib.error.HTTPError) and e.code == 409:

@@ -708,7 +708,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     difunde_com_trava("inicio", codifica("inicio", meta))
             if not retomada:
                 return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
-            return self._resposta(200, {"ok": True, "rodada": rodada})   # quem publica manda a rodada nas mensagens seguintes
+            return self._resposta(200, {"ok": True, "rodada": rodada, "vendo": len(clientes)})   # quem publica manda a rodada nas mensagens seguintes
         if tipo not in ("dados", "quadro", "bancada", "fim"):
             return self._resposta(200, {"ok": True})
         msg = codifica(tipo, {} if tipo == "fim" else corpo if tipo == "bancada" else corpo["lote"])
@@ -755,7 +755,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
         if sem_inicio and tipo != "fim":         # (um publicador de antes, sem o número, não conhece o 409: para ele, 200)
             return self._resposta(409 if numerada else 200, {"erro": lingua.tr("scope_srv.sem_inicio"), "codigo": "sem_inicio"})
-        return self._resposta(200, {"ok": True})
+        return self._resposta(200, {"ok": True, "vendo": len(clientes)})   # vendo: as páginas do Scope abertas (o Run online pausa sem ninguém)
 
     def _gatilho(self, q, ajuste):
         """As varreduras do gatilho (ou, no ajuste, o nível, a histerese e a janela sugeridos) de uma gravação (arq) ou da
