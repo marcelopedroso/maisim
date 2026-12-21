@@ -44,7 +44,7 @@ const estado = (pg) => pg.evaluate(() => {
   return { mn, mx, w: mx - mn, dentro, fim: x[x.length - 1], fixo: !!(xFaixa && !xFaixa.fim), xf: xFaixa ? +(xFaixa[1] - xFaixa[0]).toPrecision(9) : null,
     sel: $("sel-escala").value, lbVisivel: !$("lb-escala").hidden, opcoes: [...$("sel-escala").options].map((o) => o.textContent),
     aviso: $("escala-aviso").textContent, h1: r && r.r.harm ? r.r.harm[0][0] : null, erro: r ? r.r.erro || null : "sem medição",
-    jan: (p.el.querySelector(".med-jan") || {}).textContent || "", t0trava: !!(t0el && t0el.disabled), t0: t0el ? +t0el.value : null,
+    jan: (p.el.querySelector(".med-jan") || {}).textContent || "", t0trava: !!(t0el && !t0el.offsetParent), t0: t0Med(p), fimA: fimTela(A), t0campo: t0el ? +t0el.value : null,
     ca, cb, curLeit: (p.el.querySelector(".med-cur") || {}).textContent || "", janelaGat: p.gat ? p.gat.janela : null,
     eixo: u.axes[0].label, marcas: (u.axes[0]._values || []).slice(), leg: [...p.el.querySelectorAll(".u-legend .u-series:first-child .u-label, .u-legend .u-series:first-child .u-value")].map((x) => x.textContent) };
 });
@@ -94,13 +94,13 @@ const estado = (pg) => pg.evaluate(() => {
     await pg.selectOption("#sel-escala", "0.2"); await espera(400); e = await estado(pg);
     ok(e.xf === 0.2 && e.aviso === "amostra de 10 µs: só 20 amostras nesta escala; para ver mais detalhe, diminua a \"Amostra do scope a cada\" nos parâmetros da simulação",
        `200 µs: o aviso da amostra (${e.aviso})`);
-    ok(/^µs até agora \(t = 17 min 28,\d{6} s\)$/.test(e.eixo) && e.marcas[e.marcas.length - 1] === "0" && e.marcas.slice(0, -1).every((m) => /^-\d+$/.test(m)),
-       `200 µs: as marcas em µs até agora, o agora em min e s: ${e.eixo} | ${e.marcas.join(" ")}`);
+    ok(/^µs desde t = 17 min 28,\d{6} s$/.test(e.eixo) && e.marcas[0] === "0" && e.marcas[e.marcas.length - 1] === "200" && e.marcas.every((m) => /^\d+$/.test(m)),
+       `200 µs: as marcas em µs, com o 0 à esquerda, e quando é o 0 em min e s: ${e.eixo} | ${e.marcas.join(" ")}`);
     await pg.selectOption("#sel-escala", "1"); await espera(400); e = await estado(pg);
-    ok(/^ms até agora/.test(e.eixo) && /^-1,0+$/.test(e.marcas[0]) && !e.marcas.some((m) => m.includes(".")), `1 ms: já em ms, sem o ponto de milhar ("-1.000" µs): ${e.eixo} | ${e.marcas.join(" ")}`);
+    ok(/^ms desde/.test(e.eixo) && e.marcas[0] === "0" && /^1,0+$/.test(e.marcas[e.marcas.length - 1]) && !e.marcas.some((m) => m.includes(".")), `1 ms: já em ms, sem o ponto de milhar ("1.000" µs): ${e.eixo} | ${e.marcas.join(" ")}`);
     await pg.selectOption("#sel-escala", "2"); await espera(400); e = await estado(pg);
-    ok(/^ms até agora \(t = 17 min 2\d,\d+ s\)$/.test(e.eixo) && e.marcas[e.marcas.length - 1] === "0" && e.marcas.includes("-1,0") && e.marcas.includes("-2,0"),
-       `2 ms: em ms até agora: ${e.eixo} | ${e.marcas.join(" ")}`);
+    ok(/^ms desde t = 17 min 2\d,\d+ s$/.test(e.eixo) && e.marcas[0] === "0" && e.marcas.includes("1,0") && e.marcas.includes("2,0"),
+       `2 ms: em ms, de 0 a 2,0: ${e.eixo} | ${e.marcas.join(" ")}`);
     await pg.mouse.move(caixa.x + caixa.w / 2, caixa.y + caixa.h / 2); await espera(200); e = await estado(pg);
     ok(e.leg[0] === "t" && /^17 min 2\d,\d{6} s$/.test(e.leg[1] || ""), `a leitura do instante em min e s: ${e.leg.slice(0, 2).join(" = ")}`);
     await pg.selectOption("#sel-escala", ""); await espera(400); e = await estado(pg);
@@ -111,7 +111,7 @@ const estado = (pg) => pg.evaluate(() => {
       Object.assign(p.med, { aberto: true, fourier: true, f0: 50, n: 1, hs: "1, 3", t0: 3408.239 }); p.med.pot.on = false; mudaMed(p, false); });
     await espera(1500); e = await estado(pg);
     ok(!e.erro && e.h1 != null && Math.abs(e.h1 - 100) < 0.01, `o Medir mede os últimos períodos, com o t₀ antigo (3408 ms) fora da tela: h1 = ${e.h1} (${e.erro || "sem erro"})`);
-    ok(e.t0trava && /^= 17 min 2\d,\d+ s … 17 min 2\d,\d+ s \(os últimos períodos: acompanha o Run\)$/.test(e.jan) && Math.abs(e.t0 - (e.fim - 20 + 0.005)) < 0.01, `o t₀ travado, na janela de agora, em min e s: ${e.jan}`);
+    ok(e.t0trava && /^= 17 min 2\d,\d+ s … 17 min 2\d,\d+ s \(os últimos períodos: acompanha o Run\)$/.test(e.jan) && Math.abs(e.t0 - (e.fimA - 20 + 0.005)) < 0.01, `sem o campo t₀, a janela de agora em min e s: ${e.jan}`);
 
     // os cursores t: andam com o fim
     await pg.evaluate(() => { const p = paineis().find((q) => q.titulo === "escala"); p.el.querySelector('.m-modo[data-k="ct"]').click(); });
@@ -126,10 +126,14 @@ const estado = (pg) => pg.evaluate(() => {
     const p0 = await estado(pg);
     await espera(1500); e = await estado(pg);
     ok(/^ms desde t = 17 min 2\d,\d+ s$/.test(e.eixo) && e.marcas[0] === "0" && e.marcas.includes("5,0"), `pausado, as marcas desde o começo do trecho: ${e.eixo} | ${e.marcas.join(" ")}`);
+    ok(Math.abs(e.t0campo - (e.t0 - e.mn)) < 0.0011 && Math.abs(e.t0 - (e.mx - 20 + 0.005)) < 0.01, `pausado, o Medir termina no fim desenhado e o campo t₀ conta do 0 do eixo, sem os ms corridos: ${e.t0campo} ms (t₀ = ${e.t0.toFixed(3)} ms)`);
+    const tc = await pg.evaluate(() => { const p = paineis().find((q) => q.u && q.med && q.med.aberto), el = p.el.querySelector(".m-t0"), antes = p.med.t0;
+      el.value = "1.5"; el.dispatchEvent(new Event("change")); const v = p.med.t0 - p.u.scales.x.min; p.med.t0 = antes; mudaMed(p, false); return v; });
+    ok(Math.abs(tc - 1.5) < 0.0011, `e 1,5 escrito nele é a marca 1,5 do eixo (${tc.toFixed(4)} ms do começo)`);
     ok(e.fixo && e.mn === p0.mn && e.mx === p0.mx && !e.t0trava && e.ca === p0.ca, `com o Pausar, o trecho fica fixo (${e.mn.toFixed(2)} … ${e.mx.toFixed(2)} ms; antes ${p0.mn.toFixed(2)}), o t₀ livre (${!e.t0trava}) e os cursores parados (${e.ca === p0.ca})`);
     await pg.uncheck("#ck-pausar"); await espera(1200); e = await estado(pg);
     ok(!e.fixo && e.xf === 5 && Math.abs(e.mx - e.fim) < 1e-6 && e.fim > p0.fim && e.t0trava && Math.abs((e.mx - e.ca) - (p0.mx - p0.ca)) < 1e-6,
-       `desmarcado, volta a andar: 5 ms terminando agora, o Medir travado de novo e os cursores à mesma distância da borda direita (${(p0.mx - p0.ca).toFixed(2)} ms; ${e.fixo} ${e.xf} ${(e.mx - e.fim).toFixed(3)} ${e.t0trava} ${e.ca.toFixed(1)} em ${e.mn.toFixed(1)}…${e.mx.toFixed(1)})`);
+       `desmarcado, volta a andar: 5 ms terminando agora, o Medir sem o campo t₀ de novo e os cursores à mesma distância da borda direita (${(p0.mx - p0.ca).toFixed(2)} ms; ${e.fixo} ${e.xf} ${(e.mx - e.fim).toFixed(3)} ${e.t0trava} ${e.ca.toFixed(1)} em ${e.mn.toFixed(1)}…${e.mx.toFixed(1)})`);
 
     // com o Gatilho: a escala é a janela dele
     await pg.evaluate(() => { const p = paineis().find((q) => q.titulo === "escala"); p.med.aberto = false; mudaMed(p, false);
@@ -145,7 +149,7 @@ const estado = (pg) => pg.evaluate(() => {
     await pg.evaluate(() => { const p = paineis().find((q) => q.u); p.titulo = "escala"; p.sinais = ["v_a", "i_a"]; guardaLayout(); criaGrafico(p); });
     await espera(600);
     await pg.selectOption("#sel-escala", "0.2"); await espera(500); e = await estado(pg);
-    ok(/^µs up to now \(t = 17 min 2\d\.\d{6} s\)$/.test(e.eixo), `em inglês, o eixo: ${e.eixo}`);
+    ok(/^µs from t = 17 min 2\d\.\d{6} s$/.test(e.eixo), `em inglês, o eixo: ${e.eixo}`);
     ok(e.aviso === "10 µs sampling: only 20 samples at this scale; for more detail, lower \"Scope sample every\" in the simulation parameters" && e.opcoes[0].startsWith("the whole screen"),
        `em inglês: ${e.aviso}`);
     await pg.evaluate(() => maisimI18n.muda("pt"));

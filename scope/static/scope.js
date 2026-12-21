@@ -612,9 +612,9 @@ function prendeEscala(parando) {
   for (const p of paineis()) {
     if (p.solto) p.xZoom = prende(p.xZoom, p);
     if (!p.med) continue;
-    if (parando) { if (!gatOn(p)) p.med.t0 = Math.round(t0Med(p) * 1e3) / 1e3; firmaCur(p); p.med.cur.fim = null; }
+    if (parando) { if (!gatOn(p)) p.med.t0 = Math.round((t0Run(p.med, A, fimPainel(p)) ?? p.med.t0) * 1e3) / 1e3;   // até o fim desenhado: já chegaram dados mais novos
+      firmaCur(p); p.med.cur.fim = null; }
     else p.med.cur.fim = bordas.get(p) ?? fimPainel(p);
-    if (p.med.aberto) mudaMed(p, false);                   // o t₀ trava ou solta, a janela do Medir diz de quando
   }
 }
 function gatNaEscala(f) {                                 // o Run: a escala é a janela do Gatilho dos painéis ligados
@@ -624,9 +624,9 @@ function gatNaEscala(f) {                                 // o Run: a escala é 
   }
 }
 // o tempo legível num Run de minutos ou horas (Marcelo, 21/12: o eixo dizia "1.048.479,2" ms; "tem que mostrar 1 min, 1
-// hora"): a partir de 10 s, as marcas do eixo contam de uma referência — no Run andando, o agora (… −1 ms, 0, como a tela de um
-// osciloscópio); numa gravação do Run ou pausado, o começo do trecho (0, 1 ms …) — na unidade que a largura pede (µs, ms, s),
-// e o título diz quando é a referência, em h, min e s; a leitura do instante e os cursores também
+// hora"): a partir de 10 s, as marcas do eixo contam do começo do trecho na tela (0 à esquerda, para a frente; Marcelo não
+// entendeu os negativos até o agora), na unidade que a largura pede (µs, ms, s), e o título diz quando é esse 0, em h, min e
+// s; a leitura do instante e os cursores também
 const T_GRANDE = 1e4;                                     // ms
 function fmtInstante(ms, res = 1) {                       // ms → "28,4806 s", "17 min 28,4806 s", "1 h 05 min 03,2 s" (as casas pela resolução res, em ms)
   if (ms == null || !isFinite(ms)) return "–";
@@ -640,14 +640,14 @@ function fmtInstante(ms, res = 1) {                       // ms → "28,4806 s",
 }
 function eixoT(mn, mx) {                                  // a referência do eixo do tempo de um painel, ou null (o eixo de sempre)
   if (!ehBancada(A) || !(mx >= T_GRANDE) || !(mx > mn)) return null;
-  const w = mx - mn, [u, k] = w < 0.999 ? ["µs", 1e3] : w < 999 ? ["ms", 1] : ["s", 1e-3], agora = runVivo();
-  return { base: agora ? mx : mn, u, k, agora, rot: tr(agora ? "scope.p.eixo_agora" : "scope.p.eixo_desde", { u, t: fmtInstante(agora ? mx : mn, w / 1000) }) };
+  const w = mx - mn, [u, k] = w < 0.999 ? ["µs", 1e3] : w < 999 ? ["ms", 1] : ["s", 1e-3];
+  return { base: mn, u, k, rot: tr("scope.p.eixo_desde", { u, t: fmtInstante(mn, w / 1000) }) };
 }
 function eixoTLegivel(p) {                                // depois de criar o gráfico do tempo: as marcas e os rótulos com a referência
   const ax = p.u.axes[0], splits0 = ax.splits, values0 = ax.values;
   ax.splits = (u, i, mn, mx, incr, ...r) => {
     const E = p.eixoT; if (!E || !(incr > 0)) return splits0(u, i, mn, mx, incr, ...r);
-    const out = [], n0 = Math.ceil((mn - E.base) / incr - 1e-9), n1 = Math.floor((mx - E.base) / incr + 1e-9);
+    const out = [], n0 = Math.ceil((mn - E.base) / incr - 1e-6), n1 = Math.floor((mx - E.base) / incr + 1e-6);
     for (let n = n0; n <= n1 && out.length < 200; n++) out.push(E.base + n * incr);
     return out;
   };
@@ -660,6 +660,7 @@ function eixoTLegivel(p) {                                // depois de criar o g
 function poeEixoT(p, mn, mx) {                            // a cada atualização: a referência, o título do eixo e o nome da leitura
   p.eixoT = eixoT(mn, mx);
   p.u.axes[0].label = p.eixoT ? p.eixoT.rot : "t (ms)";
+  if (p.med && p.med.aberto) poeT0(p);
   const lb = p.u.root.querySelector(".u-legend .u-series:first-child .u-label");
   if (lb) lb.textContent = p.eixoT ? "t" : "t (ms)";
 }
@@ -671,7 +672,7 @@ function marcaEscala() {                                  // o seletor Escala do
   const run = modo === "vivo" && ehBancada(A);
   lb.hidden = !run; if (!run) return;
   const L = larguraTela(), dt = (intervalo(A) || 0) * 1e3, sel = $("sel-escala");
-  const lista = ESCALAS.filter((e) => e < L && (!dt || e >= 2 * dt));
+  const lista = ESCALAS.filter((e) => e < L && (!dt || e >= 2 * dt * (1 - 1e-6)));
   const chave = JSON.stringify([lista, +L.toPrecision(3), tr("scope.h.escala_tudo", { t: fmtT(L) })]);
   if (chave !== escalaChave) {
     escalaChave = chave;
@@ -880,7 +881,7 @@ function medDe(p, F) {
 }
 const t0Med = (p) => (gatOn(p) ? p.med.tg : runVivo() ? (t0Run(p.med, A) ?? p.med.t0) : p.med.t0);   // o t₀ da tela: desde o disparo (gatilho), os últimos períodos (o Run) ou o tempo da rodada
 // o Run: a janela do Medir são os últimos n períodos, terminando na amostra mais nova (meia amostra antes da primeira: as n/f₀·amostras inteiras)
-function t0Run(M, F) { const fim = fimTela(F); return fim == null ? null : fim - M.n * 1e3 / M.f0 + (intervalo(F) || 0) * 500; }
+function t0Run(M, F, fim = fimTela(F)) { return fim == null ? null : fim - M.n * 1e3 / M.f0 + (intervalo(F) || 0) * 500; }
 const chaveGatMed = (p) => (gatOn(p) ? [p.med.tg, disparoMed(p, A), disparoMed(p, B)] : 0);
 function mede(p) {
   const M = p.med, box = p.el.querySelector(".medicao");
@@ -928,10 +929,20 @@ function mede(p) {
 
 function poeJanela(p) {                               // o "= t₀ … t₁ ms" ao lado de t₀, n e f₀
   const M = p.med, t0 = t0Med(p), fim = t0 + M.n * 1e3 / M.f0, a = +t0.toFixed(3), b = +fim.toFixed(3);
-  const run = !gatOn(p) && runVivo(), t0el = p.el.querySelector(".medicao .m-t0");
+  const run = !gatOn(p) && runVivo();
   const [ta, tb] = p.eixoT ? [fmtInstante(t0, (fim - t0) / 1000), fmtInstante(fim, (fim - t0) / 1000)] : [`${a}`, `${b} ms`];   // o Run longo: h/min/s
+  p.el.querySelector(".medicao .med-jan").title = run ? tr("scope.med.t_t0_run") : "";
   p.el.querySelector(".medicao .med-jan").textContent = gatOn(p) ? tr("scope.med.jan_gat", { a, b }) : run ? tr("scope.med.jan_run", { a: ta, b: tb }) : `= ${ta} … ${tb}`;
-  if (t0el) { t0el.disabled = run; t0el.title = run ? tr("scope.med.t_t0_run") : ""; if (run && document.activeElement !== t0el) t0el.value = a; }
+  poeT0(p);
+}
+// o campo t₀: no Run andando some (são sempre os últimos períodos, e a janela ao lado diz quais); com o eixo contando do começo
+// do trecho (um Run longo pausado, ou a gravação dele), conta do mesmo 0 do eixo, não em ms corridos ("62478,605")
+const baseT0 = (p) => (p.eixoT && !gatOn(p) ? p.eixoT.base : 0);
+function poeT0(p, ja) {                               // ja: mesmo com o cursor no campo (o t₀ mudou por um gesto)
+  const el = p.el.querySelector(".medicao .m-t0"); if (!el) return;
+  el.parentElement.style.display = !gatOn(p) && runVivo() ? "none" : "";
+  el.title = baseT0(p) ? tr("scope.med.t_t0_trecho", { t: fmtInstante(baseT0(p), 0.001) }) : "";
+  if (ja || document.activeElement !== el) el.value = +(t0Med(p) - baseT0(p)).toFixed(3);
 }
 
 // ---- potência de cada par v/i na janela da medição (a mesma do Fourier: t₀, n períodos de f₀), com os valores reais:
@@ -1108,7 +1119,7 @@ function mudaMed(p, guarda = true) {                   // depois de mudar t₀, 
   box.querySelectorAll(".m-modo").forEach((bt) => bt.classList.toggle("ativo", { fourier: M.fourier, ct: M.cur.on, cy: M.cur.yon, pot: M.pot.on }[bt.dataset.k]));
   if (M.aberto) { leituraCur(p); box.querySelector(".m-comb").value = M.comb || "nenhum"; marcaComb(p); }
   if (M.aberto && (M.fourier || M.pot.on)) {
-    box.querySelector(".m-t0").value = +t0Med(p).toFixed(3); box.querySelector(".m-n").value = M.n;
+    poeT0(p, true); box.querySelector(".m-n").value = M.n;
     box.querySelector(".m-f0").value = M.f0; box.querySelector(".m-hs").value = M.hs;
     for (const k of ["imp", "par"]) { box.querySelector(`.m-${k}`).checked = M[k].on; box.querySelector(`.m-${k}-n`).value = M[k].ate; }
   }
@@ -1164,7 +1175,7 @@ function caixaMed(p) {
   const cv = box.querySelector(".esp canvas");
   cv.addEventListener("mousemove", (e) => dicaEspectro(p, e));
   cv.addEventListener("mouseleave", () => { box.querySelector(".esp-dica").style.display = "none"; });
-  box.querySelector(".m-t0").onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) M[gatOn(p) ? "tg" : "t0"] = Math.round(v * 1e3) / 1e3; mudaMed(p); };
+  box.querySelector(".m-t0").onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) M[gatOn(p) ? "tg" : "t0"] = Math.round((v + baseT0(p)) * 1e3) / 1e3; mudaMed(p); };
   box.querySelector(".m-n").onchange = (e) => { const v = Math.round(+e.target.value); if (v >= 1) M.n = v; mudaMed(p); };
   box.querySelector(".m-f0").onchange = (e) => { const v = parseFloat(e.target.value); if (v > 0) M.f0 = v; mudaMed(p); };
   box.querySelector(".m-hs").onchange = (e) => { const v = e.target.value.trim(); if (!v || leHs(v)) M.hs = v; mudaMed(p); };
@@ -3197,6 +3208,7 @@ $("ck-pausar").onchange = (e) => {
   if (run && e.target.checked) prendeEscala(true);         // (antes de pausar: com o fim de agora)
   pausado = e.target.checked;
   if (run && !pausado) prendeEscala(false);
+  if (run) for (const p of paineis()) if (p.med && p.med.aberto) mudaMed(p, false);   // o t₀ some ou volta, a janela do Medir diz de quando
   if (!pausado) redesenha();
 };
 $("sel-escala").onchange = (e) => {                        // a escala do Run (os painéis ligados; o Gatilho deles, a janela)
