@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Fixed
+- **A run started right after opening MaiSim no longer restarts halfway** (#PR; `simu/servidor.py`, `simu/validacao/rodada_partida_offline.py`): when the server starts, it waits for the engine and then looks for a run that the previous server left halfway, to put its CONST values back. It looked in the same file that every new run writes, so a run started within those first seconds was taken for an interrupted one: the engine was told to end it, and the simulation started again from t = 0 in the middle of the run, with no warning (the time axis went back). The file left by the previous server now gets its own name before the server accepts requests, the check never touches a run in progress, and if a run is started before the check, the old values go back first.
+
 ## [0.8.1] - 2026-12-18
 
 ### Changed
