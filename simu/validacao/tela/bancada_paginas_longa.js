@@ -59,7 +59,7 @@ const rodada = () => fetch(SIMU + "editor/rodada").then((r) => r.json());
       }
     }
     ok(ult && antes && ult.v.scope_t > antes.v.scope_t, `o Scope continua ao vivo no fim: t ${antes && antes.v.scope_t} → ${ult && ult.v.scope_t} s`);
-    ok(ult && antes && ult.v.simu_txt && ult.v.simu_txt !== antes.v.simu_txt && /bancada|bench/.test(ult.v.simu_txt),
+    ok(ult && antes && ult.v.simu_txt && ult.v.simu_txt !== antes.v.simu_txt && /· Run \(|· Continuous \(/.test(ult.v.simu_txt),
        `o andamento do simulador continua: "${antes && antes.v.simu_txt}" → "${ult && ult.v.simu_txt}"`);
     ok(erros.length === 0, `sem erro de JavaScript${erros.length ? ": " + erros.slice(0, 5).join(" | ") : ""}`);
   } catch (e) { ok(false, "exceção: " + e.message); } finally { await b.close(); }
