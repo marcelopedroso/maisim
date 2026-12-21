@@ -641,6 +641,7 @@ function leHs(txt) {                                 // "1, 2, 3" ou "1-7" ou "1
 }
 // as amostras de um canal na janela de medição (t₀, n períodos de f₀), ou o erro (sem dados, janela incompleta, faltam amostras)
 function janelaMed(F, canal, M, fino) {
+  if (F.reduzida) return { erro: tr("scope.med.e_reduzida") };   // online, o Run andando: só o mín. e o máx. de cada coluna
   const T = M.n / M.f0, t0 = M.t0 / 1e3;
   const am = amostras(F, canal, t0, t0 + T, fino);
   if (!am) return { erro: tr("scope.med.e_sem_dados") };
@@ -759,7 +760,7 @@ function mede(p) {
   const hs = hsDe(M);
   const chave = JSON.stringify([M.t0, M.n, M.f0, hs, M.esp.aberto && M.esp.hmax, M.comb, seriesMed(p).map((se) => [se.canal, se.F === A ? "A" : "B"]),
                                 marcaDados(A), marcaDados(B), A && A.meta.rotulo, B && B.meta.rotulo,
-                                A && A.ger, [...p.espFora].sort(), chaveGatMed(p)]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ; o disparo
+                                A && A.ger, A && A.reduzida, [...p.espFora].sort(), chaveGatMed(p)]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ; o disparo
   const tab = box.querySelector(".med-tab");
   if (tab.dataset.chave === chave) return;
   tab.dataset.chave = chave;
@@ -848,7 +849,7 @@ function medePot(p) {
   if (!el || !M.aberto || !M.pot.on) return;
   const pares = paresDe(p), nomes = nomesPot(pares), ss = sinaisPot(p), manual = Array.isArray(M.pot.pares);
   const chave = JSON.stringify([M.t0, M.n, M.f0, pares, manual, ss, marcaDados(A), marcaDados(B),
-                                A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, temaAtual(), chaveGatMed(p)]);
+                                A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, A && A.reduzida, temaAtual(), chaveGatMed(p)]);
   if (el.dataset.chave === chave) return;
   el.dataset.chave = chave;
   poeJanela(p);
@@ -2267,6 +2268,7 @@ async function buscaGat(rota, q) {                       // o binário MAIG (sco
   if (!r.ok) { const j = await r.json().catch(() => ({})); return { status: r.status, erro: j.erro || String(r.status) }; }
   if (rota !== "gatilho") return { status: 200, json: await r.json() };
   const buf = await r.arrayBuffer(), dv = new DataView(buf);
+  bytesGat += buf.byteLength;
   if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x4D414947) return { status: 0, erro: "MAIG?" };   // "MAIG"
   const H = dv.getUint32(4, true), cab = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, H)));
   const base = Math.ceil((8 + H) / 4) * 4, n = cab.n_x, nc = cab.canais.length;
@@ -2275,14 +2277,21 @@ async function buscaGat(rota, q) {                       // o binário MAIG (sco
 }
 // pede as varreduras: um pedido por vez por painel (o que chega no meio fica para depois da resposta); ao vivo, no Único
 // já capturado, não pede mais (a tela congela, a rodada continua)
+let bytesGat = 0;                                         // o que os pedidos do gatilho trouxeram (o ritmo online)
 function pedeGat(p) {
   if (!gatOn(p) || !A || !p.u || !p.gat.fonte || pausado) return;
   if (p.gatPedindo) { p.gatDeNovo = true; return; }
+  // online, o Run (A.kib_s: o orçamento por página que o servidor manda com a tela): o próximo pedido espera o tempo que os
+  // bytes do anterior levam nesse orçamento (16 varreduras × 4 sinais eram ~200 kB a cada 0,4 s)
+  const espera = gatVivo() && A.kib_s && p.gatProx ? p.gatProx - performance.now() : 0;
+  if (espera > 0) { if (!p.gatEspera) p.gatEspera = setTimeout(() => { p.gatEspera = null; pedeGat(p); }, espera); return; }
   if (gatVivo() && p.gat.modo === "unico" && p.gatCongelado) return;
   p.gatPedindo = true; p.gatDeNovo = false;
   const u = p.u, FA = A, FB = B;
+  const b0 = bytesGat;
   Promise.all([buscaGat("gatilho", pedidoGat(p, FA)), FB ? buscaGat("gatilho", pedidoGat(p, FB)) : null]).then(([ra, rb]) => {
     p.gatPedindo = false;
+    if (FA.kib_s) p.gatProx = performance.now() + 1000 * (bytesGat - b0) / (FA.kib_s * 1024);
     if (p.u !== u || !gatOn(p) || A !== FA || B !== FB) { if (p.gatDeNovo) pedeGat(p); return; }   // o gráfico ou a rodada mudou no meio: o pedido do novo
     if (ra.status === 409) { if (p.gatDeNovo) pedeGat(p); return; }            // a rodada ao vivo já é outra: a nova chega pelo "inicio"
     // Normal sem disparo novo: a última varredura fica na tela (como num osciloscópio), com o aviso de que espera
@@ -2896,12 +2905,19 @@ function conectaVivo() {
     if (janela > 0) for (const k in A.dados) { const d = A.dados[k]; if (d.length > janela) d.splice(0, d.length - janela); }
     limpaCaches(A);
     const t = A.dados.t || [];
-    if (t.length && janela > 0) st("scope.st.bancada_t", { nome: nomePlanta(A.meta), t: fmtDur(t[t.length - 1]), n: t.length });
+    if (t.length && janela > 0) st(A.reduzida ? "scope.st.bancada_t_reduzida" : "scope.st.bancada_t", { nome: nomePlanta(A.meta), t: fmtDur(t[t.length - 1]), n: t.length });
     else if (t.length) st("scope.st.vivo_t", { nome: nomePlanta(A.meta), t: (t[t.length - 1] * 1e3).toFixed(2), n: t.length });
     redesenha();
   };
   fonteEventos.addEventListener("dados", (ev) => { if (modo === "vivo" && A) recebe(JSON.parse(ev.data), false); });
-  fonteEventos.addEventListener("quadro", (ev) => { if (modo === "vivo" && A) recebe(JSON.parse(ev.data), true); });
+  fonteEventos.addEventListener("quadro", (ev) => { if (modo === "vivo" && A) { A.reduzida = false; recebe(JSON.parse(ev.data), true); } });
+  // online, o Run: a tela no ritmo do orçamento (reduzida: o mín. e o máx. de cada coluna; parada, a inteira)
+  fonteEventos.addEventListener("tela", (ev) => {
+    if (modo !== "vivo" || !A) return;
+    const m = JSON.parse(ev.data);
+    A.reduzida = !!m.reduzida; A.kib_s = m.kib_s;
+    recebe(m.lote, true);
+  });
   // a bancada: o mostrador (o valor atual, a média e o eficaz da janela) e a tendência de toda a sessão, guardados para os
   // painéis da bancada
   fonteEventos.addEventListener("bancada", (ev) => {

@@ -1,0 +1,205 @@
+"""O envio do Run no MaiSim online (F6 do plano; scope/servidor.py: reduz_tela, tela_para, o ritmo no /eventos), com o
+servidor do scope de verdade numa porta livre, só neste processo, e uma bancada publicada como o simu publica (4 000
+amostras × 6 sinais, um quadro a cada 0,25 s). Antes, cada página aberta recebia a tela inteira a cada quadro (~1 MiB/s, ~3,5
+GB/h, tudo pelo gateway). Confere: a tela reduzida guarda o mínimo e o máximo de cada coluna (um pico de uma amostra não some;
+uma coluna sem valor fica sem valor; um sinal com outro número de amostras não vai; 7 algarismos; uma tela que já cabe vai
+como está); online, a página recebe só "tela" (nunca "quadro" ou "dados"), reduzida, no orçamento (~32 KiB/s) e ainda viva
+(~1 por segundo); parada a bancada (a pausa), chega a tela inteira, uma vez; andando de novo, reduzida de novo; antes do
+fim, a inteira; quem abre no meio recebe a reduzida (não a janela inteira); uma rodada nova não recebe a tela da outra; no
+desktop (sem MAISIM_ONLINE), tudo como antes (o quadro inteiro, a cada quadro)."""
+import json, os, socket, sys, threading, time, urllib.error, urllib.request
+import importlib.util
+import numpy as np
+
+RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+sys.path[:0] = [os.path.join(RAIZ, "config"), os.path.join(RAIZ, "scope")]
+import ler_config  # noqa: E402
+for k, v in ler_config.carrega("teste").items():
+    os.environ.setdefault(k, v)
+spec = importlib.util.spec_from_file_location("scope_servidor", os.path.join(RAIZ, "scope", "servidor.py"))
+srv = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(srv)
+
+falhas, total = 0, 0
+
+
+def ok(c, t):
+    global falhas, total
+    print(("OK   " if c else "FALHA"), t, flush=True)
+    falhas += (not c); total += 1
+
+
+# 1. a tela reduzida
+N, J = 4000, 4000
+t = [round(i * 1e-6 + 3600.0, 9) for i in range(N)]
+seno = [48 + 0.001234 * np.sin(2 * np.pi * i / 400) for i in range(N)]
+pulso = [0.0] * N; pulso[1234] = 7.5                     # um pico de uma amostra só
+furo = [1.0] * N
+for i in range(0, 40):
+    furo[i] = None                                       # a primeira coluna sem valor
+dados = {"t": t, "v": seno, "p": pulso, "f": furo, "fino_x": [1.0] * 17}
+lote, red = srv.reduz_tela(dados, orcamento=32 * 1024)
+nc = len(lote.get("t", [])) // 2
+ok(red and srv.ENVIO_COLUNAS[0] <= nc <= srv.ENVIO_COLUNAS[1] and all(len(lote[k]) == 2 * nc for k in ("t", "v", "p", "f")),
+   f"a tela reduzida: {nc} colunas, o mín. e o máx. de cada uma (2 × {nc} valores por sinal)")
+ok("fino_x" not in lote, "um sinal com outro número de amostras não vai na reduzida")
+ok(max(x for x in lote["p"] if x is not None) == 7.5 and lote["p"].count(7.5) == 1, "um pico de uma amostra só continua na tela")
+ok(abs(max(lote["v"]) - 48.001234) <= 1e-5 and abs(min(lote["v"]) - 47.998766) <= 1e-5,
+   f"a ondulação pequena sobre 48 continua (7 algarismos): {min(lote['v'])} a {max(lote['v'])}")
+b = (np.arange(nc) * N) // nc
+vazias = int(np.sum(np.append(b[1:], N) <= 40))          # as colunas inteiras dentro das 40 amostras sem valor
+ok(vazias >= 1 and lote["f"][:2 * vazias] == [None] * (2 * vazias) and lote["f"][2 * vazias] == 1.0,
+   f"a coluna sem valor fica sem valor ({vazias}); a seguinte tem")
+ok(lote["t"][0] == lote["t"][1] == 3600.0 and all(a <= b for a, b in zip(lote["t"], lote["t"][1:])) and lote["t"][-1] < t[-1],
+   "o eixo: o começo de cada coluna, repetido (como a envoltória do gatilho), em ordem")
+pequena = {"t": t[:150], "v": seno[:150]}
+ok(srv.reduz_tela(pequena, orcamento=32 * 1024) == (pequena, False), "uma tela que já cabe vai como está")
+lote6, _ = srv.reduz_tela({"t": t, **{f"s{i}": seno for i in range(6)}})
+tam = len(srv.codifica("tela", {"lote": lote6, "reduzida": True, "kib_s": 32}))
+ok(tam <= 1.3 * srv.ENVIO_BPS * srv.ENVIO_QUADRO_S, f"6 sinais: um quadro reduzido tem {tam / 1024:.1f} KiB (o orçamento: {srv.ENVIO_BPS / 1024:.0f} KiB/s)")
+
+# 2. o servidor do scope de verdade
+servidor = srv.ThreadingHTTPServer(("127.0.0.1", 0), srv.Manipulador)
+servidor.daemon_threads = True
+threading.Thread(target=servidor.serve_forever, daemon=True).start()
+PORTA = servidor.server_address[1]
+URL = f"http://127.0.0.1:{PORTA}/maisim/scope"
+NUM = {"rodada": None}
+
+
+def posta(obj):
+    if obj.get("tipo") != "inicio":
+        obj = dict(obj, rodada=NUM["rodada"])
+    q = urllib.request.Request(URL + "/publicar", data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(q, timeout=10) as r:
+        j = json.loads(r.read())
+        if obj.get("tipo") == "inicio":
+            NUM["rodada"] = j.get("rodada")
+        return j
+
+
+class Leitor:
+    """Uma página do /eventos: guarda cada evento com a hora, o tamanho e o conteúdo."""
+
+    def __init__(self):
+        self.ev, self.vivo = [], True
+        self.s = socket.create_connection(("127.0.0.1", PORTA))
+        self.s.sendall(f"GET /maisim/scope/eventos HTTP/1.1\r\nHost: localhost\r\n\r\n".encode())
+        threading.Thread(target=self._le, daemon=True).start()
+
+    def _le(self):
+        buf, ev = b"", None
+        f = self.s.makefile("rb")
+        while self.vivo:
+            linha = f.readline()
+            if not linha:
+                return
+            if linha.startswith(b"event: "):
+                ev = linha[7:].strip().decode()
+            elif linha.startswith(b"data: ") and ev:
+                self.ev.append((time.monotonic(), ev, len(linha), json.loads(linha[6:])))
+                ev = None
+
+    def desde(self, t0, tipo=None):
+        return [e for e in self.ev if e[0] >= t0 and (tipo is None or e[1] == tipo)]
+
+    def fecha(self):
+        self.vivo = False
+        self.s.close()
+
+
+def quadro(k):
+    tt = [round((k * J + i) * 1e-6, 9) for i in range(J)]
+    return {"tipo": "quadro", "lote": {"t": tt, **{f"s{c}": [round(float(np.sin(2 * np.pi * 1000 * x + c)), 6) for x in tt] for c in range(6)}}}
+
+
+QUADROS = [quadro(k) for k in range(8)]
+
+
+def publica(segundos, k0=0):
+    fim = time.monotonic() + segundos
+    k = k0
+    while time.monotonic() < fim:
+        posta(QUADROS[k % len(QUADROS)])
+        posta({"tipo": "bancada", "t": k * J * 1e-6, "atual": {"s0": 0.5}})
+        k += 1
+        time.sleep(0.25)
+    return k
+
+
+def inicio(rotulo):
+    return posta({"tipo": "inicio", "meta": {"planta": "bancada-teste", "rotulo": rotulo, "dt": 1e-6, "bancada": {"janela": J}}})
+
+
+srv.ONLINE = True
+inicio("online")
+pg = Leitor()
+time.sleep(0.3)
+t0 = time.monotonic()
+k = publica(6)
+dur = time.monotonic() - t0
+telas = pg.desde(t0, "tela")
+red_ = [e for e in telas if e[3]["reduzida"]]
+bytes_tela = sum(e[2] for e in telas)
+ok(not pg.desde(t0, "quadro") and not pg.desde(t0, "dados"), "online, a página não recebe o quadro inteiro nem as amostras")
+ok(len(red_) >= 4 and len(red_) == len(telas), f"recebe a tela reduzida, ainda viva: {len(red_)} em {dur:.1f} s")
+ok(bytes_tela / dur <= 1.25 * srv.ENVIO_BPS, f"no orçamento: {bytes_tela / dur / 1024:.1f} KiB/s (antes, o quadro inteiro: "
+   f"{len(json.dumps(QUADROS[0]['lote'])) * 4 / 1024:.0f} KiB/s)")
+ok(all(e[3]["kib_s"] == srv.ENVIO_BPS / 1024 for e in telas), "cada tela diz o orçamento (a página espaça o gatilho por ele)")
+ok(len(pg.desde(t0, "bancada")) >= 20, "o mostrador segue indo (pequeno, como antes)")
+
+# a pausa: nada novo por ENVIO_QUIETO_S → a tela inteira, uma vez
+tp = time.monotonic()
+time.sleep(srv.ENVIO_QUIETO_S + 1.5)
+inteiras = [e for e in pg.desde(tp, "tela") if not e[3]["reduzida"]]
+ok(len(inteiras) == 1 and len(inteiras[0][3]["lote"]["t"]) == J and inteiras[0][3]["lote"] == QUADROS[(k - 1) % 8]["lote"],
+   f"parada, chega a tela inteira, uma vez ({len(inteiras)}; {len(inteiras[0][3]['lote']['t']) if inteiras else 0} amostras), a última")
+ok(1.0 <= inteiras[0][0] - tp <= 2.6 if inteiras else False, f"depois de ~{srv.ENVIO_QUIETO_S:.0f} s parada" +
+   (f" ({inteiras[0][0] - tp:.2f} s)" if inteiras else ""))
+time.sleep(1.5)
+ok(not pg.desde(inteiras[0][0] + 0.01 if inteiras else tp, "tela"), "e nada mais enquanto parada")
+
+# andando de novo: reduzida de novo; quem abre no meio recebe a reduzida
+ta = time.monotonic()
+pg2 = Leitor()
+k = publica(2.5, k)
+ok(len([e for e in pg.desde(ta, "tela") if e[3]["reduzida"]]) >= 2, "andando de novo, a tela volta reduzida")
+p2 = [e[1] for e in pg2.ev]
+ok(p2[:1] == ["inicio"] and "dados" not in p2 and "quadro" not in p2 and pg2.desde(0, "tela") and pg2.desde(0, "tela")[0][3]["reduzida"],
+   f"quem abre no meio recebe o início e a tela reduzida, não a janela inteira ({p2[:4]})")
+
+# o Parar: a tela inteira antes do fim
+tf = time.monotonic()
+posta(QUADROS[k % 8])
+posta({"tipo": "fim"})
+time.sleep(0.8)
+ult = [(e[1], e[3].get("reduzida")) for e in pg.desde(tf) if e[1] in ("tela", "fim")]
+ok(ult[-2:] == [("tela", False), ("fim", None)] and len(pg.desde(tf, "tela")[-1][3]["lote"]["t"]) == J,
+   f"no Parar, a tela inteira e depois o fim ({ult[-3:]})")
+
+# uma rodada nova: a tela dela só depois do início dela
+tn = time.monotonic()
+inicio("online2")
+publica(1.5)
+seq = [(e[1], e[3].get("_rodada_vivo") if e[1] == "inicio" else None) for e in pg.desde(tn) if e[1] in ("inicio", "tela")]
+ok(seq and seq[0] == ("inicio", NUM["rodada"]) and all(s[0] == "tela" for s in seq[1:]) and len(seq) >= 2,
+   f"rodada nova: o início dela, depois a tela dela ({seq[:3]})")
+posta({"tipo": "fim"})
+pg.fecha(); pg2.fecha()
+
+# 3. o desktop (sem MAISIM_ONLINE): como antes, o quadro inteiro a cada quadro
+srv.ONLINE = False
+inicio("desktop")
+pd = Leitor()
+time.sleep(0.3)
+td = time.monotonic()
+publica(2)
+qd = pd.desde(td, "quadro")
+ok(len(qd) >= 7 and not pd.desde(td, "tela") and len(qd[0][3]["t"]) == J,
+   f"no desktop, o quadro inteiro a cada quadro, como antes ({len(qd)} de {J} amostras)")
+posta({"tipo": "fim"})
+pd.fecha()
+servidor.shutdown()
+
+print(f"\n{total - falhas} de {total} OK")
+sys.exit(1 if falhas else 0)

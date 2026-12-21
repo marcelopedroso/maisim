@@ -87,6 +87,21 @@ FILA_MINIMO = 4                             # a aba travada) tem teto, em mensag
 TELA = (b"event: dados\n", b"event: quadro\n")   # o que um quadro novo substitui (a tela inteira)
 INICIO, FIM = b"event: inicio\n", b"event: fim\n"
 EM_DIA = bytearray()                        # a marca na fila (vazia: não conta bytes; comparada por identidade)
+# o Run no MaiSim online (F6 do plano): tudo o que vai à página passa pelo gateway e é cobrado por byte. A tela inteira a cada
+# envio dava ~1 MiB/s por página aberta (4 000 amostras × 7 sinais, ~3,5 vezes por segundo: ~3,5 GB/h). Online, a tela do
+# Run vai reduzida (o mínimo e o máximo de cada coluna: a ondulação e os picos ficam) e no ritmo de um orçamento de bytes por
+# página (~1 tela por segundo); parada por ENVIO_QUIETO_S (a pausa, o teto, o Parar), vai a tela inteira, uma vez: o Medir e
+# o que a página faz com as amostras voltam a valer. No desktop (sem MAISIM_ONLINE) e na rodada com fim, nada muda
+ONLINE = os.environ.get("MAISIM_ONLINE") == "1"
+try:
+    ENVIO_BPS = min(1e5, max(4.0, float(os.environ.get("MAISIM_SCOPE_ENVIO_KIB_S") or 32))) * 1024
+except ValueError:
+    ENVIO_BPS = 32 * 1024
+ENVIO_QUADRO_S = 1.0                        # a tela reduzida mira um quadro por segundo dentro do orçamento
+ENVIO_COLUNAS = (100, 1000)                 # as colunas da tela reduzida (a página tem ~1 000 px)
+ENVIO_MIN_S = 0.25                          # nunca mais de 4 telas por segundo (o publicador manda a cada 0,25 s)
+ENVIO_QUIETO_S = 1.0
+ACORDA = bytearray()                        # na fila de uma página com ritmo: a tela mudou (comparada por identidade)
 PARTIDA = time.strftime("%Y%m%d%H%M%S")   # com o número da rodada, identifica cada rodada publicada (mesmo depois de reiniciar)
 clientes = []
 trava = threading.Lock()
@@ -137,6 +152,9 @@ class FilaCliente(queue.Queue):
         super()._init(maxsize)
         self.nbytes = 0
         self.em_dia = False                     # a marca EM_DIA na fila (com a trava global): a tela atual vai quando ele chegar
+        # o ritmo online (tela_para): a tela mudou desde a última enviada (com a trava global), quando ela mudou, quando a
+        # próxima pode ir, se a última foi reduzida (falta a inteira, quando parar), a rodada que a página tem e um ACORDA na fila
+        self.suja, self.mudou, self.prox, self.inteira_falta, self.rodada, self.acordando = False, 0.0, 0.0, False, None, False
 
     def _put(self, item):
         super()._put(item)
@@ -164,6 +182,45 @@ def em_dia(q):
     return out
 
 
+def reduz_tela(dados, orcamento=None):
+    """A tela do Run reduzida para o envio online: cada sinal em n colunas, com o mínimo e o máximo de cada uma (o eixo t
+    repetido, como a envoltória do gatilho: a ondulação e um pico estreito não somem). n cabe no orçamento de um quadro;
+    uma tela que já cabe vai como está. Devolve (lote, reduzida). O sinal com outro número de amostras não vai."""
+    t = dados.get("t") or []
+    n = len(t)
+    canais = [k for k, v in dados.items() if k != "t" and len(v) == n]
+    orc = ENVIO_BPS * ENVIO_QUADRO_S if orcamento is None else orcamento
+    ncol = max(ENVIO_COLUNAS[0], min(ENVIO_COLUNAS[1], int(orc / (2 * (9 * len(canais) + 14)))))
+    if n <= 2 * ncol:
+        return dados, False
+    b = (np.arange(ncol) * n) // ncol            # o começo de cada coluna
+    lote = {"t": [float(f"{x:.12g}") for x in np.repeat(np.asarray(t, dtype=float)[b], 2)]}
+    par = np.empty(2 * ncol)
+    with np.errstate(invalid="ignore"):          # uma coluna toda sem valor (None/NaN) fica sem valor
+        for k in canais:
+            v = np.asarray(dados[k], dtype=float)
+            par[0::2], par[1::2] = np.fmin.reduceat(v, b), np.fmax.reduceat(v, b)
+            lote[k] = [float(f"{x:.7g}") if np.isfinite(x) else None for x in par]
+    return lote, True
+
+
+def tela_para(q, inteira):
+    """A tela do Run para uma página com ritmo (o envio online): reduzida, ou inteira (parada há ENVIO_QUIETO_S, o fim). Só a
+    da rodada que a página tem (um início novo ainda na fila dela: espera ele). Marca quando a próxima pode ir."""
+    with trava:
+        meta = vivo["meta"]
+        if meta is None or not vivo["janela"] or meta.get("_rodada_vivo") != q.rodada:
+            q.suja = q.inteira_falta = False
+            return b""
+        dados = {k: list(v) for k, v in vivo["dados"].items()}
+        q.suja = False
+    lote, reduzida = (dados, False) if inteira else reduz_tela(dados)
+    msg = codifica("tela", {"lote": lote, "reduzida": reduzida, "kib_s": ENVIO_BPS / 1024})
+    q.inteira_falta = reduzida
+    q.prox = time.monotonic() + max(ENVIO_MIN_S, min(len(msg), 2 * ENVIO_BPS) / ENVIO_BPS)   # a inteira (rara) conta até 2 s
+    return msg
+
+
 def codifica(evento, obj):
     return f"event: {evento}\ndata: {json.dumps(obj, separators=(',', ':'))}\n\n".encode()
 
@@ -179,7 +236,14 @@ def difunde_com_trava(evento, msg):
     no meio recebe a foto e só o que veio depois dela)."""
     teto = vivo["janela"] > 0                    # só na bancada (vivo["janela"]: a rodada ao vivo é uma bancada)
     tela = evento in ("dados", "quadro", "bancada")
+    ritmo = ONLINE and teto and evento in ("dados", "quadro")
     for q in list(clientes):
+        if ritmo:                                # online: a tela não entra na fila; a página recebe a atual no ritmo dela
+            q.suja, q.mudou = True, time.monotonic()
+            if not q.acordando:
+                q.acordando = True
+                q.put(ACORDA)
+            continue
         if q.em_dia:
             if tela:
                 continue                         # a marca já traz a tela e o mostrador de quando ele chegar nela
@@ -214,6 +278,7 @@ def poe_em_dia(q, evento, msg):
                 fila.append(fim)
         q.queue = deque(fila)
         q.nbytes = sum(len(x) for x in fila)
+        q.acordando = False                      # (um ACORDA que estava na fila saiu com o atraso)
         q.em_dia = evento != "inicio"            # (a marca: comparada por identidade, nunca com ==)
 
 
@@ -639,7 +704,9 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             with trava:                          # quem chega no meio recebe o que já veio: a foto e a inscrição juntas (o que
                 foto = None                      # chegar depois vai para a fila, na ordem); o JSON sai fora da trava, para
                 if vivo["meta"] is not None and not (so_ativa and vivo["fim"] and vivo["meta"].get("_rodada_vivo") != tinha):   # uma rodada grande não parar o servidor a cada aba que volta
-                    foto = (vivo["meta"], {k: list(v) for k, v in vivo["dados"].items()}, vivo["fim"], vivo["bancada"])
+                    ritmo = ONLINE and vivo["janela"] > 0 and not vivo["fim"]   # online, o Run em andamento: a tela vem no ritmo
+                    foto = (vivo["meta"], None if ritmo else {k: list(v) for k, v in vivo["dados"].items()}, vivo["fim"], vivo["bancada"])
+                    q.rodada, q.suja = vivo["meta"].get("_rodada_vivo"), ritmo
                 clientes.append(q)
             try:
                 self.wfile.write(b": ok\n\n")         # um byte já: a página sabe que conectou (o proxy da página só abre com dados)
@@ -647,21 +714,42 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 if foto is not None:
                     meta, dados, fim, bancada = foto
                     self.wfile.write(f"event: inicio\ndata: {json.dumps(meta)}\n\n".encode())
-                    self.wfile.write(f"event: dados\ndata: {json.dumps(dados, separators=(',', ':'))}\n\n".encode())
+                    if dados is not None:
+                        self.wfile.write(f"event: dados\ndata: {json.dumps(dados, separators=(',', ':'))}\n\n".encode())
                     if bancada is not None:
                         self.wfile.write(f"event: bancada\ndata: {json.dumps(bancada, separators=(',', ':'))}\n\n".encode())
                     if fim:
                         self.wfile.write(b"event: fim\ndata: {}\n\n")
                     self.wfile.flush()
                 while True:
+                    espera = 15
+                    if q.suja or q.inteira_falta:        # online, o Run: a tela atual quando o ritmo deixa; parada, a inteira
+                        espera = (q.prox if q.suja else max(q.prox, q.mudou + ENVIO_QUIETO_S)) - time.monotonic()
+                        if espera <= 0:
+                            msg = tela_para(q, inteira=not q.suja)
+                            if msg:
+                                self.wfile.write(msg)
+                                self.wfile.flush()
+                            continue
+                        espera = min(15, espera)
                     try:
-                        msg = q.get(timeout=15)
+                        msg = q.get(timeout=espera)
                     except queue.Empty:
+                        if q.suja or q.inteira_falta:
+                            continue
                         msg = b": ping\n\n"
+                    if msg is ACORDA:
+                        q.acordando = False
+                        continue
                     if msg is EM_DIA:                    # ficou para trás: a tela atual, feita agora
                         msg = em_dia(q)
                         if not msg:
                             continue
+                    elif msg.startswith(FIM) and (q.suja or q.inteira_falta):   # o Parar: a tela inteira antes do fim
+                        self.wfile.write(tela_para(q, inteira=True))
+                    elif msg.startswith(INICIO):         # outra rodada: a tela que vier é a dela (a inteira da anterior não)
+                        q.rodada = json.loads(msg.split(b"data: ", 1)[1]).get("_rodada_vivo")
+                        q.inteira_falta = False
                     self.wfile.write(msg)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
