@@ -8,6 +8,9 @@
 // diminuir a amostra; o Medir mede os últimos períodos (h1 = 100) mesmo com o t₀ antigo, e o t₀ fica travado; os cursores
 // andam com o fim; o Pausar prende tudo onde está (o trecho fixo, o t₀ livre) e, desmarcado, volta a andar; com o Gatilho, a
 // escala é a janela dele; fora do Run (uma rodada com fim), o zoom continua um trecho fixo e o seletor some; em inglês, o aviso.
+// O Run começa em 17 min 28 s (Marcelo, 21/12: o eixo dizia "1.048.479,2" ms; "tem que mostrar 1 min, 1 hora"): as marcas
+// contam do agora (… −1, 0) na unidade da largura, o título diz o agora em min e s, a leitura do instante, o Medir e os
+// cursores também; pausado, do começo do trecho (0, 1 …); em inglês, com ponto.
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const http = require("http"), net = require("net"), path = require("path");
@@ -24,12 +27,13 @@ const pub = (obj) => new Promise((feito, erro) => {
     (res) => { let b = ""; res.on("data", (x) => { b += x; }); res.on("end", () => { if (obj.tipo === "inicio") rodada = JSON.parse(b).rodada; feito(res.statusCode); }); });
   r.on("error", erro); r.end(d);
 });
-const J = 2000, DT = 1e-5;
+const J = 2000, DT = 1e-5, T0 = 1048;                   // o Run já em 17 min 28 s
 let k = 0, publicando = false;
-const quadro = () => { const t = [], v = [], c = []; for (let i = 0; i < J; i++) { const tt = (k * J + i) * DT; t.push(+tt.toFixed(8));
+let t0q = T0;
+const quadro = () => { const t = [], v = [], c = []; for (let i = 0; i < J; i++) { const tt = t0q + (k * J + i) * DT; t.push(+tt.toFixed(8));
   v.push(+(5 + 100 * Math.sin(2 * Math.PI * 50 * tt)).toFixed(6)); c.push(+(10 * Math.sin(2 * Math.PI * 50 * tt - Math.PI / 6)).toFixed(6)); } k++;
   return { tipo: "quadro", lote: { t, v_a: v, i_a: c } }; };
-async function publica() { publicando = true; while (publicando) { await pub(quadro()); await pub({ tipo: "bancada", t: k * J * DT, atual: { v_a: 5 } }); await espera(250); } }
+async function publica() { publicando = true; while (publicando) { await pub(quadro()); await pub({ tipo: "bancada", t: t0q + k * J * DT, atual: { v_a: 5 } }); await espera(250); } }
 const inicioRun = () => pub({ tipo: "inicio", meta: { planta: "bancada-teste", rotulo: "escala_run", dt: DT, bancada: { janela: J } } });
 // o painel do teste: a faixa de tempo à vista, quantas amostras dentro dela, o fim da tela, o Medir e os cursores
 const estado = (pg) => pg.evaluate(() => {
@@ -41,7 +45,8 @@ const estado = (pg) => pg.evaluate(() => {
     sel: $("sel-escala").value, lbVisivel: !$("lb-escala").hidden, opcoes: [...$("sel-escala").options].map((o) => o.textContent),
     aviso: $("escala-aviso").textContent, h1: r && r.r.harm ? r.r.harm[0][0] : null, erro: r ? r.r.erro || null : "sem medição",
     jan: (p.el.querySelector(".med-jan") || {}).textContent || "", t0trava: !!(t0el && t0el.disabled), t0: t0el ? +t0el.value : null,
-    ca, cb, curLeit: (p.el.querySelector(".med-cur") || {}).textContent || "", janelaGat: p.gat ? p.gat.janela : null };
+    ca, cb, curLeit: (p.el.querySelector(".med-cur") || {}).textContent || "", janelaGat: p.gat ? p.gat.janela : null,
+    eixo: u.axes[0].label, marcas: (u.axes[0]._values || []).slice(), leg: [...p.el.querySelectorAll(".u-legend .u-series:first-child .u-label, .u-legend .u-series:first-child .u-value")].map((x) => x.textContent) };
 });
 
 (async () => {
@@ -89,6 +94,13 @@ const estado = (pg) => pg.evaluate(() => {
     await pg.selectOption("#sel-escala", "0.2"); await espera(400); e = await estado(pg);
     ok(e.xf === 0.2 && e.aviso === "amostra de 10 µs: só 20 amostras nesta escala; para ver mais detalhe, diminua a \"Amostra do scope a cada\" nos parâmetros da simulação",
        `200 µs: o aviso da amostra (${e.aviso})`);
+    ok(/^µs até agora \(t = 17 min 28,\d{6} s\)$/.test(e.eixo) && e.marcas[e.marcas.length - 1] === "0" && e.marcas.slice(0, -1).every((m) => /^-\d+$/.test(m)),
+       `200 µs: as marcas em µs até agora, o agora em min e s: ${e.eixo} | ${e.marcas.join(" ")}`);
+    await pg.selectOption("#sel-escala", "2"); await espera(400); e = await estado(pg);
+    ok(/^ms até agora \(t = 17 min 2\d,\d+ s\)$/.test(e.eixo) && e.marcas[e.marcas.length - 1] === "0" && e.marcas.includes("-1,0") && e.marcas.includes("-2,0"),
+       `2 ms: em ms até agora: ${e.eixo} | ${e.marcas.join(" ")}`);
+    await pg.mouse.move(caixa.x + caixa.w / 2, caixa.y + caixa.h / 2); await espera(200); e = await estado(pg);
+    ok(e.leg[0] === "t" && /^17 min 2\d,\d{6} s$/.test(e.leg[1] || ""), `a leitura do instante em min e s: ${e.leg.slice(0, 2).join(" = ")}`);
     await pg.selectOption("#sel-escala", ""); await espera(400); e = await estado(pg);
     ok(e.xf === null && e.w > 19 && !e.aviso, `toda a tela de novo (${e.w.toFixed(2)} ms; ${e.xf}; ${e.aviso})`);
 
@@ -97,13 +109,13 @@ const estado = (pg) => pg.evaluate(() => {
       Object.assign(p.med, { aberto: true, fourier: true, f0: 50, n: 1, hs: "1, 3", t0: 3408.239 }); p.med.pot.on = false; mudaMed(p, false); });
     await espera(1500); e = await estado(pg);
     ok(!e.erro && e.h1 != null && Math.abs(e.h1 - 100) < 0.01, `o Medir mede os últimos períodos, com o t₀ antigo (3408 ms) fora da tela: h1 = ${e.h1} (${e.erro || "sem erro"})`);
-    ok(e.t0trava && e.jan.includes("acompanha o Run") && Math.abs(e.t0 - (e.fim - 20 + 0.005)) < 0.01, `o t₀ travado, na janela de agora: ${e.jan}`);
+    ok(e.t0trava && /^= 17 min 2\d,\d+ s … 17 min 2\d,\d+ s \(os últimos períodos: acompanha o Run\)$/.test(e.jan) && Math.abs(e.t0 - (e.fim - 20 + 0.005)) < 0.01, `o t₀ travado, na janela de agora, em min e s: ${e.jan}`);
 
     // os cursores t: andam com o fim
     await pg.evaluate(() => { const p = paineis().find((q) => q.titulo === "escala"); p.el.querySelector('.m-modo[data-k="ct"]').click(); });
     await espera(300); const c0 = await estado(pg);
     await espera(1500); e = await estado(pg);
-    ok(c0.ca > c0.mn && c0.cb < c0.mx && Math.abs((e.ca - c0.ca) - (e.fim - c0.fim)) < 1e-6 && e.ca > e.mn && e.cb < e.mx && /A \d/.test(e.curLeit),
+    ok(c0.ca > c0.mn && c0.cb < c0.mx && Math.abs((e.ca - c0.ca) - (e.fim - c0.fim)) < 1e-6 && e.ca > e.mn && e.cb < e.mx && /A 17 min 2\d,\d+ s/.test(e.curLeit),
        `os cursores andam com o fim (${(e.ca - c0.ca).toFixed(0)} ms) e continuam na tela, com leitura`);
 
     // o Pausar: tudo fica onde está; desmarcado, volta a andar com a mesma largura
@@ -111,6 +123,7 @@ const estado = (pg) => pg.evaluate(() => {
     await pg.check("#ck-pausar"); await espera(200);
     const p0 = await estado(pg);
     await espera(1500); e = await estado(pg);
+    ok(/^ms desde t = 17 min 2\d,\d+ s$/.test(e.eixo) && e.marcas[0] === "0" && e.marcas.includes("5,0"), `pausado, as marcas desde o começo do trecho: ${e.eixo} | ${e.marcas.join(" ")}`);
     ok(e.fixo && e.mn === p0.mn && e.mx === p0.mx && !e.t0trava && e.ca === p0.ca, `com o Pausar, o trecho fica fixo (${e.mn.toFixed(2)} … ${e.mx.toFixed(2)} ms; antes ${p0.mn.toFixed(2)}), o t₀ livre (${!e.t0trava}) e os cursores parados (${e.ca === p0.ca})`);
     await pg.uncheck("#ck-pausar"); await espera(1200); e = await estado(pg);
     ok(!e.fixo && e.xf === 5 && Math.abs(e.mx - e.fim) < 1e-6 && e.fim > p0.fim && e.t0trava && Math.abs((e.mx - e.ca) - (p0.mx - p0.ca)) < 1e-6,
@@ -130,6 +143,7 @@ const estado = (pg) => pg.evaluate(() => {
     await pg.evaluate(() => { const p = paineis().find((q) => q.u); p.titulo = "escala"; p.sinais = ["v_a", "i_a"]; guardaLayout(); criaGrafico(p); });
     await espera(600);
     await pg.selectOption("#sel-escala", "0.2"); await espera(500); e = await estado(pg);
+    ok(/^µs up to now \(t = 17 min 2\d\.\d{6} s\)$/.test(e.eixo), `em inglês, o eixo: ${e.eixo}`);
     ok(e.aviso === "10 µs sampling: only 20 samples at this scale; for more detail, lower \"Scope sample every\" in the simulation parameters" && e.opcoes[0].startsWith("the whole screen"),
        `em inglês: ${e.aviso}`);
     await pg.evaluate(() => maisimI18n.muda("pt"));

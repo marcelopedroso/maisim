@@ -537,6 +537,7 @@ function atualiza(p) {
   const fp = !sp ? null : p.pZoom ? { min: p.pZoom[0], max: p.pZoom[1] } : p.pFixo ? { min: p.pFixo[0], max: p.pFixo[1] }
     : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP));
   sincronizando = true;
+  poeEixoT(p, fx.min, fx.max);
   p.u.setData(dados, false);
   p.u.setScale("x", fx);
   if (!(p.avisoT > performance.now() - 1000)) { p.avisoT = performance.now(); avisaAmostragem(p); }   // ao vivo: no máximo 1 vez/s
@@ -622,6 +623,48 @@ function gatNaEscala(f) {                                 // o Run: a escala é 
     p.gat.janela = (f[1] - f[0]) / 1e3; p.gatZoom = null; guardaLayout(); marcaGat(p); criaGrafico(p);
   }
 }
+// o tempo legível num Run de minutos ou horas (Marcelo, 21/12: o eixo dizia "1.048.479,2" ms; "tem que mostrar 1 min, 1
+// hora"): a partir de 10 s, as marcas do eixo contam de uma referência — no Run andando, o agora (… −1 ms, 0, como a tela de um
+// osciloscópio); numa gravação do Run ou pausado, o começo do trecho (0, 1 ms …) — na unidade que a largura pede (µs, ms, s),
+// e o título diz quando é a referência, em h, min e s; a leitura do instante e os cursores também
+const T_GRANDE = 1e4;                                     // ms
+function fmtInstante(ms, res = 1) {                       // ms → "28,4806 s", "17 min 28,4806 s", "1 h 05 min 03,2 s" (as casas pela resolução res, em ms)
+  if (ms == null || !isFinite(ms)) return "–";
+  const d = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.max(1e-9, res) / 1e3) - 1e-9))), q = 10 ** d;
+  let n = Math.round(Math.abs(ms) / 1e3 * q);              // em 10^-d s, inteiro (a casa que sobe passa para o minuto)
+  const h = Math.floor(n / (3600 * q)); n -= h * 3600 * q;
+  const m = Math.floor(n / (60 * q)); n -= m * 60 * q;
+  const ss = maisimI18n.num(n / q, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+  const dois = (x) => (h || m ? x.padStart(d ? d + 3 : 2, "0") : x);
+  return (ms < 0 ? "−" : "") + (h ? `${h} h ${String(m).padStart(2, "0")} min ${dois(ss)} s` : m ? `${m} min ${dois(ss)} s` : `${ss} s`);
+}
+function eixoT(mn, mx) {                                  // a referência do eixo do tempo de um painel, ou null (o eixo de sempre)
+  if (!ehBancada(A) || !(mx >= T_GRANDE) || !(mx > mn)) return null;
+  const w = mx - mn, [u, k] = w < 2 ? ["µs", 1e3] : w < 2000 ? ["ms", 1] : ["s", 1e-3], agora = runVivo();
+  return { base: agora ? mx : mn, u, k, agora, rot: tr(agora ? "scope.p.eixo_agora" : "scope.p.eixo_desde", { u, t: fmtInstante(agora ? mx : mn, w / 1000) }) };
+}
+function eixoTLegivel(p) {                                // depois de criar o gráfico do tempo: as marcas e os rótulos com a referência
+  const ax = p.u.axes[0], splits0 = ax.splits, values0 = ax.values;
+  ax.splits = (u, i, mn, mx, incr, ...r) => {
+    const E = p.eixoT; if (!E || !(incr > 0)) return splits0(u, i, mn, mx, incr, ...r);
+    const out = [], n0 = Math.ceil((mn - E.base) / incr - 1e-9), n1 = Math.floor((mx - E.base) / incr + 1e-9);
+    for (let n = n0; n <= n1 && out.length < 200; n++) out.push(E.base + n * incr);
+    return out;
+  };
+  ax.values = (u, vals, ...r) => {
+    const E = p.eixoT; if (!E) return values0(u, vals, ...r);
+    const passo = vals.length > 1 ? Math.abs(vals[1] - vals[0]) * E.k : 1, d = Math.max(0, Math.min(6, Math.ceil(-Math.log10(passo) - 1e-9)));
+    return vals.map((v) => (v == null ? "" : (Math.abs(v - E.base) * E.k < 1e-9 ? "0" : maisimI18n.num((v - E.base) * E.k, { minimumFractionDigits: d, maximumFractionDigits: d }))));
+  };
+}
+function poeEixoT(p, mn, mx) {                            // a cada atualização: a referência, o título do eixo e o nome da leitura
+  p.eixoT = eixoT(mn, mx);
+  p.u.axes[0].label = p.eixoT ? p.eixoT.rot : "t (ms)";
+  const lb = p.u.root.querySelector(".u-legend .u-series:first-child .u-label");
+  if (lb) lb.textContent = p.eixoT ? "t" : "t (ms)";
+}
+// um instante do painel (ms) para ler: em h/min/s com a referência; senão, em ms como antes
+const fmtTP = (p, ms) => (p && p.eixoT ? fmtInstante(ms, p.u ? (p.u.scales.x.max - p.u.scales.x.min) / 1000 : 1) : fmtT(ms));
 let escalaChave = "";
 function marcaEscala() {                                  // o seletor Escala do cabeçalho: só no Run; as escalas que cabem na tela
   const lb = $("lb-escala"); if (!lb) return;
@@ -886,7 +929,8 @@ function mede(p) {
 function poeJanela(p) {                               // o "= t₀ … t₁ ms" ao lado de t₀, n e f₀
   const M = p.med, t0 = t0Med(p), fim = t0 + M.n * 1e3 / M.f0, a = +t0.toFixed(3), b = +fim.toFixed(3);
   const run = !gatOn(p) && runVivo(), t0el = p.el.querySelector(".medicao .m-t0");
-  p.el.querySelector(".medicao .med-jan").textContent = gatOn(p) ? tr("scope.med.jan_gat", { a, b }) : run ? tr("scope.med.jan_run", { a, b }) : `= ${a} … ${b} ms`;
+  const [ta, tb] = p.eixoT ? [fmtInstante(t0, (fim - t0) / 1000), fmtInstante(fim, (fim - t0) / 1000)] : [`${a}`, `${b} ms`];   // o Run longo: h/min/s
+  p.el.querySelector(".medicao .med-jan").textContent = gatOn(p) ? tr("scope.med.jan_gat", { a, b }) : run ? tr("scope.med.jan_run", { a: ta, b: tb }) : `= ${ta} … ${tb}`;
   if (t0el) { t0el.disabled = run; t0el.title = run ? tr("scope.med.t_t0_run") : ""; if (run && document.activeElement !== t0el) t0el.value = a; }
 }
 
@@ -1241,7 +1285,7 @@ function leituraCur(p) {                               // embaixo da tabela: t_A
     const ya = valorEm(p, i + 1, ca), yb = valorEm(p, i + 1, cb), dy = ya != null && yb != null ? yb - ya : null;
     return `<tr><td class="nome"><i style="background:${se.cor}"></i>${mat(se.rot)}</td><td>${fmtM(ya)}</td><td>${fmtM(yb)}</td><td><b>${fmtM(dy)}</b></td>` +
       `<td>${dy != null && dt ? fmtM(dy / dt) + " /ms" : "–"}</td></tr>`; }).join("");
-  poe(`<div class="cur-dt"><span><b>A</b> ${fmtT(ca)}</span><span><b>B</b> ${fmtT(cb)}</span>` +
+  poe(`<div class="cur-dt"><span><b>A</b> ${fmtTP(p, ca)}</span><span><b>B</b> ${fmtTP(p, cb)}</span>` +
     `<span>Δ<i>t</i> = <b>${fmtT(dt)}</b></span><span>1/Δ<i>t</i> = <b>${fmtF(dt ? 1e3 / Math.abs(dt) : NaN)}</b></span></div>` +
     `<table><thead><tr><th>${escH(tr("scope.med.sinal"))}</th><th>y(A)</th><th>y(B)</th><th>Δy</th><th>Δy/Δt</th></tr></thead><tbody>${linhas}</tbody></table>` + yHtml);
 }
@@ -1321,7 +1365,7 @@ function criaGrafico(p, manter) {
   const opts = {
     width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
     scales: Object.assign({ x: { time: false } }, temPot(p) ? { p: { auto: true } } : {}),
-    series: [{ label: "t (ms)", value: (u, v) => v == null ? "–" : v.toFixed(4) }].concat(p.series.map((se) => ({
+    series: [{ label: "t (ms)", value: (u, v) => v == null ? "–" : p.eixoT ? fmtInstante(v, (u.scales.x.max - u.scales.x.min) / 2000) : v.toFixed(4) }].concat(p.series.map((se) => ({
       label: se.rot, stroke: se.cor, width: se.largura || 1.3, dash: se.dash, points: { show: false }, spanGaps: !!uniao, scale: escalaDe(se),
       // um sinal escondido (na legenda ou com um clique no nome na tabela) fica fora do Σ, da x̄, do espectro e da escala:
       // a soma é a do que está à vista (Marcelo, 20/10: escondidos na legenda, o Σ somava os 20 sinais, os 600 V do V_dc junto)
@@ -1375,6 +1419,7 @@ function criaGrafico(p, manter) {
   };
   const iguais = manter && manter.dados && manter.dados.length === p.series.length + 1;   // pausado: os mesmos sinais, os dados de antes
   p.u = new uPlot(opts, iguais ? manter.dados : dadosPainel(p), p.area);
+  eixoTLegivel(p);
   legendaMat(p);
   p.u.over.addEventListener("wheel", (e) => {          // zoom só com Ctrl: a roda sozinha rola a página
     if (!e.ctrlKey) return;
