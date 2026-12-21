@@ -410,6 +410,7 @@ maisimI18n.add({
   "scope.xy.t_ajuda": { pt: "o que este modo desenha (as fórmulas)", en: "what this mode draws (the formulas)" },
   "scope.xy.config": { pt: "Painel XY", en: "XY panel" },
   "scope.xy.vazio": { pt: "escolha os sinais em XY ▾", en: "pick the signals in XY ▾" },
+  "scope.xy.passo": { pt: "online, rodando: 1 amostra a cada {n} (na pausa, todas)", en: "online, while running: 1 sample in every {n} (all of them when paused)" },
   "scope.xy.m_livre": { pt: "Livre (Y × X)", en: "Free (Y vs X)" },
   "scope.xy.m_vetor": { pt: "Vetor espacial", en: "Space vector" },
   "scope.xy.m_uzi": { pt: "U–Z·i", en: "U–Z·i" },

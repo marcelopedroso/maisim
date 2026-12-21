@@ -6,8 +6,10 @@ uma coluna sem valor fica sem valor; um sinal com outro número de amostras não
 como está); online, a página recebe só "tela" (nunca "quadro" ou "dados"), reduzida, no orçamento (~32 KiB/s) e ainda viva
 (~1 por segundo); parada a bancada (a pausa), chega a tela inteira, uma vez; andando de novo, reduzida de novo; antes do
 fim, a inteira; quem abre no meio recebe a reduzida (não a janela inteira); uma rodada nova não recebe a tela da outra; no
-desktop (sem MAISIM_ONLINE), tudo como antes (o quadro inteiro, a cada quadro)."""
-import json, os, socket, sys, threading, time, urllib.error, urllib.request
+desktop (sem MAISIM_ONLINE), tudo como antes (o quadro inteiro, a cada quadro). O /xy (o painel XY com a tela reduzida): as
+amostras de verdade, todos os sinais no mesmo instante, de passo em passo, terminando na de agora; os últimos segundos, de/até;
+um sinal que a rodada não tem não vai; outra rodada, 409; um campo fora do esperado, 400."""
+import json, os, socket, sys, threading, time, urllib.error, urllib.parse, urllib.request
 import importlib.util
 import numpy as np
 
@@ -187,7 +189,45 @@ ok(seq and seq[0] == ("inicio", NUM["rodada"]) and all(s[0] == "tela" for s in s
 posta({"tipo": "fim"})
 pg.fecha(); pg2.fecha()
 
-# 3. o desktop (sem MAISIM_ONLINE): como antes, o quadro inteiro a cada quadro
+# 3. o painel XY com a tela reduzida (/xy): as amostras de verdade, todos os sinais no mesmo instante, de passo em passo
+def xy(**q):
+    url = URL + "/xy?" + urllib.parse.urlencode(q)
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            corpo = r.read()
+            return r.status, json.loads(corpo), len(corpo)
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read()), 0
+
+
+inicio("xy")
+R = NUM["rodada"]
+posta(QUADROS[3])
+Q = QUADROS[3]["lote"]
+st, j, tam = xy(rodada=R, canais="s0,s1", max=1000)
+L = j.get("lote", {})
+idx = [Q["t"].index(x) for x in L.get("t", [])]
+ok(st == 200 and j["passo"] == 4 and len(L["t"]) == 1000 and L["t"][-1] == Q["t"][-1],
+   f"a tela toda: 1 amostra a cada {j.get('passo')}, {len(L.get('t', []))} pontos, a última é a de agora")
+ok(all(b - a == 4 for a, b in zip(idx, idx[1:])) and all(L[c][n] == Q[c][k] for c in ("s0", "s1") for n, k in enumerate(idx)),
+   "cada ponto: os dois sinais no mesmo instante (as amostras de verdade, não o mín. e o máx. de colunas)")
+ok(tam <= 1.25 * srv.ENVIO_BPS, f"1 000 pontos de 2 sinais: {tam / 1024:.1f} KiB (~1 s do orçamento da página)")
+st, j, _ = xy(rodada=R, canais="s2", ultimos=0.0005, max=5000)
+ok(st == 200 and j["passo"] == 1 and len(j["lote"]["t"]) == 501 and j["lote"]["s2"] == Q["s2"][-501:],
+   f"os últimos 0,5 ms: todas as amostras ({len(j['lote']['t']) if st == 200 else st})")
+a0, a1 = Q["t"][1000], Q["t"][1999]
+st, j, _ = xy(rodada=R, canais="s3", de=a0, ate=a1, max=250)
+ok(st == 200 and j["passo"] == 4 and j["lote"]["t"][-1] == a1 and j["lote"]["t"][0] >= a0 and len(j["lote"]["t"]) == 250,
+   f"de/até: o trecho, terminando no fim dele ({j.get('passo')}, {len(j['lote']['t']) if st == 200 else st} pontos)")
+st, j, _ = xy(rodada=R, canais="t,s0,nada", max=10)
+ok(st == 200 and set(j["lote"]) == {"t", "s0"}, f"um sinal que a rodada não tem não vai ({sorted(j.get('lote', {}))})")
+ok(xy(rodada="outra", canais="s0")[0] == 409, "outra rodada: 409 (a página espera a dela)")
+ok(all(xy(rodada=R, **q)[0] == 400 for q in ({"canais": ""}, {"canais": "s0", "max": "0"}, {"canais": "s0", "max": "x"},
+                                            {"canais": "s0", "ultimos": "-1"}, {"canais": "s0", "max": str(srv.XY_MAX + 1)})),
+   "um campo fora do esperado: 400")
+posta({"tipo": "fim"})
+
+# 4. o desktop (sem MAISIM_ONLINE): como antes, o quadro inteiro a cada quadro
 srv.ONLINE = False
 inicio("desktop")
 pd = Leitor()

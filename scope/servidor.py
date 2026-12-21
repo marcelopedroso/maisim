@@ -12,6 +12,7 @@ uso (da raiz do projeto): python3 scope/servidor.py [--porta 7102]  →  abrir h
 import argparse
 import bisect
 import json
+import math
 import os
 import struct
 import sys
@@ -526,6 +527,41 @@ def vetores_vivo(nomes, rodada, ultimos_s=None, desde=None, amostras=None):
     return np.array(tt, dtype=float), {k: np.array(v, dtype=float) for k, v in cs.items()}, i0 == 0
 
 
+XY_MAX = 20_000                                  # o painel XY da página não desenha mais que isso (XY_MAX_PONTOS no scope.js)
+
+
+def amostras_xy(nomes, rodada, de=None, ate=None, ultimos_s=None, maximo=1000):
+    """O painel XY com o Run online: a tela chega reduzida (o mínimo e o máximo de cada coluna, de instantes diferentes em
+    cada sinal: juntar o x de um com o y de outro desenha cantos que o circuito nunca fez). Aqui, as amostras de verdade da
+    tela, todos os sinais no mesmo instante, uma a cada passo, no trecho que o painel mostra (de/ate em s, ou os últimos
+    ultimos_s, ou a tela toda), no máximo `maximo`; a última sempre vai (o ● de agora). (lote, passo) ou None (outra rodada)."""
+    with trava:                                  # só a cópia na trava (a /publicar não espera a conta)
+        meta = vivo["meta"]
+        if meta is None or meta.get("_rodada_vivo") != rodada:
+            return None
+        d = vivo["dados"]
+        t = d.get("t") or []
+        nomes = [k for k in dict.fromkeys(nomes) if k != "t" and k in d]
+        L = min([len(t)] + [len(d[k]) for k in nomes])
+        i0, i1 = 0, L
+        if L and ultimos_s is not None:
+            i0 = bisect.bisect_left(t, t[L - 1] - ultimos_s, 0, L)
+        if L and de is not None:
+            i0 = max(i0, bisect.bisect_left(t, de, 0, L))
+        if L and ate is not None:
+            i1 = min(i1, bisect.bisect_right(t, ate, 0, L))
+        if i1 <= i0:
+            return {"t": [], **{k: [] for k in nomes}}, 1
+        passo = -(-(i1 - i0) // max(1, maximo))
+        a = i0 + (i1 - 1 - i0) % passo           # de passo em passo, terminando na última
+        cs = {k: d[k][a:i1:passo] for k in ["t"] + nomes}
+    tt = [float(f"{x:.12g}") for x in cs.pop("t")]
+    lote = {"t": tt}
+    for k, v in cs.items():
+        lote[k] = [float(f"{x:.7g}") if x is not None and math.isfinite(x) else None for x in v]
+    return lote, passo
+
+
 def pedido_gatilho(q):
     """Os parâmetros do gatilho num GET: (cfg, None) ou (None, o campo errado)."""
     def um(k, pad=None):
@@ -688,6 +724,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 self.wfile.write(memoryview(v).cast("B"))
                 pos = c["desloc"] + v.nbytes
             return
+        if rota == "/xy":
+            return self._xy(parse_qs(u.query))
         if rota in ("/gatilho", "/gatilho/ajuste"):
             return self._gatilho(parse_qs(u.query), rota == "/gatilho/ajuste")
         if rota == "/eventos":
@@ -902,6 +940,35 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                         _cache_disparos.popitem(last=False)
             extra = {"arq": rel, "vivo": False}
         return self._resposta(200, corpo_gatilho(r, cfg["canais"], extra), "application/octet-stream")
+
+    def _xy(self, q):
+        """O painel XY com o Run online (amostras_xy): canais (separados por vírgula), rodada (o _rodada_vivo da página;
+        outra rodada → 409), de/ate ou ultimos (s) e max (pontos)."""
+        def num(k, lo, hi):
+            v = q.get(k, [""])[0]
+            if v == "":
+                return None
+            x = float(v)                         # (ValueError: o campo errado)
+            if not (lo <= x <= hi):
+                raise ValueError
+            return x
+        campo = "canais"
+        try:
+            canais = [c for c in q.get("canais", [""])[0].split(",") if c][:12]
+            if not canais or any(len(c) > 200 for c in canais):
+                raise ValueError
+            campo, de = "de", num("de", -1e12, 1e12)
+            campo, ate = "ate", num("ate", -1e12, 1e12)
+            campo, ultimos = "ultimos", num("ultimos", 0, 1e12)
+            campo, maximo = "max", num("max", 1, XY_MAX)
+        except ValueError:
+            return self._resposta(400, {"erro": lingua.tr("scope_srv.xy_campo", campo=campo)})
+        rodada = q.get("rodada", [""])[0]
+        got = amostras_xy(canais, rodada, de=de, ate=ate, ultimos_s=ultimos, maximo=int(maximo or 1000))
+        if got is None:
+            return self._resposta(409, {"erro": lingua.tr("scope_srv.xy_outra_rodada")})
+        lote, passo = got
+        return self._resposta(200, {"rodada": rodada, "passo": passo, "lote": lote})
 
     def _figura(self):
         """A figura para artigo (figura.py): o arquivo no formato pedido, ou a prévia em PNG. Só a página do MaiSim

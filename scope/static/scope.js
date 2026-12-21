@@ -1976,6 +1976,11 @@ function mediaMovel(x, k0, k1, m) {
 }
 // as trajetórias do painel na rodada F: [{x, y, t (ms), rot, cor, dash}] (x, y e t do mesmo tamanho, já na janela)
 function curvasXY(p, F, ehB) {
+  if (F && F === A && A.reduzida) {                     // online, o Run andando: o mín. e o máx. de cada coluna não fazem par
+    const v = p.xyVivo;                                  // entre dois sinais; as amostras de verdade do trecho (pedeXY)
+    if (!v || !A.meta || v.rodada !== String(A.meta._rodada_vivo)) return [];
+    F = v.F;
+  }
   const xy = p.xy, t = F && F.dados.t; if (!t || !t.length) return [];
   const g = (c) => (c ? grossa(F, c) : null), out = [];
   const quer = (cs) => { const gs = cs.map(g); return gs.every(Boolean) ? gs : null; };
@@ -2100,7 +2105,9 @@ function leituraXY(p) {                                  // embaixo do gráfico:
     return `<span class="xy-c"><i style="background:${cv.cor}"></i>${htmlMat(cv.rot)}` + (i0 <= i1 ? ` <span class="sutil">○ ${fmtT(cv.t[i0])} · ● ${fmtT(cv.t[i1])}</span>` : "") + "</span>"; }).join("");
   const est = s && p.xy.modo === "vetor" ? `<span class="xy-est" title="${escH(tr("scope.xy.t_est"))}">${escH(tr("scope.xy.est", { r: fmtM(s.r), rdp: fmtM(s.rdp), cx: fmtM(s.cx), cy: fmtM(s.cy) }))}</span>` : "";
   const pt = h ? `<span class="xy-pt"><b>t</b> = ${fmtT(h.t)} · ${htmlMat(nx)} = ${fmtM(h.x)} · ${htmlMat(ny)} = ${fmtM(h.y)}</span>` : "";
-  const html = linhas + est + pt;
+  const v = p.xyVivo, passo = A && A.reduzida && v && v.passo > 1 && (p.curvas || []).length ? v.passo : 0;
+  const red = passo ? `<span class="sutil">${escH(tr("scope.xy.passo", { n: passo }))}</span>` : "";   // online, o Run andando
+  const html = linhas + est + red + pt;
   if (el._h !== html) { el._h = html; el.innerHTML = html; }
 }
 function atualizaXY(p) {
@@ -2111,12 +2118,40 @@ function atualizaXY(p) {
   if (!fixar || p.u.scales.x.min == null) escalaXY(p);
   p.u.redraw(false, false); leituraXY(p);
 }
+// o painel XY com o Run online: a tela chega reduzida (o mín. e o máx. de cada coluna, de instantes diferentes em cada sinal:
+// o x de um com o y de outro desenha cantos que o circuito nunca fez). Enquanto reduzida, o painel pede ao servidor as
+// amostras de verdade do trecho que mostra (/xy: todos os sinais no mesmo instante, uma a cada passo; a última, a de agora),
+// a cada tela nova, no ritmo do orçamento da página (A.kib_s), como o gatilho; parada, a tela inteira volta a valer
+const xyVivoOn = (p) => !!(p.xy && modo === "vivo" && A && A.reduzida && A.meta && A.meta._rodada_vivo != null);
+function pedeXY(p) {
+  if (!xyVivoOn(p) || !p.area || !p.area.isConnected) return;
+  if (p.xyPedindo) { p.xyDeNovo = true; return; }
+  const espera = p.xyProx ? p.xyProx - performance.now() : 0;
+  if (espera > 0) { if (!p.xyEspera) p.xyEspera = setTimeout(() => { p.xyEspera = null; pedeXY(p); }, espera); return; }
+  const cs = sinaisXY(p.xy); if (!cs.length) return;
+  const J = p.xy.jan, h = p.xy.media * 1e-6, kib = A.kib_s || 32, rod = String(A.meta._rodada_vivo), FA = A;   // h: a história da média móvel
+  const q = new URLSearchParams({ rodada: rod, canais: cs.join(","),
+    max: Math.max(200, Math.min(XY_MAX_PONTOS, Math.floor(kib * 1024 / (9 * cs.length + 14)))) });   // ~1 s do orçamento
+  if (J.tipo === "ultimos") q.set("ultimos", J.n / J.f0 + h);
+  else if (J.tipo === "faixa") { q.set("de", Math.min(J.t0, J.t1) / 1e3 - h); q.set("ate", Math.max(J.t0, J.t1) / 1e3); }
+  else if (J.tipo === "zoom" && xFaixa) { q.set("de", xFaixa[0] / 1e3 - h); q.set("ate", xFaixa[1] / 1e3); }
+  p.xyPedindo = true; p.xyDeNovo = false;
+  fetch(`xy?${q}`).then(async (r) => {
+    const txt = await r.text();
+    p.xyProx = performance.now() + 1000 * txt.length / (kib * 1024);
+    if (!r.ok || A !== FA || String(A.meta._rodada_vivo) !== rod) return;
+    const j = JSON.parse(txt), t = j.lote.t || [];
+    p.xyVivo = { rodada: rod, passo: j.passo, F: { meta: Object.assign({}, FA.meta, t.length > 1 ? { Ts: (t[t.length - 1] - t[0]) / (t.length - 1) } : {}), dados: j.lote } };
+    if (p.u) atualizaXY(p); else criaGraficoXY(p);
+  }).catch(() => {}).finally(() => { p.xyPedindo = false; if (p.xyDeNovo) pedeXY(p); });
+}
 function criaGraficoXY(p) {
   if (p.u) { p.u.destroy(); p.u = null; }
   p.area.innerHTML = ""; p.semDados = false;
   p.sinais = sinaisXY(p.xy);
   if (!A || !p.sinais.length) { p.area.innerHTML = `<div class="vazio">${escH(tr(A ? "scope.xy.vazio" : "scope.p.aguardando"))}</div>`; return; }
   p.curvas = (B ? [A, B] : [A]).flatMap((F) => curvasXY(p, F, F === B));
+  if (!p.curvas.length && xyVivoOn(p)) { p.area.innerHTML = `<div class="vazio">${escH(tr("scope.p.aguardando"))}</div>`; pedeXY(p); return; }
   if (!p.curvas.length) {                                // os sinais não estão nesta rodada (ou ainda não chegaram)
     p.semDados = !!(A.dados && A.dados.t && A.dados.t.length);
     p.area.innerHTML = `<div class="vazio">${escH(tr("scope.p.nao_existem"))}</div>`; return;
@@ -2151,6 +2186,7 @@ function criaGraficoXY(p) {
   });
   p.u.over.addEventListener("mouseleave", () => { if (p.xyHover) { p.xyHover = null; p.u.redraw(false, false); leituraXY(p); } });
   atualizaXY(p);
+  pedeXY(p);                                             // online, o Run andando: a janela ou os sinais podem ter mudado
 }
 // a configuração (XY ▾): o modo, os sinais, θ, os pares e Z, a média, a janela de tempo e a escala igual
 function menuXY(p) {
@@ -2917,6 +2953,7 @@ function conectaVivo() {
     const m = JSON.parse(ev.data);
     A.reduzida = !!m.reduzida; A.kib_s = m.kib_s;
     recebe(m.lote, true);
+    for (const p of paineis()) if (p.xy) pedeXY(p);      // o XY: as amostras de verdade do trecho dele
   });
   // a bancada: o mostrador (o valor atual, a média e o eficaz da janela) e a tendência de toda a sessão, guardados para os
   // painéis da bancada
