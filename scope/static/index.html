@@ -355,6 +355,8 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
     <button id="bt-indice" title="índice das seções e painéis, ao lado (clique para ir direto a um gráfico)" data-tr-title="scope.h.t_indice" data-tr="scope.h.indice">☰ Índice</button>
     <label class="so-aberto" title="durante a rodada ao vivo, não reajusta as escalas" data-tr-title="scope.h.t_fixar" data-tr="scope.h.fixar"><input type="checkbox" id="ck-fixar"> Fixar eixos</label>
     <label class="so-aberto" title="para de redesenhar (os dados continuam chegando)" data-tr-title="scope.h.t_pausar" data-tr="scope.h.pausar"><input type="checkbox" id="ck-pausar"> Pausar</label>
+    <label id="lb-escala" class="so-aberto" hidden title="a escala de tempo do Run: quanto tempo cada painel ligado mostra, sempre terminando agora (com o Gatilho, a janela dele); arrastar no gráfico ou Ctrl + roda também mudam" data-tr-title="scope.h.t_escala"><span data-tr="scope.h.escala">Escala</span> <select id="sel-escala"></select></label>
+    <span id="escala-aviso" class="sutil"></span>
     <div class="grupo">
       <button id="bt-painel" data-tr="scope.h.painel">+ Painel</button>
       <button id="bt-painel-xy" title="painel XY: um sinal contra outro, o vetor espacial (αβ, dq) de três fases ou o diagrama U–Z·i do Gecko" data-tr-title="scope.h.t_painel_xy" data-tr="scope.h.painel_xy">+ Painel XY</button>
