@@ -96,6 +96,8 @@ const estado = (pg) => pg.evaluate(() => {
        `200 µs: o aviso da amostra (${e.aviso})`);
     ok(/^µs até agora \(t = 17 min 28,\d{6} s\)$/.test(e.eixo) && e.marcas[e.marcas.length - 1] === "0" && e.marcas.slice(0, -1).every((m) => /^-\d+$/.test(m)),
        `200 µs: as marcas em µs até agora, o agora em min e s: ${e.eixo} | ${e.marcas.join(" ")}`);
+    await pg.selectOption("#sel-escala", "1"); await espera(400); e = await estado(pg);
+    ok(/^ms até agora/.test(e.eixo) && /^-1,0+$/.test(e.marcas[0]) && !e.marcas.some((m) => m.includes(".")), `1 ms: já em ms, sem o ponto de milhar ("-1.000" µs): ${e.eixo} | ${e.marcas.join(" ")}`);
     await pg.selectOption("#sel-escala", "2"); await espera(400); e = await estado(pg);
     ok(/^ms até agora \(t = 17 min 2\d,\d+ s\)$/.test(e.eixo) && e.marcas[e.marcas.length - 1] === "0" && e.marcas.includes("-1,0") && e.marcas.includes("-2,0"),
        `2 ms: em ms até agora: ${e.eixo} | ${e.marcas.join(" ")}`);

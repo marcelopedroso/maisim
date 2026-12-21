@@ -640,7 +640,7 @@ function fmtInstante(ms, res = 1) {                       // ms → "28,4806 s",
 }
 function eixoT(mn, mx) {                                  // a referência do eixo do tempo de um painel, ou null (o eixo de sempre)
   if (!ehBancada(A) || !(mx >= T_GRANDE) || !(mx > mn)) return null;
-  const w = mx - mn, [u, k] = w < 2 ? ["µs", 1e3] : w < 2000 ? ["ms", 1] : ["s", 1e-3], agora = runVivo();
+  const w = mx - mn, [u, k] = w < 0.999 ? ["µs", 1e3] : w < 999 ? ["ms", 1] : ["s", 1e-3], agora = runVivo();
   return { base: agora ? mx : mn, u, k, agora, rot: tr(agora ? "scope.p.eixo_agora" : "scope.p.eixo_desde", { u, t: fmtInstante(agora ? mx : mn, w / 1000) }) };
 }
 function eixoTLegivel(p) {                                // depois de criar o gráfico do tempo: as marcas e os rótulos com a referência
