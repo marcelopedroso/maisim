@@ -1146,6 +1146,7 @@ function desenha() {
 }
 function ajusta() {
   if (VISTA_CODIGO) return;                              // a janela do código não mostra o desenho
+  if (semNada()) return folhaVazia();                    // a janela mudou de tamanho antes da primeira peça
   const f = dados.folhas[folhaAtual], m = 3, r = $("svg").getBoundingClientRect();
   let [x0, y0, x1, y1] = f.limites;
   if (f.tamanho) { x0 = Math.min(x0, 0); y0 = Math.min(y0, 0); x1 = Math.max(x1, f.tamanho[0]); y1 = Math.max(y1, f.tamanho[1]); }   // SM: a folha inteira (tamanho fixo)
@@ -1162,12 +1163,21 @@ function ajusta() {
   ver = { x: ((x0 + x1) / 2) * G - w / 2, y: ((y0 + y1) / 2) * G - h / 2, w, h };
   aplicaVer();
 }
-function aplicaVer() { $("svg").setAttribute("viewBox", `${ver.x} ${ver.y} ${ver.w} ${ver.h}`); }
+function aplicaVer() {
+  if (semNada()) { ver.x = Math.max(ver.x, 0); ver.y = Math.max(ver.y, 0); }   // o Gecko não põe peça antes do zero (ver folhaVazia)
+  $("svg").setAttribute("viewBox", `${ver.x} ${ver.y} ${ver.w} ${ver.h}`);
+}
 // a área do desenho mudou de largura (painel recolhido ou expandido): mesma escala e mesmo centro, proporção da área nova
 function reajustaAspecto() {
   const r = $("svg").getBoundingClientRect(); if (!r.width || !r.height) return;
   const nw = ver.h * r.width / r.height; ver.x += (ver.w - nw) / 2; ver.w = nw; aplicaVer();
 }
+// a folha principal sem nenhuma peça nem conexão
+function semNada() { const f = folhaAtual === "0" && dados && dados.folhas && dados.folhas["0"]; return !!f && !f.elementos.length && !(f.fios || []).length; }
+// a folha sem nada (circuito novo ou fechado): 70 × 44 quadrados, já na proporção da janela. Sem isso o navegador centraliza o
+// desenho e a conta mouse → quadrado erra: a peça caía longe do mouse e o terminal não puxava a conexão, até o primeiro ajustar
+// (numa área mais larga que isso, a sobra fica à direita: à esquerda do zero o Gecko não põe peça, e ela caía longe do clique)
+function folhaVazia() { ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer(); reajustaAspecto(); if (ver.x < 0) { ver.x = 0; aplicaVer(); } }
 // recolher e expandir a paleta e o painel da direita (abinhas nas bordas); lembrado no navegador
 const paineis = { paleta: false, props: false };
 try { Object.assign(paineis, JSON.parse(localStorage.getItem("maisim-simu-paineis") || "{}")); } catch (e) { /* ok */ }
@@ -1585,7 +1595,7 @@ async function desfazer() {
   catch (e) { msg(e.message, "erro"); }
 }
 document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#bt-desfazer")) desfazer(); });
-function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true); desenha(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
+function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true); desenha(); if (semNada()) aplicaVer(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
   if (typeof ligacoesMudaram === "function") ligacoesMudaram();
   if (j.renomeados && j.renomeados.length) setTimeout(() => perguntaRenomes(j.renomeados), 120); }   // depois do "ok" de quem pediu
 // um sinal que o controle usa mudou de nome (Marcelo, 19/10: "quando a gente muda uma variável de nome e ela está sendo usada
@@ -2483,7 +2493,7 @@ async function novoCircuitoJa() {
       const modo = await perguntaNaoSalvo(e, "criar"); if (!modo) { msg(tr("simu.novo_cancelado"), ""); return; }
       j = await api("editor/novo", modo === "salvou" ? {} : { modo }); }
     ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
-    folhaAtual = "0"; seleciona(null); novoEstado(j); ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer();
+    folhaAtual = "0"; seleciona(null); novoEstado(j); folhaVazia();
     if (typeof recarregaControle === "function") recarregaControle();
     preencheModelos(null, NOVO);
     const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
@@ -3145,7 +3155,7 @@ async function fechaCircuito() {
 }
 function mostraFechado(j) {
   ed.novo = null; ed.abertoSel = null; $("sel-modelo").value = ""; mostraModelo();
-  dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer();
+  dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); folhaVazia();
   try { localStorage.removeItem("maisim-simu-modelo"); } catch (e) { /* ok */ }
   const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
   if (typeof recarregaControle === "function") recarregaControle();
