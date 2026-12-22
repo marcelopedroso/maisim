@@ -144,6 +144,29 @@ with lingua.com("en"):
 md = open(os.path.join(dt, "resumo.md"), encoding="utf-8").read()
 ok("stretch 2 of a continuous run" in md and "Stop came before the" in md, "em inglês, incompleto: o resumo diz que o Parar veio antes")
 
+# o trecho completo fecha noutra linha: no idioma de quem começou o Run (o resumo dele saía sempre em português)
+class Idioma(Fim):
+    def __call__(self, tr, completo):
+        self.idioma = lingua.atual()
+        super().__call__(tr, completo)
+with lingua.com("en"):
+    p6, f6 = PublicadorScope("nenhum", meta_rodada, janela=200), Idioma()
+    p6.grava_trecho(0.002, 100, f6)
+    anda(p6, 0, 60)
+    f6.ev.wait(10)
+p6.fecha(None)
+ok(f6.completo is True and f6.idioma == "en", f"o trecho completo fecha no idioma do Run: {getattr(f6, 'idioma', None)}")
+
+# o resumo e as séries de um trecho longe do zero: os instantes com os algarismos que o trecho pede (com 4, "de 1235 a 1235 s")
+tl = 1234.57 + np.arange(2001) * 1e-5
+np.savez_compressed(npz, meta=np.array(json.dumps(dict(mt, trecho=dict(mt["trecho"], t0=tl[0], t1=tl[-1])))), t=tl, s=np.sin(tl))
+with lingua.com("pt"):
+    resumo_rodada.escreve(npz, dt, estado={"estado": "fim"})
+md = open(os.path.join(dt, "resumo.md"), encoding="utf-8").read()
+ts = [x.split(",")[0] for x in open(os.path.join(dt, "serie", "s.csv"), encoding="utf-8").read().splitlines()[1:]]
+ok("1234.57" in md and "1234.59" in md and "1235" not in md and len(set(ts)) == len(ts) > 100,
+   f"o resumo diz de 1234.57 a 1234.59 s, e a série tem um instante por ponto: {len(set(ts))} de {len(ts)}")
+
 import shutil  # noqa: E402
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"{total - falhas} de {total}")  # i18n-ok (log)

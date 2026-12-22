@@ -48,6 +48,14 @@ def _fmt(v):
     return f"{v:.4g}"
 
 
+def _instante(v, trecho):
+    """Um instante da rodada, com os algarismos que o trecho pede: num Run longo, a janela de 20 ms aos 1234,57 s sairia com 4
+    algarismos como "de 1235 a 1235 s"."""
+    if v is None or not math.isfinite(v) or not (trecho > 0) or abs(v) < 1e3 * trecho:
+        return _fmt(v)
+    return f"{v:.{min(15, max(4, math.ceil(math.log10(abs(v) / trecho)) + 4))}g}"
+
+
 def _fasor(t, x, f0):
     """O fasor de f0 (pico, fase em graus, referência cosseno) por mínimos quadrados num número inteiro de ciclos."""
     w = 2 * math.pi * f0
@@ -79,7 +87,7 @@ def _linhas_vivos(v, dt):
     if not isinstance(v, dict):
         return []
     movs = v.get("movimentos") or []
-    mostra = "; ".join(f"t = {_fmt(p * dt) if dt else p} s: {a} = {_fmt(x)}" for p, a, x in movs[:12])
+    mostra = "; ".join(f"t = {_instante(p * dt, 0.01) if dt else p} s: {a} = {_fmt(x)}" for p, a, x in movs[:12])
     return [lingua.tr("resumo.vivos", n=int(v.get("n") or len(movs)), lista=mostra or "—")]
 
 
@@ -102,17 +110,17 @@ def escreve(npz, destino=None, estado=None, saida_controle=""):
          f"- modelo: {meta.get('modelo', '?')}",         # protocolo: do_modelo() e muda_modelo() leem esta linha
          tr("resumo.estado", estado=estado_txt(est.get('estado', '?')), erro=tr("resumo.erro", erro=est['erro']) if est.get("erro") else "",
             relogio=tr("resumo.relogio", s=est['segundos']) if est.get("segundos") is not None else ""),
-         tr("resumo.tempo", t0=_fmt(t0), t1=_fmt(t1), dtg=_fmt(meta.get('dt_gecko')), dt=_fmt(meta.get('dt')),
+         tr("resumo.tempo", t0=_instante(t0, t1 - t0), t1=_instante(t1, t1 - t0), dtg=_fmt(meta.get('dt_gecko')), dt=_fmt(meta.get('dt')),
             ts=f"{_fmt(ctl.get('Ts'))} s" if ctl else tr("resumo.sem_controle"), n=len(canais)),   # a unidade só com o número
          *([tr("resumo.solver", nome=tr(f"resumo.solver.{meta['solver']}"))] if meta.get("solver") in SOLVERS.values() else []),
          *([tr("resumo.media_intervalo", lista=", ".join(meta["media_intervalo"]))] if meta.get("media_intervalo") else []),
          *_linhas_vivos(meta.get("vivos"), meta.get("dt_gecko")),
-         *([tr("resumo.bancada", t0=_fmt(t0), t1=_fmt(t1))] if meta.get("bancada") else []),
-         *([tr("resumo.trecho", n=meta["trecho"].get("n", ""), pasta=meta["trecho"].get("bancada", ""), t0=_fmt(t0), t1=_fmt(t1),
+         *([tr("resumo.bancada", t0=_instante(t0, t1 - t0), t1=_instante(t1, t1 - t0))] if meta.get("bancada") else []),
+         *([tr("resumo.trecho", n=meta["trecho"].get("n", ""), pasta=meta["trecho"].get("bancada", ""), t0=_instante(t0, t1 - t0), t1=_instante(t1, t1 - t0),
                incompleto="" if meta["trecho"].get("completo", True) else tr("resumo.trecho_incompleto", s=_fmt(meta["trecho"].get("pedido"))))]
            if isinstance(meta.get("trecho"), dict) else []),
          tr("resumo.fasores", f=f"{f0:g}", origem=tr(f"resumo.fasores_origem.{origem}")),
-         tr("resumo.janelas", lista="; ".join(f"J{i + 1} = [{_fmt(a)}, {_fmt(b)}) s" for i, (a, b) in enumerate(js))), "",
+         tr("resumo.janelas", lista="; ".join(f"J{i + 1} = [{_instante(a, b - a)}, {_instante(b, b - a)}) s" for i, (a, b) in enumerate(js))), "",
          tr("resumo.regime"), "",
          tr("resumo.tabela", f=f"{f0:g}"), "|---|---|---|---|---|---|---|"]
     evol = []
@@ -149,7 +157,7 @@ def escreve(npz, destino=None, estado=None, saida_controle=""):
         for i in range(0, len(t), bl):
             s = ok[i:i + bl]
             if s.any():
-                linhas.append(f"{t[i:i + bl][s].mean():.6g},{x[i:i + bl][s].mean():.6g}")
+                linhas.append(f"{t[i:i + bl][s].mean():.12g},{x[i:i + bl][s].mean():.6g}")
         (destino / "serie" / f"{nome}.csv").write_text("\n".join(linhas) + "\n")
     L += ["", tr("resumo.evolucao"), ""] + evol
     saida = (saida_controle or "").strip()

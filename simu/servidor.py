@@ -26,7 +26,7 @@ import queue
 import subprocess
 import tempfile
 import threading
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict, defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -1415,6 +1415,13 @@ def pot_rons(R, pos):
     return max(POT_R_MIN, R * k), max(POT_R_MIN, R * (1.0 - k))
 
 
+def nome_da_peca(fid, fl, e):
+    """O nome de uma peça que se mexe ao vivo, como o de um atuador: um identificador (dentro de um subcircuito, com o prefixo
+    dele; "_" na frente de um algarismo — é o que o registro dos movimentos aceita ao repetir)."""
+    nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
+    return "_" + nome if nome[:1].isdigit() else nome
+
+
 def potenciometros(r):
     """Os potenciômetros do circuito: o nome (como o de um atuador: dentro de um subcircuito, com o prefixo dele) →
     {bloco, folha, elemento, aw, wb} (aw e wb: as chaves de dentro, com o nome que o SETM e o GETP usam)."""
@@ -1426,7 +1433,7 @@ def potenciometros(r):
             if e.get("ci") not in PECA_GIRA or e.get("uid") not in r["folhas"]:
                 continue
             bloco = e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}"      # o Gecko quer o caminho: SM1#U1#S_aw
-            nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
+            nome = nome_da_peca(fid, fl, e)
             out[nome] = {"bloco": bloco, "folha": fid, "elemento": e["nome"], "ci": e["ci"], "aw": f"{bloco}#S_aw", "wb": f"{bloco}#S_wb", "uid": e["uid"]}
     return out
 
@@ -1519,7 +1526,7 @@ def pecas_do_circuito(r):
         for e in fl["elementos"]:
             if e.get("ci") not in PECA_VIVA or e.get("uid") not in r["folhas"]:
                 continue
-            nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
+            nome = nome_da_peca(fid, fl, e)
             out[nome] = {"ci": e["ci"], "bloco": e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}", "folha": fid, "elemento": e["nome"], "uid": e["uid"]}
     return out
 
@@ -1634,7 +1641,7 @@ def cola_grupo(x, y, folha, folhas=None):
     for it in c["itens"]:
         velho = it["nome"]
         m = re.match(r"^(.*)\.(\d+)$", velho)
-        u = re.match(r"^(U|SW|BT|LED)(\d+)$", velho)   # um CI (U1, U2…), uma chave, um LED: a cópia é o próximo livre, como numa placa
+        u = re.match(r"^(U|SW|BT|LED|RV|POT)(\d+)$", velho)   # um CI (U1, U2…), uma chave, um LED: a cópia é o próximo livre, como numa placa
         if livre(velho):
             novo = velho
         elif u:
@@ -2979,8 +2986,9 @@ def carrega_aparencia_de(arq_ipes):
 # o layout padrão do scope de um circuito (Marcelo, 23/10), ao lado do .ipes (<nome>.scope.json): o scope o guarda
 # ("guardar como padrão deste circuito") e volta a ele; um circuito sem layout no navegador começa por ele; vai junto no
 # "salvar como"; os exemplos vêm com o deles (só leitura). O do dia a dia continua no navegador, livre para mexer
-CHAVES_PAINEL = ("titulo", "sinais", "altura", "largura", "yFixo", "pFixo", "ganhos", "modo", "solto", "recolhido", "med", "xy", "gat")
+CHAVES_PAINEL = ("titulo", "sinais", "altura", "largura", "yFixo", "pFixo", "ganhos", "modo", "solto", "recolhido", "med", "xy", "gat", "banc")
 # xy: o painel XY (o scope confere campo a campo, novoXY); gat: o gatilho do painel (aqui só os tipos, _limpa_gat; novoGat confere)
+# banc: o modo do painel no Run (rolagem ou mostrador; qualquer outra coisa sai)
 
 
 def arquivo_scope(arq_ipes):
@@ -3003,7 +3011,7 @@ def _limpa_med(m):
     if not isinstance(m, dict):
         return None
     out = {k: bool(m[k]) for k in ("aberto", "fourier") if k in m}
-    out.update({k: v for k in ("t0", "n", "f0") if (v := _numero_layout(m.get(k))) is not None})
+    out.update({k: v for k in ("t0", "n", "f0", "tg") if (v := _numero_layout(m.get(k))) is not None})
     out.update({k: m[k][:200] for k in ("hs", "comb") if isinstance(m.get(k), str)})
     if isinstance(m.get("oculta"), dict):
         out["oculta"] = {k[:200]: bool(v) for k, v in list(m["oculta"].items())[:500] if isinstance(k, str)}
@@ -3089,6 +3097,8 @@ def limpa_layout(L):
                 p["ganhos"] = {c: v for c, v in ((c, _numero_layout(v)) for c, v in list(g.items())[:200]) if nome(c) and v is not None}
             if "modo" in p and p["modo"] not in ("xy", "x", "y"):
                 del p["modo"]
+            if "banc" in p and p["banc"] not in ("rolagem", "mostrador"):
+                del p["banc"]
             for k in ("solto", "recolhido"):
                 if k in p:
                     p[k] = bool(p[k])
@@ -3385,6 +3395,10 @@ def sinais_de_media(r, sinais):
     return [el for el, _ in sinais if tipos.get(elemento_do_sinal(el)) in MEDIA_INTERVALO]
 
 
+NOMES_DO_NPZ = ("t", "meta", "bancada", "file")        # os nomes da própria gravação (e o 1º argumento do np.savez): um sinal
+                                                       # chamado assim ganha "_" (sem isso, a rodada não gravava)
+
+
 def sinais_da_rodada(r, destino=None, ap=None):
     """(elemento para o GETM, canal no scope): saídas dos blocos de controle da folha principal e medidores dos subcircuitos
     — menos os marcados fora (as duas caixinhas do painel, na aparência). destino "scope": os que viram coluna gravada na
@@ -3401,7 +3415,7 @@ def sinais_da_rodada(r, destino=None, ap=None):
 
     def poe(el, canal, uid):
         canal = re.sub(r"[^A-Za-z0-9_]", "_", canal)
-        while canal in [s_[1] for s_ in sinais] or canal == "t":
+        while canal in [s_[1] for s_ in sinais] or canal in NOMES_DO_NPZ:
             canal += "_"
         sinais.append((el, canal))
         uids.append(uid)
@@ -3528,6 +3542,8 @@ def nomes_por_uid(r, destino=None):
                 nome += "_"
             vistos.add(nome)
             out[(e["uid"], "atu")] = nome
+    for nome, q in potenciometros(r).items():            # um potenciômetro com faixa na tabela "Ao vivo": a linha acompanha
+        out[(q["uid"], "pot")] = nome
     return out
 
 
@@ -4504,7 +4520,18 @@ def ocupado():
 # ele tem um teto de minutos seguidos (o gateway manda o do plano em /online/limites; sem ele, o menor), pausa sozinho
 # quando ninguém está olhando (nem a página do simu nem um Scope abertos) e usa no máximo uma parte da CPU, para o editor
 # seguir leve. Continuar dá outro teto inteiro. No desktop, nada disso: o Run anda até o Parar.
-RUN_SEM_NINGUEM_S = float(os.environ.get("MAISIM_RUN_SEM_NINGUEM_S") or 60)   # sem a página do simu e sem um Scope abertos
+
+
+def _seg_do_ambiente(nome, padrao):
+    """Uma variável em segundos (mais de 0); o que não for número (um erro de digitação) vale o padrão: não impede de subir."""
+    try:
+        v = float(os.environ.get(nome) or padrao)
+    except ValueError:
+        v = padrao
+    return v if math.isfinite(v) and v > 0 else padrao
+
+
+RUN_SEM_NINGUEM_S = _seg_do_ambiente("MAISIM_RUN_SEM_NINGUEM_S", 60)   # sem a página do simu e sem um Scope abertos
                                                     # por tanto tempo: pausa (a variável: só os testes encurtam)
 RUN_MAX_MIN_PADRAO = 10                             # o teto online quando o gateway não mandou o do plano
 run_online = {"max_min": None, "visto": 0.0, "andou": 0.0, "pub": None}
@@ -4549,6 +4576,8 @@ def vigia_run_online(inicio):
         time.sleep(1)
         agora = time.monotonic()
         passo_, ultimo = agora - ultimo, agora
+        if rodada.get("inicio") != inicio:                # a rodada mudou durante a espera (parou e outra começou): não é dela
+            return
         if rodada.get("estado") != "rodando" or controle_rodada["pausa"].is_set() or controle_rodada["parar"].is_set():
             continue
         run_online["andou"] += passo_
@@ -4595,8 +4624,8 @@ LOG_OLHA = 0.1                                         # s de relógio entre dua
 QUADRO_PERIODO = 0.25                                  # s de relógio: a bancada em quadros mostra um quadro novo a cada ~0,25 s
 SALTO_AMOSTRAS = 2000                                  # por s de relógio, no máximo, no salto entre os quadros (só a tendência)
 VIVOS_ARQ = "vivos.jsonl"                              # na pasta da rodada: o cabeçalho e um movimento por linha
-TRECHO_MAX = 1_000_000                                 # "Gravar daqui" (a bancada): amostras de um trecho, no máximo (8 bytes
-                                                       # por valor na memória enquanto grava: 10 sinais, ~80 MB)
+TRECHO_MAX = 1_000_000                                 # "Gravar daqui" (a bancada): amostras de um trecho, no máximo, e
+TRECHO_VALORES = 20_000_000                            # amostras × sinais (8 bytes por valor na memória enquanto grava: ~160 MB)
 TRECHO_COPIA = (".ipes", ".py", ".c", ".h")            # o que vai da pasta da bancada para a do trecho (com o controle.json e
                                                        # o vivos.jsonl): o circuito, o controle e os movimentos até ali
 VIVOS_META = 500                                       # os primeiros movimentos também no meta do .npz (o resumo, a IA)
@@ -4636,10 +4665,19 @@ def movimentos_da_rodada(rel, dt):
     return out
 
 
+def mostra_vivos():
+    """As posições dos controles ao vivo (vivos_fila["valores"]) no andamento da rodada, que a página lê (com a trava dos
+    vivos): já quando o valor chega, e não só quando o laço o aplica — pausada, ou num bloco demorado, o desenho voltaria."""
+    vals = vivos_fila["valores"]
+    rodada["vivos"] = [dict(x, valor=vals.get(x["alvo"], x["valor"])) for x in rodada.get("vivos") or []]
+
+
 def vivo_recebe(corpo):
-    """POST /editor/vivo {alvo, valor, rodada?, seq?}: guarda o valor para o laço aplicar (o último de cada controle vale).
+    """POST /editor/vivo {alvo, valor, rodada?, seq?, quem?}: guarda o valor para o laço aplicar (o último de cada controle vale).
     rodada: o "inicio" da rodada que a página viu (um valor de uma rodada que já acabou não vale para a seguinte); seq: a ordem
-    dos movimentos de um controle (um pedido repetido pela rede que chega depois de um mais novo não volta o botão)."""
+    dos movimentos de um controle (um pedido repetido pela rede que chega depois de um mais novo não volta o botão); quem: a
+    página que mandou — a ordem é só entre os pedidos dela (o seq é o relógio do aparelho, e o de outro pode estar adiantado:
+    entre duas páginas, vale o que chegou por último)."""
     alvo = str(corpo.get("alvo", ""))
     with vivos_fila["trava"]:
         if rodada.get("estado") not in ("rodando", "pausada") or vivos_fila["rodada"] is None:
@@ -4660,10 +4698,11 @@ def vivo_recebe(corpo):
             raise ErroMotor(lingua.tr("rodada.vivo_valor", alvo=alvo))
         seq = corpo.get("seq")
         seq = int(seq) if isinstance(seq, (int, float)) and not isinstance(seq, bool) and math.isfinite(seq) else None
-        if seq is not None and seq <= vivos_fila["seq"].get(alvo, -1):
+        quem = (alvo, str(corpo.get("quem") or "")[:40])
+        if seq is not None and seq <= vivos_fila["seq"].get(quem, -1):
             return {"ok": True, "ignorado": True, "valores": dict(vivos_fila["valores"])}
         if seq is not None:
-            vivos_fila["seq"][alvo] = seq
+            vivos_fila["seq"][quem] = seq
         x = valor_do_vivo(v, x)
         if v["tipo"] == "aperta":                        # o botão de apertar: todos os apertos e solturas, com o instante do
             vivos_fila["pend"].setdefault(alvo, []).append((x, time.monotonic()))   # relógio (um clique cabe num bloco só: o
@@ -4671,6 +4710,7 @@ def vivo_recebe(corpo):
             vivos_fila["pend"][alvo] = x
         if v["tipo"] != "pulso":                         # a página mostra já o valor pedido (o pulso volta sozinho)
             vivos_fila["valores"][alvo] = x
+            mostra_vivos()
         return {"ok": True, "valor": x, "valores": dict(vivos_fila["valores"])}
 
 
@@ -5085,7 +5125,8 @@ def _rodar(c, ctl_de_fora=None):
     meta["media_intervalo"] = [k for k, _ in canal_media if k in canais_scope]
     soma_media = dict(n=0, s=[0.0] * len(els_media))   # desde a última amostra gravada (o scope)
     soma_ts = dict(n=0, s=[0.0] * len(els_media))      # desde a última amostra do controle (o m[...])
-    relogio = dict(t=0.0)                               # o tempo do Gecko no fim do último STEPA (depois do INIT: 0)
+    relogio = dict(t=0.0, andou=0.0)                    # o tempo do Gecko no fim do último STEPA (depois do INIT: 0); andou:
+                                                        # o do último trecho, de qualquer comando
 
     def media(soma=soma_media):
         """{canal: média do intervalo} das perdas desde a última amostra (e zera); nada se nenhum passo andou."""
@@ -5096,13 +5137,25 @@ def _rodar(c, ctl_de_fora=None):
         soma.update(n=0, s=[0.0] * len(els_media))
         return out
 
+    def andou(q, t1, feitos=None):
+        """O Run (sem fim): o Gecko andou mesmo? Um bloco que dá erro no meio do passo (uma fonte com a frequência negativa por
+        um controle ao vivo) o Gecko engole, e o tempo dele para; com fim, a rodada acaba assim mesmo; sem fim, ela giraria
+        parada para sempre, dizendo que roda. feitos: os passos que ele diz ter dado; sem isso, pelo tempo (metade do pedido:
+        num Δt pequeno e um tempo longo, a soma dos passos arredonda)."""
+        antes_, relogio["andou"] = relogio["andou"], t1
+        if bancada and q > 0 and (feitos < q if feitos is not None else t1 - antes_ < 0.5 * q * dt):
+            raise ErroMotor(lingua.tr("rodada.gecko_parou", t=f"{t1:.10g}"))
+
     def passos(q):
         """STEP q (com as perdas: STEPA, que soma a média dos q passos em soma_media) → o tempo no fim."""
         if not els_media:
-            return float(MOTOR.cmd(f"STEP {q}"))
+            t1 = float(MOTOR.cmd(f"STEP {q}"))
+            andou(q, t1)
+            return t1
         v = MOTOR.cmd(f"STEPA {q} " + " ".join(els_media)).split()
         t1 = float(v[0])
         soma_trecho(q, t1, v[1:])
+        andou(q, t1)
         return t1
 
     def soma_trecho(q, t1, medias):
@@ -5157,6 +5210,8 @@ def _rodar(c, ctl_de_fora=None):
     if bancada and online():
         lingua.thread(vigia_run_online, inicio, nome="vigia_run_online").start()
     eventos, eventos_set = sorted(escritas_ev), set(escritas_ev)   # os passos com escrita de CONST: o bloco para antes
+    a_mostrar = deque(sorted((q for q in repetidos if q["alvo"] in vivos_def), key=lambda q: q["passo"]))   # os movimentos
+                                                         # repetidos que ainda não chegaram: a posição muda no instante de cada um
     aperta_ate = {}                                      # o último passo com escrita de cada botão de apertar
     pulso_ate = {}                                       # o pulso em andamento: até que passo (outro clique antes disso não vale)
 
@@ -5183,6 +5238,13 @@ def _rodar(c, ctl_de_fora=None):
         """Os valores que chegaram da página desde o último bloco: escritos antes do passo k (o próximo a andar), na ordem
         dos nomes (dois controles no mesmo passo saem sempre na mesma ordem). O pulso: max agora e min depois da largura."""
         le_leds(k)
+        if a_mostrar and a_mostrar[0]["passo"] <= k:     # os da rodada de antes: as escritas já estão na agenda; aqui, a
+            with vivos_fila["trava"]:                    # posição que a página mostra (e a que o "Virar rodada" grava)
+                while a_mostrar and a_mostrar[0]["passo"] <= k:
+                    q = a_mostrar.popleft()
+                    if vivos_def[q["alvo"]]["tipo"] != "pulso":
+                        vivos_fila["valores"][q["alvo"]] = q["valor"]
+                mostra_vivos()
         if not vivos_def or not vivos_fila["pend"]:
             return
         with vivos_fila["trava"]:
@@ -5206,7 +5268,6 @@ def _rodar(c, ctl_de_fora=None):
                 pulso_ate[alvo] = k_fim
                 if k_fim < n:
                     agenda_vivo(k_fim, alvo, v["min"])
-        rodada["vivos"] = [dict(x, valor=vivos_fila["valores"].get(x["alvo"], x["valor"])) for x in rodada["vivos"]]
 
     def mede_ritmo(tt, agora):
         """A velocidade de verdade (s simulados por s de relógio), medida a cada ~0,5 s: a página mostra x0,4 quando não acompanha."""
@@ -5231,9 +5292,12 @@ def _rodar(c, ctl_de_fora=None):
             return
         fim = agora + min(ritmo["cpu_divida"], 1.0)
         ritmo["cpu_divida"] = 0.0
-        while not (controle_rodada["parar"].is_set() or controle_rodada["pausa"].is_set() or vivos_fila["pend"]):
+        while not (controle_rodada["parar"].is_set() or controle_rodada["pausa"].is_set()):
             falta = fim - time.perf_counter()
             if falta <= 0:
+                break
+            if vivos_fila["pend"]:                       # um controle ao vivo entra já; o que faltava esperar continua devido
+                ritmo["cpu_divida"] = falta              # (arrastar sem parar passaria do limite)
                 break
             time.sleep(min(falta, 0.05))
 
@@ -5247,23 +5311,25 @@ def _rodar(c, ctl_de_fora=None):
     def compassa_ritmo(tt):
         """O limite de velocidade: espera até o relógio alcançar o tempo simulado tt (a âncora é o primeiro bloco depois de
         começar, de continuar ou de trocar a velocidade). Atrasado mais de 0,5 s (o computador não acompanha, ou o laptop
-        dormiu), ancora de novo em vez de correr para alcançar. Um valor de controle ao vivo que chega, a pausa, o parar e a
-        velocidade trocada acordam a espera."""
-        vel = ritmo["vel"]
+        dormiu), ancora de novo em vez de correr para alcançar. A pausa, o parar e a velocidade trocada acordam a espera; um
+        valor de controle ao vivo não: ele entra no bloco seguinte, na hora certa do tempo da simulação (se acordasse, cada
+        movimento adiantaria uma amostra, e a rodada pararia depois até o relógio alcançar)."""
+        vel = ritmo["vel"]                               # (a linha do HTTP troca vel e t0 a qualquer instante: lidos uma vez)
         if not vel and not vivos_def:                    # sem limite e sem controle ao vivo: nada a fazer (o caminho de sempre)
             return
         agora = time.perf_counter()
         mede_ritmo(tt, agora)
         if not vel:
             return
-        if ritmo["t0"] is None:
+        t0_, r0_ = ritmo["t0"], ritmo["r0"]
+        if t0_ is None or r0_ is None:
             ritmo.update(t0=tt, r0=agora)
             return
-        alvo_ = ritmo["r0"] + (tt - ritmo["t0"]) / vel
+        alvo_ = r0_ + (tt - t0_) / vel
         if alvo_ - agora < -0.5:
             ritmo.update(t0=tt, r0=agora)
             return
-        while not (controle_rodada["parar"].is_set() or controle_rodada["pausa"].is_set() or vivos_fila["pend"] or ritmo["vel"] != vel):
+        while not (controle_rodada["parar"].is_set() or controle_rodada["pausa"].is_set() or ritmo["vel"] != vel):
             falta = alvo_ - time.perf_counter()
             if falta <= 0.002:
                 return
@@ -5377,6 +5443,7 @@ def _rodar(c, ctl_de_fora=None):
             tt = float(reg[0])
             if els_media:
                 soma_trecho(q, tt, reg[2:])
+            andou(q, tt, int(float(reg[1])))
         pos = 1 + len(qs) * w
         vals_ = valores_gecko(v[pos:pos + np_])
         if not kd:
@@ -5467,7 +5534,7 @@ def _rodar(c, ctl_de_fora=None):
             if regs is None:                             # as variáveis do scope() ficam fixas na 1ª amostra (colunas alinhadas)
                 # (um sinal só do controle não é coluna: scope("x", m["x"]) o grava com o nome dele); o nome de uma coluna
                 # gravada (ou t) vira ctrl_x, e o que ainda colidir ganha "_" (dois nomes iguais derrubariam a rodada)
-                regs, usadas = {}, set(canais_scope) | {"t"}
+                regs, usadas = {}, set(canais_scope) | set(NOMES_DO_NPZ)
                 for x in sorted(sreg):
                     if not IDENT.match(x):
                         continue
@@ -5518,8 +5585,9 @@ def _rodar(c, ctl_de_fora=None):
             rodada.update(t=tt, amostras=rodada["amostras"] + (1 if (no_quadro if bancada else j % cada == 0) else 0) + len(subs))
             compassa(tt)
             apara_log()
-        # a amostra do fim; parada num salto da bancada, só na tendência (emendada no último quadro, a tela teria um buraco)
-        (pub.salto if quadro["ate"] is not None else pub.amostra)(dict(t=tt, **ao_scope(dict(vals, **(media() if cauda is None else cauda))),
+        # a amostra do fim; na bancada, só na tendência (nela o código não escreveu nada: na tela, os sinais dele acabariam num
+        # buraco, e o Medir diria que falta uma amostra; parada num salto, ela ainda emendaria no último quadro)
+        (pub.salto if bancada else pub.amostra)(dict(t=tt, **ao_scope(dict(vals, **(media() if cauda is None else cauda))),
                                                                      **{col: float("nan") for col in (regs or {}).values()}))
         return k
 
@@ -5533,8 +5601,9 @@ def _rodar(c, ctl_de_fora=None):
         i = bisect.bisect_left(eventos, k)
         if i < len(eventos):
             q = min(q, (eventos[i] - k) // m)
-        if ritmo["vel"]:                                 # com limite de velocidade, blocos de ~50 ms de relógio: o controle
-            q = min(q, max(1, int(ritmo["vel"] * 0.05 / (m * dt))))   # ao vivo responde rápido
+        vel = ritmo["vel"]
+        if vel:                                          # com limite de velocidade, blocos de ~50 ms de relógio: o controle
+            q = min(q, max(1, int(vel * 0.05 / (m * dt))))   # ao vivo responde rápido
         return q
 
     def anda_bloco(pub, k, q, mm=None, salto=False):
@@ -5558,6 +5627,7 @@ def _rodar(c, ctl_de_fora=None):
         for i in range(regs):
             reg = v[1 + i * w: 1 + (i + 1) * w]
             tt = float(reg[0])
+            andou(mm, tt, int(float(reg[1])))
             if els_media:
                 soma_trecho(mm, tt, reg[2 + np_:])
             k += mm
@@ -5596,8 +5666,9 @@ def _rodar(c, ctl_de_fora=None):
         """True no salto entre dois quadros; acabado o período, começa a captura do quadro seguinte."""
         if quadro["ate"] is None:
             return False
-        if pub.trecho_gravando():                        # "Gravar daqui": resolução cheia até o fim do trecho (a tela rola)
-            quadro.update(ate=None, n=0, t0=time.monotonic())
+        if pub.trecho_gravando():                        # "Gravar daqui": resolução cheia até o fim do trecho (a tela rola,
+            quadro.update(ate=None, n=0, t0=time.monotonic())   # a partir de um quadro novo: sem emendar no de antes do salto)
+            pub.quadro_novo()
             return False
         if time.monotonic() < quadro["ate"]:
             return True
@@ -5742,9 +5813,10 @@ def _rodar(c, ctl_de_fora=None):
                 if not (math.isfinite(segundos) and segundos > 0):
                     raise ErroMotor(lingua.tr("rodada.trecho_segundos"))
                 n_am = math.floor(segundos / meta["dt"] + 1e-9) + 1
-                if n_am > TRECHO_MAX:
-                    raise ErroMotor(lingua.tr("rodada.trecho_demais", s=f"{segundos:g}", n=n_am, max=TRECHO_MAX,
-                                              s_max=f"{(TRECHO_MAX - 1) * meta['dt']:.4g}"))
+                teto_am = min(TRECHO_MAX, TRECHO_VALORES // (len(pub.ultimo) or len(canais_scope) + 1))   # (ultimo: com o t)
+                if n_am > teto_am:
+                    raise ErroMotor(lingua.tr("rodada.trecho_demais", s=f"{segundos:g}", n=n_am, max=teto_am,
+                                              s_max=f"{(teto_am - 1) * meta['dt']:.4g}"))
                 with trechos["trava"]:
                     n_tr = trechos["n"] + 1
                     vivos_ini = [dict(x) for x in rodada.get("vivos") or []]
@@ -5799,18 +5871,21 @@ def _rodar(c, ctl_de_fora=None):
             with vivos_fila["trava"]:                    # a rodada acabou: um valor que chegar agora é recusado (não vale
                 vivos_fila.update(rodada=None, pend={}, seq={}, valores={}, **{"def": {}})   # para a próxima)
             if log_vivos is not None:
-                log_vivos.close()
+                try:
+                    log_vivos.close()
+                except OSError:                          # disco cheio: o que não coube já se perdeu; o fim da rodada segue
+                    pass
             if vivos_def or movs:                        # o .npz diz que houve controles ao vivo e os primeiros movimentos
                 meta["vivos"] = {"controles": [{k: v for k, v in x.items() if k != "bloco"} for x in vivos_def.values()],
                                  "n": rodada.get("vivos_n", 0), "movimentos": movs}
             if trab:
-                guarda_vistas(trab, ctl, "rodada")
-                trab.fecha()
-                log.close()
-                try:
-                    rodada["saida_controle"] = (pasta / "controle.log").read_text()[-4000:]
-                except OSError:
-                    pass
+                try:                                     # nada aqui pode impedir o fim da rodada (o END, os valores de volta,
+                    guarda_vistas(trab, ctl, "rodada")   # a gravação): o estado ficaria "rodando" até reiniciar o MaiSim
+                    trab.fecha()
+                    log.close()
+                    rodada["saida_controle"] = (pasta / "controle.log").read_text(errors="replace")[-4000:]   # (um código em C
+                except Exception as e:                   # pode imprimir um byte qualquer)
+                    print(f"{time.strftime('%H:%M:%S')} fim do controle da rodada {nome}: {e}", flush=True)  # i18n-ok (log)
             try:
                 MOTOR.cmd("END")
             except ErroMotor:
@@ -5821,9 +5896,12 @@ def _rodar(c, ctl_de_fora=None):
                 DEVOLVER.unlink(missing_ok=True)
             except ErroMotor as e:
                 rodada.setdefault("avisos", []).append(lingua.tr("rodada.nao_devolveu_const", erro=e))
-            pub.fecha(arq)                                       # grava o .npz antes de dizer "fim" (a tela abre o arquivo)
-            rodada.update(segundos=round(time.time() - rodada["inicio"], 2), amostras=len(pub.tudo.get("t", [])))
             fim_ = locals().get("final") or dict(estado="erro", erro=lingua.tr("rodada.sem_estado"))
+            try:
+                pub.fecha(arq)                                   # grava o .npz antes de dizer "fim" (a tela abre o arquivo)
+            except Exception as e:                               # disco cheio: a rodada acaba com o erro, e não fica "rodando"
+                fim_ = dict(fim_, estado="erro", erro=(fim_["erro"] + " · " if fim_.get("erro") else "") + lingua.tr("rodada.nao_gravou", erro=e))
+            rodada.update(segundos=round(time.time() - rodada["inicio"], 2), amostras=len(pub.tudo.get("t", [])))
             try:                                         # os "olhos" do Claude do MaiSim: o resumo ao lado do .npz
                 resumo_rodada.escreve(arq, pasta, estado=dict(fim_, segundos=rodada.get("segundos")),
                                       saida_controle=rodada.get("saida_controle") or "")

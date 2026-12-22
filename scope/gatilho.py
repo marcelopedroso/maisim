@@ -165,8 +165,10 @@ def calcula(t, fonte, canais, cfg, vivo=False, T_aceitos=None):
         estado = "auto"
         if t.size and t_fim - t[0] >= 0:
             mostra = np.array([max(t[0] + antes, t_fim - depois)])
-    pontos = max(PONTOS_MIN, min(PONTOS_MAX, int(cfg["pontos"])))
-    x, env = grade(antes, depois, pontos, passo_tipico(t))
+    pontos, dt = max(PONTOS_MIN, min(PONTOS_MAX, int(cfg["pontos"]))), passo_tipico(t)
+    if dt > 0 and pontos < janela / dt <= 2 * pontos:         # de 1 a 2 amostras por ponto: interpolar pularia amostras (um
+        pontos = max(PONTOS_MIN, int(janela / dt) // 2 - 1)   # pulso de uma amostra sumiria); com menos pontos, a envoltória
+    x, env = grade(antes, depois, pontos, dt)
     y = {c: [corta(t, v, Ti, antes, depois, x, env, pontos) for Ti in mostra] for c, v in canais.items()}
     return {"estado": estado, "disparos": M, "k": k, "t": [float(v) for v in mostra], "t_fim": t_fim, "x": x, "env": env,
             "y": y, "T_aceitos": T_aceitos}

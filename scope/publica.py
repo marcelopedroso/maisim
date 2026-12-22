@@ -1,6 +1,7 @@
 """Publicador do scope: o run.py (com --scope URL) entrega uma amostra por passo de controle; uma thread envia em lotes
 ao servidor (POST /publicar), para não atrasar a simulação; ao fim grava tudo em scope_<tag>.npz (modo Comparar).
 Se o servidor não estiver de pé, a simulação segue e só o arquivo é gravado."""
+import contextvars
 import json
 import math
 import threading
@@ -13,6 +14,7 @@ from collections import deque
 import numpy as np
 
 TWO_PI = 2 * np.pi
+TENTA_S = 1.0                          # a bancada cujo envio falhou: a tela inteira de novo, no máximo a cada segundo
 RETOMA_S = 2.0                         # a bancada que cedeu o ao vivo a outra rodada tenta voltar a cada 2 s (só volta com ele livre)
 
 
@@ -169,6 +171,7 @@ class PublicadorScope:
         self.rodada = None                 # o número que o scope deu a esta rodada (vai em cada mensagem: a de outra é recusada)
         self.cedida = False                # bancada: outra rodada está no ao vivo; esta tenta voltar a cada RETOMA_S
         self.prox_retoma = 0.0
+        self.prox_tenta = 0.0              # bancada: depois de um envio que falhou, só tenta de novo a partir daqui
         self.ao_ceder = None               # bancada: chamado com True ao ceder o ao vivo e False ao voltar (o aviso do simu)
         self.trecho = None                 # bancada: o "Gravar daqui" em andamento (grava_trecho), ou None
         self._inicio()
@@ -265,9 +268,16 @@ class PublicadorScope:
         """Uma amostra do trecho que a rodada anda sem ler (entre um quadro e outro): só a tendência e o valor atual."""
         with self.trava:
             cv = {k: float(v) for k, v in canais.items()}
-            self.ultimo.update(cv)
+            self._ultimo(cv)
             self.tendencia.amostra(cv.get("t", 0.0), cv)
             self.novo = True
+
+    def _ultimo(self, cv):
+        """O valor atual de cada sinal (o mostrador). O NaN (o controle não escreveu nessa amostra, como na do fim) não
+        apaga o último que houve."""
+        for k, v in cv.items():
+            if v == v or k not in self.ultimo:
+                self.ultimo[k] = v
 
     def grava_trecho(self, segundos, n_max, ao_fim, progresso=None):
         """Gravar daqui (a bancada): as próximas amostras em resolução cheia, por segundos simulados (no máximo n_max
@@ -308,7 +318,8 @@ class PublicadorScope:
         meio = 0.5 * float(self.meta.get("dt") or 0)    # os segundos pedidos inteiros: de t0 a t0 + segundos, as duas pontas
         if t - tr["t0"] >= tr["segundos"] - meio or tr["n"] >= tr["n_max"]:
             self.trecho = None
-            threading.Thread(target=self._fecha_trecho, args=(tr, True), daemon=True).start()   # i18n-ok (sem texto)
+            ctx = contextvars.copy_context()   # o idioma de quem começou o Run (o resumo do trecho sai nele, como no Parar)
+            threading.Thread(target=ctx.run, args=(self._fecha_trecho, tr, True), daemon=True).start()   # i18n-ok (o idioma vai no ctx)
 
     @staticmethod
     def _fecha_trecho(tr, completo):
@@ -327,7 +338,7 @@ class PublicadorScope:
             q = self.enchendo
             for k, v in cv.items():
                 q.setdefault(k, []).append(v)
-            self.ultimo.update(cv)
+            self._ultimo(cv)
             self.tendencia.amostra(cv.get("t", 0.0), cv)
             if len(q.get("t", ())) >= j:   # cheio: vira a tela (o que vier depois, até o próximo salto, rola como antes)
                 self.tudo = {k: deque(v, maxlen=j) for k, v in q.items()}
@@ -341,7 +352,7 @@ class PublicadorScope:
                     self.tudo[k] = deque(maxlen=j)
             lt.append(v)
             self.tudo[k].append(v)
-        self.ultimo.update(cv)
+        self._ultimo(cv)
         self.tendencia.amostra(cv.get("t", 0.0), cv)
 
     def amostra_fina(self, formas):
@@ -361,6 +372,8 @@ class PublicadorScope:
             self.prox_retoma = time.monotonic() + RETOMA_S
             with self.trava:
                 self.reinicia = True
+        if self.janela and not final and time.monotonic() < self.prox_tenta:   # o envio de antes falhou: as amostras seguem na
+            return                                                  # janela (tudo), que vai inteira na próxima
         with self.trava:
             lote, self.lote = self.lote, {}
             quadro, reinicio = None, self.reinicia and not final
@@ -374,16 +387,26 @@ class PublicadorScope:
                               or self.vezes % max(1, round(1.0 / self.periodo)) == 1)
                 foto = (dict(self.ultimo), {k: list(v) for k, v in self.tudo.items() if k != "t"},
                         self._tendencia() if manda_tend else None)
-        arred = lambda d: {k: [round(x, 6) if math.isfinite(x) else None for x in v] for k, v in d.items()}
+        # o tempo até o picossegundo (com 6 casas, amostras a menos de 1 µs caíam no mesmo instante) e os valores com 9
+        # algarismos (com 6 casas, uma corrente de 0,3 µA ia como 0)
+        arred = lambda d: {k: [(round(x, 12) if k == "t" else float(f"{x:.9g}")) if math.isfinite(x) else None for x in v] for k, v in d.items()}
         if reinicio and not self._inicio(retoma=True):   # o início de novo (o scope reiniciou, ou a outra rodada acabou):
             self.falhou = True             # a rodada reaparece ao vivo, com a tela atual; não entrou: nada vai (a tendência,
             return                         # quando entrar, vai inteira)
         if quadro:                         # a tela inteira de uma vez
-            self._post({"tipo": "quadro", "lote": arred(quadro)})
+            self._entrega({"tipo": "quadro", "lote": arred(quadro)})
         if lote:
-            self._post({"tipo": "dados", "lote": arred(lote)})
+            self._entrega({"tipo": "dados", "lote": arred(lote)})
         if foto is not None:
             self._post(self._foto_bancada(*foto))
+
+    def _entrega(self, obj):
+        """As amostras ao scope. Na bancada, um envio que não chegou deixaria um buraco na tela até rolar para fora: a próxima
+        vai com a tela inteira (daqui a TENTA_S: com o scope fora do ar, não refaz a janela a cada período)."""
+        if self._post(obj) is None and self.janela and self.rede and not (self.reinicia or self.cedida):   # (esses já refazem)
+            with self.trava:
+                self.pronto = True
+            self.prox_tenta = time.monotonic() + TENTA_S
 
     def _tendencia(self):
         """O que vai da tendência (com a trava): só as colunas novas (a inteira tinha ~100 kB a cada segundo, 3/4 do que ia

@@ -47,6 +47,8 @@ PASTA = re.compile(r"^[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,119}\Z")   # a pasta de um
 RESERVADOS = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 IRMAOS = (".controle.json", ".aparencia.json", ".scope.json")   # o que acompanha o .ipes (pelo nome do circuito)
 EXT = {".ipes", ".json", ".npz", ".md", ".csv", ".py", ".log", ".txt"}
+EXT_LE = EXT | {".jsonl"}            # o que o importador aceita: os movimentos de um Run (vivos.jsonl) ainda não vão na exportação
+                                     # (a versão 0.8.1 e as de antes recusariam o arquivo inteiro), mas já se leem
 SOLTOS = {".guardada"}               # sem extensão, numa rodada
 # um arquivo de fora do .ipes: no GeckoFileManager, um guardado como EXTERNAL; num bloco, useExternal true
 GESTOR = re.compile(r"<GeckoFileManager>(.*?)<\\GeckoFileManager>", re.S)
@@ -236,7 +238,7 @@ def le(arquivo):
             if p.parts[0] == "circuito" and len(p.parts) == 2 and p.name in [f"{nome}.ipes", *(nome + s for s in IRMAOS)]:
                 continue
             if p.parts[0] == "rodadas" and len(p.parts) >= 3 and PASTA.match(p.parts[1]) \
-                    and (p.suffix.lower() in EXT or (len(p.parts) == 3 and p.name in SOLTOS)):
+                    and (p.suffix.lower() in EXT_LE or (len(p.parts) == 3 and p.name in SOLTOS)):
                 pastas.add(p.parts[1])
                 continue
             raise ValueError(lingua.tr("msd.caminho_invalido", arq=c))

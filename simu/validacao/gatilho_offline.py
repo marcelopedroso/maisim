@@ -47,7 +47,7 @@ ok(g.rearma(T, 1.8 / 60).size == 3 and g.rearma(T, 0).size == 6, "o rearme: com 
 r = g.calcula(t, x, {"x": x}, CFG)
 ok(r["estado"] == "disparo" and r["disparos"] == 2 and r["k"] == 1 and abs(r["t"][0] - 3 / 60) < 1e-4,
    f"Auto com disparo: 2 aceitos (a janela de 2 períodos rearma a cada 2; o de 83 ms não cabe inteiro até 100 ms), o mais novo em {r['t'][0] * 1e3:.2f} ms")
-r = g.calcula(t, x, {"x": x}, dict(CFG, janela=0.5 / 60, n=3))
+r = g.calcula(t, x, {"x": x}, dict(CFG, janela=0.5 / 60, n=3, pontos=900))   # 833 amostras: menos que os pontos
 ok(r["disparos"] == 5 and len(r["t"]) == 3 and r["k"] == 4 and len(r["y"]["x"]) == 3 and np.allclose(np.diff(r["t"]), 1 / 60, atol=1e-4),
    f"persistência 3: as 3 mais novas, em ordem ({', '.join(f'{v * 1e3:.2f}' for v in r['t'])} ms; o de 99,96 ms não cabe inteiro)")
 r2 = g.calcula(t, x, {"x": x}, dict(CFG, janela=0.5 / 60, n=2, k=1), T_aceitos=r["T_aceitos"])
@@ -80,6 +80,19 @@ ru = g.calcula(t, x, {"x": x}, dict(CFG, modo="unico", desde=0.04, janela=0.5 / 
 rv = g.calcula(t, x, {"x": x}, dict(CFG, modo="unico", desde=0.095, janela=0.5 / 60))
 ok(ru["estado"] == "disparo" and abs(ru["t"][0] - 3 / 60) < 1e-4 and rv["estado"] == "armado" and not rv["t"],
    f"Único armado em 40 ms: o disparo de {ru['t'][0] * 1e3:.2f} ms; armado em 95 ms: esperando")
+
+# de 1 a 2 amostras por ponto (a janela de 20 ms a 10 µs num painel de 1000 a 2000 px): interpolar pularia amostras, e um
+# pulso de uma amostra sumiria (o do gate de um transistor); com a envoltória, ele aparece em toda posição
+sumiu, pontos_ = 0, 800
+for N in (1000, 1200, 1590):
+    tp = np.arange(4 * N) * 1e-5
+    for pos in range(N + 7, 2 * N, 37):
+        fonte_, pulso = np.zeros(4 * N), np.zeros(4 * N)
+        fonte_[N:] = 1.0                                       # o disparo, na amostra N
+        pulso[pos] = 1.0
+        rp = g.calcula(tp, fonte_, {"p": pulso}, dict(CFG, nivel=0.5, hist=0.0, janela=N * 1e-5, pre=0.0, pontos=pontos_, modo="normal", k=0))
+        sumiu += not np.nanmax(rp["y"]["p"][0]) == 1.0
+ok(sumiu == 0, f"entre 1 e 2 amostras por ponto, um pulso de uma amostra sempre aparece ({sumiu} sumiram)")
 
 # 3. o ajuste automático
 s = g.sugere(t, x)

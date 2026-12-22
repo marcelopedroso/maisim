@@ -75,7 +75,9 @@ PREFIXO = "/maisim/scope"
 PORTAS_PAGINA = {int(os.environ["MAISIM_PORTA_PAGINA"])} | {int(v) for v in [os.environ.get("MAISIM_PORTA_PAGINA_ISOLADA", "")] if v.isdigit()}
 LIMITE_PUBLICAR = 256 << 20                  # bytes: o maior lote da publicação ao vivo (uma rodada longa manda vários)
 FIGURAS = "/maisim/figuras"                 # o módulo Figuras (figuras para artigo): a página e a figura, com as rodadas daqui
-vivo = {"meta": None, "dados": {}, "fim": False, "n": 0, "janela": 0, "bancada": None}
+vivo = {"meta": None, "dados": {}, "fim": False, "n": 0, "janela": 0, "bancada": None, "quando": 0.0}
+MUDO_S = 30.0                               # quem está no ao vivo e não manda nada há tanto tempo morreu sem dizer "fim" (um run.py
+                                            # interrompido): a bancada que espera a vez pode voltar
 FILA_CLIENTE = 2000                         # na bancada (a rodada sem fim), a fila de um cliente do /eventos que fica para trás
 FILA_BYTES = 4 << 20                        # (lê mais devagar do que a bancada manda, como um celular nos dados móveis, ou parou:
 FILA_MINIMO = 4                             # a aba travada) tem teto, em mensagens e em bytes: passou, o atraso dele vira a marca
@@ -492,7 +494,7 @@ def vetores_da_gravacao(arq, nomes):
         _cache_vetores[chave] = d
         while len(_cache_vetores) > 2:
             _cache_vetores.popitem(last=False)
-    faltam = [k for k in nomes if k not in d and k != "meta"]
+    faltam = [k for k in nomes if k not in d and k not in NAO_CANAIS]
     if faltam:
         with np.load(arq, allow_pickle=False) as z:
             for k in faltam:
@@ -768,6 +770,9 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                             if msg:
                                 self.wfile.write(msg)
                                 self.wfile.flush()
+                                # um link lento demora mais a levar a tela do que o ritmo dela: sem esta folga, a volta
+                                # mandaria outra tela e nunca leria a fila (o mostrador e a tendência parariam)
+                                q.prox = max(q.prox, time.monotonic() + 0.05)
                             continue
                         espera = min(15, espera)
                     try:
@@ -820,7 +825,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         # foto e só o que veio depois: nunca um lote duas vezes)
         if tipo == "inicio":
             with trava:                          # a meta não identifica a rodada (repetir a mesma dá meta igual): o número
-                if corpo.get("retoma") and vivo["meta"] is not None and not vivo["fim"]:
+                if corpo.get("retoma") and vivo["meta"] is not None and not vivo["fim"] and time.monotonic() - vivo["quando"] < MUDO_S:
                     retomada = False             # a bancada que volta (o scope reiniciou, ou outra rodada a tirou do ao vivo)
                 else:                            # só entra com o ao vivo livre: nunca tira uma rodada que está andando
                     retomada = True
@@ -829,7 +834,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     rodada = f"{PARTIDA}-{vivo['n']}"
                     meta = dict(corpo["meta"], _rodada_vivo=rodada)
                     janela = (meta.get("bancada") or {}).get("janela") if isinstance(meta.get("bancada"), dict) else None
-                    vivo.update(meta=meta, dados={}, fim=False, bancada=None,
+                    vivo.update(meta=meta, dados={}, fim=False, bancada=None, quando=time.monotonic(),
                                 janela=int(janela) if isinstance(janela, (int, float)) and janela > 0 else 0)
                     difunde_com_trava("inicio", codifica("inicio", meta))
             if not retomada:
@@ -844,6 +849,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             numerada = "rodada" in corpo
             outra = not sem_inicio and (corpo["rodada"] != vivo["meta"].get("_rodada_vivo") if numerada
                                         else vivo["janela"] > 0)
+            if not outra:
+                vivo["quando"] = time.monotonic()
             if outra:
                 pass                             # outra rodada começou a publicar depois desta (um run.py com --scope no meio
                                                  # da bancada), ou esta não tem número e a do ao vivo é uma bancada: não entra
@@ -929,7 +936,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 r = gatilho.calcula(t, vs[cfg["fonte"]], canais, cfg, vivo=True)
             extra = {"rodada": rodada, "vivo": True}
         else:
-            ck = (chave, cfg["fonte"], cfg["borda"], cfg["nivel"], cfg["hist"], janela - antes + cfg["holdoff"])
+            ck = (chave, cfg["fonte"], cfg["borda"], cfg["nivel"], cfg["hist"], janela - antes, cfg["holdoff"])
             with trava_gat:
                 T = _cache_disparos.get(ck)
             r = gatilho.calcula(t, fonte, canais, cfg, T_aceitos=T)

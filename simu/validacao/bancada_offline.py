@@ -670,6 +670,47 @@ pi = PublicadorScope(URL, {"planta": "bancada-teste", "rotulo": "infinito", "dt"
 pi._post({"tipo": "bancada", "t": 1.0, "atual": {"x": float("inf"), "y": float("nan"), "w": 2.0}})
 ok(srv.vivo["bancada"]["atual"] == {"x": None, "y": None, "w": 2.0}, f"um Infinity ou NaN chega como null: {srv.vivo['bancada']['atual']}")
 pi.vivo = False
+
+# amostras a menos de 1 µs uma da outra: cada uma com o seu instante na tela (com 6 casas, dez caíam no mesmo), e um valor
+# pequeno (0,32 µA) não vira 0
+def fino():
+    pf_ = PublicadorScope(URL, {"planta": "bancada-teste", "rotulo": "fino", "dt": 1e-7, "bancada": {"janela": 50}}, periodo=10, janela=50)
+    for i in range(50):
+        pf_.amostra({"t": 60 + i * 1e-7, "i": 3.2e-7, "c": 0.25 if i < 40 else 0.5})
+    pf_.amostra({"t": 60 + 50 * 1e-7, "i": 3.2e-7, "c": float("nan")})   # a do fim: o código do controle não escreveu
+    pf_._envia()
+    pf_.vivo = False
+    return srv.vivo["dados"], pf_.ultimo
+df_, ult = fino()
+passos_ = np.diff(df_["t"])
+ok(len(set(df_["t"])) == 50 and np.all(np.abs(passos_ - 1e-7) < 1e-11) and df_["i"][0] == 3.2e-7,
+   f"amostras a 0,1 µs aos 60 s: {len(set(df_['t']))} instantes diferentes de 50, e 0,32 µA chega como {df_['i'][0]}")
+ok(ult["c"] == 0.5, f"a amostra do fim (sem o valor do código) não apaga o valor atual do mostrador: {ult['c']}")
+
+# um envio que falha (o scope ocupado): a tela volta inteira no seguinte, sem um buraco no meio
+pb_ = PublicadorScope(URL, {"planta": "bancada-teste", "rotulo": "buraco", "dt": 1e-4, "bancada": {"janela": 300}}, periodo=10, janela=300)
+i_ = 0
+def anda_(n):
+    global i_
+    for _ in range(n):
+        pb_.amostra({"t": i_ * 1e-4, "y": float(i_)}); i_ += 1
+    pb_.prox_tenta = 0.0
+    pb_._envia()
+anda_(50)
+certo_, pb_.url = pb_.url, "http://127.0.0.1:9/maisim/scope/publicar"
+with contextlib.redirect_stdout(io.StringIO()):
+    anda_(50)
+pb_.url = certo_
+anda_(50)
+ok(srv.vivo["dados"]["y"] == [float(i) for i in range(150)], f"um envio perdido não deixa buraco: {len(srv.vivo['dados']['y'])} amostras de 150")
+pb_.vivo = False
+
+# quem estava no ao vivo morreu sem dizer "fim" (um run.py interrompido): o Run que cedeu volta sozinho
+posta({"tipo": "inicio", "meta": {"planta": "x", "rotulo": "morta", "dt": 1e-4}})
+cedo = posta({"tipo": "inicio", "retoma": True, "meta": {"planta": "x", "rotulo": "volta", "dt": 1e-4, "bancada": {"janela": 5}}})
+srv.vivo["quando"] -= srv.MUDO_S + 1
+tarde = posta({"tipo": "inicio", "retoma": True, "meta": {"planta": "x", "rotulo": "volta", "dt": 1e-4, "bancada": {"janela": 5}}})
+ok(cedo == 409 and tarde == 200 and srv.vivo["meta"]["rotulo"] == "volta", f"o ao vivo de quem não manda nada há {srv.MUDO_S:g} s fica livre: {cedo} → {tarde}")
 servidor.shutdown()
 
 print(f"\n{total - falhas}/{total} OK")
