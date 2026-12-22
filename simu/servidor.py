@@ -698,6 +698,7 @@ def refaz_gecko():
         return None                                  # o editor nunca abriu nem começou um circuito: o Gecko fica com o dele
     gecko["vez"] += 1
     DEVOLVER.unlink(missing_ok=True)                 # os CONST de uma rodada eram do Gecko de antes (não vão para o arquivo reaberto)
+    DEVOLVER_ANTES.unlink(missing_ok=True)
     copia = None
     if visto and base and visto != base and ESTADO.is_file():   # havia o que não estava salvo: a última cópia vista fica
         GECKO_COPIAS.mkdir(parents=True, exist_ok=True)
@@ -756,7 +757,8 @@ def espera_gecko():
     finally:
         gecko["partida"] = False
     pedido_leitura.sim = False
-    recupera_rodada_interrompida()
+    with trava_rodada:                               # nunca no meio de uma rodada que começou enquanto o Gecko subia
+        recupera_rodada_interrompida()
 
 
 def _texto(arq):
@@ -4253,26 +4255,50 @@ LACOS = ("novo", "antigo")                          # o laço da rodada: sem con
                                                     # SETM e GETM por vez, fica para a comparação (desempenho_api.py)
 trava_rodada = threading.Lock()
 DEVOLVER = ESTADO.with_name("devolver.json")           # CONST de uma rodada em andamento (servidor caiu no meio: devolve na partida)
+DEVOLVER_ANTES = ESTADO.with_name("devolver_antes.json")   # o que o servidor de antes deixou (separa_devolver, na partida)
+RODANDO = ("preparando", "rodando", "pausada")
 
 
-def recupera_rodada_interrompida():
-    """Partida do servidor: se uma rodada foi interrompida (servidor derrubado no meio), termina a simulação no Gecko e
-    devolve os CONST que ela escrevia ao valor de antes."""
-    if not DEVOLVER.exists():
+def separa_devolver():
+    """Na partida, antes de o servidor atender: o devolver.json que existe é de uma rodada interrompida, e vai para outro nome.
+    A conferência espera o Gecko (segundos), e lia o mesmo arquivo que uma rodada nova escreve: o ▶ apertado logo depois de
+    abrir o MaiSim era tomado por rodada interrompida, e o END no meio dele fazia a simulação recomeçar do zero, sem aviso."""
+    try:
+        if DEVOLVER.exists():
+            arquivos.troca(DEVOLVER, DEVOLVER_ANTES)
+    except OSError as e:
+        print(f"rodada interrompida: não consegui separar o {DEVOLVER.name} ({e})", flush=True)  # i18n-ok (log)
+
+
+def recupera_rodada_interrompida(no_comeco=False):
+    """Depois da partida (ou logo antes da 1ª rodada, o que vier primeiro; com a trava_rodada): se uma rodada foi interrompida
+    (servidor derrubado no meio), termina a simulação no Gecko e devolve os CONST que ela escrevia ao valor de antes.
+    no_comeco: a chamada é a do ▶. Sem a resposta do Gecko a rodada é recusada, com o aviso dele: se ele ainda sobe, ela
+    poderia pegá-lo pronto um instante depois, com os CONST da interrompida; se é outro, o circuito foi reaberto do arquivo, e
+    ela sairia de um desenho que não é o da página, sem dizer onde ficou o que não foi salvo."""
+    if gecko.get("devolveu") or not DEVOLVER_ANTES.exists() or rodada.get("estado") in RODANDO:
         return
     try:
-        valores = json.loads(DEVOLVER.read_text())
+        MOTOR.cmd("PING")
+    except ErroMotor:                                # o Gecko ainda subindo: fica para a conferência da partida (ou o próximo ▶)
+        if no_comeco:
+            raise
+        return
+    if not DEVOLVER_ANTES.exists():                  # o PING conferiu o Gecko, e ele é outro: os valores eram do de antes
+        return
+    gecko["devolveu"] = True                         # uma vez por partida: o circuito aberto depois já pode ser outro
+    try:
+        valores = json.loads(DEVOLVER_ANTES.read_text())
         try:
             MOTOR.cmd("END")
         except ErroMotor:
             pass
         if valores:
             MOTOR.cmd("SETM " + " ".join(f"{b}:const:{v}" for b, v in valores.items()))
-        DEVOLVER.unlink(missing_ok=True)
+        DEVOLVER_ANTES.unlink(missing_ok=True)
         print(f"rodada interrompida: devolvi {len(valores)} CONST ao valor de antes", flush=True)  # i18n-ok (log)
     except (ErroMotor, ValueError, OSError) as e:
         print(f"rodada interrompida: não consegui devolver os CONST ({e}); fica para a próxima partida", flush=True)  # i18n-ok (log)
-RODANDO = ("preparando", "rodando", "pausada")
 
 
 def ocupado():
@@ -4293,6 +4319,7 @@ def rodar(c, ctl_de_fora=None):
     ctl_de_fora: um controle que não é o guardado (a proposta do Claude, no modo autônomo) — só por chamada interna."""
     with trava_rodada:
         ocupado()
+        recupera_rodada_interrompida(no_comeco=True)   # o ▶ antes da conferência da partida: primeiro os valores de antes voltam
         anterior = dict(rodada)
         rodada.clear()
         controle_rodada["copia"] = None
@@ -8343,6 +8370,7 @@ def main():
     atexit.register(claude_instala_para)
     srv = ThreadingHTTPServer(("127.0.0.1", a.porta), Manipulador)   # a porta ocupada sai aqui, antes de mexer no cache
     srv.daemon_threads = True
+    separa_devolver()                                # antes de atender: daqui em diante o devolver.json é das rodadas novas
     for arq in (ESTADO.parent / "desfazer").glob("*.ipes"):        # a pilha é da memória: o que ficou de antes é órfão
         arq.unlink(missing_ok=True)
     print(f"maisim-simu em http://localhost:{a.porta}{PREFIXO}/", flush=True)
