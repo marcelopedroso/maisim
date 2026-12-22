@@ -180,7 +180,14 @@ def tamanho_pasta(d):
     except OSError:
         return 0
     if chave not in _cache_pasta:
-        _cache_pasta[chave] = sum(x.stat().st_size for x in d.rglob("*") if x.is_file())
+        soma = 0
+        for pasta, _, arqs in os.walk(d):
+            for x in arqs:
+                try:
+                    soma += os.stat(os.path.join(pasta, x)).st_size
+                except OSError:                          # um temporário que saiu no meio da conta
+                    pass
+        _cache_pasta[chave] = soma
     return _cache_pasta[chave]
 
 
@@ -216,18 +223,22 @@ def pastas_orfas():
 
 
 def varre_rodadas():
-    """Todas as gravações das pastas do scope, as mais novas primeiro (a lista da página inicial, do scope e do celular)."""
+    """Todas as gravações das pastas do scope, as mais novas primeiro (a lista da página inicial, do scope e do celular). Uma
+    rodada apagada no meio da varredura só não entra: a pasta que sumia derrubava a lista inteira, e a página ficava sem ela."""
     lst, reais = [], {}
     for base in BUSCA:
-        for f in (base.rglob("scope_*.npz") if base.is_dir() else []):
-            if any(x.startswith(".") for x in f.relative_to(base).parts):   # uma importação (.msd_*) pela metade
-                continue
-            st = f.stat()
-            meta = le_meta(f, st)
-            d = pasta_da_rodada(f, meta, reais)              # pasta: apagar leva a pasta inteira (e o tamanho é o dela)
-            lst.append({"arq": nome(f), "mtime": st.st_mtime, "tamanho": st.st_size, "rotulo": rotulo_rodada(f, meta, st),
-                        "pasta": bool(d), "pasta_tam": tamanho_pasta(d) if d else st.st_size,
-                        "guardada": bool(d and (d / GUARDADA).exists()), **resumo_meta(f, meta)})
+        for pasta, subs, arqs in os.walk(base):              # (o os.walk pula a pasta que sumiu; o rglob dava erro)
+            subs[:] = [x for x in subs if not x.startswith(".")]   # uma importação (.msd_*) pela metade
+            for f in (Path(pasta) / x for x in arqs if x.startswith("scope_") and x.endswith(".npz")):
+                try:
+                    st = f.stat()
+                    meta = le_meta(f, st)
+                    d = pasta_da_rodada(f, meta, reais)      # pasta: apagar leva a pasta inteira (e o tamanho é o dela)
+                    lst.append({"arq": nome(f), "mtime": st.st_mtime, "tamanho": st.st_size, "rotulo": rotulo_rodada(f, meta, st),
+                                "pasta": bool(d), "pasta_tam": tamanho_pasta(d) if d else st.st_size,
+                                "guardada": bool(d and (d / GUARDADA).exists()), **resumo_meta(f, meta)})
+                except (FileNotFoundError, PermissionError):   # (no Windows, um arquivo sendo apagado dá o segundo)
+                    continue
     return sorted(lst, key=lambda x: -x["mtime"])
 
 

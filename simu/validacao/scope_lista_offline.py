@@ -9,6 +9,7 @@ crescia (60 a 90 s com 1870 rodadas, 20/12). Confere:
   na lista dele);
 - pedidos juntos em português e em inglês recebem os rótulos cada um no seu idioma;
 - uma varredura que falha não trava as seguintes;
+- uma rodada apagada no meio da varredura só sai da lista (a pasta que sumia derrubava o pedido, sem resposta);
 - a lista é a mesma de antes: os mesmos campos, as mais novas primeiro, a rodada do simu com a pasta e o tamanho dela."""
 import json, os, shutil, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
@@ -178,6 +179,23 @@ gancho["antes"] = falha
 _, _, st_falha = pede(10)
 dur, lst, st = pede(10)
 ok(st == 200 and lst and len(lst) == N + 1, f"depois de uma varredura que falhou ({st_falha}), a seguinte responde ({st}, {dur:.2f} s)")
+
+# 5. rodadas apagadas no meio de uma varredura (a página inicial apagando, o scope pedindo a lista): só elas saem da lista
+apagadas = [f"r{i:04d}" for i in range(1, N, 40)]
+
+
+def apaga_no_meio(f):
+    gancho["antes"] = None
+    for n in apagadas:
+        shutil.rmtree(next(RODADAS.glob(f"*_{n}")))
+
+
+gancho["antes"] = apaga_no_meio
+_, lst, st = pede()
+ficam = {f"r{i:04d}" for i in range(N)} - set(apagadas) | {"nova"}
+ok(st == 200 and lst and ficam <= {x["nome"] for x in lst}, f"{len(apagadas)} rodadas apagadas no meio da varredura: a lista vem, com todas as que ficaram ({st}, {len(lst or [])})")
+_, lst, st = pede()
+ok(st == 200 and lst and {x["nome"] for x in lst} == ficam, f"e a seguinte só tem as que ficaram ({len(lst or [])})")
 
 servidor.shutdown()
 esperados = (BrokenPipeError, ConnectionResetError)
