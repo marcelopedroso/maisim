@@ -497,8 +497,9 @@ class Lancador:
         self.anterior = anterior
         if vivo(anterior.get("lancador")) or not (no_ar(self.porta("GECKO")) and no_ar(self.porta("MOTOR"))):
             return
+        linhas = linhas_de_comando(anterior.get("processos", {}).values())
         self.subiu.update({n: Morto(pid) for n, pid in anterior.get("processos", {}).items()
-                           if n in ("gecko", "motor", "xvfb", "x11vnc", "websockify") and vivo(pid)})
+                           if n in ("gecko", "motor", "xvfb", "x11vnc", "websockify") and do_maisim(pid, n, True, linhas)})
 
     RELIGA_MAX, RELIGA_JANELA = 3, 600                   # no máximo 3 religadas em 10 min; depois a vigia desiste
 
@@ -687,24 +688,44 @@ def vivo(pid):
         return False
 
 
+def linhas_de_comando(pids):
+    """A linha de comando de cada processo, {pid: linha} (fora quem saiu ou não dá para ler). No Windows, um PowerShell para
+    todos: cada um leva segundos para abrir."""
+    pids = [int(p) for p in pids if p]
+    try:
+        if WIN and pids:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter '" + " OR ".join(f"ProcessId={p}" for p in pids)
+                                + "' | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"],
+                               capture_output=True, text=True, encoding="oem", errors="replace", timeout=30)
+            lidas = (li.strip().partition(" ") for li in r.stdout.splitlines())
+            return {int(n): c for n, _, c in lidas if n.isdigit() and c}
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for p in pids:
+        try:
+            out[p] = Path(f"/proc/{p}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            pass
+    return out
+
+
 def linha_de_comando(pid):
     """A linha de comando de um processo ("" se não der para ler)."""
-    try:
-        if WIN:
-            r = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
-                               capture_output=True, text=True, encoding="oem", errors="replace", timeout=30)
-            return r.stdout.strip()
-        return Path(f"/proc/{int(pid)}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return ""
+    return linhas_de_comando([pid]).get(int(pid), "") if pid else ""
 
 
-def do_maisim(pid, nome):
-    """O pid (de um lancador.json antigo) ainda é aquele processo do MaiSim? Um pid de outro dia pode ser outro programa."""
+MARCAS = {"gecko": "-Dmaisim.dialogos=", "motor": "maisim.MaiSimMotor", "xvfb": "Xvfb", "x11vnc": "x11vnc", "websockify": "websockify",
+          "pagina": "app/pagina.py", "scope": "scope/servidor.py", "simu": "simu/servidor.py", "lancador": "lancador.py"}
+
+
+def do_maisim(pid, nome, sem_ler=False, linhas=None):
+    """O pid (de um lancador.json antigo) ainda é aquele processo do MaiSim? Um pid de outro dia pode ser outro programa.
+    sem_ler: a resposta quando a linha de comando não dá para ler (o PowerShell bloqueado, no Windows); linhas: as já lidas."""
     if not vivo(pid):
         return False
-    c = linha_de_comando(pid)
-    return {"gecko": "-Dmaisim.dialogos=", "motor": "maisim.MaiSimMotor", "xvfb": "Xvfb"}.get(nome, "\0") in c
+    c = (linhas if linhas is not None and pid in linhas else linhas_de_comando([pid])).get(pid, "").replace("\\", "/")
+    return MARCAS.get(nome, "\0") in c if c else sem_ler
 
 
 def motores(porta):
@@ -893,7 +914,11 @@ def main():
         except (OSError, ValueError):
             fala("nenhum lançador no ar", "no launcher running"); return 0
         pedido = est.with_name("lancador.parar")
-        if vivo(e.get("lancador")) and not a.forcar:     # o lançador no ar: ele mesmo derruba (e pergunta do Gecko)
+        # um lancador.json de antes (o computador desligado sem fechar o MaiSim) traz números de processo que hoje podem ser de
+        # outros programas: só sai o que ainda é do MaiSim, pela linha de comando
+        linhas = linhas_de_comando([e.get("lancador"), *e.get("processos", {}).values()])
+        no_posto = do_maisim(e.get("lancador"), "lancador", True, linhas)
+        if no_posto and not a.forcar:                    # o lançador no ar: ele mesmo derruba (e pergunta do Gecko)
             pedido.write_text("parar")                    # o pedido que ele confere a cada segundo (no Windows não há SIGTERM)
             if espera(lambda: not vivo(e["lancador"]), 60):
                 return 0
@@ -905,7 +930,7 @@ def main():
                 est.with_name("lancador.forcando").write_text(str(os.getpid()))
             except OSError:
                 pass
-        if a.forcar and vivo(e.get("lancador")):         # o lançador primeiro, e só ele (os filhos, abaixo): vivo, a vigia dele
+        if a.forcar and no_posto:                        # o lançador primeiro, e só ele (os filhos, abaixo): vivo, a vigia dele
             if WIN:                                      # via o Gecko derrubado como caído e subia outro, que ficava solto
                 subprocess.run(["taskkill", "/PID", str(e["lancador"]), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
@@ -918,7 +943,7 @@ def main():
             if agora.get("lancador") == e["lancador"]:   # dele: outro lançador (de outra versão, sem o forcando) já podia ter escrito
                 e = agora                                # a sua, sem a página, o scope e o simu deste, que ficavam soltos
         lc = Lancador()
-        lc.subiu = {n: Morto(pid) for n, pid in e.get("processos", {}).items() if vivo(pid)}
+        lc.subiu = {n: Morto(pid) for n, pid in e.get("processos", {}).items() if do_maisim(pid, n, True, linhas)}
         if a.forcar:
             for p in lc.subiu.values():
                 termina(p.pid)
