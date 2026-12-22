@@ -266,6 +266,23 @@ try:
         txt = next((f.read_text() for f in reversed(pastas_ia) if f.exists()), "")
         linhas = [x for x in txt.splitlines() if x.startswith(("- SW1 ", "- BT1 ", "- LED1 "))]
         ok(len(linhas) == 3 and "começa fechada" in linhas[0] + linhas[1] + linhas[2] and "1.8 V" in " ".join(linhas) and "CMD" not in txt, f"o CONTEXTO.md da IA explica as peças: {linhas}")
+    # 10. o exemplo das peças, em tempo real: a chave E o botão acendem o LED verde; o potenciômetro muda o vermelho
+    r = api("editor/abrir", {"arq": "exemplos/exemplo_chave_botao_led.ipes", "modo": "descartar"})
+    ok("ERRO" not in r, f"o exemplo abre {r.get('erro', '')}")
+    j = api("editor/rodar", {"dt": "0.0001", "tfim": "2", "nome": "pecas_ex", "amostras": "2000", "bancada": "1", "velocidade": "1"}); rid = j.get("inicio"); seq = 0
+    ok(sorted(v["alvo"] for v in j.get("vivos", [])) == ["BT1", "SW1", "U1"], f"no exemplo, as três peças mexem: {[v['alvo'] for v in j.get('vivos', [])]} {j.get('erro', '')}")
+
+    def poe_ai(alvo, valor):
+        global seq
+        seq += 1; api("editor/vivo", {"alvo": alvo, "valor": valor, "rodada": rid, "seq": seq})
+        t0 = api("editor/rodada")["t"]; ate(lambda j: j["t"] > t0 + 0.45)      # o bloco da vez e mais uma média do LED inteira
+        j = api("editor/rodada"); return [round(1e3 * (i_led(j, q) or 0), 2) for q in ("LED1", "LED2")]
+    passos = [poe_ai("SW1", True), poe_ai("BT1", True), poe_ai("U1", 0), poe_ai("SW1", False)]   # pos 0 %: o cursor em A (5 V)
+    j = api("editor/rodada")
+    ok(passos[0][0] < 0.01 and passos[1][0] > 5 and passos[2][0] > 5 and passos[3][0] < 0.01, f"o LED1 só com a chave E o botão (mA): {[p[0] for p in passos]}")
+    ok(1.0 < passos[1][1] < 1.4 and passos[2][1] > 8, f"e o potenciômetro muda o LED2 (mA): {[p[1] for p in passos]}")
+    ok(j.get("ritmo", 0) > 0.8, f"em tempo real ({j.get('ritmo')} s por segundo)")
+    api("editor/parar", {}); pasta_de(espera(j))
 finally:
     if api("editor/rodada").get("estado") in ("rodando", "pausada"):
         api("editor/parar", {}); espera(api("editor/rodada"))

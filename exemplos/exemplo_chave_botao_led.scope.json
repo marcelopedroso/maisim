@@ -1,0 +1,32 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "Chave, botão e LED"
+  },
+  {
+   "titulo": "Chave v_a, botão v_b e saída da porta E v_y (V)",
+   "sinais": [
+    "v_a",
+    "v_b",
+    "v_y"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Cursor do potenciômetro v_w (V)",
+   "sinais": [
+    "v_w"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Correntes dos LEDs i_led1 (verde) e i_led2 (vermelho) (A)",
+   "sinais": [
+    "i_led1",
+    "i_led2"
+   ],
+   "largura": 1
+  }
+ ]
+}
