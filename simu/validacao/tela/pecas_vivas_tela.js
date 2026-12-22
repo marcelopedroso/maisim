@@ -1,5 +1,5 @@
 // instância de teste (MAISIM_TESTE_SIMU troca a porta 7201): a chave, o botão de apertar e o LED no desenho. A aba "Interativos" da
-// paleta com as quatro peças; os símbolos próprios (sem a caixa de CI nem número de pino); parada, um clique seleciona, dois
+// paleta com as cinco peças; os símbolos próprios (sem a caixa de CI nem número de pino); parada, um clique seleciona, dois
 // cliques fecham a chave (com desfazer), as propriedades mudam a posição e a cor; com a rodada andando, um clique na chave e o
 // botão segurado mudam o circuito e o LED acende, sem arrastar nem selecionar a peça; o brilho segue a corrente média; no fim,
 // o LED apaga e a chave volta; o cartão "segure"; em inglês; o tema escuro; o toque
@@ -35,7 +35,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     await pg.click('#abas button[data-aba="ao_vivo"]'); await pg.waitForTimeout(150);
     const pal = await pg.evaluate(() => ({ aba: document.querySelector('#abas button[data-aba="ao_vivo"]').textContent,
       nomes: [...document.querySelectorAll("#itens .item > span")].map((x) => x.textContent), icones: document.querySelectorAll("#itens .item svg").length }));
-    ok(pal.aba === "Interativos" && pal.nomes.sort().join() === "Botão de apertar,Chave,LED,Potenciômetro" && pal.icones === 4, `a aba e as peças: ${JSON.stringify(pal)}`);
+    ok(pal.aba === "Interativos" && pal.nomes.sort().join() === "Botão de apertar,Chave,LED,Potenciômetro,Resistor variável" && pal.icones === 5, `a aba e as peças: ${JSON.stringify(pal)}`);
     await pg.click('#abas button[data-aba="CI"]'); await pg.waitForTimeout(100);
     ok(!(await pg.$('#itens .item[data-id="CI:LED"]')) && !!(await pg.$('#itens .item[data-id="CI:555"]')), "a aba CI fica só com os chips");
     await pg.fill("#busca", "chave"); await pg.waitForTimeout(100);
@@ -105,6 +105,43 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     await pg.waitForFunction(() => !["preparando", "rodando", "pausada"].includes(sim.estado), null, { timeout: 40000 }); await pg.waitForTimeout(300);
     s = await peca("SW1"); l = await peca("LED1");
     ok(!s.ligada && !s.mao && l.brilho === 0, `no fim, a chave volta à posição de antes e o LED apaga: ${JSON.stringify({ s: s.ligada, l: l.brilho })}`);
+
+    // 4b. o resistor variável (Marcelo, 22/12): o símbolo de resistor com o botão; parada, a roda dá zoom, como em toda a folha; com a
+    // rodada andando, a roda sobre a peça gira o botão (sem zoom), com Shift no degrau fino, e arrastar também; o LED e o cartão acompanham
+    await pg.evaluate(async () => { const c = (op, ...args) => api("editor/cmd", { op, args });
+      await api("editor/novo", { modo: "descartar" }); await api("editor/ci", { acao: "inserir", id: "RVAR", x: 16, y: 8, folha: "0" });
+      await api("editor/ci", { acao: "inserir", id: "LED", x: 28, y: 9, folha: "0" }); await api("editor/ci", { acao: "inserir", id: "POT", x: 16, y: 18, folha: "0" });
+      for (const [n, k, r] of [["RV1", 0, "vcc"], ["RV1", 1, "a"], ["LED1", 0, "a"], ["LED1", 1, "gnd"], ["POT1", 0, "vcc"], ["POT1", 1, "w"], ["POT1", 2, "gnd"]]) await c("INNODE", n, k, r);
+      await c("CREATE", "U.1", 6, 14, "U"); await c("SETP", "U.1", "type", 401); await c("SETP", "U.1", "uDC", 5); await c("INNODE", "U.1", 0, "vcc"); await c("OUTNODE", "U.1", 0, "gnd");
+      novoEstado(await api("editor/estado")); ajusta(); Object.assign(sim.par, { nome: "pecas_rv", bancada: "1", tfim: "0.5", velocidade: "0.1" }); });
+    const giro = (nome) => pg.evaluate((m) => { const g = document.querySelector(`.el.peca[data-peca="0|${m}"]`), l = $("vivos").querySelector(`.vv[data-alvo="${m}"]`);
+      return { pos: +g.dataset.pos, txt: g.querySelector(".gira-valor").textContent, gira: g.classList.contains("gira"), ang: g.querySelector(".gira-ponteiro").getAttribute("transform"),
+        cartao: l && l.querySelector("output").textContent, rg: l && +l.querySelector("input").value, ver: `${ver.x},${ver.w}`, dica: g.querySelector("title").textContent }; }, nome);
+    let g0 = await giro("RV1"); const gp = await giro("POT1");
+    ok(g0.pos === 50 && /^5(,0+)? kΩ$/.test(g0.txt) && !g0.gira && gp.pos === 50 && /^10 kΩ · 50 %$/.test(gp.txt), `parado, o desenho diz a resistência: ${JSON.stringify([g0.txt, gp.txt])}`);
+    await pg.screenshot({ path: "pecas_rvar.png" });
+    m = await meio("RV1"); await pg.mouse.move(m[0], m[1]); await pg.mouse.wheel(0, -100); await pg.waitForTimeout(150); let g1 = await giro("RV1");
+    ok(g1.ver !== g0.ver && g1.pos === 50, "parada, a roda sobre a peça dá zoom, como no resto da folha"); await pg.evaluate(() => ajusta());
+    await pg.click("#bt-play"); ok(await viva("RV1", "g.classList.contains('gira')", 20000), "com a rodada andando, o botão é da mão");
+    await viva("LED1", "+g.dataset.brilho > 0.2");   // (o Scope já abriu ao lado: a folha não muda mais de largura)
+    m = await meio("RV1"); await pg.mouse.move(m[0], m[1]); g0 = await giro("RV1");
+    const b0 = (await peca("LED1")).brilho; for (let k = 0; k < 10; k++) { await pg.mouse.wheel(0, 100); await pg.waitForTimeout(40); }
+    g1 = await giro("RV1");
+    ok(g1.pos === 10 && g1.txt === "1 kΩ" && g1.cartao === "1 kΩ" && g1.rg === 10 && g1.ver === g0.ver && g1.ang !== g0.ang, `a roda gira o botão, sem zoom, e o cartão acompanha: ${JSON.stringify(g1)}`);
+    const chegou = await pg.waitForFunction(async () => ((await api("editor/rodada")).vivos || []).find((v) => v.alvo === "RV1").valor === 10, null, { timeout: 8000, polling: 200 }).then(() => true, () => false);
+    ok(b0 > 0.2 && await viva("LED1", `+g.dataset.brilho > ${b0 + 0.2}`) && chegou, `o LED fica mais forte (${b0} → ${(await peca("LED1")).brilho}) e o servidor recebe 10 %`);
+    await pg.keyboard.down("Shift"); await pg.mouse.wheel(0, -100); await pg.waitForTimeout(100); await pg.keyboard.up("Shift"); g1 = await giro("RV1");
+    ok(g1.pos === 10.5, `com Shift, um degrau de 0,5 %: ${g1.pos}`);
+    for (let k = 0; k < 6; k++) await pg.mouse.wheel(0, 1000); await pg.waitForTimeout(150); g1 = await giro("RV1"); ok(g1.pos === 0, `a roda para no fim do curso: ${g1.pos} % (${g1.txt})`);
+    m = await meio("POT1"); const e0 = await elem("POT1"); await pg.mouse.move(m[0], m[1]); await pg.mouse.down(); await pg.mouse.move(m[0] + 40, m[1], { steps: 4 }); await pg.mouse.up(); g1 = await giro("POT1"); const e1 = await elem("POT1");
+    ok(g1.pos === 70 && e1.x === e0.x && /70 %/.test(g1.txt) && g1.cartao === "70 %", `arrastar gira o potenciômetro, sem mover a peça: ${JSON.stringify([g1.pos, g1.txt, g1.cartao])}`);
+    await pg.mouse.move(m[0] + 90, m[1] - 30); await pg.waitForTimeout(100); ok((await giro("POT1")).pos === 70, "depois de soltar, o mouse não gira mais");
+    await pg.screenshot({ path: "pecas_rvar_rodando.png" });
+    await pg.evaluate(() => { const r = $("vivos").querySelector('.vv[data-alvo="RV1"] input'); r.value = "30"; r.dispatchEvent(new Event("input", { bubbles: true })); }); g1 = await giro("RV1");
+    ok(g1.pos === 30 && g1.txt === "3 kΩ", `pelo cartão, o desenho acompanha: ${g1.pos} % (${g1.txt})`);
+    await pg.evaluate(() => api("editor/parar", {})).catch(() => {});
+    await pg.waitForFunction(() => !["preparando", "rodando", "pausada"].includes(sim.estado), null, { timeout: 40000 }); await pg.waitForTimeout(300); g1 = await giro("RV1");
+    ok(g1.pos === 50 && !g1.gira, `no fim, volta à posição de antes: ${g1.pos} %`);
 
     // 5. o tema escuro e o circuito guardado sem a mudança da mão
     await pg.evaluate(() => { document.documentElement.dataset.tema = "escuro"; dispatchEvent(new Event("maisim-tema")); }); await pg.waitForTimeout(200);

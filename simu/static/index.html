@@ -126,7 +126,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #props table.pinos-ci th, #props table.pinos-ci td { text-align:left; padding:2px 4px; border-bottom:1px solid var(--borda); vertical-align:top; }
   #props table.pinos-ci td:first-child, #props table.pinos-ci th:first-child { width:2.2em; text-align:center; }
   .el.peca rect.caixa-peca { stroke-width:1.6; } .el.peca:hover rect.caixa-peca { stroke:var(--borda); stroke-width:1.6; }
-  .el.peca.mao { cursor:pointer; touch-action:none; } .el.peca.mao:hover rect.caixa-peca { stroke:var(--acento); }
+  .el.peca.mao { cursor:pointer; touch-action:none; } .el.peca.gira { cursor:grab; } .el.peca.gira:hover .gira-botao { stroke:var(--acento); stroke-width:2.6; } .el.peca.mao:hover rect.caixa-peca { stroke:var(--acento); }
   .el.peca .led-halo { pointer-events:none; } .el.peca .led-luz, .el.peca .led-halo { transition:opacity .12s linear; }
   .el.peca.led-demais .led-lente { stroke:var(--erro); stroke-width:4; } .el.peca .peca-braco { stroke:var(--texto); } .el.peca.ligada .peca-braco { stroke:var(--ok, #1b7f2a); }
   .el.sel .corpo, .el.sel rect.caixa { stroke:#e8a33d !important; stroke-width:3 !important; }

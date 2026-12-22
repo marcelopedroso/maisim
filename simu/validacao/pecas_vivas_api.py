@@ -82,7 +82,8 @@ def poe(ident, x, y, nos, folha="0"):
         ok(False, f"pôr {ident}: {r}"); return None
     es = {e["nome"]: e for e in r["folhas"][folha]["elementos"]}
     for k, t in enumerate(es[u]["terminais"]):
-        cmd("INNODE", u if folha == "0" else f"SM1#{u}", k, nos[t["interno"]])
+        if nos.get(t["interno"]):                        # (um pino fora do nos fica solto)
+            cmd("INNODE", u if folha == "0" else f"SM1#{u}", k, nos[t["interno"]])
     return u
 
 
@@ -246,7 +247,7 @@ try:
     # 8. as peças desativadas ficam fora da rodada (o Gecko não as monta, e a leitura delas daria o valor de outro bloco)
     cmd("INNODE", "SW1", 0, "vcc"); poe("CHAVE", 10, 14, {"1": "vcc", "2": "x2"}); poe("BOTAO", 10, 24, {"1": "vcc", "2": "x3"}); poe("LED", 30, 14, {"A": "a", "K": "gnd"})
     poe("POT", 40, 14, {"A": "x3", "W": "w", "B": "gnd"})
-    for q in ("SW2", "BT1", "LED2", "U1"):
+    for q in ("SW2", "BT1", "LED2", "POT1"):
         cmd("SETP", q, "enabled", 0)
     j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "1", "nome": "pecas_desat"})); carrega(j)
     ok(j.get("estado") == "fim" and [v["alvo"] for v in j["vivos"]] == ["SW1"] and [q["elemento"] for q in j.get("leds") or []] == ["LED1"] and j["sinais"] == ["i_LED1"],
@@ -283,6 +284,30 @@ try:
     ok(1.0 < passos[1][1] < 1.4 and passos[2][1] > 8, f"e o potenciômetro muda o LED2 (mA): {[p[1] for p in passos]}")
     ok(j.get("ritmo", 0) > 0.8, f"em tempo real ({j.get('ritmo')} s por segundo)")
     api("editor/parar", {}); pasta_de(espera(j))
+
+    # 11. o circuito que o Marcelo desenhou (22/12): fonte, chave, resistor variável e LED. O R muda com a rodada andando e
+    # volta no fim; o LED mostra a corrente (o voltímetro no nó dele, que só toca pinos de CI: ci_api, 35)
+    api("editor/novo", {"modo": "descartar"})
+    peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=5.0)
+    poe("CHAVE", 10, 4, {"1": "vcc", "2": "x"}); rv = poe("RVAR", 20, 4, {"1": "x", "2": "a"}); poe("LED", 30, 4, {"A": "a", "K": "gnd"})
+    ok(rv == "RV1", f"o resistor variável entra como RV1: {rv}")
+    api("editor/peca", {"nome": "SW1", "folha": "0", "ligada": True})
+    e = next(e for e in api("editor/estado")["folhas"]["0"]["elementos"] if e["nome"] == "RV1")
+    ok(e.get("peca") == {"R": 10e3, "pos": 50.0}, f"o desenho recebe o R máximo e a posição: {e.get('peca')}")
+    j = api("editor/rodar", {"dt": "1e-05", "tfim": "0.02", "nome": "pecas_rv", "bancada": "1", "velocidade": "0.1"}); rid = j.get("inicio")
+    v = next((v for v in j.get("vivos", []) if v["alvo"] == "RV1"), {})
+    ok((v.get("elemento"), v.get("folha"), v.get("ci"), v.get("r"), v.get("valor")) == ("RV1", "0", "RVAR", 10e3, 50.0), f"o controle da peça na rodada: {v} {j.get('erro', '')}")
+    i1 = ate(lambda j: abs((i_led(j, "LED1") or 0) - 3.2 / 5010) < 2e-6); api("editor/vivo", {"alvo": "RV1", "valor": 10, "rodada": rid, "seq": 1})
+    i2 = ate(lambda j: abs((i_led(j, "LED1") or 0) - 3.2 / 1010) < 1e-5)
+    ok(abs(i_led(i1, "LED1") - 3.2 / 5010) < 2e-6 and abs(i_led(i2, "LED1") - 3.2 / 1010) < 1e-5, f"5 kΩ e depois 1 kΩ: {1e3 * i_led(i1, 'LED1'):.4f} e {1e3 * i_led(i2, 'LED1'):.4f} mA (0,6387 e 3,1683)")
+    api("editor/parar", {}); j = espera(api("editor/rodada")); d = carrega(j)
+    ok(j.get("sinais") == ["i_LED1"] and abs(float(d["i_LED1"][-1]) - 3.2 / 1010) < 1e-6, f"a rodada guarda a corrente do LED com 1 kΩ: {1e3 * float(d['i_LED1'][-1]):.4f} mA")
+    ok(api("editor/pot?nome=RV1&folha=0") == {"R": 10e3, "pos": 50.0}, "no fim, o resistor variável volta à posição de antes")
+    # o potenciômetro com o cursor W solto: girar não muda nada, e a rodada avisa; com o W ligado, sem aviso
+    poe("POT", 20, 14, {"A": "vcc", "B": "gnd"}); j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "0.001", "nome": "pecas_w"})); carrega(j)
+    com = [a for a in j.get("avisos", []) if "POT1" in a]
+    cmd("INNODE", "POT1", 1, "a"); j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "0.001", "nome": "pecas_w"})); carrega(j)
+    ok(len(com) == 1 and "cursor W" in com[0] and not [a for a in j.get("avisos", []) if "POT1" in a], f"o cursor W solto avisa: {com}")
 finally:
     if api("editor/rodada").get("estado") in ("rodando", "pausada"):
         api("editor/parar", {}); espera(api("editor/rodada"))

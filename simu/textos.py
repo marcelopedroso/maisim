@@ -311,6 +311,8 @@ T = {
                               "en": "{canal} was left out of the run: Gecko cannot read that output of {comp} ({erro})"},
     "rodada.medida_sem_peca": {"pt": "o medidor {med} mede o nó \"{rotulo}\", que só toca pinos de CI ou de subcircuito (ou peças desativadas): o Gecko não consegue medir um nó assim. Ponha uma peça nesse nó (um resistor de 1 MΩ ao terra, como uma ponta de prova) ou meça noutro ponto dele",
                                "en": "meter {med} measures the node \"{rotulo}\", which only touches IC or subcircuit pins (or disabled parts): Gecko cannot measure such a node. Put a part on that node (a 1 MΩ resistor to ground, like a probe) or measure it somewhere else"},
+    "rodada.pot_cursor_solto": {"pt": "{nome}: o cursor W está solto, então girar o potenciômetro não muda nada entre o A e o B. Ligue o W ao A ou ao B, ou use o Resistor variável",
+                                "en": "{nome}: wiper W is not connected, so turning the potentiometer changes nothing between A and B. Connect W to A or B, or use the Variable resistor"},
     "rodada.sem_medidas": {"pt": "não há o que medir: ponha um voltímetro ou amperímetro (aba Measure) e diga o que ele mede",
                            "en": "nothing to measure: add a voltmeter or ammeter (Measure tab) and say what it measures"},
     "rodada.atuadores_faltam": {"pt": "atuadores marcados que não existem no circuito: {lista}",

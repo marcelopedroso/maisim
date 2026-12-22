@@ -79,7 +79,8 @@ menos de 5 V entre MT2 e MT1 (o detector de zero); 5·10¹⁰ Ω de isolamento.
 O POT (potenciômetro; 1 A, 2 W, 3 B): duas chaves S sempre ligadas (o GATE num SIGNAL de amplitude 0 e offset 1), com
 rON = R·k entre o A e o cursor W e R·(1 − k) entre o W e o B (no mínimo 1 mΩ cada); R e k mudam pelas propriedades do bloco
 (POST /editor/pot) e, com a rodada andando, pelo controle ao vivo (o servidor escreve o rON das duas no mesmo passo).
-Montado com 10 kΩ e k = 0,5. Sem perdas de chaveamento: as chaves nunca chaveiam.
+Montado com 10 kΩ e k = 0,5. Sem perdas de chaveamento: as chaves nunca chaveiam. O RVAR (resistor variável; 1, 2) é o mesmo
+potenciômetro como reostato: só o R·k, entre o 1 e o 2.
 A CHAVE e o BOTAO (1, 2): uma chave S de 10 mΩ/1 GΩ comandada por um CONST de dentro (CMD, 0 ou 1), que o servidor escreve com
 a rodada andando (o clique no desenho) e com ela parada (a posição de repouso). O LED (1 A, 2 K): um diodo de 1,8 V/10 Ω e a
 corrente dele num integrador (INT_q), de onde sai a média do brilho.
@@ -410,6 +411,23 @@ def ci_pot():
     pino("A", 3, 20, "a", **P); pino("W", 20, 3, "w", **P); pino("B", 37, 20, "b", **P)
     peca("S_aw", 12, 20, "S", ("a", "w"), 503, rON=5e3, rOFF=1e9)
     peca("S_wb", 28, 20, "S", ("w", "b"), 503, rON=5e3, rOFF=1e9)
+    bloco("ON", 12, 30, "SIGNAL", saida="on", type=402, amplMAX=0.0, offset=1.0, f=50.0)
+    bloco("GATE_aw", 18, 30, "GATE", entradas=("on",))
+    ok(api("editor/mede", {"nome": "GATE_aw", "tipo": "G", "componente": "S_aw", "folhas": [folha()]}), "GATE_aw")
+    bloco("GATE_wb", 26, 30, "GATE", entradas=("on",))
+    ok(api("editor/mede", {"nome": "GATE_wb", "tipo": "G", "componente": "S_wb", "folhas": [folha()]}), "GATE_wb")
+    confere_rotulos()
+
+
+def ci_rvar():
+    """O RVAR (1 e 2): o resistor variável, um potenciômetro ligado como reostato: o R·k entre o 1 e o cursor, que é o pino 2; o
+    resto da trilha fica solto aqui dentro. As mesmas S_aw e S_wb do POT, para o servidor ler e mudar os dois do mesmo jeito.
+    Bloco 4 × 4, folha 40 × 40, os pinos na linha do meio (o botão do desenho fica em cima)."""
+    sub_grande(4, 4, 40, 40)
+    P = dict(sx=40, sy=40)
+    pino("1", 3, 20, "a", **P); pino("2", 37, 20, "w", **P)
+    peca("S_aw", 12, 20, "S", ("a", "w"), 503, rON=5e3, rOFF=1e9)
+    peca("S_wb", 28, 12, "S", ("w", "b"), 503, rON=5e3, rOFF=1e9)
     bloco("ON", 12, 30, "SIGNAL", saida="on", type=402, amplMAX=0.0, offset=1.0, f=50.0)
     bloco("GATE_aw", 18, 30, "GATE", entradas=("on",))
     ok(api("editor/mede", {"nome": "GATE_aw", "tipo": "G", "componente": "S_aw", "folhas": [folha()]}), "GATE_aw")
@@ -1830,7 +1848,7 @@ def ci_lm339():
     confere_rotulos()
 
 
-CIS = {"CHAVE": ci_chave, "BOTAO": ci_botao, "LED": ci_led, "555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137, "INA240A1": ci_ina240a1, "INA240A2": ci_ina240a2, "INA240A3": ci_ina240a3, "INA240A4": ci_ina240a4, "MC34063": ci_mc34063, "POT": ci_pot}
+CIS = {"CHAVE": ci_chave, "BOTAO": ci_botao, "LED": ci_led, "RVAR": ci_rvar, "555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137, "INA240A1": ci_ina240a1, "INA240A2": ci_ina240a2, "INA240A3": ci_ina240a3, "INA240A4": ci_ina240a4, "MC34063": ci_mc34063, "POT": ci_pot}
 
 
 def marca(caminho, ident):

@@ -1383,7 +1383,7 @@ def lista_cis():
 
 def insere_ci(ident, x, y, folha="0"):
     """Põe o CI <ident> no circuito aberto, com o nome U<k> seguinte, como no esquema de uma placa (a chave, SW<k>; o botão de
-    apertar, BT<k>; o LED, LED<k>)."""
+    apertar, BT<k>; o LED, LED<k>; o resistor variável, RV<k>; o potenciômetro, POT<k>)."""
     if ident not in catalogo_ci():
         raise ErroMotor(lingua.tr("ci.nao_ha", id=ident))
     r = insere_sub(ident, x, y, folha, pasta=CIS, prefixo=PREFIXO_PECA.get(ident, "U"))
@@ -1398,7 +1398,10 @@ def insere_ci(ident, x, y, folha="0"):
 # R e a posição mudam pelas propriedades do bloco (POST /editor/pot) e, com a rodada andando, pelo controle ao vivo (o rON das
 # duas no mesmo passo; checkForSwitchAction refaz a matriz quando o rON muda) — é a única coisa fora de um CONST que a rodada
 # escreve (confere_escritas). O R vai de 1 Ω a 1 GΩ: com o degrau de 0,5 %, só as pontas (0 e 100 %) ficam no mínimo de 1 mΩ
+# O resistor variável (o CI RVAR; Marcelo, 22/12: "seria melhor se fosse como um resistor e tivesse um botão que pudéssemos ir
+# alterando a resistência") é o mesmo potenciômetro com dois pinos: o R·k, com o resto da trilha solto dentro dele
 POT_R_MIN, POT_PASSO, POT_R_LIM = 1e-3, 0.5, (1.0, 1e9)
+PECA_GIRA = ("POT", "RVAR")
 
 
 def pot_pos(x):
@@ -1420,11 +1423,11 @@ def potenciometros(r):
         if fl.get("ci"):
             continue
         for e in fl["elementos"]:
-            if e.get("ci") != "POT" or e.get("uid") not in r["folhas"]:
+            if e.get("ci") not in PECA_GIRA or e.get("uid") not in r["folhas"]:
                 continue
             bloco = e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}"      # o Gecko quer o caminho: SM1#U1#S_aw
             nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
-            out[nome] = {"bloco": bloco, "folha": fid, "elemento": e["nome"], "aw": f"{bloco}#S_aw", "wb": f"{bloco}#S_wb", "uid": e["uid"]}
+            out[nome] = {"bloco": bloco, "folha": fid, "elemento": e["nome"], "ci": e["ci"], "aw": f"{bloco}#S_aw", "wb": f"{bloco}#S_wb", "uid": e["uid"]}
     return out
 
 
@@ -1437,6 +1440,18 @@ def pot_le(p):
     if b <= POT_R_MIN * 1.000001 < a:
         return a, 100.0
     return a + b, (pot_pos(100.0 * a / (a + b)) if a + b > 0 else 50.0)
+
+
+def cursor_solto(r, p):
+    """O cursor W de um potenciômetro sem nada ligado: girar não muda nada entre o A e o B, e o desenho não mostra por quê."""
+    fl = r["folhas"][p["folha"]]
+    e = next((e for e in fl["elementos"] if e["nome"] == p["elemento"]), None)
+    w = next((t for t in (e or {}).get("terminais", []) if t.get("interno") == "W"), None)
+    if p["ci"] != "POT" or not w or w.get("rotulo"):
+        return False
+    xy = (w["x"], w["y"])
+    return not any(tuple(q) == xy for f in fl["fios"] for q in f["pts"]) and \
+        not any((t["x"], t["y"]) == xy for o in fl["elementos"] if o is not e for t in o.get("terminais") or [])
 
 
 def pot_do_elemento(nome, folha):
@@ -1475,7 +1490,8 @@ def pot_muda(nome, folha, R, pos):
 # o clique no desenho escreve o CMD pelo mesmo caminho dos controles ao vivo (no passo certo, anotado para repetir, e o valor
 # de antes volta no fim). Do LED, a rodada lê a carga a cada LED_PERIODO de relógio: a diferença dividida pelo tempo simulado
 # é a corrente média exata do trecho, em qualquer velocidade (um PWM rápido acende menos, como para o olho)
-PREFIXO_PECA = {"CHAVE": "SW", "BOTAO": "BT", "LED": "LED"}
+PREFIXO_PECA = {"CHAVE": "SW", "BOTAO": "BT", "LED": "LED", "RVAR": "RV", "POT": "POT"}
+PECA_VIVA = ("CHAVE", "BOTAO", "LED")                    # as que têm um valor próprio (o POT e o RVAR: potenciometros())
 TIPO_PECA = {"CHAVE": "chave", "BOTAO": "aperta"}        # o tipo do controle ao vivo (aperta: fechado enquanto a mão segura)
 LED_PERIODO = 0.15                                       # s de relógio entre duas leituras dos LEDs
 
@@ -1501,7 +1517,7 @@ def pecas_do_circuito(r):
         if fl.get("ci"):
             continue
         for e in fl["elementos"]:
-            if e.get("ci") not in PREFIXO_PECA or e.get("uid") not in r["folhas"]:
+            if e.get("ci") not in PECA_VIVA or e.get("uid") not in r["folhas"]:
                 continue
             nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
             out[nome] = {"ci": e["ci"], "bloco": e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}", "folha": fid, "elemento": e["nome"], "uid": e["uid"]}
@@ -4903,6 +4919,8 @@ def _rodar(c, ctl_de_fora=None):
     for a in [] if ctl_de_fora else pots:            # o potenciômetro também vale sozinho, de 0 a 100 % (a tabela "Ao vivo" do
         if a not in blocos_const and pots[a]["uid"] not in desativadas:   # painel Controle ainda pode dar a ele outra faixa ou outro tipo)
             vivos_def[a] = {"alvo": a, "tipo": "botao", "min": 0.0, "max": 100.0, "passo": POT_PASSO, "unidade": "%", "pot": True}
+            if cursor_solto(r, pots[a]):
+                avisos_rodada.append(lingua.tr("rodada.pot_cursor_solto", nome=a))
     for v in [] if ctl_de_fora else ctl.get("vivos") or []:   # a rodada do modo autônomo da IA: sem controle ao vivo (um
         if v["alvo"] in pots and v["alvo"] not in blocos_const:   # movimento mudaria o resultado dela sem ela saber)
             lo, hi = sorted((pot_pos(v["min"]), pot_pos(v["max"])))
@@ -4917,6 +4935,9 @@ def _rodar(c, ctl_de_fora=None):
             avisos_rodada.append(lingua.tr("rodada.vivo_e_atuacao", alvo=v["alvo"]))
         else:
             vivos_def[v["alvo"]] = dict(v, bloco=blocos_const[v["alvo"]])
+    for a, v in vivos_def.items():                   # o desenho gira a peça pelo mesmo controle, e mostra a resistência
+        if v.get("pot"):
+            v.update(elemento=pots[a]["elemento"], folha=pots[a]["folha"], ci=pots[a]["ci"], r=pots_r[a])
     repetidos = movimentos_da_rodada(str(c["vivos_de"]), dt) if c.get("vivos_de") and not ctl_de_fora else []
     depois_do_fim = 0
     for q in repetidos:
