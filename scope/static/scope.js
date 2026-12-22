@@ -659,10 +659,10 @@ function gatNaEscala(f) {                                 // o Run: a escala é 
   }
 }
 // o tempo legível num Run de minutos ou horas (Marcelo, 21/12: o eixo dizia "1.048.479,2" ms; "tem que mostrar 1 min, 1
-// hora"): a partir de 10 s, as marcas do eixo contam do começo do trecho na tela (0 à esquerda, para a frente; Marcelo não
-// entendeu os negativos até o agora), na unidade que a largura pede (µs, ms, s), e o título diz quando é esse 0, em h, min e
-// s; a leitura do instante e os cursores também
-const T_GRANDE = 1e4;                                     // ms
+// hora"): a partir de 1 s ("5.990" ms, com o ponto de milhar, se lia 5,99 ms), as marcas do eixo contam do começo do trecho
+// na tela (0 à esquerda, para a frente; Marcelo não entendeu os negativos até o agora), na unidade que a largura pede (µs,
+// ms, s), e o título diz quando é esse 0, em h, min e s; a leitura do instante e os cursores também
+const T_GRANDE = 1e3;                                     // ms
 const longaRun = () => ehBancada(A) || !!(A && A.meta && A.meta.origem === "trecho");   // o Run, uma captura dele ou um trecho ("Gravar daqui")
 function fmtInstante(ms, res = 1) {                       // ms → "28,4806 s", "17 min 28,4806 s", "1 h 05 min 03,2 s" (as casas pela resolução res, em ms)
   if (ms == null || !isFinite(ms)) return "–";
