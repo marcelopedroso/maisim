@@ -66,8 +66,25 @@ def _confere_id(cid):
     return str(cid)
 
 
+def _arquivos(d):
+    """Os arquivos da pasta, em ordem: [(caminho, tamanho)]. Outra thread pode gravar o meta.json no meio (o resumo pela IA, o
+    renomear): o temporário dele não conta, e um arquivo que saiu entre a lista e a leitura fica de fora, em vez de derrubar o pedido."""
+    out = []
+    for pasta, _, nomes in os.walk(d):
+        for n in nomes:
+            if n.startswith(".meta_") and n.endswith(".tmp"):
+                continue
+            f = Path(pasta) / n
+            try:
+                if f.is_file():
+                    out.append((f, f.stat().st_size))
+            except OSError:
+                continue
+    return sorted(out)
+
+
 def _tamanho(p):
-    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+    return sum(t for _, t in _arquivos(p))
 
 
 def _le_meta(d):
@@ -116,7 +133,7 @@ def le(base, cid):
         raise FileNotFoundError(lingua.tr("contextos.nao_ha", cid=cid))
     txt = lambda n: (d / n).read_text(errors="replace") if (d / n).is_file() else ""
     return dict(meta=dict(m, id=cid), contexto=txt("contexto.md"), conversa=txt("conversa.md"), resumo=txt("resumo.md"), resumo_ia=txt("resumo_ia.md"),
-                arquivos=[{"nome": str(f.relative_to(d)), "tamanho": f.stat().st_size} for f in sorted(d.rglob("*")) if f.is_file()])
+                arquivos=[{"nome": str(f.relative_to(d)), "tamanho": t} for f, t in _arquivos(d)])
 
 
 def contexto_md(meta, resumo, resumo_ia=""):
@@ -314,9 +331,9 @@ def exporta(base, cid, anexos=True):
         raise FileNotFoundError(lingua.tr("contextos.nao_ha", cid=cid))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(d.rglob("*")):
+        for f, _ in _arquivos(d):
             rel = f.relative_to(d)
-            if f.is_file() and (anexos or rel.parts[0] != "anexos"):
+            if anexos or rel.parts[0] != "anexos":
                 z.write(f, f"{cid}/{rel.as_posix()}")
     return buf.getvalue()
 
