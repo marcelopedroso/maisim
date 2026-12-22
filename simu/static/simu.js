@@ -1723,6 +1723,13 @@ async function perguntaNaoSalvo(e, acao) {
 function poeCadeado(on) { $("bt-editar").classList.toggle("ativo", on); $("bt-editar").title = tr(on ? "simu.t_cadeado_aberto" : "simu.t_cadeado_fechado"); }
 // a edição sendo ligada ou desligada (o abrir no servidor ainda indo): quem só pode seguir com o circuito aberto de verdade no
 // editor do servidor espera por ela (o celular conta o circuito como aberto; uma peça posta antes ia para o circuito de antes)
+// a página recarregada no meio da simulação deste circuito: abrir seria recusado (a rodada anda), e o editor já está com ele
+async function jaRodando(alvo) {
+  try {
+    if (!["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado) || (await api("editor/aberto")).aberto !== alvo) return null;
+    const j = await api("editor/estado"); return j && j.editor && j.arq === alvo ? Object.assign(j, { mantido: (await api("editor/pendente")).pendente }) : null;
+  } catch (e) { return null; }                           // o abrir diz o que houve
+}
 function liga(on) { const p = ligaJa(on); ed.ligando = p; return p; }
 async function ligaJa(on) {
   ed.ligado = on; document.body.classList.toggle("editando", on); poeCadeado(on);
@@ -1746,7 +1753,7 @@ async function ligaJa(on) {
   msg(tr("simu.abrindo"));
   try {
     let j; const alvo = $("sel-modelo").value;
-    try { j = await api("editor/abrir", { arq: alvo }); }
+    try { j = await jaRodando(alvo) || await api("editor/abrir", { arq: alvo }); }
     catch (e) {
       const modo = await perguntaNaoSalvo(e, "abrir");
       if (!modo) {                                       // cancelou: tudo fica como estava (o Gecko e a lista no modelo aberto)
@@ -4149,7 +4156,7 @@ $("sel-modelo").onchange = async (e) => {
   // o cadeado começa aberto (editando), a não ser que tenha sido fechado neste navegador: assim o servidor conhece o circuito
   // (as medidas e atuações do controle) sem precisar lembrar de abrir a edição
   let travado = false; try { travado = localStorage.getItem("maisim-simu-travado") === "1"; } catch (e) { /* ok */ }
-  if ((arq || fechado) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
+  if ((arq || fechado || (semNome && continua)) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("contas")) {   // a IA do trilho, de outra página: as contas abertas
     const q = new URLSearchParams(location.search); q.delete("contas"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof abreJanelaClaude === "function") abreJanelaClaude();

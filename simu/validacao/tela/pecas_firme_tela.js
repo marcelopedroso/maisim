@@ -94,6 +94,11 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     const mao = await viva(pg, "SW1", "g.classList.contains('mao')"); await pg.waitForTimeout(800);
     if (mao) { m = await meio(pg, "SW1"); await pg.mouse.click(m[0], m[1]); }
     ok(mao && await chega("SW1", !sw), "recarregada no meio do Run, a página mostra o circuito que roda e mexe na chave");
+    // (com o cadeado aberto, a página volta editando: o circuito novo, e adiante o salvo, sem o "pare antes de mudar o circuito")
+    const cx3 = await b.newContext({ viewport: { width: 1400, height: 850 } }), p3 = await cx3.newPage(); p3.on("pageerror", (e) => erros.push("3ª: " + e.message)); p3.on("dialog", (d) => d.accept());
+    await p3.goto(B); const lig = () => p3.evaluate(() => ({ ligado: ed.ligado, erro: $("msg").className === "erro" ? $("msg").textContent : "" }));
+    const vivo3 = await viva(p3, "SW1", "g.classList.contains('mao')", 20000); await p3.waitForTimeout(600); let e3 = await lig();
+    ok(vivo3 && e3.ligado && !e3.erro, `com o cadeado aberto, volta editando o circuito novo: ${JSON.stringify(e3)}`);
     const p2 = await cx.newPage(); p2.on("pageerror", (e) => erros.push("2ª: " + e.message)); await p2.goto(B);
     ok(await viva(p2, "SW1", "g.classList.contains('mao')", 20000) && await p2.evaluate(() => $("bt-run").classList.contains("ativo")), "a segunda página também, com o Run aceso");
 
@@ -112,6 +117,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     const mao2 = await viva(pg, "SW1", "g.classList.contains('mao')"); await pg.waitForTimeout(800); sw = Number(await noServidor("SW1"));
     if (mao2) { m = await meio(pg, "SW1"); await pg.mouse.click(m[0], m[1]); }
     ok(!(await pg.evaluate(() => !!dados.editor)) && mao2 && await chega("SW1", !sw), "com o cadeado fechado, a página ainda mexe na chave da rodada");
+    await p3.goto(B + "?modelo=" + encodeURIComponent(salvo)); await viva(p3, "SW1", "g.classList.contains('mao')", 20000); await p3.waitForTimeout(600); e3 = await lig();
+    ok(e3.ligado && !e3.erro && await p3.evaluate(() => !!dados.editor), `e o salvo também: ${JSON.stringify(e3)}`); await cx3.close();
     ok(await pg.evaluate(() => { const c = sim.ultimaRodada.circuito, d = dados.chave_layout; dados.chave_layout = "outro.ipes"; const r = vivoDaPeca("0|SW1"); dados.chave_layout = d; return !r && !!vivoDaPeca("0|SW1") && c === d; }), "a peça de mesmo nome de outro circuito, não");
     await pg.evaluate(() => api("editor/parar", {})).catch(() => {}); await pg.waitForFunction(() => sim.estado === "parada", null, { timeout: 40000 }); await pg.waitForTimeout(500);
     await pg.evaluate(() => { document.body.classList.add("vista-codigo"); }); const noCodigo = await pg.evaluate(() => getComputedStyle($("vivos")).display); await pg.evaluate(() => document.body.classList.remove("vista-codigo"));
