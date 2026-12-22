@@ -189,6 +189,12 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   await pn.mouse.move(5, 500); await pn.mouse.move(nv.borne[0] - 20, nv.borne[1] - 25); await pn.mouse.move(nv.borne[0], nv.borne[1], { steps: 3 }); await pn.waitForTimeout(150);
   const ac = await pn.evaluate(() => $("svg").classList.contains("sobre-terminal")), longe = Math.hypot(nv.peca[0] - cen[0], nv.peca[1] - cen[1]) / nv.g;
   ok(Math.abs(p1 - 1) < 0.002 && longe < 0.8 && ac, `circuito novo: a folha na proporção da janela (${p1.toFixed(3)}), a peça a ${longe.toFixed(2)} quadrado do clique e o borne acende (${ac})`);
+  // numa janela larga, com os painéis recolhidos (a área mais larga que 70 × 44): a borda esquerda da folha é o zero do Gecko,
+  // que não põe peça antes dele; com a sobra dividida dos dois lados, a peça caía até 11 quadrados à direita do clique
+  await pn.setViewportSize({ width: 1920, height: 900 }); await pn.evaluate(() => { paineis.paleta = paineis.props = true; aplicaPaineis(); }); await pn.waitForTimeout(300);
+  await pn.evaluate(async () => { mostraFechado(await api("editor/novo", { modo: "descartar" })); }); await pn.waitForTimeout(300);
+  const lg = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return { x: ver.x / G, w: ver.w / G, prop: r.width / r.height, ex: r.x + 3 * r.width * G / ver.w, ey: r.y + r.height / 2 }; });
+  ok(lg.prop > 70 / 44 && Math.abs(lg.x) < 1e-9 && lg.w > 70, `janela larga: a folha começa no zero e a sobra fica à direita (x = ${lg.x.toFixed(2)}, ${lg.w.toFixed(1)} quadrados)`);
   await pn.evaluate(() => { window.onbeforeunload = null; }); await pn.close({ runBeforeUnload: false });
 
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);

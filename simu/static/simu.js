@@ -1170,7 +1170,8 @@ function reajustaAspecto() {
 }
 // a folha sem nada (circuito novo ou fechado): 70 × 44 quadrados, já na proporção da janela. Sem isso o navegador centraliza o
 // desenho e a conta mouse → quadrado erra: a peça caía longe do mouse e o terminal não puxava a conexão, até o primeiro ajustar
-function folhaVazia() { ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer(); reajustaAspecto(); }
+// (numa área mais larga que isso, a sobra fica à direita: à esquerda do zero o Gecko não põe peça, e ela caía longe do clique)
+function folhaVazia() { ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer(); reajustaAspecto(); if (ver.x < 0) { ver.x = 0; aplicaVer(); } }
 // recolher e expandir a paleta e o painel da direita (abinhas nas bordas); lembrado no navegador
 const paineis = { paleta: false, props: false };
 try { Object.assign(paineis, JSON.parse(localStorage.getItem("maisim-simu-paineis") || "{}")); } catch (e) { /* ok */ }
