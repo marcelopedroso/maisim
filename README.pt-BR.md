@@ -6,26 +6,33 @@
 
 [![verify](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml) [![full suite](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml) [![packages: Windows · Linux · ARM · Android](https://img.shields.io/github/actions/workflow/status/marcelopedroso/maisim/pacotes.yml?branch=main&label=packages%3A%20Windows%20%C2%B7%20Linux%20%C2%B7%20ARM%20%C2%B7%20Android&logo=github)](https://github.com/marcelopedroso/maisim/actions/workflows/pacotes.yml) [![release](https://img.shields.io/github/v/release/marcelopedroso/maisim?label=release&color=7c3aed)](https://github.com/marcelopedroso/maisim/releases/latest) [![license: GPL-3.0](https://img.shields.io/github/license/marcelopedroso/maisim?color=blue)](LICENSE) [![CodeQL](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/marcelopedroso/maisim/badge)](https://scorecard.dev/viewer/?uri=github.com/marcelopedroso/maisim) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17002/badge)](https://www.bestpractices.dev/projects/17002) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24913880.svg)](https://doi.org/10.5281/zenodo.24913880)
 
-**Plataforma aberta de simulação e controle de eletrônica de potência, com IA.**
+**Simulador de circuitos gratuito e de código aberto, com IA: potência, analógica, digital, controle analógico e controle digital.**
 
 O MaiSim roda no seu navegador, na sua máquina, com o [GeckoCIRCUITS](https://github.com/geckocircuits/GeckoCIRCUITS)
-como motor de simulação. Você monta o circuito, escreve o código de controle em Python, simula e mede, e pode pedir a
-um assistente de IA (Claude Code) que vê o circuito, o código de controle e as rodadas.
+como motor de simulação. Você monta o circuito, escreve o controle digital em C ou Python, simula e mede, e pode pedir a
+um assistente de IA (Claude Code) que vê o circuito, o código de controle e as rodadas. O mesmo C que rodou na simulação
+pode ser exportado para TI C2000, STM32, Simulink/OPAL-RT, Typhoon HIL, PLECS e FPGA (Vitis HLS).
 
 > A interface é em português e em inglês: na primeira vez segue o idioma do navegador, e o botão PT/EN no pé do menu
 > lateral troca.
 
 | Módulo | O que faz | Documentação |
 |---|---|---|
-| **simu** (`/maisim/simu`) | o editor de circuitos (paleta, fios, subcircuitos, variáveis globais), o controle em Python amostrado a cada Ts, as rodadas e a conversa com a IA | [`simu/LEIA.md`](simu/LEIA.md), [`simu/GUIA_CONTROLE.md`](simu/GUIA_CONTROLE.md) |
+| **simu** (`/maisim/simu`) | o editor de circuitos (paleta, fios, subcircuitos, variáveis globais), o controle digital em C ou Python amostrado a cada Ts, as rodadas e a conversa com a IA | [`simu/LEIA.md`](simu/LEIA.md), [`simu/GUIA_CONTROLE.md`](simu/GUIA_CONTROLE.md) |
 | **scope** (`/maisim/scope`) | os gráficos das rodadas: ao vivo, comparar duas rodadas, seções e painéis, vistas exportáveis | [`scope/LEIA.md`](scope/LEIA.md) |
 | **figuras** (`/maisim/figuras`) | figuras para artigo a partir das rodadas gravadas: gráficos empilhados ou lado a lado, estilos de revista (IEEE, Elsevier, MDPI, tese, slides), Times New Roman/STIX/Arial, PDF, SVG e EPS (vetoriais, as fontes embutidas) e PNG/TIFF a 600 dpi, comparando quantas rodadas quiser (matplotlib) | [`scope/figura.py`](scope/figura.py) |
 | **gecko** (`/maisim/gecko`) | a janela do GeckoCIRCUITS de verdade, numa tela virtual, aberta no navegador (noVNC), para depurar o Gecko; desligada por padrão (`MAISIM_TELA_GECKO=1` no `.env`) | [`gecko/LEIA.md`](gecko/LEIA.md) |
 | **app** | a página inicial e o menu lateral (servidos pelo Python, `app/pagina.py`), que levam aos outros módulos; instalável como aplicativo (PWA) | [`app/public/marca/LEIA.md`](app/public/marca/LEIA.md) |
 
-Exemplos prontos ficam em [`exemplos/`](exemplos/): buck, boost, buck-boost, ponte H CC, inversores em meia ponte, em
-ponte completa e trifásico, retificadores monofásico, trifásico e trifásico controlado (em malha aberta, com os medidores
-prontos), e o controle digital (PI de corrente; buck com o PWM e o PI no código).
+Exemplos prontos ficam em [`exemplos/`](exemplos/), com os medidores no lugar:
+
+- **potência:** buck, boost, buck-boost, ponte H CC, inversores em meia ponte, em ponte completa e trifásico,
+  retificadores monofásico, trifásico e trifásico controlado;
+- **analógica e digital:** filtro ativo com o TL072, oscilador com o 555, lógica com a família 74HC, reguladores lineares
+  (7805, LM317), medição de corrente (LM358, INA240, ACS712), optoacopladores e acionadores de porta (PC817, TLP250, IR2110);
+- **controle analógico:** conversores regulados por um CI de controle (SG3525, TL494, UC3843);
+- **controle digital:** PI de corrente, buck com o PWM e o PI no código, modulação por vetores espaciais, acionamento de
+  motor CC e de PMSM.
 
 ## Baixar
 
