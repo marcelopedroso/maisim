@@ -257,7 +257,8 @@ function desenhaChat() {
       const na = (r && r.arquivos) || [];
       const tMud = tr(`cc.t_mud${na.length ? "_arqs" : ""}${r && r.outros ? "_outros" : ""}`, { arqs: na.map((f) => f.arquivo + (f.novo ? ` (${tr("cc.novo")})` : "")).join(", ") });   // cc.t_mud, cc.t_mud_arqs, cc.t_mud_outros, cc.t_mud_arqs_outros
       const mud = r ? `<button class="cc-mud" data-mudanca="${m.i}" title="${escT(tMud)}">${escT(tr("cc.ver_mudanca"))}${r.mais || r.menos ? ` <b class="cc-ok">+${r.mais}</b> <b class="cc-erro">−${r.menos}</b>` : ""}${na.length > 1 ? ` · ${escT(tr("cc.n_arquivos", { n: na.length }))}` : ""}${r.outros ? ` · ${escT(tr("cc.parametros"))}` : ""}</button>` : "";
-      if (corpo || erro || meta) h += `<div class="cc-linha">${MASCOTE()}<div class="cc-ele">${corpo}${erro}${meta}${mud}</div></div>`;
+      const relata = corpo ? `<button class="cc-relata" data-relata="${k}" title="${escT(tr("cc.t_relatar"))}">${escT(tr("cc.relatar"))}</button>` : "";
+      if (corpo || erro || meta) h += `<div class="cc-linha">${MASCOTE()}<div class="cc-ele">${corpo}${erro}${meta}${mud}${relata}</div></div>`;
       if (ultimo && e && e.auto && e.auto.fim && !anda) h += `<div class="cc-ele cc-auto-fim">${escT(tr("cc.auto_fim", { fim: e.auto.fim, feitas: e.auto.feitas, max: e.auto.max }))}</div>`;
       if (ultimo && e && e.proposta && !e.outro_circuito) h += cartaoProposta(e, rodando);
     });
@@ -493,6 +494,37 @@ async function ccMemoria() {
     try { await apiClaude("memoria", { texto: ta.value }); fecha(); } catch (e) { fundo.querySelector(".cc-dica-t").textContent = e.message; }
   };
 }
+// relatar uma resposta da IA (imprópria, ofensiva ou perigosa) a quem mantém o MaiSim; a Microsoft Store exige este caminho
+// (Store Policies, 11.16). Nada sai daqui: a pessoa vê o texto inteiro, muda o que quiser e o manda pelo e-mail dela
+const RELATO_PARA = "suporte@maisim.io";
+const RELATO_MAX = 1900;                                 // o Windows corta um mailto: de mais de uns 2 mil caracteres
+async function ccRelata(k) {
+  const m = ((cc.estado && cc.estado.conversa && cc.estado.conversa.historico) || [])[k]; if (!m) return;
+  let versao = ""; try { versao = (await (await fetch("/maisim/simu/atualizacao", { cache: "no-store" })).json()).versao || ""; } catch (e) { /* sem a versão */ }
+  // no app do Android (a WebView) um mailto: vira uma página de erro no lugar do MaiSim: lá, só o copiar
+  const semEmail = /; wv\)/.test(navigator.userAgent);
+  const fundo = document.createElement("div"); fundo.className = "modal-fundo";
+  fundo.innerHTML = `<div class="modal cc-mem cc-relato" role="dialog" aria-modal="true" aria-label="${escT(tr("cc.relato_titulo"))}"><h3>${escT(tr("cc.relato_titulo"))}</h3>
+    <p class="cc-dica-t">${escT(tr("cc.relato_dica", { email: RELATO_PARA }))}</p><textarea class="cc-mem-txt" spellcheck="false" aria-label="${escT(tr("cc.relato_texto"))}"></textarea>
+    <p class="cc-dica-t cc-relato-msg" role="status"></p>
+    <div class="modal-botoes"><button class="m-fechar">${escT(tr("cc.fechar"))}</button><button class="m-copiar${semEmail ? " primario" : ""}">${escT(tr("cc.relato_copiar"))}</button>${semEmail ? "" : `<button class="m-email primario">${escT(tr("cc.relato_email"))}</button>`}</div></div>`;
+  document.body.appendChild(fundo);
+  const ta = fundo.querySelector("textarea"), msg = fundo.querySelector(".cc-relato-msg");
+  ta.value = tr("cc.relato_corpo", { ia: [nomeIA(m.ia || "claude"), m.modelo].filter(Boolean).join(" · "), versao, resposta: m.resposta || m.fala || "" });
+  const ini = ta.value.indexOf("\n") + 1; ta.focus(); ta.setSelectionRange(ini, ini); ta.scrollTop = 0;   // o cursor em "o que há de errado"
+  const fecha = () => { removeEventListener("keydown", tecla, true); fundo.remove(); };
+  const tecla = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fecha(); } else ev.stopPropagation(); };
+  addEventListener("keydown", tecla, true);
+  fundo.querySelector(".m-fechar").onclick = fecha;
+  fundo.querySelector(".m-copiar").onclick = async () => { msg.textContent = tr(await copiaTexto(ta.value) ? "cc.relato_copiado" : "cc.relato_manual", { email: RELATO_PARA }); };
+  if (!semEmail) fundo.querySelector(".m-email").onclick = async () => {
+    const url = (corpo) => `mailto:${RELATO_PARA}?subject=${encodeURIComponent(tr("cc.relato_assunto"))}&body=${encodeURIComponent(corpo.replace(/\r?\n/g, "\r\n"))}`;
+    const copiou = await copiaTexto(ta.value), inteiro = url(ta.value);   // copiado também: sem programa de e-mail, nada abre (e o navegador não avisa)
+    const a = document.createElement("a"); a.href = inteiro.length <= RELATO_MAX ? inteiro : url(tr("cc.relato_cole")); a.click();
+    msg.textContent = tr(copiou ? "cc.relato_aberto" : "cc.relato_manual", { email: RELATO_PARA });
+  };
+}
+
 async function ccTesta() {
   if (cc.testando) return;
   cc.testando = true;                                     // no estado (não só na tela): um redesenho no meio (o idioma) mantém o "testando…"
@@ -626,6 +658,7 @@ async function ccAnexa(arquivos) {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.dataset.tira) { try { cc.estado = await apiClaude("tira_anexo", { nome: b.dataset.tira }); } catch (e) { cc.aviso = e.message; } desenhaChat(); return; }
     if (b.dataset.mudanca) { ccVerMudanca(+b.dataset.mudanca); return; }
+    if (b.dataset.relata) { ccRelata(+b.dataset.relata); return; }
     ({ "cc-entrar": abreJanelaClaude, "cc-ver": ccDiferenca, "cc-testar": ccTesta, "cc-aplicar": ccAplica, "cc-descartar": ccDescarta, "cc-voltar": ccVolta }[b.id] || (() => {}))();
   });
   addEventListener("focus", () => { if (cc.aberto && !cc.timer) atualizaChat(); });
