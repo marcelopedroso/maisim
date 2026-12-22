@@ -1284,8 +1284,8 @@ maisimI18n.add({
   "simu.pot.aviso": { pt: "Com a simulação rodando, estes campos ficam travados: gire o cursor no cartão dos controles ao vivo, embaixo do desenho.", en: "While the simulation runs these fields are locked: turn the wiper on the live controls card, below the drawing." },
   "simu.pot.d_r": { pt: "{nome}: R total = {v}", en: "{nome}: total R = {v}" },
   "simu.pot.d_pos": { pt: "{nome}: cursor em {v}", en: "{nome}: wiper at {v}" },
-  // a chave, o botão de apertar e o LED do desenho (as peças "Ao vivo")
-  "simu.aba.ao_vivo": { pt: "Ao vivo", en: "Live" },
+  // a chave, o botão de apertar e o LED do desenho (a aba "Interativos")
+  "simu.aba.ao_vivo": { pt: "Interativos", en: "Interactive" },
   "simu.ci.CHAVE.nome": { pt: "Chave", en: "Switch" },
   "simu.ci.BOTAO.nome": { pt: "Botão de apertar", en: "Push button" },
   "simu.ci.LED.nome": { pt: "LED", en: "LED" },

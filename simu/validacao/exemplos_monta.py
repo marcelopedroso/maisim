@@ -1780,7 +1780,7 @@ def ci_moc_triac():
 
 
 def chave_botao_led():
-    """As peças que se mexem com a simulação andando (aba Ao vivo): a chave SW1 E o botão BT1 (um 74HC08) acendem o LED1, e o
+    """As peças que se mexem com a simulação andando (aba Interativos): a chave SW1 E o botão BT1 (um 74HC08) acendem o LED1, e o
     potenciômetro U1 muda o brilho do LED2. Para brincar no Run: a chave abre e fecha com um clique, o botão vale enquanto se
     segura. 10 kΩ de cada entrada ao GND (no CMOS nenhuma entrada fica solta); 330 Ω em série com cada LED."""
     # desenhado com fios: os 5 V numa coluna à esquerda, que alimenta a chave, o botão e o potenciômetro; a porta no meio e

@@ -1,4 +1,4 @@
-// instância de teste (MAISIM_TESTE_SIMU troca a porta 7201): a chave, o botão de apertar e o LED no desenho. A aba "Ao vivo" da
+// instância de teste (MAISIM_TESTE_SIMU troca a porta 7201): a chave, o botão de apertar e o LED no desenho. A aba "Interativos" da
 // paleta com as quatro peças; os símbolos próprios (sem a caixa de CI nem número de pino); parada, um clique seleciona, dois
 // cliques fecham a chave (com desfazer), as propriedades mudam a posição e a cor; com a rodada andando, um clique na chave e o
 // botão segurado mudam o circuito e o LED acende, sem arrastar nem selecionar a peça; o brilho segue a corrente média; no fim,
@@ -35,7 +35,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     await pg.click('#abas button[data-aba="ao_vivo"]'); await pg.waitForTimeout(150);
     const pal = await pg.evaluate(() => ({ aba: document.querySelector('#abas button[data-aba="ao_vivo"]').textContent,
       nomes: [...document.querySelectorAll("#itens .item > span")].map((x) => x.textContent), icones: document.querySelectorAll("#itens .item svg").length }));
-    ok(pal.aba === "Ao vivo" && pal.nomes.sort().join() === "Botão de apertar,Chave,LED,Potenciômetro" && pal.icones === 4, `a aba e as peças: ${JSON.stringify(pal)}`);
+    ok(pal.aba === "Interativos" && pal.nomes.sort().join() === "Botão de apertar,Chave,LED,Potenciômetro" && pal.icones === 4, `a aba e as peças: ${JSON.stringify(pal)}`);
     await pg.click('#abas button[data-aba="CI"]'); await pg.waitForTimeout(100);
     ok(!(await pg.$('#itens .item[data-id="CI:LED"]')) && !!(await pg.$('#itens .item[data-id="CI:555"]')), "a aba CI fica só com os chips");
     await pg.fill("#busca", "chave"); await pg.waitForTimeout(100);
