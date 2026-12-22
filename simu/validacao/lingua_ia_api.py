@@ -82,7 +82,7 @@ try:
     ok(p1.startswith("User request:\n\ndouble Kp\n\n(MaiSim: the files in the folder were rewritten") and p1.endswith("Answer in English.)"),
        f"o pedido em inglês: \"User request:\" … \"Answer in English.)\" ({p1[:40]!r} … {p1[-30:]!r})")
     regras = arg(cs[0], "--append-system-prompt") if cs else ""
-    ok(regras.startswith("You are MaiSim's Claude, a power electronics simulator") and "Answer in English" in regras and "Responda em" not in regras,
+    ok(regras.startswith("You are MaiSim's Claude, a circuit simulator") and "Answer in English" in regras and "Responda em" not in regras,
        f"as regras em inglês ({regras[:50]!r}…)")
     p2 = arg(cs[1], "-p") if len(cs) > 1 else ""
     ok(p2.startswith("(MaiSim, autonomous mode) Run 1 of 1 of your version finished: finished.") and p2.endswith("Answer in English."),
