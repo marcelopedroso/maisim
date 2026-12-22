@@ -59,7 +59,12 @@ que nada está ligado é recusado (ele sai da rede, e o índice dele ficava no 0
 (ou de peças com todas as pontas nele) sai da rede (nada o define, e a matriz ficava singular). `0018`: um pino encostado no
 meio de um fio em U liga (a caixa que o `geometricOnSamePotential` compara antes dos pontos vinha só das duas pontas do fio, e
 um pino fora dela ficava desligado, com a bolinha de ligação no desenho); o fio de uma peça em curto vai direto de uma ponta à
-outra (numa peça virada ele passava além dela e encostava no pino vizinho).
+outra (numa peça virada ele passava além dela e encostava no pino vizinho). `0019`: o gerador retangular (a fonte de sinal
+`RECTANGLE`) sem atraso: a onda sai dos ciclos contados a partir do tempo da simulação (a subida em t = fase/(2πf) + k/f),
+e não mais de uma triangular somada passo a passo e cortada em ±1, que fazia cada meio período durar um número inteiro de
+passos (60 Hz com passo de 1 µs: 0,029° de atraso por ciclo) e achava a partida em passos de 1/1000 do período (até 0,36°);
+uma borda a menos de um milésimo de passo depois do tempo de um passo conta nele, e um PWM com período de um número inteiro de
+passos tem o mesmo número de passos em todo ciclo.
 
 **Tudo de uma vez (recomendado):** em `app/`, `npm run maisim` sobe o scope, o simulador, este Gecko e a página, e o
 Ctrl+C derruba o que ele subiu (o Gecko só se não houver circuito sem salvar; ver `app/scripts/maisim.sh`).
