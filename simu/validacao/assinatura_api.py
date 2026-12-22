@@ -54,6 +54,10 @@ abre_fio(); antes = nomes(); j = roda("fio"); depois = nomes()
 ok(j.get("estado") == "fim" and not antes and sorted(depois) == ["gnd", "gnd", "n1", "n1"], f"a rodada escreve o nome do nó nos bornes: {antes} → {depois} ({j.get('erro') or j.get('estado')})")
 ok(pend() is False, "e o circuito salvo continua salvo")
 abre_fio(); roda("fio_longa", "1"); ok(durante is False and pend() is False, f"nem no meio da rodada ({durante})")
+# do END ao "fim" o servidor ainda grava os sinais e o resumo (aqui, um .npz de 200 mil amostras): a pergunta feita aí
+abre_fio(); j = api("editor/rodar", {"dt": "1e-6", "tfim": "0.2", "nome": "fio_grande", "amostras": "200000"}); respostas = []
+while j.get("estado") in ("rodando", "pausada", "preparando"): respostas.append(pend()); j = api("editor/rodada")
+ok(j.get("estado") == "fim" and len(respostas) > 5 and True not in respostas and pend() is False, f"nem enquanto ela grava o resultado ({len(respostas)} perguntas, {respostas.count(True)} com \"não salvo\")")
 r = api("editor/abrir", {"arq": PI}); ok("ERRO" not in r, f"abrir outro não pergunta nada ({r.get('erro', 'ok')})")
 abre_fio(); c("SETP", "R.1", "R", 47); roda("fio"); ok(pend() is True, "uma mudança de antes da rodada continua por salvar")
 abre_fio(); roda("fio"); r = c("SETP", "R.1", "R", 47); ok("ERRO" not in r and pend() is True, "e uma de depois também")

@@ -206,6 +206,8 @@ def base_depois_da_rodada(copia):
             VISTO.write_text(h)
     except Exception as e:                               # nunca derruba o fim da rodada: no pior caso, a pergunta de antes
         print(f"{time.strftime('%H:%M:%S')} base depois da rodada: {e}", flush=True)  # i18n-ok (log)
+    finally:                                             # daqui ao "fim" (o .npz e o resumo ainda sendo gravados) vale o Gecko, já com
+        controle_rodada["copia"] = None                  # os valores de volta: a cópia, sem os nomes, diferia da referência nova
 
 
 def base_conhecida():
