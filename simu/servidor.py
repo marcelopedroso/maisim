@@ -4207,19 +4207,23 @@ def separa_devolver():
     abrir o MaiSim era tomado por rodada interrompida, e o END no meio dele fazia a simulação recomeçar do zero, sem aviso."""
     try:
         if DEVOLVER.exists():
-            os.replace(DEVOLVER, DEVOLVER_ANTES)
+            arquivos.troca(DEVOLVER, DEVOLVER_ANTES)
     except OSError as e:
         print(f"rodada interrompida: não consegui separar o {DEVOLVER.name} ({e})", flush=True)  # i18n-ok (log)
 
 
-def recupera_rodada_interrompida():
+def recupera_rodada_interrompida(no_comeco=False):
     """Depois da partida (ou logo antes da 1ª rodada, o que vier primeiro; com a trava_rodada): se uma rodada foi interrompida
-    (servidor derrubado no meio), termina a simulação no Gecko e devolve os CONST que ela escrevia ao valor de antes."""
+    (servidor derrubado no meio), termina a simulação no Gecko e devolve os CONST que ela escrevia ao valor de antes.
+    no_comeco: a chamada é a do ▶. Se o Gecko é outro, a rodada é recusada com o aviso dele, como qualquer pedido: o circuito
+    foi reaberto do arquivo, e a rodada sairia de um desenho que não é o da página, sem dizer onde ficou o que não foi salvo."""
     if gecko.get("devolveu") or not DEVOLVER_ANTES.exists() or rodada.get("estado") in RODANDO:
         return
     try:
-        MOTOR.cmd("PING")                            # o Gecko ainda subindo: fica para a conferência da partida
-    except ErroMotor:
+        MOTOR.cmd("PING")
+    except ErroMotor as e:                           # o Gecko ainda subindo: fica para a conferência da partida
+        if no_comeco and e.extra.get("codigo") == "gecko_novo":
+            raise
         return
     if not DEVOLVER_ANTES.exists():                  # o PING conferiu o Gecko, e ele é outro: os valores eram do de antes
         return
@@ -4256,7 +4260,7 @@ def rodar(c, ctl_de_fora=None):
     ctl_de_fora: um controle que não é o guardado (a proposta do Claude, no modo autônomo) — só por chamada interna."""
     with trava_rodada:
         ocupado()
-        recupera_rodada_interrompida()               # o ▶ antes da conferência da partida: primeiro os valores de antes voltam
+        recupera_rodada_interrompida(no_comeco=True)   # o ▶ antes da conferência da partida: primeiro os valores de antes voltam
         anterior = dict(rodada)
         rodada.clear()
         rodada.update(estado="preparando")

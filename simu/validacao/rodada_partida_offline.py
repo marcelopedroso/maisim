@@ -94,6 +94,35 @@ try:
     m = cena({"CONST.1": 7.0}); m.no_ping = lambda: srv.DEVOLVER_ANTES.unlink(missing_ok=True)   # o que o refaz_gecko faz
     srv.recupera_rodada_interrompida()
     ok(m.pedidos == [], "o Gecko é outro (o circuito reaberto do arquivo): nada é escrito nele")
+
+    def outro_gecko():                                   # o que o confere_gecko faz quando havia o que não estava salvo
+        srv.DEVOLVER_ANTES.unlink(missing_ok=True)
+        raise srv.ErroMotor("o Gecko foi reiniciado; o que não estava salvo ficou numa cópia", codigo="gecko_novo")
+    m = cena({"CONST.1": 7.0}); m.no_ping = outro_gecko; no_comeco[:] = ["não rodou"]
+    try:
+        srv.rodar({}); r = "a rodada começou"
+    except srv.ErroMotor as e:
+        r = e.extra.get("codigo")
+    ok(r == "gecko_novo" and no_comeco == ["não rodou"] and srv.rodada["estado"] == "parada",
+       f"e o ▶ que o encontra é recusado com o aviso (a página relê o circuito), em vez de simular o do arquivo ({r})")
+    m = cena({"CONST.1": 7.0}); m.no_ping = outro_gecko
+    srv.recupera_rodada_interrompida()                   # a conferência da partida: não há pedido a recusar
+    ok(m.pedidos == [], "na conferência da partida, o mesmo aviso não derruba nada")
+
+    trocas, troca = [], os.replace
+
+    def presa(a, b):                                     # o antivírus com o arquivo aberto na 1ª tentativa (Windows)
+        trocas.append(1)
+        if len(trocas) == 1:
+            raise PermissionError(13, "em uso")
+        return troca(a, b)
+    srv.arquivos.WIN, win, os.replace = True, srv.arquivos.WIN, presa
+    try:
+        m = cena({"CONST.1": 7.0})
+    finally:
+        srv.arquivos.WIN, os.replace = win, troca
+    srv.espera_gecko()
+    ok(len(trocas) == 2 and len(m.pedidos) == 2, f"no Windows, o arquivo preso por um instante: tenta de novo e os valores voltam ({len(trocas)} tentativas, {m.pedidos})")
 finally:
     shutil.rmtree(T, ignore_errors=True)
 
