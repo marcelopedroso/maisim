@@ -827,10 +827,28 @@ function marcasNum(vals) {
   const um = (v) => {
     const [g, k] = (f === 1 && [[1e9, "G"], [1e6, "M"], [1e3, "k"]].find(([q]) => Math.abs(v) >= q && (!passo || passo >= q / 100))) || [f, s];
     if (!v || Math.abs(v) < passo * 1e-6) return "0";
-    if (g > 1) return (v / g).toFixed(Math.max(1, passo ? casas(passo / g) : 1)) + k;
-    return `${passo ? +(v / g).toFixed(casas(passo / g)) : +(v / g).toPrecision(4)}${k}`;
+    const q = passo ? +(v / g).toFixed(casas(passo / g)) : +(v / g).toPrecision(10);   // uma marca só (painel baixo): ela inteira
+    return (g > 1 ? (passo ? (v / g).toFixed(Math.max(1, casas(passo / g))) : Number.isInteger(q) ? q.toFixed(1) : q) : q) + k;
   };
   return vals.map((v) => (v == null ? "" : um(v)));
+}
+// a largura (em px) do número mais comprido do eixo i, com a fonte dele
+function larguraMarcas(u, vals, i) {
+  u.ctx.font = u.axes[i].font[0];
+  return Math.max(0, ...(vals || []).map((v) => u.ctx.measureText(v).width)) / (uPlot.pxRatio || 1);
+}
+// o espaço do eixo vertical: 64 px, e mais quando o número não cabe (−12.00025: o canvas cortava o começo, e a marca dizia
+// 12.00025). A partir da 2ª passada do uPlot, fica como está (o espaço muda o gráfico, que muda as marcas)
+function espacoY(u, vals, i, passada) {
+  const e = u.axes[i];
+  return passada > 1 ? e._size : Math.max(64, Math.ceil(larguraMarcas(u, vals, i) + e.ticks.size + e.gap + 1));
+}
+// a distância entre as marcas do eixo horizontal do XY: 50 px (a do uPlot), e mais quando os números encostariam
+function distanciaX(u, i, min, max, dim) {
+  const pede = ((max - min) * 50) / dim, d = 10 ** Math.floor(Math.log10(pede)), passo = [1, 2, 2.5, 5, 10].map((m) => m * d).find((q) => q >= pede * (1 - 1e-9));
+  if (!(passo > 0) || !isFinite(passo)) return 50;
+  const marcas = []; for (let k = Math.ceil(min / passo); k * passo <= max && marcas.length < 200; k++) marcas.push(k * passo);
+  return Math.max(50, Math.ceil(larguraMarcas(u, marcasNum(marcas), i)) + 8);
 }
 function valoresW(u, vals) {
   const a = Math.max(0, ...vals.filter((v) => v != null).map(Math.abs));
@@ -1188,7 +1206,7 @@ function criaGrafico(p, manter) {
   const potVis = p.series.filter((se) => se.pot && mostra(se)), corP = new Set(potVis.map((se) => se.cor));
   p.eixoP = potVis.length > 0;
   const axes = [{ label: "t (ms)", stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade } },
-    { size: 64, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => marcasNum(vals) }];
+    { size: espacoY, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => marcasNum(vals) }];
   if (p.eixoP) axes.push({ scale: "p", side: 1, size: 70, label: tr("scope.med.eixo_pot"), labelSize: 20, stroke: corP.size === 1 ? [...corP][0] : cores().eixo,
     grid: { show: false }, ticks: { stroke: cores().grade }, values: valoresW });
   const opts = {
@@ -2083,7 +2101,7 @@ function criaGraficoXY(p) {
     width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
     scales: { x: { time: false, auto: false }, y: { auto: false } },
     series: [{}, { stroke: "transparent", points: { show: false } }],   // uma série vazia: o uPlot desenha só os eixos e a grade
-    axes: [Object.assign({ label: nx }, eixo), Object.assign({ label: ny, size: 64, labelSize: 20 }, eixo)],
+    axes: [Object.assign({ label: nx, space: distanciaX }, eixo), Object.assign({ label: ny, size: espacoY, labelSize: 20 }, eixo)],
     legend: { show: false },
     cursor: { drag: { x: true, y: true, setScale: false, dist: 3 }, bind: { dblclick: () => null }, points: { show: false } },
     hooks: {
