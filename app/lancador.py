@@ -755,6 +755,25 @@ def apaga_pedido(pedido):
             time.sleep(0.1)
 
 
+def do_registro(est):
+    """O lancador.json de agora ({} se não der para ler)."""
+    try:
+        return json.loads(est.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def forcando(est):
+    """Um --parar --forcar no meio do trabalho (lancador.forcando, com o pid dele)? O que ele ainda vai derrubar está no ar: um
+    lançador que subisse agora acharia as portas ocupadas, daria a página, o scope e o simulador por prontos e ficaria sem eles.
+    Um arquivo de mais de 2 min é de um que caiu no meio (o pid já pode ser de outro programa)."""
+    arq = est.with_name("lancador.forcando")
+    try:
+        return time.time() - arq.stat().st_mtime < 120 and vivo(int(arq.read_text()))
+    except (OSError, ValueError):
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=t("MaiSim: sobe, abre e para (Linux e Windows).", "MaiSim: start, open and stop (Linux and Windows)."))
     ap.add_argument("--produto", action="store_true", help=t("o perfil da versão \"só usar\" (config/produto.env)", "the \"just use it\" profile (config/produto.env)"))
@@ -788,18 +807,20 @@ def main():
             fala("o lançador não respondeu; tente --parar --forcar", "the launcher did not respond; try --parar --forcar")
             return 1
         # o lançador já saiu (ou --forcar): o que ficou no ar dele (o Gecko que ficou por um circuito sem salvar)
+        if a.forcar:                                     # quem for abrir espera este terminar (o ícone clicado de novo)
+            try:
+                est.with_name("lancador.forcando").write_text(str(os.getpid()))
+            except OSError:
+                pass
         if a.forcar and vivo(e.get("lancador")):         # o lançador primeiro, e só ele (os filhos, abaixo): vivo, a vigia dele
             if WIN:                                      # via o Gecko derrubado como caído e subia outro, que ficava solto
                 subprocess.run(["taskkill", "/PID", str(e["lancador"]), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
                 os.kill(e["lancador"], signal.SIGKILL)
             espera(lambda: not vivo(e["lancador"]), 3)
-            try:                                         # a lista de agora (ele pode ter religado algo há pouco); só se ainda for a
-                agora = json.loads(est.read_text())      # dele: outro lançador, que esperava este sair para abrir, já escreve a sua,
-                if agora.get("lancador") == e["lancador"]:   # sem a página, o scope e o simu deste, que ficavam soltos
-                    e = agora
-            except (OSError, ValueError):
-                pass
+            agora = do_registro(est)                     # a lista de agora (ele pode ter religado algo há pouco); só se ainda for a
+            if agora.get("lancador") == e["lancador"]:   # dele: outro lançador (de outra versão, sem o forcando) já podia ter escrito
+                e = agora                                # a sua, sem a página, o scope e o simu deste, que ficavam soltos
         lc = Lancador()
         lc.subiu = {n: Morto(pid) for n, pid in e.get("processos", {}).items() if vivo(pid)}
         if a.forcar:
@@ -807,7 +828,12 @@ def main():
                 termina(p.pid)
             espera_sair(lc.subiu.values())
             lc.subiu = {}
-            lc.grava()
+            if do_registro(est).get("lancador") in (None, e.get("lancador")):   # nunca por cima do de um lançador novo
+                lc.grava()
+            try:
+                est.with_name("lancador.forcando").unlink(missing_ok=True)
+            except OSError:                              # (no Windows, um antivírus com ele aberto) o pid já não vale: este sai agora
+                pass
             fala("parado (forçado)", "stopped (forced)")
         else:
             lc.para()
@@ -825,6 +851,7 @@ def main():
             return 0
         fala("o MaiSim anterior está desligando; espero e abro de novo", "the previous MaiSim is shutting down; waiting to start again")
         espera(lambda: not vivo(anterior["lancador"]), 90)
+    espera(lambda: not forcando(est), 60)                # (uma volta só, sem esperar, quando não há nenhum)
     lc.adota(anterior)
     lc.grava()
     parar = {"ja": False}

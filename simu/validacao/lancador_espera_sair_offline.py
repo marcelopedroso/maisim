@@ -5,9 +5,10 @@ logo em seguida; o simu velho ainda estava na porta e foi adotado, a página nov
 - um que ignora o SIGTERM: depois do prazo, SIGKILL, e ele sai;
 - para() (o --parar do Atualizar) só volta com o simu derrubado fora do ar (sem a espera, voltava com ele vivo);
 - nada para esperar: volta na hora;
+- outro lançador que sobe no meio de um --parar --forcar espera ele terminar, e o registro dele não é apagado;
 - --parar --forcar com o lançador no ar (22/12): ele sai antes dos filhos; vivo, a vigia dele via o Gecko derrubado como caído
   e subia outro, que ficava solto, com a versão antiga, e o MaiSim seguinte o adotava."""
-import json, os, signal, socket, subprocess, sys, tempfile, time
+import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 R = Path(__file__).resolve().parents[2]
@@ -94,6 +95,10 @@ while True:
     if p.poll() is not None:
         p = sobe()
 """
+def recolhe(*ps):
+    """Recolhe cada um assim que ele sai (como o init faz com os de um lançador morto): um zumbi pareceria vivo a quem espera."""
+    for p in ps:
+        threading.Thread(target=p.wait, daemon=True).start()
 def anda(pid):
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
@@ -133,13 +138,86 @@ with tempfile.TemporaryDirectory() as base:
     v = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
     est.write_text(json.dumps({"lancador": v.pid, "parando": True, "processos": {n: p.pid for n, p in filhos.items()}}))
     o = subprocess.Popen([sys.executable, "-c", OUTRO, str(est), str(v.pid)], stdout=subprocess.PIPE, text=True, start_new_session=True); o.stdout.readline()
+    recolhe(v, *filhos.values())
     r = subprocess.run([sys.executable, str(R / "app" / "lancador.py"), "--parar", "--forcar"], env={**os.environ, "MAISIM_CACHE": base}, capture_output=True, text=True, timeout=60)
     soltos = [n for n, p in filhos.items() if anda(p.pid)]
     ok(r.returncode == 0 and not anda(v.pid) and not soltos, f"--parar --forcar com outro lançador esperando a vez: nada do primeiro fica no ar (soltos: {soltos or 'nenhum'})")
+    dono = json.loads(est.read_text())["lancador"]
+    ok(dono == o.pid, f"e o registro do outro continua dele: o --parar seguinte o acha ({'dele' if dono == o.pid else dono})")
     for p in (v, o, *filhos.values()):
         if p.poll() is None:
             p.kill()
         p.wait()
+
+# e com o lançador de verdade esperando: ele via as portas ainda ocupadas pelo que o --parar --forcar ia derrubar, dava a página,
+# o scope e o simulador por prontos ("já estava no ar") e ficava sem os três. As três são de mentira (só atendem na porta)
+ATENDE = """
+import http.server, os, signal, sys, threading, time
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s):
+        b = b'{"ultimo": %d, "fechou": 0, "abas": 1}' % time.time(); s.send_response(200); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+    def log_message(s, *a): pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--porta") + 1])), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+signal.signal(signal.SIGTERM, lambda *a: (time.sleep(2 if "simu" in sys.argv[0] else 0), os._exit(0)))
+print("pronto", flush=True)
+while True:
+    time.sleep(1)
+"""
+def porta_livre():
+    """O começo de um intervalo de portas livres (o lançador soma até 9 à MAISIM_PORTA)."""
+    for p in range(21300, 29000, 20):
+        try:
+            for k in range(10):
+                with socket.socket() as s_:
+                    s_.bind(("127.0.0.1", p + k))
+            return p
+        except OSError:
+            continue
+    raise SystemExit("sem portas livres")
+with tempfile.TemporaryDirectory() as base:
+    raiz, cache, P = Path(base) / "maisim", Path(base) / "cache", porta_livre(); est = cache / "lancador.json"
+    cache.mkdir(); (raiz / "app").mkdir(parents=True); shutil.copy(R / "app" / "lancador.py", raiz / "app"); shutil.copytree(R / "config", raiz / "config")
+    (raiz / "simu").mkdir(); shutil.copy(R / "simu" / "processos.py", raiz / "simu")
+    env = {k: x for k, x in os.environ.items() if not k.startswith("MAISIM_")}
+    env.update(MAISIM_PORTA=str(P), MAISIM_CACHE=str(cache), MAISIM_DADOS=str(Path(base) / "dados"), MAISIM_NAVEGADOR="nenhum", PYTHONDONTWRITEBYTECODE="1")
+    sys.path.insert(0, str(R / "config")); antes = dict(os.environ); os.environ.clear(); os.environ.update(env)
+    import ler_config  # noqa: E402
+    ler_config.aplica(); PORTAS = {n: int(os.environ[f"MAISIM_PORTA_{n.upper()}"]) for n in ("pagina", "scope", "simu")}
+    os.environ.clear(); os.environ.update(antes)
+    filhos = {}
+    for n, arq in (("pagina", "app/pagina.py"), ("scope", "scope/servidor.py"), ("simu", "simu/servidor.py")):
+        (raiz / arq).parent.mkdir(exist_ok=True); (raiz / arq).write_text(ATENDE)
+        filhos[n] = subprocess.Popen([sys.executable, str(raiz / arq), "--porta", str(PORTAS[n])], stdout=subprocess.PIPE, text=True, start_new_session=True); filhos[n].stdout.readline()
+    v = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)       # o travado
+    est.write_text(json.dumps({"lancador": v.pid, "parando": True, "processos": {n: p.pid for n, p in filhos.items()}}))
+    L = [sys.executable, str(raiz / "app" / "lancador.py")]; saida = Path(base) / "b.txt"
+    b = subprocess.Popen(L + ["--abrir", "--sem-gecko"], env=env, stdout=open(saida, "w"), stderr=subprocess.STDOUT, start_new_session=True)
+    recolhe(v, b, *filhos.values())
+    fim = time.monotonic() + 15
+    while not saida.read_text().strip() and time.monotonic() < fim:              # "o MaiSim anterior está desligando; espero…"
+        time.sleep(0.1)
+    r = subprocess.run(L + ["--parar", "--forcar"], env=env, capture_output=True, text=True, timeout=60)
+    fim = time.monotonic() + 25; linhas = lambda: saida.read_text().splitlines()
+    while len(linhas()) < 3 and b.poll() is None and time.monotonic() < fim:     # a espera, "subindo" e "no ar em"
+        time.sleep(0.2)
+    time.sleep(0.5)
+    def atende(p):
+        try:
+            socket.create_connection(("127.0.0.1", p), timeout=1).close(); return True
+        except OSError:
+            return False
+    ar = {n: atende(p) for n, p in PORTAS.items()}; j = json.loads(est.read_text())
+    ok(r.returncode == 0 and all(ar.values()) and b.poll() is None and not any(anda(p.pid) for p in filhos.values()),
+       f"o lançador de verdade que esperava sobe a página, o scope e o simulador dele ({ar}; {len(linhas())} linhas)")
+    velho = cache / "lancador.forcando"; velho.write_text(str(os.getpid())); agora_ = lancador.forcando(est); os.utime(velho, (time.time() - 300,) * 2)
+    ok(agora_ and not lancador.forcando(est), "o aviso de um --parar --forcar vale enquanto ele roda, e não o de um que caiu no meio há tempo"); velho.unlink()
+    ok(j["lancador"] == b.pid and sorted(j["processos"]) == ["pagina", "scope", "simu"] and not (cache / "lancador.forcando").exists(), f"o registro é o dele, com os três ({sorted(j['processos'])})")
+    r = subprocess.run(L + ["--parar"], env=env, capture_output=True, text=True, timeout=90)
+    ok(b.poll() is not None and not any(atende(p) for p in PORTAS.values()), "e o --parar comum o para")
+    for p in (v, b, *filhos.values(), *(type("P", (), {"pid": x}) for x in j["processos"].values())):
+        if anda(p.pid):
+            os.killpg(p.pid, signal.SIGKILL)
 
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)
