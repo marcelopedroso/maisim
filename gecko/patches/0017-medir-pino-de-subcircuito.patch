@@ -1,7 +1,43 @@
 diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
 --- a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
 +++ b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
-@@ -574,6 +574,19 @@
+@@ -545,6 +545,17 @@ public class NetListLK {
+         }
+     }
+ 
++    // MaiSim: is the terminal on a node of the netlist? One that touches no other part (an unused subcircuit terminal, a part
++    // with both ends on the same loose wire) is on none, and its index in knotenX/knotenY is the initial 0: some other node
++    private boolean isOnPotential(final AbstractTerminal terminal) {
++        for (PotentialArea pot : potLab) {
++            if (pot.isTerminalOnPotential(terminal)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     public int findIndexFromLabelInSheet(final String searchLabel, final AbstractPotentialMeasurement measurement) {
+         final CircuitSheet parentCircuitSheet = measurement.getParentCircuitSheet();
+ 
+@@ -557,7 +568,7 @@ public class NetListLK {
+ 
+             for (AbstractTerminal termIn : block.XIN) {
+                 if (termIn.getLabelObject().getLabelString().equals(searchLabel)) {
+-                    if (block._isEnabled.getValue() == Enabled.DISABLED) {
++                    if (block._isEnabled.getValue() == Enabled.DISABLED || !isOnPotential(termIn)) {
+                         continue;
+                     }
+                     return knotenX[i];
+@@ -566,7 +577,7 @@ public class NetListLK {
+ 
+             for (AbstractTerminal termOut : block.YOUT) {
+                 if (termOut.getLabelObject().getLabelString().equals(searchLabel)) {
+-                    if (block._isEnabled.getValue() == Enabled.DISABLED) {
++                    if (block._isEnabled.getValue() == Enabled.DISABLED || !isOnPotential(termOut)) {
+                         continue;
+                     }
+                     return knotenY[i];
+@@ -574,6 +585,20 @@ public class NetListLK {
              }
          }
  
@@ -14,7 +50,8 @@ diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.j
 +            }
 +            final AbstractTerminal pin = ((SubCircuitTerminable) eLKneu[i]).getBlockTerminal();
 +            if (pin != null && pin.getCircuitSheet() == parentCircuitSheet
-+                    && pin.getLabelObject().getLabelString().equals(searchLabel)) {
++                    && pin.getLabelObject().getLabelString().equals(searchLabel)
++                    && isOnPotential(eLKneu[i].XIN.get(0))) {
 +                return knotenX[i];
 +            }
 +        }

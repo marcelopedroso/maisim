@@ -1759,6 +1759,21 @@ try:
     z, seg, r = roda("ci_fio_em_u", 1e-5, 1e-3)
     v = float(z["v_pq"][-1]) if z is not None else float("nan")
     ok(abs(v - 2.5) < 1e-6, f"o pino no fundo de um fio em U está ligado: {v:.4f} V no R.4 (2,5; sem a ligação, 0) {r.get('erro') or ''}")
+    # 37. um voltímetro num pino em que nada está ligado, nem dentro nem fora (o terminal de um subcircuito vazio), ou numa peça com
+    # as duas pontas no mesmo nó solto: o Gecko tira esse nó da rede, e o índice dele seria o 0, que é o de outro nó (a rodada
+    # terminava com a tensão do vcc no medidor). Agora a rodada é recusada, dizendo o medidor e o nó
+    for caso in ("pino", "peca"):
+        api("editor/novo", {"modo": "descartar"})
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("R.1", "R", "vcc", "gnd", 8, R=1e3)
+        if caso == "pino":
+            cmd("CREATE", "SUBCIRCUIT.1", 30, 20, "SUBCIRCUIT"); cmd("CREATE", "SUBCIRCUIT.1#CIRCUIT_TERMINAL.1", 5, 9, "CIRCUIT_TERMINAL")
+            liga("SUBCIRCUIT.1", {"CIRCUIT_TERMINAL.1": "solto"})
+        else:
+            peca("R.2", "R", "solto", "solto", 12, R=1e3)
+        volt("VOLT.1", "v_x", "solto", "gnd", 50)
+        z, seg, r = roda(f"ci_medida_solta_{caso}", 1e-6, 1e-4); erro = str(r.get("erro") or "")
+        ok(z is None and "VOLT.1" in erro and '"solto"' in erro,
+           f"um voltímetro num nó em que nada está ligado ({caso}): recusado com o aviso, e não a tensão de outro nó ({erro[:80] or [float(z['v_x'][-1]) if z is not None else r]})")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

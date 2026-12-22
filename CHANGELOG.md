@@ -7,8 +7,8 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **A voltmeter also measures a node that only touches IC pins** (`gecko/patches/0017-medir-pino-de-subcircuito.patch`, `simu/servidor.py`, `simu/textos.py`): Gecko looked for the node only among the loose parts of the sheet, so a voltmeter between two ICs, or on an IC output with nothing else on it, refused the run and asked for a 1 MΩ resistor there. It now also looks at the pins of the ICs and subcircuits of the sheet.
-- **A pin that touches the middle of a U-shaped wire is connected** (`gecko/patches/0018-fio-em-u-liga.patch`): Gecko compared the pin only with the box between the two ends of the wire, so a pin on the bottom of a U, or on a wire that doubles back, stayed out of the circuit, although the drawing showed the junction dot. The run went on with that part disconnected and no warning.
+- **A voltmeter also measures a node that only touches IC pins** (#465; `gecko/patches/0017-medir-pino-de-subcircuito.patch`, `simu/servidor.py`, `simu/textos.py`): Gecko looked for the node only among the loose parts of the sheet, so a voltmeter between two ICs, or on an IC output with nothing else on it, refused the run and asked for a 1 MΩ resistor there. It now also looks at the pins of the ICs and subcircuits of the sheet. A node with nothing connected to it (the pin of an empty subcircuit, a part with both ends on the same loose node) refuses the run with a message that names the voltmeter and the node.
+- **A pin that touches the middle of a U-shaped wire is connected** (#465; `gecko/patches/0018-fio-em-u-liga.patch`): Gecko compared the pin only with the box between the two ends of the wire, so a pin on the bottom of a U, or on a wire that doubles back, stayed out of the circuit, although the drawing showed the junction dot. The run went on with that part disconnected and no warning.
 
 ## [0.8.1] - 2026-12-18
 
