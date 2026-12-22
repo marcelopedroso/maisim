@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **A simulation no longer marks a saved circuit as unsaved** (`simu/servidor.py`): when a simulation starts, GeckoCIRCUITS writes the name of each node on the terminals connected to it. If the name was only on the wire, as with a voltmeter placed on a wire, the circuit then differed from the saved file: the save button showed the unsaved mark after every run, and opening another circuit asked what to do with changes nobody had made. MaiSim now compares the circuit from before and after the run and, when only those names are new, keeps it as saved. A real change, made before or after the run, still counts, and during the run the question is about the circuit as it was when the run started. Tests: `simu/validacao/assinatura_api.py`.
+- **A simulation no longer marks a saved circuit as unsaved** (#467; `simu/servidor.py`): when a simulation starts, GeckoCIRCUITS writes the name of each node on the terminals connected to it. If the name was only on the wire, as with a voltmeter placed on a wire, the circuit then differed from the saved file: the save button showed the unsaved mark after every run, and opening another circuit asked what to do with changes nobody had made. MaiSim now compares the circuit from before and after the run and, when only those names are new, keeps it as saved. A real change, made before or after the run, still counts, and during the run the question is about the circuit as it was when the run started. Tests: `simu/validacao/assinatura_api.py`.
 
 ## [0.8.1] - 2026-12-18
 
