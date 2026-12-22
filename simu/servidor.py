@@ -151,7 +151,7 @@ def marca_base():
     """Depois de abrir, salvar ou começar um novo: o estado atual do Gecko (o último estado()) é a referência do "não salvo".
     Compara-se com ele, e não com o texto do arquivo: o Gecko normaliza campos ao carregar (ex.: a fonte U criada pela
     interface remota tem lowerLimit 4.9E-324, que vira −1.79E308 ao reabrir) e o arquivo recém-aberto parecia mudado."""
-    editor["base"] = hash_assinatura(editor["assinatura"])
+    editor["base"] = hash_assinatura(editor["assinatura"]); editor["iguais"] = set()
     try:
         BASE.write_text(editor["base"])
     except OSError:
@@ -185,24 +185,29 @@ def so_nomes_dos_nos(antes, depois):
     return len(por_lugar) == len(fios1) and all((f, d, pts) in por_lugar and (r in vazio or por_lugar[(f, d, pts)] == r) for f, d, r, pts in fios0)
 
 
-def base_depois_da_rodada(copia):
+def base_depois_da_rodada(copia, mexidas):
     """Ao simular, o Gecko escreve em cada borne o nome do nó dele (o que só o fio tinha: o de um voltímetro posto num fio).
     O circuito é o mesmo, mas diferia do salvo: toda simulação acendia o "não salvo", e abrir outro circuito perguntava à
     toa. Se só isso mudou desde a cópia do começo da rodada, o estado de agora passa a ser a referência (do não salvo, se
-    estava salvo, e do que o editor já viu). copia: o .ipes que a rodada gravou antes do INIT."""
+    estava salvo, e do que o editor já viu). copia: o .ipes que a rodada gravou antes do INIT; mexidas: o MOTOR.mexidas de
+    antes dela. Uma edição que passou pelo ocupado() um instante antes do ▶ e chegou ao Gecko depois da cópia (um nome posto
+    num borne vazio é igual ao que o Gecko escreve) deixa a referência como está: na dúvida, a pergunta."""
     tmp = ESTADO.with_name("depois_da_rodada.ipes")
     with trava_base:
         try:
             arquivos.apaga(tmp)
             MOTOR.cmd(f"SAVEAS {tmp}")
+            if MOTOR.mexidas != mexidas:
+                return
             antes, depois = assinatura(monta(copia)), assinatura(monta(tmp))
             if antes == depois or not so_nomes_dos_nos(antes, depois):
                 return
             # a igualdade exata, e não o bate_com: ele aceita a assinatura sem o método de integração, e um método trocado no
             # ⚙ e ainda não salvo passava por salvo
             h0, h = hash_assinatura(antes), hash_assinatura(depois)
-            if base_conhecida() == h0:
-                editor["base"] = h
+            iguais = editor.get("iguais") or set()       # os estados iguais à referência a menos dos nomes: o desfazer volta a um deles
+            if base_conhecida() == h0 or h0 in iguais:
+                editor["base"], editor["iguais"] = h, iguais | {h0}
                 BASE.write_text(h)
             visto = editor["assinatura"] == antes if editor.get("assinatura") is not None else VISTO.exists() and VISTO.read_text().strip() == h0
             if visto:
@@ -216,7 +221,7 @@ def base_depois_da_rodada(copia):
 
 def copia_da_rodada(copia):
     """A cópia do começo da rodada passa a responder pelo circuito (situacao_gecko). Antes do INIT, que escreve os nomes: uma
-    pergunta que já estava lendo o Gecko termina primeiro."""
+    pergunta que já estava lendo o Gecko termina primeiro. None: volta a responder o Gecko (ele é outro, ou não responde)."""
     with trava_base:
         controle_rodada["copia"] = copia
 
@@ -307,10 +312,10 @@ def situacao_gecko():
         copia = controle_rodada["copia"] if rodada.get("estado") in RODANDO else None
         r = monta(copia if copia and copia.is_file() else salva_conferencia())
         agora = assinatura(r)
-        base, visto = base_conhecida(), ja_visto(agora)
+        base, visto, iguais = base_conhecida(), ja_visto(agora), editor.get("iguais") or ()
     arq = (RAIZ / editor["aberto"]) if editor.get("aberto") else None
     if arq is not None and arq.is_file():
-        circuito = (not bate_com(agora, base, solver_do_texto(_texto(arq)[0]) or 0)) if base else (agora != assinatura(monta(arq)))
+        circuito = (hash_assinatura(agora) not in iguais and not bate_com(agora, base, solver_do_texto(_texto(arq)[0]) or 0)) if base else (agora != assinatura(monta(arq)))
         # o mesmo que a abertura carrega, em qualquer idioma (aberto em pt e conferido em en, ou o contrário, não é mudança)
         atual = canon_controle(le_controle())
         controle = True
@@ -4547,6 +4552,7 @@ def _rodar(c, ctl_de_fora=None):
                     escrita_passos=desl, destinos={a["nome"]: a["destinos"] for a in todos_atu if a["nome"] in ctl["atuacoes"]},
                     **({"controladores": [{k: i[k] for k in ("nome", "arquivo", "medidas", "atuacoes")} for i in insts],
                         "rede": ctl["rede"]} if ctl["controladores"] else {})))
+    mexidas = MOTOR.mexidas
     try:
         MOTOR.cmd(f"SAVEAS {pasta / (nome + '.ipes')}")      # o circuito exato desta rodada, ao lado do resultado
         meta["solver"] = SOLVERS[aplica_solver(pasta / (nome + ".ipes"), solver)]   # e com o método de integração dela
@@ -4597,13 +4603,15 @@ def _rodar(c, ctl_de_fora=None):
                 meta["sinais"] = [x for x in meta["sinais"] if x["canal"] not in sem]
                 iniciais = valores_gecko(le_t0(sinais))
             inicia_gecko(dt, tfim)
-    except BaseException:
+    except BaseException as e:
         if trab:
             trab.fecha()
             log.close()
         DEVOLVER.unlink(missing_ok=True)
-        if gecko["vez"] == vez_gecko and (pasta / (nome + ".ipes")).is_file():   # recusada no INIT: os nomes já foram escritos
-            base_depois_da_rodada(pasta / (nome + ".ipes"))
+        if not getattr(e, "sem_resposta", False) and gecko["vez"] == vez_gecko and (pasta / (nome + ".ipes")).is_file():
+            base_depois_da_rodada(pasta / (nome + ".ipes"), mexidas)     # recusada no INIT: os nomes já foram escritos
+        else:
+            copia_da_rodada(None)
         raise
     # as perdas (sinais_de_media): cada amostra gravada é a média dos passos desde a anterior (somas em anda, por STEPA);
     # o m[...] do controle também recebe a média, a do último Ts (o valor do passo só pegaria a perda de chaveamento, E/Δt
@@ -4646,7 +4654,7 @@ def _rodar(c, ctl_de_fora=None):
 
     controle_rodada["pausa"].clear(); controle_rodada["parar"].clear()
     arq = pasta / f"scope_{nome}.npz"
-    rodada.clear()
+    # sem o clear() (só há o "preparando" do rodar()): entre ele e o update a rodada ficava sem estado, como se não houvesse uma
     rodada.update(estado="rodando", nome=nome, t=0.0, tfim=tfim, dt=dt, passos=n, amostras=0, sinais=list(canais_scope),
                   arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), inicio=time.time(), avisos=avisos_rodada,
                   laco=laco, controle_py=bool(trab))
@@ -4916,18 +4924,21 @@ def _rodar(c, ctl_de_fora=None):
                     rodada["saida_controle"] = (pasta / "controle.log").read_text()[-4000:]
                 except OSError:
                     pass
+            responde = True
             try:
                 MOTOR.cmd("END")
-            except ErroMotor:
-                pass
+            except ErroMotor as e:
+                responde = not e.sem_resposta
             try:                                         # os CONST escritos pela rodada voltam ao valor de antes
                 if valores_antes and gecko["vez"] == vez_gecko:
                     MOTOR.cmd("SETM " + " ".join(f"{b}:const:{v}" for b, v in valores_antes.items()))
                 DEVOLVER.unlink(missing_ok=True)
             except ErroMotor as e:
                 rodada.setdefault("avisos", []).append(lingua.tr("rodada.nao_devolveu_const", erro=e))
-            if gecko["vez"] == vez_gecko:
-                base_depois_da_rodada(pasta / (nome + ".ipes"))
+            if responde and gecko["vez"] == vez_gecko:   # (um Gecko travado levaria mais dois minutos para dizer que não responde)
+                base_depois_da_rodada(pasta / (nome + ".ipes"), mexidas)
+            else:
+                copia_da_rodada(None)
             pub.fecha(arq)                                       # grava o .npz antes de dizer "fim" (a tela abre o arquivo)
             rodada.update(segundos=round(time.time() - rodada["inicio"], 2), amostras=len(pub.tudo.get("t", [])))
             fim_ = locals().get("final") or dict(estado="erro", erro=lingua.tr("rodada.sem_estado"))
