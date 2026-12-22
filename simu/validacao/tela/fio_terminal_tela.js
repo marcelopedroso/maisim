@@ -195,6 +195,18 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   await pn.evaluate(async () => { mostraFechado(await api("editor/novo", { modo: "descartar" })); }); await pn.waitForTimeout(300);
   const lg = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return { x: ver.x / G, w: ver.w / G, prop: r.width / r.height, ex: r.x + 3 * r.width * G / ver.w, ey: r.y + r.height / 2 }; });
   ok(lg.prop > 70 / 44 && Math.abs(lg.x) < 1e-9 && lg.w > 70, `janela larga: a folha começa no zero e a sobra fica à direita (x = ${lg.x.toFixed(2)}, ${lg.w.toFixed(1)} quadrados)`);
+  // e continua assim quando a área muda antes da primeira peça: um painel aberto e fechado, a janela em outro tamanho, o ajustar
+  const beira = [], anota = async (nome) => { await pn.waitForTimeout(250); beira.push(await pn.evaluate((nome) => { const r = $("svg").getBoundingClientRect(); return [nome, +(ver.x / G).toFixed(2), +(ver.y / G).toFixed(2), +((ver.w / ver.h) / (r.width / r.height)).toFixed(3)]; }, nome)); };
+  await pn.evaluate(() => { paineis.props = false; aplicaPaineis(); }); await anota("painel aberto");
+  await pn.evaluate(() => { paineis.props = true; aplicaPaineis(); }); await anota("fechado");
+  await pn.setViewportSize({ width: 1300, height: 1000 }); await anota("janela alta"); await pn.setViewportSize({ width: 1900, height: 800 }); await anota("larga");
+  await pn.evaluate(() => ajusta()); await anota("ajustar");
+  ok(beira.every(([, x, y, p]) => x >= 0 && y >= 0 && Math.abs(p - 1) < 0.002), `folha vazia: nunca aparece o que fica antes do zero (${beira.map((v) => v.join(" ")).join("; ")})`);
+  await pn.evaluate(() => escolhe(ed.catalogo.abas.flatMap((a) => a.itens).find((i) => i.id === "R")));
+  const lado = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(), k = r.width / ver.w * G; return [r.x + 4 * k, r.y + 6 * k]; });
+  await pn.mouse.move(lado[0], lado[1]); await pn.mouse.click(lado[0], lado[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }).catch(() => {}); await pn.waitForTimeout(300);
+  const ond = await pn.evaluate(() => { const e = dados.folhas["0"].elementos[0]; return e && [e.x - ver.x / G, e.y - ver.y / G]; });
+  ok(ond && Math.abs(ond[0] - 4) < 0.8 && Math.abs(ond[1] - 6) < 0.8, `e a peça posta perto da borda esquerda cai onde se clica (${ond && ond.map((v) => v.toFixed(2))}, no quadrado 4, 6 da janela)`);
   await pn.evaluate(() => { window.onbeforeunload = null; }); await pn.close({ runBeforeUnload: false });
 
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);

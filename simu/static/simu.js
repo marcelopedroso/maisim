@@ -1146,6 +1146,7 @@ function desenha() {
 }
 function ajusta() {
   if (VISTA_CODIGO) return;                              // a janela do código não mostra o desenho
+  if (semNada()) return folhaVazia();                    // a janela mudou de tamanho antes da primeira peça
   const f = dados.folhas[folhaAtual], m = 3, r = $("svg").getBoundingClientRect();
   let [x0, y0, x1, y1] = f.limites;
   if (f.tamanho) { x0 = Math.min(x0, 0); y0 = Math.min(y0, 0); x1 = Math.max(x1, f.tamanho[0]); y1 = Math.max(y1, f.tamanho[1]); }   // SM: a folha inteira (tamanho fixo)
@@ -1166,8 +1167,12 @@ function aplicaVer() { $("svg").setAttribute("viewBox", `${ver.x} ${ver.y} ${ver
 // a área do desenho mudou de largura (painel recolhido ou expandido): mesma escala e mesmo centro, proporção da área nova
 function reajustaAspecto() {
   const r = $("svg").getBoundingClientRect(); if (!r.width || !r.height) return;
-  const nw = ver.h * r.width / r.height; ver.x += (ver.w - nw) / 2; ver.w = nw; aplicaVer();
+  const nw = ver.h * r.width / r.height; ver.x += (ver.w - nw) / 2; ver.w = nw;
+  if (semNada() && ver.x < 0) ver.x = 0;                 // (ver folhaVazia)
+  aplicaVer();
 }
+// a folha principal sem nenhuma peça nem conexão
+function semNada() { const f = folhaAtual === "0" && dados && dados.folhas && dados.folhas["0"]; return !!f && !f.elementos.length && !(f.fios || []).length; }
 // a folha sem nada (circuito novo ou fechado): 70 × 44 quadrados, já na proporção da janela. Sem isso o navegador centraliza o
 // desenho e a conta mouse → quadrado erra: a peça caía longe do mouse e o terminal não puxava a conexão, até o primeiro ajustar
 // (numa área mais larga que isso, a sobra fica à direita: à esquerda do zero o Gecko não põe peça, e ela caía longe do clique)
