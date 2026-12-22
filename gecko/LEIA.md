@@ -53,10 +53,13 @@ da simulação volta a quem pediu (o `initializeSimulation` da interface remota 
 pinos de CI ou de subcircuito — "references to a disabled component" — deixava a rodada andar num núcleo sem preparo, toda
 em zero e sem aviso; agora o simu mostra o medidor, o nó e o que fazer).
 `0017`: um voltímetro mede também um nó que só toca pinos de CI ou de subcircuito (o `findIndexFromLabelInSheet` só procurava
-o rótulo nas peças soltas da folha; o pino é um terminal de dentro, já na lista, no mesmo nó); um nó em
-que nada está ligado é recusado (ele sai da rede, e o índice dele ficava no 0: a tensão de outro nó). `0018`: um pino encostado no
+o rótulo nas peças soltas da folha; o pino é um terminal de dentro, já na lista, no mesmo nó); vale o rótulo da folha e do
+domínio do medidor (um medidor de dentro de um CI pegava o nó de fora de mesmo nome, e um do circuito, o do magnético); um nó em
+que nada está ligado é recusado (ele sai da rede, e o índice dele ficava no 0: a tensão de outro nó), e um nó só de pinos vazios
+(ou de peças com todas as pontas nele) sai da rede (nada o define, e a matriz ficava singular). `0018`: um pino encostado no
 meio de um fio em U liga (a caixa que o `geometricOnSamePotential` compara antes dos pontos vinha só das duas pontas do fio, e
-um pino fora dela ficava desligado, com a bolinha de ligação no desenho).
+um pino fora dela ficava desligado, com a bolinha de ligação no desenho); o fio de uma peça em curto vai direto de uma ponta à
+outra (numa peça virada ele passava além dela e encostava no pino vizinho).
 
 **Tudo de uma vez (recomendado):** em `app/`, `npm run maisim` sobe o scope, o simulador, este Gecko e a página, e o
 Ctrl+C derruba o que ele subiu (o Gecko só se não houver circuito sem salvar; ver `app/scripts/maisim.sh`).
