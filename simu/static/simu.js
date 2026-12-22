@@ -1168,6 +1168,9 @@ function reajustaAspecto() {
   const r = $("svg").getBoundingClientRect(); if (!r.width || !r.height) return;
   const nw = ver.h * r.width / r.height; ver.x += (ver.w - nw) / 2; ver.w = nw; aplicaVer();
 }
+// a folha sem nada (circuito novo ou fechado): 70 × 44 quadrados, já na proporção da janela. Sem isso o navegador centraliza o
+// desenho e a conta mouse → quadrado erra: a peça caía longe do mouse e o terminal não puxava a conexão, até o primeiro ajustar
+function folhaVazia() { ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer(); reajustaAspecto(); }
 // recolher e expandir a paleta e o painel da direita (abinhas nas bordas); lembrado no navegador
 const paineis = { paleta: false, props: false };
 try { Object.assign(paineis, JSON.parse(localStorage.getItem("maisim-simu-paineis") || "{}")); } catch (e) { /* ok */ }
@@ -2483,7 +2486,7 @@ async function novoCircuitoJa() {
       const modo = await perguntaNaoSalvo(e, "criar"); if (!modo) { msg(tr("simu.novo_cancelado"), ""); return; }
       j = await api("editor/novo", modo === "salvou" ? {} : { modo }); }
     ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
-    folhaAtual = "0"; seleciona(null); novoEstado(j); ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer();
+    folhaAtual = "0"; seleciona(null); novoEstado(j); folhaVazia();
     if (typeof recarregaControle === "function") recarregaControle();
     preencheModelos(null, NOVO);
     const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
@@ -3145,7 +3148,7 @@ async function fechaCircuito() {
 }
 function mostraFechado(j) {
   ed.novo = null; ed.abertoSel = null; $("sel-modelo").value = ""; mostraModelo();
-  dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer();
+  dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); folhaVazia();
   try { localStorage.removeItem("maisim-simu-modelo"); } catch (e) { /* ok */ }
   const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
   if (typeof recarregaControle === "function") recarregaControle();

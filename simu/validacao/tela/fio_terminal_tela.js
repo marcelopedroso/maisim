@@ -173,6 +173,24 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const trav2 = Object.assign(await estado(), { ligado: await pg.evaluate(() => ed.ligado), n: await nFios(), n8, modal: await pg.evaluate(() => (document.querySelector(".modal") || {}).innerText || "") });
   ok(!trav.alvo && !trav.classe && !trav2.ligado && !trav2.modo && trav2.n === n8, `cadeado fechado: nada acende, nada começa (${JSON.stringify([trav, trav2])})`);
 
+  // um circuito novo, pela página (Marcelo, 22/12: "não está aparecendo automático o fio aqui"): a folha vazia abria fora da proporção
+  // da janela, o navegador a centralizava e a conta mouse → quadrado errava. A peça cai onde se clica e o borne dela acende
+  const pn = await (await b.newContext({ viewport: { width: 1500, height: 900 }, locale: "pt-BR" })).newPage(); pn.on("pageerror", (e) => erros.push(e.message));
+  await post("editor/novo", { modo: "descartar" }); await pn.goto(S); await pn.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && ed.catalogo, null, { timeout: 30000 });
+  const prop = () => pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return (ver.w / ver.h) / (r.width / r.height); });
+  await pn.click("#bt-novo"); await pn.waitForSelector(".modal .m-ok"); await pn.waitForTimeout(200); await pn.click(".modal .m-ok");
+  await pn.waitForFunction(() => !document.querySelector(".modal") && ed.ligado && dados.folhas["0"].elementos.length === 0, null, { timeout: 30000 }); await pn.waitForTimeout(500);
+  const p1 = await prop();
+  await pn.evaluate(() => escolhe(ed.catalogo.abas.flatMap((a) => a.itens).find((i) => i.id === "R")));
+  const cen = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return [r.x + r.width * 0.6, r.y + r.height * 0.8]; });
+  await pn.mouse.move(cen[0], cen[1]); await pn.mouse.click(cen[0], cen[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }); await pn.waitForTimeout(300);
+  const nv = await pn.evaluate(() => { const s = $("svg"), e = dados.folhas["0"].elementos[0], na = (x, y) => { const p = s.createSVGPoint(); p.x = x * G; p.y = y * G; const r = p.matrixTransform(s.getScreenCTM()); return [r.x, r.y]; };
+    return { peca: na(e.x, e.y), borne: na(e.terminais[0].x, e.terminais[0].y), g: s.getScreenCTM().a * G }; });
+  await pn.mouse.move(5, 500); await pn.mouse.move(nv.borne[0] - 20, nv.borne[1] - 25); await pn.mouse.move(nv.borne[0], nv.borne[1], { steps: 3 }); await pn.waitForTimeout(150);
+  const ac = await pn.evaluate(() => $("svg").classList.contains("sobre-terminal")), longe = Math.hypot(nv.peca[0] - cen[0], nv.peca[1] - cen[1]) / nv.g;
+  ok(Math.abs(p1 - 1) < 0.002 && longe < 0.8 && ac, `circuito novo: a folha na proporção da janela (${p1.toFixed(3)}), a peça a ${longe.toFixed(2)} quadrado do clique e o borne acende (${ac})`);
+  await pn.evaluate(() => { window.onbeforeunload = null; }); await pn.close({ runBeforeUnload: false });
+
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   await b.close(); process.exit(falhas ? 1 : 0);
 })();
