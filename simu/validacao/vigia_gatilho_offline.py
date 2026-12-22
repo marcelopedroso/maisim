@@ -85,6 +85,13 @@ for i in range(0, t.size, 5000):
 ok(len(pegos) >= 2 and vig.ativa and not vig.densos and np.all(np.diff([p["t"] for p in pegos]) >= 0.008), f"Normal: {len(pegos)} capturas de uma fonte lenta, e segue vigiando")
 vig = g.Vigia(0.5); vig.poe([ped(modo="normal", nivel=0.2)]); vig.bloco({"t": t, "v": v, "w": w})
 ok(len(vig.prontas) == 1 and vig.densos == ["a"] and not vig.ativa, "Normal: com 3 disparos por tela, larga o pedido (os quadros já os mostram)")
+vig = g.Vigia(0.02); vig.poe([ped(modo="normal", nivel=0.2, antes=0.004, depois=0.036)]); vig.bloco({"t": t, "v": np.sin(2 * np.pi * 200 * t), "w": w})
+ok(len(vig.prontas) == 1 and vig.ativa and not vig.densos, "Normal com a janela maior que a tela: nenhum quadro a tem inteira, e o pedido não é largado")
+vig = g.Vigia(0.02); vig.poe([ped(nivel=0.2, desde=0.15)]); vig.poe([ped(nivel=0.2, desde=0.15, medir=0.03)]); s = da_vigia(vig, lambda: 700)
+ok(len(s) == 1 and s[0]["lote"]["t"][-1] >= s[0]["t"] + 0.03, "com o Medir lendo além da janela, a captura vai até o fim dele (mudado com o pedido já armado)")
+tams = {g.calcula(1000 + a + np.arange(2004) * dt, np.zeros(2004), {}, {"janela": 0.02, "pre": 0.1, "nivel": 0, "borda": "subida", "hist": 0, "holdoff": 0, "modo": "auto", "n": 1, "pontos": 1500})["x"].size
+        for a in rng.uniform(0, 9, 60)}
+ok(len(tams) == 1, f"o eixo da varredura tem sempre o mesmo tamanho, seja qual for o instante ({tams})")
 ok(g.vigia_cabe(0.02, 1e-6, 16) and not g.vigia_cabe(1.0, 1e-6, 1) and not g.vigia_cabe(0.19, 1e-6, 60), "o que cabe numa captura: por sinal e no total")
 
 # 2. num scope de verdade
@@ -109,6 +116,12 @@ def le(b):
     return cab, x, [[d[cab["n_x"] * (1 + i * k + j):cab["n_x"] * (2 + i * k + j)] for j in range(k)] for i in range(len(cab["t"]))]
 
 
+def amostras(b):
+    """A resposta do gatilho/amostras: (cabeçalho, {canal: vetor})."""
+    n = struct.unpack("<I", b[4:8])[0]; cab = json.loads(b[8:8 + n]); d = np.frombuffer(b[8 + n:], "<f8").reshape(-1, cab["n"])
+    return cab, dict(zip(cab["canais"], d))
+
+
 class Run:
     """Um Run de tela curta (20 ms), como o laço do simu: um quadro por período e, no meio, o salto (em resolução cheia só com
     alguém atento). A fonte é 0, com um pulso de 5 ms (e v2 = 2 × ela) onde se pede."""
@@ -123,7 +136,8 @@ class Run:
             y[(tt >= a) & (tt < a + 0.005)] = 5.0
         return {"t": tt, "v": y, "v2": 2 * y}
 
-    def periodo(self, no_salto=()):
+    def periodo(self, no_salto=(), no_quadro=()):
+        self.pulsos += [self.k * dt + a for a in no_quadro]
         self.pub.quadro_novo(); q = self.fonte(2000)
         for i in range(2000):
             self.pub.amostra({c: float(x[i]) for c, x in q.items()})
@@ -161,8 +175,8 @@ try:
     ok(c2["estado"] == "disparo" and c2["captura"] and abs(c2["t"][0] - ta) < 2 * dt and abs(x[0] + 0.006) < 1e-4 and abs(x[-1] - 0.024) < 1e-4
        and (no(0, -0.002), no(0, 0.002), no(1, 0.002), no(0, 0.01)) == (0, 5, 10, 0) and c2["faltam"] == ["nada"],
        f"o pulso que só passou no salto é capturado, numa janela de 30 ms (a tela tem 20): t = {c2['t'][0]:.5f} s, o pulso foi em {ta:.5f}")
-    st, b = pede("gatilho/amostras", {"vigia": c2["vigia"], "canais": "v,nada"}); am = json.loads(b)
-    ok(st == 200 and am["disparo"] == c2["t"][0] and list(am["dados"]) == ["t", "v"] and len(am["dados"]["t"]) >= 3000 and max(am["dados"]["v"]) == 5, f"as amostras dela, para o Medir ({len(am['dados']['t'])})")
+    st, b = pede("gatilho/amostras", {"vigia": c2["vigia"], "canais": "v,nada"}); am, d = amostras(b)
+    ok(st == 200 and am["disparo"] == c2["t"][0] and list(d) == ["t", "v"] and d["t"].size >= 3000 and d["v"].max() == 5, f"as amostras dela, para o Medir ({d['t'].size})")
     run.periodo()
     ok(not run.pub.atento(), "capturado, o Run volta a pular (ninguém mais espera)")
     ok(pede("gatilho/amostras", {"vigia": "nada"})[0] == 404, "uma captura que não existe: 404")
@@ -177,9 +191,29 @@ try:
             run.periodo()
     c, x, vs = le(pede("gatilho", qn)[1])
     ok(c["estado"] == "disparo" and np.allclose(c["t"], ts[-2:], atol=2 * dt) and len(vs) == 2, f"três pulsos no salto: as duas varreduras mais novas ({[round(x_, 4) for x_ in c['t']]})")
+    qa, qb = dict(qn, n=8), dict(qn, n=1)      # dois painéis com o mesmo gatilho e persistências diferentes
+    na, nb = [len(le(pede("gatilho", q_)[1])[0]["t"]) for q_ in (qa, qb)]; na2 = len(le(pede("gatilho", qa)[1])[0]["t"])
+    ok((na, nb, na2) == (3, 1, 3), f"a persistência é de cada painel: {na}, {nb} e {na2} varreduras")
+    # o disparo que já estava na tela quando a vigia começou
+    for _ in range(2):
+        run.periodo()
+    q4 = dict(q, nivel=2.3, janela=0.01, desde=run.k * dt); pede("gatilho", q4); run.periodo(no_quadro=[0.006]); ta = run.pulsos[-1]
+    c = le(pede("gatilho", q4)[1])[0]
+    ok(c["estado"] == "disparo" and abs(c["t"][0] - ta) < 2 * dt and not c.get("captura"), f"o disparo que chegou à tela antes de a vigia começar também vale (Único: {c['estado']})")
+    # a janela maior que a tela, com um disparo em todo quadro
+    q5 = dict(qn, nivel=2.2, janela=0.04, pre=0.1, n=1)
+    for _ in range(8):
+        run.periodo(no_quadro=[0.004], no_salto=[0.02, 0.09, 0.16]); c = le(pede("gatilho", q5)[1])[0]
+        if c["t"]:
+            break
+    ok(c["estado"] == "disparo" and c.get("captura"), f"Normal com a janela de 40 ms, a tela de 20 e disparos em todo quadro: {c['estado']}")
     # a janela grande demais
     c = le(pede("gatilho", dict(q, janela=3.0, desde=run.k * dt))[1])[0]
     ok(c["estado"] == "armado" and c.get("demais"), "a janela que não cabe numa captura avisa")
+    # o Run pausado (nenhum envio) segue armado
+    q6 = dict(q, nivel=2.1, vive=60, desde=run.k * dt); run.ate(lambda c: c.get("vigiando"), q6); publica.ATENTO_S = 0.3; time.sleep(0.8)
+    a6 = run.pub.atento(); run.periodo(no_salto=[0.01]); ta = run.pulsos[-1]; c = run.ate(lambda c: c["estado"] == "disparo", q6, 3)[0]
+    ok(a6 and c["estado"] == "disparo" and abs(c["t"][0] - ta) < 2 * dt, "pausado por mais que o prazo, o Run segue armado e pega o disparo da volta")
     # quem para de perguntar deixa de ser vigiado
     q3 = dict(q, desde=run.k * dt); run.ate(lambda c: c.get("vigiando"), q3); a1 = run.pub.atento()
     fim = time.monotonic() + 14

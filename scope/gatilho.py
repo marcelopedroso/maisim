@@ -169,8 +169,10 @@ def calcula(t, fonte, canais, cfg, vivo=False, T_aceitos=None):
         if t.size and t_fim - t[0] >= 0:
             mostra = np.array([max(t[0] + antes, t_fim - depois)])
     pontos, dt = max(PONTOS_MIN, min(PONTOS_MAX, int(cfg["pontos"]))), passo_tipico(t)
+    if dt > 0:                                                # o passo sai de uma subtração (…9,9999 µs): sem o arredondamento,
+        dt = janela / max(1e-3, round(janela / dt, 3))        # duas varreduras iguais davam eixos de tamanhos diferentes
     if dt > 0 and pontos < janela / dt <= 2 * pontos:         # de 1 a 2 amostras por ponto: interpolar pularia amostras (um
-        pontos = max(PONTOS_MIN, int(janela / dt) // 2 - 1)   # pulso de uma amostra sumiria); com menos pontos, a envoltória
+        pontos = max(PONTOS_MIN, int(janela / dt + 1e-6) // 2 - 1)   # pulso de uma amostra sumiria); com menos pontos, a envoltória
     x, env = grade(antes, depois, pontos, dt)
     y = {c: [corta(t, v, Ti, antes, depois, x, env, pontos) for Ti in mostra] for c, v in canais.items()}
     return {"estado": estado, "disparos": M, "k": k, "t": [float(v) for v in mostra], "t_fim": t_fim, "x": x, "env": env,
@@ -197,8 +199,9 @@ class Vigia:
     """Acha os disparos de cada pedido em todas as amostras de uma rodada sem fim, que chegam em blocos ou uma a uma, e corta as
     amostras em volta deles. A mesma regra do disparos(): a histerese lembra, de um bloco para o outro, de que lado a fonte
     estava. Guarda só o que uma captura ainda pode usar (o pré-disparo, ou desde o disparo que espera o fim da janela).
-    Um pedido: {id, fonte, borda, nivel, hist, antes, depois, espaco, modo, desde}. tela: a duração da tela do Run (s): no
-    Normal, com disparos mais juntos que meia tela, todo quadro tem um, e a vigia larga o pedido (densos)."""
+    Um pedido: {id, fonte, borda, nivel, hist, antes, depois, medir, espaco, modo, desde} (medir: até onde o Medir lê, em s do
+    disparo; a captura vai até lá). tela: a duração da tela do Run (s): no Normal, com disparos mais juntos que meia tela, todo
+    quadro tem um inteiro, e a vigia larga o pedido (densos); não com a janela maior que a tela, que nenhum quadro tem."""
 
     def __init__(self, tela=0.0):
         self.tela = float(tela)
@@ -215,7 +218,9 @@ class Vigia:
         for i in [i for i in self.pedidos if i not in novos]:
             del self.pedidos[i]
         for i, c in novos.items():
-            if i not in self.pedidos:
+            if i in self.pedidos:
+                self.pedidos[i]["medir"] = c.get("medir") or 0.0
+            else:
                 self.pedidos[i] = dict(c, id=i, lado={}, ant=None, cand=None, desde_t=None, brutos=[], livre=0.0)
         if not self.pedidos:
             self.blocos, self.pend = [], []
@@ -244,14 +249,15 @@ class Vigia:
         t = cols["t"]
         for i, p in list(self.pedidos.items()):
             self._procura(p, t, cols.get(p["fonte"]))
-            while p["cand"] is not None and t[-1] >= p["cand"] + p["depois"]:
+            fim = max(p["depois"], p.get("medir") or 0.0)
+            while p["cand"] is not None and t[-1] >= p["cand"] + fim:
                 T, p["cand"] = p["cand"], None
-                self.prontas.append({"id": i, "t": T, "lote": self._corta(T - p["antes"], T + p["depois"])})
+                self.prontas.append({"id": i, "t": T, "lote": self._corta(T - p["antes"], T + fim)})
                 if p["modo"] == "unico":
                     del self.pedidos[i]
                     break
                 d = np.diff(p["brutos"])
-                if d.size and float(np.median(d)) <= 0.5 * self.tela:
+                if d.size and float(np.median(d)) <= 0.5 * self.tela and p["antes"] + p["depois"] <= self.tela:
                     self.densos.append(i)
                     del self.pedidos[i]
                     break

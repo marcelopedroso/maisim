@@ -591,6 +591,7 @@ function mudaX(p, faixa) {
 // página andando), o zoom no tempo guarda só a largura, nos passos 1-2-5 de um osciloscópio, e mostra sempre o fim; o Medir
 // pega os últimos n períodos; os cursores andam com o fim; com o Gatilho, a escala é a janela dele. Com o Pausar (o STOP de
 // um osciloscópio) ou numa gravação, tudo volta a ser um trecho fixo, para olhar com calma
+const runNoAr = () => modo === "vivo" && ehBancada(A) && !A.parado;                  // também com o Pausar marcado
 const runVivo = () => modo === "vivo" && ehBancada(A) && !pausado && !A.parado;     // A.parado: o Run terminou (fechaRun)
 const ESCALAS = [];                                       // ms: 1 µs … 50 s
 for (let e = -3; e <= 4; e++) for (const m of [1, 2, 5]) ESCALAS.push(Number((m * 10 ** e).toPrecision(2)));
@@ -921,12 +922,16 @@ function disparoMed(p, F) {
 // amostras dele: no Único e no Normal, segundos depois, a janela já passou do disparo ("sem amostras"); num Run rápido, a tabela
 // piscava entre os números e o erro. p.gatMed: {de, td, F}; p.gatEspera0: o disparo que ainda espera o resto da janela
 function amostrasGat(p) {
-  if (!gatOn(p) || !gatVivo() || !A || !p.med || guardado) return;
+  if (!gatOn(p) || !gatVivo() || !A || !p.med) return;
+  const cab = p.gatRes && p.gatRes.A && p.gatRes.A.cab;
+  if (cab && cab.captura) {                                // o disparo que a vigia do Run pegou: não está na tela (nem na pausada)
+    if (p.med.aberto || p.gat.modo === "unico") buscaCaptura(p, disparoMed(p, A), cab.vigia);
+    return;
+  }
+  if (guardado) return;
   if (p.gatMed && p.gatMed.de !== A) p.gatMed = null;
   const td = disparoMed(p, A), t = A.dados.t;
   if (td == null) { p.gatMed = null; p.gatEspera0 = null; return; }
-  const cab = p.gatRes.A.cab;
-  if (cab.captura) { if (p.med.aberto) buscaCaptura(p, td, cab.vigia); return; }     // o disparo que a vigia do Run pegou: não está na tela
   if (!t || !t.length) return;
   const M = p.med, dt = intervalo(A), [antes, depois] = janelaGat(p.gat), T = M.n / M.f0;
   const ini = (d) => (M.aberto ? d + M.tg / 1e3 : d - antes), fim = (d) => (M.aberto ? d + M.tg / 1e3 + T : d + depois);
@@ -938,16 +943,17 @@ function amostrasGat(p) {
   if (e !== td && inteiro(e)) { poe(e); p.gatEspera0 = td; } else p.gatEspera0 = e;
 }
 // as amostras em volta do disparo, da captura guardada no servidor (scope/gatilho.py, Vigia): entre duas telas curtas do Run, elas
-// nunca chegaram à página. O Medir vale dentro da janela do gatilho
+// nunca chegaram à página. Vão até o fim da janela do Medir de quando se armou (pedidoGat, medir)
 function buscaCaptura(p, td, vigia) {
   const canais = canaisGat(p, A).join(","), chave = [vigia, td, canais].join("|"), de = A;
   if (p.gatPega === chave || (p.gatMed && p.gatMed.chave === chave)) return;
-  p.gatPega = chave;
+  p.gatPega = chave; const b0 = bytesGat;
   buscaGat("gatilho/amostras", new URLSearchParams({ vigia, canais })).then((r) => {
     if (p.gatPega !== chave) return;
     p.gatPega = null;
-    if (A !== de || !gatOn(p) || !r.json || !r.json.dados || r.json.disparo !== td) return;   // (já é outra captura: o pedido seguinte a traz)
-    p.gatMed = { de, td, chave, F: { meta: A.meta, dados: r.json.dados, cache: {}, cacheFino: {} } }; desenhaGat(p);
+    if (de.kib_s) p.gatProx = performance.now() + 1000 * (bytesGat - b0) / (de.kib_s * 1024);   // online: no orçamento da página, como a varredura
+    if (A !== de || !gatOn(p) || !r.dados || r.cab.disparo !== td) return;   // (já é outra captura: o pedido seguinte a traz)
+    p.gatMed = { de, td, chave, F: { meta: A.meta, dados: r.dados, cache: {}, cacheFino: {} } }; desenhaGat(p);
   }).catch(() => { if (p.gatPega === chave) p.gatPega = null; });
 }
 const amostrasMed = (p, F) => (gatOn(p) && gatVivo() && F === A && p.gatMed && p.gatMed.de === A ? p.gatMed.F : F);
@@ -960,7 +966,7 @@ function medDe(p, F) {
 const t0Med = (p) => (gatOn(p) ? p.med.tg : runVivo() ? (t0Run(p.med, A) ?? p.med.t0) : p.med.t0);   // o t₀ da tela: desde o disparo (gatilho), os últimos períodos (o Run) ou o tempo da rodada
 // o Run: a janela do Medir são os últimos n períodos, terminando na amostra mais nova (meia amostra antes da primeira: as n/f₀·amostras inteiras)
 function t0Run(M, F, fim = fimTela(F)) { return fim == null ? null : fim - M.n * 1e3 / M.f0 + (intervalo(F) || 0) * 500; }
-const chaveGatMed = (p) => (gatOn(p) ? [p.med.tg, disparoMed(p, A), disparoMed(p, B), p.gatMed ? [p.gatMed.td, marcaDados(p.gatMed.F)] : 0] : 0);
+const chaveGatMed = (p) => (gatOn(p) ? [p.med.tg, disparoMed(p, A), disparoMed(p, B), p.gatMed ? [p.gatMed.td, marcaDados(p.gatMed.F), p.gatMed.chave] : 0] : 0);
 function mede(p) {
   const M = p.med, box = p.el.querySelector(".medicao");
   if (!box || !M.aberto) return;
@@ -2524,6 +2530,11 @@ function pedidoGat(p, F, base) {
   p.gatLarg = p.u ? p.u.bbox.width : 0;
   q.set("canais", canaisGat(p, F).join(",")); q.set("modo", vivo ? G.modo : "auto"); q.set("n", p.gatN || 1);
   q.set("pontos", Math.round(Math.max(100, Math.min(4000, p.u ? p.u.bbox.width / (devicePixelRatio || 1) : 800))));
+  if (runNoAr() && p.med) {                              // a captura do Run vai até o fim da janela do Medir (aberto, ou perto da do gatilho)
+    const fim = p.med.tg / 1e3 + p.med.n / p.med.f0;
+    if (fim > 0 && Number.isFinite(fim) && (p.med.aberto || fim <= 2 * G.janela)) q.set("medir", fim);
+    if (document.hidden) q.set("vive", 75);              // aba escondida: o navegador só acorda a página uma vez por minuto
+  }
   if (vivo && G.modo === "unico") {
     // armado: no clique (Único), ou, numa rodada nova (ou num painel que já abriu no Único), no começo dela; "de": de onde
     // olhar, já que antes disso a resposta anterior não achou disparo (armado muito tempo, não relê a rodada inteira)
@@ -2537,9 +2548,14 @@ function pedidoGat(p, F, base) {
 async function buscaGat(rota, q) {                       // o binário MAIG (scope/servidor.py, corpo_gatilho) ou, no ajuste, o JSON
   const r = await fetch(`${rota}?${q}`);
   if (!r.ok) { const j = await r.json().catch(() => ({})); return { status: r.status, erro: j.erro || String(r.status) }; }
-  if (rota !== "gatilho") return { status: 200, json: await r.json() };
+  if (rota === "gatilho/ajuste") return { status: 200, json: await r.json() };
   const buf = await r.arrayBuffer(), dv = new DataView(buf);
   bytesGat += buf.byteLength;
+  if (rota === "gatilho/amostras") {                     // b"MAIA": o cabeçalho e os float64 do t e de cada canal
+    if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x4D414941) return { status: 0, erro: "MAIA?" };
+    const H = dv.getUint32(4, true), cab = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, H)));
+    return { status: 200, cab, dados: Object.fromEntries(cab.canais.map((c, j) => [c, Array.from(new Float64Array(buf, 8 + H + j * cab.n * 8, cab.n), (x) => (Number.isFinite(x) ? x : null))])) };
+  }
   if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x4D414947) return { status: 0, erro: "MAIG?" };   // "MAIG"
   const H = dv.getUint32(4, true), cab = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, H)));
   const base = Math.ceil((8 + H) / 4) * 4, n = cab.n_x, nc = cab.canais.length;
@@ -2549,6 +2565,17 @@ async function buscaGat(rota, q) {                       // o binário MAIG (sco
 // pede as varreduras: um pedido por vez por painel (o que chega no meio fica para depois da resposta); ao vivo, no Único
 // já capturado, não pede mais (a tela congela, a rodada continua)
 let bytesGat = 0;                                         // o que os pedidos do gatilho trouxeram (o ritmo online)
+// o Único armado sem tela nova para desenhar (o Pausar, o Run pausado, a aba escondida): o Run só vigia enquanto alguém pede, e
+// sem este pedido o disparo de depois de 10 s passava. A resposta espera no servidor: aqui só se renova o pedido
+function renovaVigia() {
+  if (!A || !gatVivo() || !runNoAr()) return;
+  for (const p of paineis()) {
+    if (!gatOn(p) || !p.u || !p.gat.fonte || p.gat.modo !== "unico" || p.gatCongelado || !p.gatRes || performance.now() - (p.gatFoi || 0) < 3500) continue;
+    p.gatFoi = performance.now(); fetch(`gatilho?${pedidoGat(p, A)}`).then((r) => r.arrayBuffer()).catch(() => {});
+  }
+}
+setInterval(renovaVigia, 2000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) { for (const p of paineis()) p.gatFoi = 0; renovaVigia(); } });
 function pedeGat(p) {
   if (!gatOn(p) || !A || !p.u || !p.gat.fonte || (pausado && gatVivo() && p.gatRes)) return;   // (numa gravação, o Pausar não vale)
   if (p.gatPedindo) { p.gatDeNovo = true; return; }
@@ -2557,7 +2584,7 @@ function pedeGat(p) {
   const espera = gatVivo() && A.kib_s && p.gatProx ? p.gatProx - performance.now() : 0;
   if (espera > 0) { if (!p.gatEspera) p.gatEspera = setTimeout(() => { p.gatEspera = null; pedeGat(p); }, espera); return; }
   if (gatVivo() && p.gat.modo === "unico" && p.gatCongelado) return;
-  p.gatPedindo = true; p.gatDeNovo = false;
+  p.gatPedindo = true; p.gatDeNovo = false; p.gatFoi = performance.now();
   const u = p.u, FA = A, FB = B;
   const b0 = bytesGat;
   Promise.all([buscaGat("gatilho", pedidoGat(p, FA)), FB ? buscaGat("gatilho", pedidoGat(p, FB)) : null]).then(([ra, rb]) => {

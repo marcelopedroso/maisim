@@ -18,7 +18,7 @@ import gatilho
 
 TWO_PI = 2 * np.pi
 TENTA_S = 1.0                          # a bancada cujo envio falhou: a tela inteira de novo, no máximo a cada segundo
-ATENTO_S = 10.0                        # sem o scope repetir os gatilhos armados há tanto tempo, a vigia para (ele caiu)
+ATENTO_S = 10.0                        # os envios falham há tanto tempo: o scope caiu, e a vigia para
 RETOMA_S = 2.0                         # a bancada que cedeu o ao vivo a outra rodada tenta voltar a cada 2 s (só volta com ele livre)
 
 
@@ -181,7 +181,7 @@ class PublicadorScope:
         # bancada: os gatilhos armados nas páginas do Scope (vêm na resposta de cada envio): com um deles, a rodada não pula
         # amostra, e o disparo vai inteiro ao scope ("disparo"), por mais curta que seja a tela
         self.vigia = gatilho.Vigia((float(meta.get("dt") or 0) or 1e-6) * self.janela) if self.janela else None
-        self.vigia_quando, self.disparos = 0.0, []
+        self.sem_scope, self.disparos = None, []   # sem_scope: desde quando os envios falham (pausado, não há envio: segue armado)
         self._inicio()
         self.th = threading.Thread(target=self._laco, daemon=True)   # i18n-ok (sem texto; o run.py de fora importa este arquivo sem o config/)
         self.th.start()
@@ -225,12 +225,12 @@ class PublicadorScope:
             if self.vigia is not None and isinstance(j, dict) and isinstance(j.get("atentos"), list):
                 with self.trava:
                     self.vigia.poe(j["atentos"])
-                    self.vigia_quando = time.monotonic()
+                    self.sem_scope = None
             if isinstance(j, dict) and j.get("vendo"):   # uma página do Scope aberta: alguém olhando (o Run online pausa sem ninguém)
                 self.visto = time.monotonic()
             return j
         except Exception as e:             # o scope é opcional: avisa uma vez e segue
-            codigo = None
+            codigo, self.sem_scope = None, self.sem_scope or time.monotonic()
             if isinstance(e, urllib.error.HTTPError) and e.code == 409:
                 try:                       # sem o código (um scope antigo), o 409 era só o sem_inicio
                     codigo = json.loads(e.read() or b"{}").get("codigo") or "sem_inicio"
@@ -280,7 +280,7 @@ class PublicadorScope:
         """Alguém espera um disparo (o gatilho no Único ou no Normal de um painel): a rodada passa por aqui todas as amostras."""
         if self.vigia is None or not self.vigia.ativa:
             return False
-        if time.monotonic() - self.vigia_quando > ATENTO_S:
+        if self.sem_scope is not None and time.monotonic() - self.sem_scope > ATENTO_S:
             with self.trava:
                 self.vigia.poe([])
             return False

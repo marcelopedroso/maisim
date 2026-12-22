@@ -79,8 +79,9 @@ def gatilho(**q):
 
 
 def amostras(vigia, canais):
-    d = json.loads(urllib.request.urlopen(SC + "gatilho/amostras?" + urllib.parse.urlencode({"vigia": vigia, "canais": ",".join(canais)}), timeout=20).read())["dados"]
-    return {k: np.array([np.nan if x is None else x for x in v]) for k, v in d.items()}
+    b = urllib.request.urlopen(SC + "gatilho/amostras?" + urllib.parse.urlencode({"vigia": vigia, "canais": ",".join(canais)}), timeout=20).read()
+    n = struct.unpack("<I", b[4:8])[0]; cab = json.loads(b[8:8 + n])
+    return dict(zip(cab["canais"], np.frombuffer(b[8 + n:], "<f8").reshape(-1, cab["n"])))
 
 
 BASE = {"ativo": False, "Ts": 1e-4, "atuacoes": [], "parametros": [], "acionamentos": [], "controladores": [], "atraso": {"modo": "logo", "tempo": 0}}

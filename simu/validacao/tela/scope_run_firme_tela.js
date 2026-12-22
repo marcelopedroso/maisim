@@ -180,6 +180,18 @@ np.savez(sys.argv[1], meta=np.array(json.dumps(meta)), t=t, v_a=5 + 100*np.sin(2
     await med(pv, { aberto: true, fourier: true, f0: 50, n: 1, hs: "1", tg: 5 });
     const m1 = await pv.waitForFunction(() => { const p = paineis().find((q) => q.titulo === "p"), r = (p.medRes || [])[0]; return r && r.r.harm && Math.abs(r.r.harm[0][0] - 100) < 0.05; }, null, { timeout: 6000 }).then(() => true, () => false);
     e = await estado(pv); ok(m1, `o Medir nas amostras da captura (o Run já está longe): h1 = ${e.h1} (${e.erro || "sem erro"})`);
+    // outro sinal no painel congelado: a linha dele é medida; e, com o Pausar, o Medir fechado e aberto de novo também
+    await pv.evaluate(() => { const p = paineis().find((q) => q.titulo === "p"); p.med.sinais = null; p.sinais = ["i_a"]; criaGrafico(p); }); await espera(900);
+    let eSo = await estado(pv);
+    await pv.evaluate(() => { const p = paineis().find((q) => q.titulo === "p"); p.sinais = ["v_a", "i_a"]; p.gatMed = null; criaGrafico(p); }); await med(pv, { aberto: false });
+    await pv.check("#ck-pausar"); await espera(300); await med(pv, { aberto: true }); await espera(700); const ePausa = await estado(pv);
+    ok(Math.abs(eSo.h1 - 10) < 0.05 && Math.abs(ePausa.h1 - 100) < 0.05, `a captura: outro sinal no painel é medido (h1 = ${eSo.h1}), e com o Pausar o Medir a lê (h1 = ${ePausa.h1} ${ePausa.erro || ""})`);
+    await pv.uncheck("#ck-pausar");
+    // armado e com o Pausar: a página renova o pedido, para o Run seguir vigiando
+    await poe(pv, Object.assign({}, V, { nivel: 700 })); await espera(300); await pv.locator('.g-modos button[data-m="unico"]').first().click(); await espera(900);
+    await pv.check("#ck-pausar"); await espera(500); let pedidos = 0; pv.on("request", (q) => { pedidos += /gatilho\?.*nivel=700/.test(q.url()); }); await espera(8500);
+    ok(pedidos >= 1 && pedidos <= 4 && atentos.some((x) => x.nivel === 700), `armado com o Pausar marcado, o pedido é renovado (${pedidos} em 8,5 s)`);
+    await pv.uncheck("#ck-pausar");
     await poe(pv, Object.assign({}, V, { janela: 3 })); await espera(300); await pv.locator('.g-modos button[data-m="unico"]').first().click();
     ok(await diz("grande demais"), "a janela que o Run não consegue vigiar avisa");
     await pv.close(); publicando = false; vigiando = []; await pubs;

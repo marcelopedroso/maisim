@@ -265,7 +265,7 @@ try:
     poe("POT", 40, 14, {"A": "x3", "W": "w", "B": "gnd"})
     for q in ("SW2", "BT1", "LED2", "POT1"):
         cmd("SETP", q, "enabled", 0)
-    j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "1", "nome": "pecas_desat"})); carrega(j)
+    j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "1", "nome": "pecas_desat", "velocidade": "1"})); carrega(j)   # (solta, acabaria antes da 1ª leitura do LED)
     ok(j.get("estado") == "fim" and [v["alvo"] for v in j["vivos"]] == ["SW1"] and [q["elemento"] for q in j.get("leds") or []] == ["LED1"] and j["sinais"] == ["i_LED1"],
        f"as desativadas ficam de fora: {[v['alvo'] for v in j.get('vivos', [])]} {j.get('leds')} {j.get('sinais')} {j.get('erro', '')}")
 

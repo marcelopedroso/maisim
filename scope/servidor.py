@@ -598,6 +598,8 @@ def pedido_gatilho(q):
         cfg["pre"] = num("pre", 0.1, 0, 1)
         cfg["holdoff"] = num("holdoff", 0, 0, 1e6)
         cfg["n"] = int(num("n", 1, 1, gatilho.N_MAX))
+        cfg["medir"] = num("medir", 0, 0, 1e6)           # até onde o Medir lê (s do disparo): a captura do Run vai até lá
+        cfg["vive"] = num("vive", VIGIA_VIVE_S, 1, 90)   # por quanto tempo o Run segue vigiando sem outro pedido (s)
         cfg["k"] = int(num("k", -1, -1e9, 1e9))
         cfg["pontos"] = int(num("pontos", 1000, 1, 1e5))
         cfg["desde"] = None if um("desde") is None else num("desde", 0)
@@ -624,11 +626,11 @@ def atentos():
     with trava:
         for i, v in vigias.items():
             c = v["cfg"]
-            if agora - v["quando"] > VIGIA_VIVE_S or agora < v["denso"] or (c["modo"] == "unico" and v["capturas"]):
+            if agora - v["quando"] > c["vive"] or agora < v["denso"] or (c["modo"] == "unico" and v["capturas"]):
                 continue
             antes = c["janela"] * c["pre"]
             saida.append({"id": i, "fonte": c["fonte"], "borda": c["borda"], "nivel": c["nivel"], "hist": c["hist"], "antes": antes,
-                          "depois": c["janela"] - antes, "espaco": c["holdoff"], "modo": c["modo"], "desde": c["desde"]})
+                          "depois": c["janela"] - antes, "medir": c["medir"], "espaco": c["holdoff"], "modo": c["modo"], "desde": c["desde"]})
     return saida
 
 
@@ -660,18 +662,17 @@ def vigia_do(rodada, cfg, registra=True):
     i = hashlib.sha1(json.dumps(chave).encode()).hexdigest()[:16]
     agora = time.monotonic()
     with trava:
-        v, n = vigias.get(i), cfg["n"] if cfg["modo"] == "normal" else 1
+        v, n = vigias.get(i), cfg["n"] if cfg["modo"] == "normal" else 1   # n: a persistência de quem pede (dois painéis iguais dividem)
         if v is None:
             if not registra:
                 return None
-            v = vigias[i] = {"cfg": dict(cfg), "vigiando": False, "denso": 0.0, "capturas": deque(maxlen=n)}
+            v = vigias[i] = {"cfg": dict(cfg), "vigiando": False, "denso": 0.0, "capturas": deque(maxlen=gatilho.N_MAX)}
             while len(vigias) > VIGIAS_MAX:
                 vigias.popitem(last=False)
-        if v["capturas"].maxlen != n:        # mudou a persistência
-            v["capturas"] = deque(v["capturas"], maxlen=n)
+        v["cfg"].update(medir=cfg["medir"], vive=cfg["vive"])
         v["quando"] = agora
         vigias.move_to_end(i)
-        return {"id": i, "vigiando": v["vigiando"], "denso": agora < v["denso"], "capturas": list(v["capturas"])}
+        return {"id": i, "vigiando": v["vigiando"], "denso": agora < v["denso"], "capturas": list(v["capturas"])[-n:]}
 
 
 def corpo_gatilho(r, canais, extra):
@@ -973,8 +974,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if c is None:
             return self._resposta(404, {"erro": lingua.tr("scope_srv.gatilho_sem_captura")})
         nomes = ["t"] + [k for k in q.get("canais", [""])[0].split(",") if k in c["lote"] and k != "t"][:gatilho.CANAIS_MAX]
-        num = lambda k: [None if x != x or math.isinf(x) else (round(x, 12) if k == "t" else float(f"{x:.9g}")) for x in c["lote"][k].tolist()]
-        return self._resposta(200, {"disparo": c["t"], "dados": {k: num(k) for k in nomes}})
+        cab = json.dumps({"disparo": c["t"], "canais": nomes, "n": int(c["lote"]["t"].size)}, separators=(",", ":")).encode()
+        cab += b" " * (-(8 + len(cab)) % 8)              # b"MAIA", o tamanho do cabeçalho, ele e os float64 (o t e cada canal)
+        self._resposta(200, b"MAIA" + struct.pack("<I", len(cab)) + cab + b"".join(c["lote"][k].astype("<f8").tobytes() for k in nomes),
+                       "application/octet-stream")
 
     def _do_run(self, rodada, cfg, t, fonte, extra):
         """O Único e o Normal num Run: o disparo que a vigia dele pegou, ou a espera por ela; None: vale a tela, como numa
@@ -983,11 +986,16 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             dt, J, n_can = float((vivo["meta"] or {}).get("dt") or 0), vivo["janela"], len(vivo["dados"])
             anda = J > 0 and not vivo["fim"]             # (com fim, a rodada traz todas as amostras; a que acabou não espera nada)
         cabe = anda and gatilho.vigia_cabe(cfg["janela"], dt, n_can)
+        if not gatilho.vigia_cabe(cfg["janela"] * cfg["pre"] + cfg["medir"], dt, n_can):
+            cfg = dict(cfg, medir=0)                     # o Medir longo demais: a captura fica na janela do gatilho
         registra = cabe
-        if registra and cfg["modo"] == "normal":         # o Normal só quando a tela, já cheia, não tem disparo nenhum
+        if registra and cfg["modo"] == "normal":         # o Normal só quando a tela, já cheia, não tem uma varredura inteira
             tela = vetores_vivo(["t", cfg["fonte"]], rodada, amostras=J)
-            registra = (tela is not None and tela[0].size >= J - 1 and cfg["fonte"] in tela[1]
-                        and not gatilho.disparos(tela[0], tela[1][cfg["fonte"]], cfg["nivel"], cfg["borda"], cfg["hist"]).size)
+            registra = tela is not None and tela[0].size >= J - 1 and cfg["fonte"] in tela[1]
+            if registra:
+                T = gatilho.disparos(tela[0], tela[1][cfg["fonte"]], cfg["nivel"], cfg["borda"], cfg["hist"])
+                antes = cfg["janela"] * cfg["pre"]
+                registra = not np.any((T - antes >= tela[0][0]) & (T + cfg["janela"] - antes <= tela[0][-1]))
         v = vigia_do(rodada, cfg, registra)
         if v and v["capturas"]:
             rs = [gatilho.da_captura(c, cfg["canais"], cfg) for c in v["capturas"]]
@@ -1001,10 +1009,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if not (anda and v) or v["denso"]:
             return None
         extra.update(vigia=v["id"], vigiando=v["vigiando"])
-        if not v["vigiando"]:
+        if not v["vigiando"] or cfg["modo"] == "unico":   # o Único olha também a tela: o disparo pode ter chegado antes da vigia
             return None
         r = gatilho.calcula(t, fonte, {c: t for c in cfg["canais"]}, dict(cfg, modo="normal", em=None), T_aceitos=np.zeros(0))
-        return dict(r, estado="armado" if cfg["modo"] == "unico" else "esperando")
+        return dict(r, estado="esperando")
 
     def _gatilho(self, q, ajuste):
         """As varreduras do gatilho (ou, no ajuste, o nível, a histerese e a janela sugeridos) de uma gravação (arq) ou da
