@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Fixed
+- **Starting GeckoCIRCUITS from the terminal no longer trusts the previous start's log** (`gecko/sobe.sh`, `simu/validacao/reinicia_gecko_teste.sh`): the scripts wait for a "ready" line in `gecko.log` and `motor.log`, but the old file was emptied by the new program itself, in the background. On a busy machine the script could read the previous start's line, stop waiting and report that the engine did not start. Both files are now emptied first. The app was not affected: its launcher already does this. Test: `lancador_trava_x_offline`.
+
 ## [0.8.1] - 2026-12-18
 
 ### Changed
