@@ -126,6 +126,33 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     ok(antes[0] && !antes[1] && noCodigo === "none" && noMovel === "none", `o cartão fica fora da janela do código e de trás dos painéis do celular: ${noCodigo} ${noMovel} ${antes}`);
     await pg.goto(B + "?novo=1"); await esperaNovo(pg); await pg.waitForTimeout(1200);
     ok(await pg.evaluate(() => $("vivos").hidden), "noutro circuito, o repetir os movimentos do anterior não aparece");
+
+    // 10. aberto pela lista com o cadeado aberto: recarregar no meio do Run volta nele (e não no que estava na URL)
+    const cx4 = await b.newContext({ viewport: { width: 1400, height: 850 } }), p4 = await cx4.newPage(); p4.on("pageerror", (e) => erros.push("4ª: " + e.message)); p4.on("dialog", (d) => d.accept());
+    const doRun = () => p4.evaluate(() => ({ arq: dados && dados.arq, ligado: ed.ligado, estado: sim.estado, erro: $("msg").className === "erro" ? $("msg").textContent : "" }));
+    await p4.goto(B + "?modelo=" + encodeURIComponent("exemplos/exemplo_controle_pwm.ipes")); await p4.waitForFunction(() => ed.ligado && dados && dados.editor, null, { timeout: 30000 }); await p4.waitForTimeout(500);
+    await p4.evaluate((arq) => { const s = $("sel-modelo"); s.value = arq; s.dispatchEvent(new Event("change")); }, salvo);
+    await p4.waitForFunction((arq) => dados && dados.editor && dados.arq === arq, salvo, { timeout: 30000 });
+    await p4.evaluate(() => { Object.assign(sim.par, { dt: "1e-05", tfim: "0.05", nome: "pecas_firme", velocidade: "0.05", bancada: "1" }); }); await p4.click("#bt-play");
+    await viva(p4, "SW1", "g.classList.contains('mao')", 25000); await p4.reload(); const volta = await viva(p4, "SW1", "g.classList.contains('mao')", 20000); await p4.waitForTimeout(600); let e4 = await doRun();
+    ok(volta && e4.arq === salvo && e4.ligado && !e4.erro, `aberto pela lista, recarregar no meio do Run volta nele: ${JSON.stringify(e4)}`);
+    // 11. uma rodada nova começa enquanto um pedido da anterior ainda tenta: o que a mão mexeu na nova chega
+    const chegou = await p4.evaluate(async () => { const deVerdade = api, r0 = vivosUi.rodada, idos = [];
+      api = async (rota, c) => { if (rota !== "editor/vivo") return deVerdade(rota, c); if (c.rodada === "velha") throw new Error("sem rede"); idos.push([c.rodada, c.valor]); return {}; };
+      vivosUi.rodada = "velha"; mandaVivo("T1", 1); await new Promise((f) => setTimeout(f, 100)); vivosUi.rodada = "nova"; mandaVivo("T1", 5); await new Promise((f) => setTimeout(f, 900));
+      api = deVerdade; vivosUi.rodada = r0; delete vivosUi.mexeu.T1; return JSON.stringify(idos); });
+    ok(chegou === '[["nova",5]]', `o valor mexido na rodada nova não se perde na fila da anterior: ${chegou}`);
+    // 12. o servidor reiniciou no meio (responde "parada", sem a rodada); e uma rodada ainda no preparo
+    await p4.route("**/editor/rodada**", (r) => r.fulfill({ contentType: "application/json", body: '{"estado":"parada","ultimo":null}' }));
+    await p4.waitForFunction(() => sim.estado === "parada", null, { timeout: 8000 }); e4 = await doRun(); const hist4 = await p4.evaluate(() => historico.map((h) => JSON.stringify(h)).join(" "));
+    ok(/reiniciou no meio/.test(e4.erro) && !/undefined/.test(e4.erro + hist4), `o simulador que reiniciou no meio: "${e4.erro}"`);
+    const prep = await p4.evaluate(() => { acompanha({ estado: "preparando" }); clearTimeout(sim.timer); return $("msg").textContent + $("progresso").textContent; }); ok(!/undefined|NaN/.test(prep), `uma rodada no preparo: "${prep.trim()}"`);
+    await p4.unroute("**/editor/rodada**"); await p4.evaluate(() => api("editor/parar", {})).catch(() => {});
+    // 13. o "repetir os movimentos" some ao abrir outro circuito com o cadeado fechado
+    await pg.goto(B + "?modelo=" + encodeURIComponent(salvo)); await pg.waitForFunction(() => dados && dados.folhas && !simulando(), null, { timeout: 30000 });
+    const vis = await pg.evaluate(async () => { const j = Object.assign({}, await api("editor/rodada"), { vivos_n: 3, estado: "parada", circuito: undefined }); vivosUi.fechado = null; j.arquivo = j.arquivo || "x"; j.inicio = 1; desenhaVivos(j); const a = $("vivos").hidden;
+      await carrega("exemplos/exemplo_controle_pwm.ipes"); return [a, $("vivos").hidden]; });
+    ok(!vis[0] && vis[1], `o repetir os movimentos some ao abrir outro com o cadeado fechado: ${vis}`); await cx4.close();
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, "o teste caiu: " + e.message.split("\n")[0]); }
   await b.close();

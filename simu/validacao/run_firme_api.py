@@ -134,6 +134,33 @@ j2 = api("editor/rodada")
 ok(j2["t"] > j["t"], f"e segue andando logo depois: {1e3 * j['t']:.1f} → {1e3 * j2['t']:.1f} ms")
 para()
 
+# 4b. em câmera muito lenta (uma amostra a cada 2,5 s de relógio), o controle entra logo; e arrastar adianta uma amostra, não mais
+j = corre("firme_lenta", tfim="1", amostras="400", velocidade="0.001")
+rid, t0 = j.get("inicio"), j.get("t") or 0
+j = ate(lambda j: (j.get("t") or 0) > t0)            # uma amostra acabou de sair: a seguinte, daqui a 2,5 s
+r0 = time.perf_counter()
+api("editor/vivo", {"alvo": "u", "valor": 8, "rodada": rid})
+j = ate(lambda j: j.get("vivos_n") == 1)
+demora = time.perf_counter() - r0
+jl = para()                                            # (a gravação de um movimento só, para o caso de baixo)
+j = corre("firme_arrasta", tfim="1", amostras="400", velocidade="0.001")
+rid, t0, r0 = j.get("inicio"), j.get("t") or 0, time.perf_counter()
+ok(demora < 1.2, f"a 0,001 s/s, o movimento entra em {demora:.2f} s (a amostra leva 2,5 s)")
+while time.perf_counter() - r0 < 4:
+    api("editor/vivo", {"alvo": "u", "valor": 8, "rodada": rid})
+    time.sleep(0.1)
+d = (api("editor/rodada").get("t") or 0) - t0
+ok(d <= 3 * 0.0025 + 1e-9, f"e arrastar 4 s adianta no máximo uma amostra: {d / 0.0025:.0f} amostras")
+para()
+# a mão mexe no mesmo bloco de um movimento repetido: no circuito vale a mão (escrita depois), e na página também
+p0 = json.loads((anotada(jl).parent / "vivos.jsonl").read_text().splitlines()[1])["passo"]
+j = corre("firme_lenta2", tfim="1", amostras="400", velocidade="0.01", vivos_de=jl.get("arquivo"))
+j = ate(lambda j: (j.get("t") or 0) >= p0 * 1e-5 - 1e-12)
+api("editor/vivo", {"alvo": "u", "valor": 3, "rodada": j.get("inicio")})
+j = ate(lambda j: j.get("vivos_n") and j.get("t", 0) > p0 * 1e-5 + 0.004)
+ok(valor(j, "u") == 3.0, f"a mão no mesmo bloco de um movimento repetido (8): a página mostra o da mão: {valor(j, 'u')}")
+para()
+
 # 5. um bloco que dá erro no meio (a frequência negativa numa fonte de entrada externa): o Run para e diz
 api("editor/novo", {"modo": "descartar"})
 cmd("CREATE", "SIGNAL.1", 30, 10, "SIGNAL"); cmd("SETP", "SIGNAL.1", "type", 402); cmd("SETP", "SIGNAL.1", "useExternal", 1)

@@ -5254,6 +5254,9 @@ def _rodar(c, ctl_de_fora=None):
                     q = a_mostrar.popleft()
                     if vivos_def[q["alvo"]]["tipo"] != "pulso":
                         vivos_fila["valores"][q["alvo"]] = q["valor"]
+                for a, x in vivos_fila["pend"].items():  # a mão que mexeu nele neste mesmo bloco é escrita depois: vale ela
+                    if vivos_def[a]["tipo"] != "pulso":
+                        vivos_fila["valores"][a] = x[-1][0] if isinstance(x, list) else x
                 mostra_vivos()
         if not vivos_def or not vivos_fila["pend"]:
             return
@@ -5321,9 +5324,9 @@ def _rodar(c, ctl_de_fora=None):
     def compassa_ritmo(tt):
         """O limite de velocidade: espera até o relógio alcançar o tempo simulado tt (a âncora é o primeiro bloco depois de
         começar, de continuar ou de trocar a velocidade). Atrasado mais de 0,5 s (o computador não acompanha, ou o laptop
-        dormiu), ancora de novo em vez de correr para alcançar. A pausa, o parar e a velocidade trocada acordam a espera; um
-        valor de controle ao vivo não: ele entra no bloco seguinte, na hora certa do tempo da simulação (se acordasse, cada
-        movimento adiantaria uma amostra, e a rodada pararia depois até o relógio alcançar)."""
+        dormiu), ancora de novo em vez de correr para alcançar. A pausa, o parar e a velocidade trocada acordam a espera. Um
+        controle ao vivo só acorda uma espera longa (em câmera muito lenta, uma amostra leva segundos), e uma vez até o
+        relógio alcançar: se cada movimento acordasse, arrastar adiantaria uma amostra por vez, e a rodada pararia depois."""
         vel = ritmo["vel"]                               # (a linha do HTTP troca vel e t0 a qualquer instante: lidos uma vez)
         if not vel and not vivos_def:                    # sem limite e sem controle ao vivo: nada a fazer (o caminho de sempre)
             return
@@ -5342,6 +5345,9 @@ def _rodar(c, ctl_de_fora=None):
         while not (controle_rodada["parar"].is_set() or controle_rodada["pausa"].is_set() or ritmo["vel"] != vel):
             falta = alvo_ - time.perf_counter()
             if falta <= 0.002:
+                return
+            if falta > 0.3 and vivos_fila["pend"] and alvo_ - falta >= ritmo.get("adiantou", 0.0):
+                ritmo["adiantou"] = alvo_                # a amostra seguinte agora; outra adiantada, só depois da hora desta
                 return
             time.sleep(min(falta, 0.05))
 
@@ -5903,9 +5909,11 @@ def _rodar(c, ctl_de_fora=None):
             try:                                         # os CONST escritos pela rodada voltam ao valor de antes
                 if valores_antes and gecko["vez"] == vez_gecko:
                     MOTOR.cmd(setm_devolve(valores_antes))
-                DEVOLVER.unlink(missing_ok=True)
+                arquivos.apaga(DEVOLVER)
             except ErroMotor as e:
                 rodada.setdefault("avisos", []).append(lingua.tr("rodada.nao_devolveu_const", erro=e))
+            except OSError as e:                         # no Windows, um antivírus com o arquivo aberto
+                print(f"{time.strftime('%H:%M:%S')} {DEVOLVER.name} não apagado: {e}", flush=True)  # i18n-ok (log)
             fim_ = locals().get("final") or dict(estado="erro", erro=lingua.tr("rodada.sem_estado"))
             try:
                 pub.fecha(arq)                                   # grava o .npz antes de dizer "fim" (a tela abre o arquivo)

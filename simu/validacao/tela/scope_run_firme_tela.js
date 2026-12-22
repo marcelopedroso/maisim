@@ -71,6 +71,13 @@ np.savez(sys.argv[1], meta=np.array(json.dumps(meta)), t=t, v_a=5 + 100*np.sin(2
     const sel = await pg.evaluate(() => $("sel-escala").disabled);
     await pg.uncheck("#ck-pausar"); await espera(800); e = await estado(pg);
     ok(sel && e.fim > e0.fim + 100 && !e.erro && !(await pg.evaluate(() => $("sel-escala").disabled)), `o seletor Escala parado com o Pausar; desmarcado, tudo volta ao agora (${(e.fim - e0.fim).toFixed(0)} ms adiante)`);
+    // pausado, abrir uma gravação (noutra aba): a Pausa sai (desmarcar depois punha as curvas do Run na gravação), e o Ao vivo volta
+    const pg3 = await ctx.newPage(); pg3.on("pageerror", (er) => erros.push(er.message)); await pg3.goto(URL0); await pg3.waitForFunction(comDados, null, { timeout: 15000 });
+    await pg3.check("#ck-pausar"); const troca = await pg3.evaluate(() => { const preso = !!guardado; entraComparar("carregar"); A = { meta: {}, dados: { t: [0, 1], x: [5, 5] } };
+      const ck = $("ck-pausar"), marcado = ck.checked; ck.checked = false; ck.onchange({ target: ck }); return { preso, marcado, t: A.dados.t.length }; });
+    ok(troca.preso && !troca.marcado && troca.t === 2, `pausado, abrir uma gravação solta a Pausa, e a gravação fica com os dados dela: ${JSON.stringify(troca)}`);
+    await pg3.click("#bt-vivo"); await pg3.waitForFunction(comDados, null, { timeout: 15000 }); await pg3.check("#ck-pausar"); await pg3.click("#bt-vivo"); await espera(100);
+    ok(!(await pg3.evaluate(() => $("ck-pausar").checked || !!guardado)), "e o Ao vivo também começa sem a Pausa"); await pg3.close();
 
     // arrastar um cursor com o Run andando
     await med(pg, { n: 1 });

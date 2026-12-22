@@ -1765,7 +1765,7 @@ async function ligaJa(on) {
       j = await api("editor/abrir", modo === "salvou" ? { arq: alvo } : { arq: alvo, modo });
     }
     if (ed.abertoSel !== alvo) esqueceVivos();
-    ed.abertoSel = alvo;
+    ed.abertoSel = alvo; lembraModelo(alvo);
     folhaAtual = "0"; dados = j; marcaSujo(!!j.mantido); desenha(); ajusta();
     const sm = usaSimulacaoDoArquivo(j);
     msg(tr("simu.aberto", { arq: j.arq }) + (sm ? ` · ${sm}` : ""), "ok");
@@ -2515,7 +2515,7 @@ $("bt-editar").onclick = async () => {
   try { localStorage.setItem("maisim-simu-travado", ed.ligado ? "0" : "1"); } catch (e) { /* vale até recarregar */ }
 };
 if (!VISTA_JANELA) (async () => { try { const j = await api("editor/rodada"); sim.ultimo = j.arquivo || j.ultimo || null;
-  if (j.estado === "rodando" || j.estado === "pausada") acompanha(j); } catch (e) { /* sem rodada */ } })();
+  if (["preparando", "rodando", "pausada"].includes(j.estado)) acompanha(j); } catch (e) { /* sem rodada */ } })();
 // enquanto o nome é pedido (e a pergunta das mudanças não salvas do de antes), a folha em branco atrás, não o circuito de
 // antes (Marcelo, 13/12); cancelado, ele volta como estava
 // (quem pede a folha em branco conta: o ?novo=1 do começo e cada Novo aberto; ela volta quando o último termina)
@@ -3407,7 +3407,7 @@ $("bt-pausa").onclick = () => controlaSim("pausar");
 $("bt-guardar").onclick = () => guardaRodada(sim.guardarJ);
 $("bt-parar").onclick = () => controlaSim("parar");
 function acompanha(j) {
-  sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso");
+  sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso"), deAntes = sim.ultimaRodada;
   sim.ultimaRodada = j; mostraRun(); desenhaVivos(j); pintaPecas(); avisaTrechos(j);
   if (typeof travaControle === "function") travaControle(j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando");
   if (j.avisos && j.avisos.length) {
@@ -3436,7 +3436,7 @@ function acompanha(j) {
     sim.erroPausa = j.inicio; anota(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro");
     if (typeof mostraErroControle === "function") mostraErroControle({ ...j.erro_pausa, saida_controle: "" });
   }
-  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa || txtMotivo) { $("msg").textContent = j.erro_pausa ? tr("simu.bancada_erro", { erro: j.erro_pausa.erro }) : txtMotivo; $("msg").className = "erro"; } else msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
+  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa || txtMotivo) { $("msg").textContent = j.erro_pausa ? tr("simu.bancada_erro", { erro: j.erro_pausa.erro }) : txtMotivo; $("msg").className = "erro"; } else if (j.nome) msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
     const pergunta = async () => {
       try { const r = await api("editor/rodada?vista=1"); sim.falhas = 0; acompanha(r); }   // vista: esta página está olhando (o Run online pausa sem ninguém)
       catch (e) {
@@ -3449,6 +3449,9 @@ function acompanha(j) {
       }
     };
     sim.timer = setTimeout(pergunta, 400); return; }
+  // o servidor reiniciou no meio: ele responde só "parada", sem a rodada (dizia "rodada undefined: undefined amostras")
+  // (sem o "inicio" de antes também: uma rodada recusada ainda no preparo, vista de outra página; nada a dizer)
+  if (estavaViva && !j.inicio) { if (deAntes && deAntes.inicio) msg(tr("simu.sim_reiniciou"), "erro"); return; }
   if ((j.estado === "fim" || j.estado === "parada") && estavaViva && typeof atualizaVistas === "function") atualizaVistas();   // o que foi nas mensagens
   if (j.estado === "fim" || j.estado === "parada") {
     const subst = (j.substituidas || []).reduce((a, x) => a + x.tamanho, 0);
@@ -3557,7 +3560,10 @@ function mandaVivo(alvo, valor) {                       // o último valor de ca
         const x = vivosUi.fila[alvo], rodada = vivosUi.rodada; delete vivosUi.fila[alvo];
         const seq = vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now());   // a ordem entre os pedidos desta página (quem)
         try { await enviaVivo({ alvo, valor: x, rodada, seq }, () => alvo in vivosUi.fila); }
-        catch (e) { msg(e.message, "erro"); break; }
+        catch (e) {
+          if (vivosUi.rodada !== rodada) continue;       // o pedido era da rodada que acabou: o que a mão mexeu nesta ainda vai
+          msg(e.message, "erro"); break;
+        }
         await new Promise((ok) => setTimeout(ok, 80));
       }
     } finally { vivosUi.indo[alvo] = false; }
@@ -3976,13 +3982,19 @@ async function leCircuito(arq) {
   } catch (er) { /* sem o editor: o arquivo */ }
   return api("circuito?arq=" + encodeURIComponent(arq));
 }
+// o circuito à vista, na URL e neste navegador: recarregar a página volta nele (abrir pela lista com o cadeado aberto não
+// escrevia, e recarregar no meio da simulação mostrava o circuito de antes, com o cartão deste)
+function lembraModelo(arq) {
+  try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
+  const q = new URLSearchParams(location.search); q.set("modelo", arq); history.replaceState(null, "", "?" + q.toString());
+}
 async function carrega(arq) {
   $("erro").textContent = ""; $("svg").innerHTML = ""; $("info").textContent = tr("simu.lendo_modelo");
   let j; try { j = await leCircuito(arq); }   // leitura: repete uma vez se a conexão cair
   catch (e) { $("erro").textContent = e.message || tr("simu.erro_ler_modelo"); $("info").textContent = ""; return; }
+  if (dados && dados.arq !== arq) esqueceVivos();         // (o "repetir os movimentos" era do outro)
   dados = j; folhaAtual = "0"; desenha(); ajusta();
-  try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
-  const q = new URLSearchParams(location.search); q.set("modelo", arq); history.replaceState(null, "", "?" + q.toString());
+  lembraModelo(arq);
   confereControleDoCircuito();
 }
 $("bt-ajustar").onclick = ajusta;
@@ -4225,6 +4237,8 @@ async function circuitoMudou(m) {                       // a outra janela mudou 
     const j = await api("editor/estado"), outro = !!(m.outro && m.arq && m.arq !== ed.abertoSel);   // a mesma janela reabrindo o mesmo: nada a refazer
     if (j.fechado) { mostraFechado(j); return; }                                        // a outra janela fechou o circuito
     if (outro && m.arq !== $("sel-modelo").value && [...$("sel-modelo").options].some((o) => o.value === m.arq)) { $("sel-modelo").value = m.arq; mostraModelo(); }
+    if (outro) esqueceVivos();
+    if (outro && $("sel-modelo").value === m.arq) lembraModelo(m.arq);
     if (m.arq) ed.abertoSel = m.arq;
     const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0";
     if (m.sujo !== undefined) marcaSujo(m.sujo);

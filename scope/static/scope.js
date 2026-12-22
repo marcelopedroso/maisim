@@ -3272,7 +3272,10 @@ function marcaModo(qual) {                              // qual: "vivo" | "carre
   }
   comB = qual === "comparar"; $("lb-b").hidden = !comB;
 }
+// ao trocar de modo, a Pausa acaba: a tela presa era do Run, e desmarcar depois punha as curvas dele na gravação aberta
+function soltaPausa() { guardado = null; pausado = false; $("ck-pausar").checked = false; }
 function entraComparar(qual = comB ? "comparar" : "carregar") {
+  if (modo === "vivo") soltaPausa();
   modo = "comparar"; marcaModo(qual); avisaSimu();
   if (fonteEventos) fonteEventos.close();
 }
@@ -3481,7 +3484,7 @@ async function apagaAp(ck, orfas) {
   await listaRodadas(); await abreApagar();
 };
 $("bt-vivo").onclick = () => {
-  modo = "vivo"; marcaModo("vivo"); avisaSimu();
+  modo = "vivo"; marcaModo("vivo"); avisaSimu(); soltaPausa();
   A = null; B = null; uniao = null; xFaixa = null; montaTudo(); st("scope.st.sem_rodada"); conectaVivo();
 };
 $("bt-carregar").onclick = async () => { entraComparar("carregar"); await listaRodadas(); await carregaEscolhidas(); };
