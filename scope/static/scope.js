@@ -925,6 +925,8 @@ function amostrasGat(p) {
   if (p.gatMed && p.gatMed.de !== A) p.gatMed = null;
   const td = disparoMed(p, A), t = A.dados.t;
   if (td == null) { p.gatMed = null; p.gatEspera0 = null; return; }
+  const cab = p.gatRes.A.cab;
+  if (cab.captura) { if (p.med.aberto) buscaCaptura(p, td, cab.vigia); return; }     // o disparo que a vigia do Run pegou: não está na tela
   if (!t || !t.length) return;
   const M = p.med, dt = intervalo(A), [antes, depois] = janelaGat(p.gat), T = M.n / M.f0;
   const ini = (d) => (M.aberto ? d + M.tg / 1e3 : d - antes), fim = (d) => (M.aberto ? d + M.tg / 1e3 + T : d + depois);
@@ -934,6 +936,19 @@ function amostrasGat(p) {
   if (inteiro(td)) { poe(td); p.gatEspera0 = null; return; }
   const e = p.gatEspera0 != null && dentro(p.gatEspera0) ? p.gatEspera0 : td;       // o mais antigo ainda na tela: num Run lento, o mais novo nunca se completa
   if (e !== td && inteiro(e)) { poe(e); p.gatEspera0 = td; } else p.gatEspera0 = e;
+}
+// as amostras em volta do disparo, da captura guardada no servidor (scope/gatilho.py, Vigia): entre duas telas curtas do Run, elas
+// nunca chegaram à página. O Medir vale dentro da janela do gatilho
+function buscaCaptura(p, td, vigia) {
+  const canais = canaisGat(p, A).join(","), chave = [vigia, td, canais].join("|"), de = A;
+  if (p.gatPega === chave || (p.gatMed && p.gatMed.chave === chave)) return;
+  p.gatPega = chave;
+  buscaGat("gatilho/amostras", new URLSearchParams({ vigia, canais })).then((r) => {
+    if (p.gatPega !== chave) return;
+    p.gatPega = null;
+    if (A !== de || !gatOn(p) || !r.json || !r.json.dados || r.json.disparo !== td) return;   // (já é outra captura: o pedido seguinte a traz)
+    p.gatMed = { de, td, chave, F: { meta: A.meta, dados: r.json.dados, cache: {}, cacheFino: {} } }; desenhaGat(p);
+  }).catch(() => { if (p.gatPega === chave) p.gatPega = null; });
 }
 const amostrasMed = (p, F) => (gatOn(p) && gatVivo() && F === A && p.gatMed && p.gatMed.de === A ? p.gatMed.F : F);
 function medDe(p, F) {
@@ -1176,6 +1191,7 @@ function marcaComb(p) {
   sel.disabled = poucos; sel.title = poucos ? tr("scope.med.t_combinar_poucos") : "";
 }
 function mudaMed(p, guarda = true) {                   // depois de mudar t₀, n, f₀ ou harmônicos
+  if (p.med.aberto) amostrasGat(p);                    // o disparo de uma captura do Run: as amostras vêm do servidor
   const box = p.el.querySelector(".medicao"), M = p.med;
   box.style.display = M.aberto ? "" : "none";
   p.el.querySelector(".b-med").classList.toggle("ativo", M.aberto);
@@ -2785,13 +2801,14 @@ function barraGat(p) {
   if (!G.fonte) { txt = tr("scope.gat.st_sem_fonte"); alerta = true; }
   else if (!R) txt = tr("scope.gat.st_pedindo");
   else if (R.status !== 200) { txt = tr("scope.gat.st_erro", { erro: R.erro }); alerta = true; }
-  else if (c.estado === "armado") txt = tr("scope.gat.st_armado");
+  else if (c.estado === "armado") txt = tr(c.vigiando === false ? "scope.gat.st_armando" : "scope.gat.st_armado");   // o Run ainda não vigia: ~0,3 s
   else if (c.estado === "esperando") { txt = tr("scope.gat.st_esperando"); alerta = true; }
   else if (c.estado === "auto") { txt = tr(c.disparos || vivo ? "scope.gat.st_auto" : "scope.gat.st_nenhum"); alerta = true; }
   else if (vivo && G.modo === "unico") txt = tr("scope.gat.st_capturado", { t: ms(tUlt) });
   else if (vivo) txt = tr("scope.gat.st_vivo", { t: ms(tUlt) });
   else txt = tr("scope.gat.st_grav", { k: c.k + 1, n: c.disparos, t: ms(tUlt) });
   const extra = [];
+  if (c && c.demais && (c.estado === "armado" || c.estado === "esperando")) { extra.push(tr("scope.gat.demais")); alerta = true; }
   if (c && c.env) extra.push(tr("scope.gat.env"));
   if (c && c.t.length > 1) extra.push(tr("scope.gat.varreduras", { n: c.t.length }));
   const finos = finosGat(p); if (finos.length) extra.push(tr("scope.gat.sem_finos", { lista: finos.join(", ") }));

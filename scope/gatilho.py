@@ -16,6 +16,9 @@ recebe mais todas as amostras (PLANO_CONTROLES_AO_VIVO.md, §9, "O gatilho").
   Normal só com disparo; Único, a partir de um instante (o do clique), o primeiro disparo, e congela.
 
 Só numpy: tudo por vetores, menos o rearme (um laço por disparo aceito, com busca binária)."""
+import math
+import time
+
 import numpy as np
 
 BORDAS = ("subida", "descida", "qualquer")
@@ -172,6 +175,143 @@ def calcula(t, fonte, canais, cfg, vivo=False, T_aceitos=None):
     y = {c: [corta(t, v, Ti, antes, depois, x, env, pontos) for Ti in mostra] for c, v in canais.items()}
     return {"estado": estado, "disparos": M, "k": k, "t": [float(v) for v in mostra], "t_fim": t_fim, "x": x, "env": env,
             "y": y, "T_aceitos": T_aceitos}
+
+
+# ---------------------------------------------------------------- a vigia (o Run)
+# No Run com a janela curta a tela vem em quadros, e entre um e outro a rodada anda sem trazer as amostras: um disparo raro (o
+# aperto de um botão) quase sempre caía ali, e o Único ficava armado para sempre. Enquanto alguém espera um disparo, o
+# publicador olha todas as amostras por aqui e guarda as que ficam em volta dele.
+VIGIA_AMOSTRAS = 200_000    # de uma captura (a janela do gatilho), por sinal
+VIGIA_VALORES = 4_000_000   # e amostras × sinais (32 MB)
+VIGIA_ESPERA = 0.25         # s de relógio entre duas capturas do mesmo pedido, no Normal
+VIGIA_PEND = 2048           # amostras avulsas juntadas antes da conta
+
+
+def vigia_cabe(janela, dt, sinais=1):
+    """A janela do gatilho cabe numa captura da vigia?"""
+    n = janela / dt + 4 if dt > 0 else math.inf
+    return n <= VIGIA_AMOSTRAS and n * max(1, sinais) <= VIGIA_VALORES
+
+
+class Vigia:
+    """Acha os disparos de cada pedido em todas as amostras de uma rodada sem fim, que chegam em blocos ou uma a uma, e corta as
+    amostras em volta deles. A mesma regra do disparos(): a histerese lembra, de um bloco para o outro, de que lado a fonte
+    estava. Guarda só o que uma captura ainda pode usar (o pré-disparo, ou desde o disparo que espera o fim da janela).
+    Um pedido: {id, fonte, borda, nivel, hist, antes, depois, espaco, modo, desde}. tela: a duração da tela do Run (s): no
+    Normal, com disparos mais juntos que meia tela, todo quadro tem um, e a vigia larga o pedido (densos)."""
+
+    def __init__(self, tela=0.0):
+        self.tela = float(tela)
+        self.pedidos, self.blocos, self.pend = {}, [], []
+        self.prontas, self.densos = [], []
+
+    @property
+    def ativa(self):
+        return bool(self.pedidos)
+
+    def poe(self, lista):
+        """Os pedidos de agora: entra o que é novo, sai o que não está na lista."""
+        novos = {str(c["id"]): c for c in lista}
+        for i in [i for i in self.pedidos if i not in novos]:
+            del self.pedidos[i]
+        for i, c in novos.items():
+            if i not in self.pedidos:
+                self.pedidos[i] = dict(c, id=i, lado={}, ant=None, cand=None, desde_t=None, brutos=[], livre=0.0)
+        if not self.pedidos:
+            self.blocos, self.pend = [], []
+
+    def amostra(self, cv):
+        """Uma amostra: {canal: valor}, com o t."""
+        if self.pedidos and "t" in cv:
+            self.pend.append(cv)
+            if len(self.pend) >= VIGIA_PEND:
+                self.olha()
+
+    def olha(self):
+        """As avulsas viram um bloco."""
+        if self.pend:
+            p, self.pend = self.pend, []
+            self._bloco({k: np.array([cv.get(k, np.nan) for cv in p], dtype=float) for k in p[-1]})
+
+    def bloco(self, cols):
+        """Um bloco de amostras: {canal: vetor}, com o t."""
+        if self.pedidos and np.size(cols["t"]):
+            self.olha()
+            self._bloco({k: np.asarray(v, dtype=float) for k, v in cols.items()})
+
+    def _bloco(self, cols):
+        self.blocos.append(cols)
+        t = cols["t"]
+        for i, p in list(self.pedidos.items()):
+            self._procura(p, t, cols.get(p["fonte"]))
+            while p["cand"] is not None and t[-1] >= p["cand"] + p["depois"]:
+                T, p["cand"] = p["cand"], None
+                self.prontas.append({"id": i, "t": T, "lote": self._corta(T - p["antes"], T + p["depois"])})
+                if p["modo"] == "unico":
+                    del self.pedidos[i]
+                    break
+                d = np.diff(p["brutos"])
+                if d.size and float(np.median(d)) <= 0.5 * self.tela:
+                    self.densos.append(i)
+                    del self.pedidos[i]
+                    break
+                p["desde_t"], p["livre"] = T + p["depois"] + p["espaco"], time.monotonic() + VIGIA_ESPERA
+        if not self.pedidos:
+            self.blocos, self.pend = [], []
+            return
+        # só o que ainda serve: do pré-disparo (do disparo à espera, ou de agora) em diante, com duas amostras de folga
+        folga = 2 * passo_tipico(t[-3:]) if t.size > 1 else 0.0
+        guarda = min((p["cand"] if p["cand"] is not None else t[-1]) - p["antes"] for p in self.pedidos.values()) - folga
+        n = 0
+        while n < len(self.blocos) - 1 and self.blocos[n]["t"][-1] < guarda:
+            n += 1
+        del self.blocos[:n]
+
+    def _procura(self, p, t, y):
+        if y is None:
+            return
+        achados = []
+        for b in (("subida", "descida") if p["borda"] == "qualquer" else (p["borda"],)):
+            lado, ant = p["lado"].get(b), p["ant"]
+            pre = [q for q in (lado, ant) if q is not None]     # a última de um dos lados do nível e a última de todas
+            tt = np.concatenate([[q[0] for q in pre], t])
+            yy = np.concatenate([[q[1] for q in pre], y])
+            achados.append(disparos(tt, yy, p["nivel"], b, p["hist"]))
+            v = (y - p["nivel"]) if b == "subida" else (p["nivel"] - y)
+            with np.errstate(invalid="ignore"):
+                j = np.flatnonzero((v >= 0) | ((v < 0) & (v <= -p["hist"])))
+            if j.size:
+                p["lado"][b] = (float(t[j[-1]]), float(y[j[-1]]))
+        p["ant"] = (float(t[-1]), float(y[-1]))
+        T = np.sort(np.concatenate(achados))
+        if not T.size:
+            return
+        p["brutos"] = (p["brutos"] + [float(v) for v in T[-6:]])[-6:]
+        if p["cand"] is not None or time.monotonic() < p["livre"]:
+            return
+        # o pré-disparo inteiro: guardado aqui e depois do instante em que se armou
+        ini = self.blocos[0]["t"][0] - 1e-12
+        de = max(ini, p["desde"] if p["desde"] is not None else -math.inf)
+        ok = T[(T - p["antes"] >= de) & (T >= (p["desde_t"] if p["desde_t"] is not None else -math.inf))]
+        if ok.size:
+            p["cand"] = float(ok[0])
+
+    def _corta(self, t0, t1):
+        """As amostras de t0 a t1, com duas de folga de cada lado (a varredura interpola nas pontas)."""
+        nomes = list(self.blocos[-1])
+        junta = {k: np.concatenate([b.get(k, np.full(b["t"].size, np.nan)) for b in self.blocos]) for k in nomes}
+        t = junta["t"]
+        a, b = max(0, int(np.searchsorted(t, t0, side="left")) - 2), int(np.searchsorted(t, t1, side="right")) + 2
+        return {k: v[a:b].copy() for k, v in junta.items()}
+
+
+def da_captura(c, canais, cfg):
+    """A resposta do calcula() para uma captura da vigia ({t, lote}): o disparo é o dela."""
+    lote = c["lote"]
+    t = lote["t"]
+    fonte = lote.get(cfg["fonte"], np.full(t.size, np.nan))
+    return calcula(t, fonte, {k: lote[k] for k in canais if k in lote and k != "t"}, dict(cfg, modo="normal", k=-1, n=1, em=None),
+                   T_aceitos=np.array([c["t"]]))
 
 
 def sugere(t, x):

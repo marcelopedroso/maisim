@@ -10,7 +10,9 @@ Endereços: tudo sob /maisim/scope/ (página, static/, eventos, rodadas, rodada,
 /, /maisim-scope e /maisim/scope redirecionam para /maisim/scope/ (a página usa endereços relativos a ele).
 uso (da raiz do projeto): python3 scope/servidor.py [--porta 7102]  →  abrir http://localhost:7102/maisim/scope/"""
 import argparse
+import base64
 import bisect
+import hashlib
 import json
 import math
 import os
@@ -606,6 +608,72 @@ def pedido_gatilho(q):
     return cfg, None
 
 
+# ---------------------------------------------------------------- a vigia (o Run: gatilho.Vigia, do lado do publicador)
+# Um painel que espera um disparo (Único, ou o Normal sem nenhum na tela) registra o pedido aqui; a resposta do /publicar o leva
+# ao Run, que passa a olhar todas as amostras, e o disparo volta inteiro ("disparo"). Sem isto, com a tela de 20 ms, o aperto de
+# um botão caía entre dois quadros e o Único ficava armado para sempre.
+vigias = OrderedDict()                       # id → {cfg, quando, vigiando, capturas}, só da rodada ao vivo (com a trava)
+VIGIA_VIVE_S = 10.0                          # a página que não pergunta há tanto tempo fechou, ou saiu do gatilho
+VIGIAS_MAX = 16
+DENSO_S = 5.0                                # disparos juntos (todo quadro tem um): por tanto tempo, o Normal vive só dos quadros
+
+
+def atentos():
+    """Os pedidos que o Run ainda deve vigiar, como o gatilho.Vigia os lê."""
+    agora, saida = time.monotonic(), []
+    with trava:
+        for i, v in vigias.items():
+            c = v["cfg"]
+            if agora - v["quando"] > VIGIA_VIVE_S or agora < v["denso"] or (c["modo"] == "unico" and v["capturas"]):
+                continue
+            antes = c["janela"] * c["pre"]
+            saida.append({"id": i, "fonte": c["fonte"], "borda": c["borda"], "nivel": c["nivel"], "hist": c["hist"], "antes": antes,
+                          "depois": c["janela"] - antes, "espaco": c["holdoff"], "modo": c["modo"], "desde": c["desde"]})
+    return saida
+
+
+def anota_vigia(vigiando=(), densos=()):
+    """O que o Run diz a cada envio: os pedidos que está vigiando e os que largou (os disparos são juntos). Com a trava."""
+    for i, v in vigias.items():
+        v["vigiando"] = i in vigiando
+        if i in densos:
+            v["denso"] = time.monotonic() + DENSO_S
+            v["capturas"].clear()
+
+
+def guarda_captura(corpo):
+    """Uma captura do Run (as amostras em volta do disparo, float64 em base64). Com a trava."""
+    v = vigias.get(corpo.get("id"))
+    if v is None:                            # o pedido já saiu: ninguém espera
+        return
+    v["capturas"].append({"t": float(corpo["t"]), "lote": {k: np.frombuffer(base64.b64decode(x), dtype="<f8") for k, x in corpo["lote"].items()}})
+    tam = lambda: sum(x.size for w in vigias.values() for c in w["capturas"] for x in c["lote"].values())
+    for w in vigias.values():                # a memória fixa: saem as mais velhas (a última de cada pedido fica)
+        while len(w["capturas"]) > 1 and tam() > 2 * gatilho.VIGIA_VALORES:
+            w["capturas"].popleft()
+
+
+def vigia_do(rodada, cfg, registra=True):
+    """O registro do pedido da página, ou None: {id, vigiando, capturas}. registra: passa a valer (se ainda não havia)."""
+    chave = [rodada] + [cfg[k] for k in ("modo", "fonte", "borda", "nivel", "hist", "janela", "pre", "holdoff")] + [
+        cfg["desde"] if cfg["modo"] == "unico" else None]
+    i = hashlib.sha1(json.dumps(chave).encode()).hexdigest()[:16]
+    agora = time.monotonic()
+    with trava:
+        v, n = vigias.get(i), cfg["n"] if cfg["modo"] == "normal" else 1
+        if v is None:
+            if not registra:
+                return None
+            v = vigias[i] = {"cfg": dict(cfg), "vigiando": False, "denso": 0.0, "capturas": deque(maxlen=n)}
+            while len(vigias) > VIGIAS_MAX:
+                vigias.popitem(last=False)
+        if v["capturas"].maxlen != n:        # mudou a persistência
+            v["capturas"] = deque(v["capturas"], maxlen=n)
+        v["quando"] = agora
+        vigias.move_to_end(i)
+        return {"id": i, "vigiando": v["vigiando"], "denso": agora < v["denso"], "capturas": list(v["capturas"])}
+
+
 def corpo_gatilho(r, canais, extra):
     """A resposta em binário: b"MAIG", uint32 com o tamanho do cabeçalho JSON, o cabeçalho, zeros até um múltiplo de 4 e
     os float32 little-endian: o eixo (s, relativo ao disparo; n_x valores) e, por varredura (da mais velha à mais nova),
@@ -728,6 +796,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return
         if rota == "/xy":
             return self._xy(parse_qs(u.query))
+        if rota == "/gatilho/amostras":                  # as amostras de uma captura da vigia, para o Medir: já não estão na tela
+            return self._amostras_da_captura(parse_qs(u.query))
         if rota in ("/gatilho", "/gatilho/ajuste"):
             return self._gatilho(parse_qs(u.query), rota == "/gatilho/ajuste")
         if rota == "/eventos":
@@ -836,13 +906,15 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     janela = (meta.get("bancada") or {}).get("janela") if isinstance(meta.get("bancada"), dict) else None
                     vivo.update(meta=meta, dados={}, fim=False, bancada=None, quando=time.monotonic(),
                                 janela=int(janela) if isinstance(janela, (int, float)) and janela > 0 else 0)
+                    vigias.clear()
                     difunde_com_trava("inicio", codifica("inicio", meta))
             if not retomada:
                 return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
             return self._resposta(200, {"ok": True, "rodada": rodada, "vendo": len(clientes)})   # quem publica manda a rodada nas mensagens seguintes
-        if tipo not in ("dados", "quadro", "bancada", "fim"):
+        if tipo not in ("dados", "quadro", "bancada", "disparo", "fim"):
             return self._resposta(200, {"ok": True})
-        msg = codifica(tipo, {} if tipo == "fim" else corpo if tipo == "bancada" else corpo["lote"])
+        vigia = {k: corpo.pop(k, None) or [] for k in ("vigiando", "densos")} if tipo == "bancada" else {}   # (não é da página)
+        msg = b"" if tipo == "disparo" else codifica(tipo, {} if tipo == "fim" else corpo if tipo == "bancada" else corpo["lote"])
         with trava:
             sem_inicio = vivo["meta"] is None
             # o publicador daqui manda sempre o número da rodada (None: o início dele não chegou); um de antes, nunca
@@ -880,7 +952,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 guardado["tendencia"] = junta_tendencia(vivo["bancada"] and vivo["bancada"].get("tendencia"),   # inteira, para
                                                         corpo.get("tendencia"))   # a foto de quem chega (a página emenda o resto)
                 vivo["bancada"] = guardado
+                anota_vigia(**vigia)
                 difunde_com_trava("bancada", msg)
+            elif tipo == "disparo":              # um disparo que a vigia do Run pegou: a página o recebe no próximo pedido dela
+                guarda_captura(corpo)
             else:
                 vivo["fim"] = True
                 difunde_com_trava("fim", msg)
@@ -888,7 +963,48 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
         if sem_inicio and tipo != "fim":         # (um publicador de antes, sem o número, não conhece o 409: para ele, 200)
             return self._resposta(409 if numerada else 200, {"erro": lingua.tr("scope_srv.sem_inicio"), "codigo": "sem_inicio"})
-        return self._resposta(200, {"ok": True, "vendo": len(clientes)})   # vendo: as páginas do Scope abertas (o Run online pausa sem ninguém)
+        # vendo: as páginas do Scope abertas (o Run online pausa sem ninguém); atentos: os gatilhos armados nelas (o Run não pula amostra)
+        return self._resposta(200, dict({"ok": True, "vendo": len(clientes)}, **({"atentos": atentos()} if vivo["janela"] else {})))
+
+    def _amostras_da_captura(self, q):
+        with trava:
+            v = vigias.get(q.get("vigia", [""])[0])
+            c = v["capturas"][-1] if v and v["capturas"] else None
+        if c is None:
+            return self._resposta(404, {"erro": lingua.tr("scope_srv.gatilho_sem_captura")})
+        nomes = ["t"] + [k for k in q.get("canais", [""])[0].split(",") if k in c["lote"] and k != "t"][:gatilho.CANAIS_MAX]
+        num = lambda k: [None if x != x or math.isinf(x) else (round(x, 12) if k == "t" else float(f"{x:.9g}")) for x in c["lote"][k].tolist()]
+        return self._resposta(200, {"disparo": c["t"], "dados": {k: num(k) for k in nomes}})
+
+    def _do_run(self, rodada, cfg, t, fonte, extra):
+        """O Único e o Normal num Run: o disparo que a vigia dele pegou, ou a espera por ela; None: vale a tela, como numa
+        rodada comum (a vigia ainda não começou, os disparos são juntos ou a janela é grande demais para ela: extra diz)."""
+        with trava:
+            dt, J, n_can = float((vivo["meta"] or {}).get("dt") or 0), vivo["janela"], len(vivo["dados"])
+            anda = J > 0 and not vivo["fim"]             # (com fim, a rodada traz todas as amostras; a que acabou não espera nada)
+        cabe = anda and gatilho.vigia_cabe(cfg["janela"], dt, n_can)
+        registra = cabe
+        if registra and cfg["modo"] == "normal":         # o Normal só quando a tela, já cheia, não tem disparo nenhum
+            tela = vetores_vivo(["t", cfg["fonte"]], rodada, amostras=J)
+            registra = (tela is not None and tela[0].size >= J - 1 and cfg["fonte"] in tela[1]
+                        and not gatilho.disparos(tela[0], tela[1][cfg["fonte"]], cfg["nivel"], cfg["borda"], cfg["hist"]).size)
+        v = vigia_do(rodada, cfg, registra)
+        if v and v["capturas"]:
+            rs = [gatilho.da_captura(c, cfg["canais"], cfg) for c in v["capturas"]]
+            r = rs[-1]
+            rs = [q for q in rs if q["x"].size == r["x"].size and q["y"].keys() == r["y"].keys()]
+            r = dict(r, t=[q["t"][0] for q in rs], y={c: [q["y"][c][0] for q in rs] for c in r["y"]}, disparos=len(rs), k=None)
+            extra.update(vigia=v["id"], captura=True)
+            return r
+        if anda and not cabe:
+            extra["demais"] = True                       # a página avisa: um disparo entre duas telas pode passar
+        if not (anda and v) or v["denso"]:
+            return None
+        extra.update(vigia=v["id"], vigiando=v["vigiando"])
+        if not v["vigiando"]:
+            return None
+        r = gatilho.calcula(t, fonte, {c: t for c in cfg["canais"]}, dict(cfg, modo="normal", em=None), T_aceitos=np.zeros(0))
+        return dict(r, estado="armado" if cfg["modo"] == "unico" else "esperando")
 
     def _gatilho(self, q, ajuste):
         """As varreduras do gatilho (ou, no ajuste, o nível, a histerese e a janela sugeridos) de uma gravação (arq) ou da
@@ -923,6 +1039,11 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if ajuste:
             return self._resposta(200, {"ajuste": gatilho.sugere(t, fonte)})
         canais = {c: vs[c] for c in cfg["canais"] if c in vs and c != "t"}
+        extra = {"rodada": rodada, "vivo": True}
+        if vivo_ and cfg["modo"] != "auto" and not (cfg["modo"] == "unico" and cfg["desde"] is None):
+            r = self._do_run(rodada, cfg, t, fonte, extra)
+            if r is not None:
+                return self._resposta(200, corpo_gatilho(r, cfg["canais"], extra), "application/octet-stream")
         if vivo_:
             r = gatilho.calcula(t, fonte, canais, cfg, vivo=True)
             # poucos disparos: mais para trás, 4× por vez, até VIVO_PROCURA_MAX amostras (a página pede a cada ~400 ms: numa
@@ -934,7 +1055,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 t, vs, inteira = got
                 canais = {c: vs[c] for c in cfg["canais"] if c in vs and c != "t"}
                 r = gatilho.calcula(t, vs[cfg["fonte"]], canais, cfg, vivo=True)
-            extra = {"rodada": rodada, "vivo": True}
+            if "vigia" in extra and r["t"]:              # a tela já tinha o disparo
+                with trava:
+                    vigias.pop(extra.pop("vigia"), None)
+                extra.pop("vigiando")
         else:
             ck = (chave, cfg["fonte"], cfg["borda"], cfg["nivel"], cfg["hist"], janela - antes, cfg["holdoff"])
             with trava_gat:

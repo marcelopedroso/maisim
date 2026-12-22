@@ -18,6 +18,7 @@ T = {
     # o gatilho (GET gatilho): o pedido com um campo fora do lugar, a fonte que a rodada não tem, a rodada que já mudou
     "scope_srv.gatilho_campo": {"pt": "gatilho: o campo {campo} está fora do esperado", "en": "trigger: the {campo} field is out of range"},
     "scope_srv.gatilho_sem_fonte": {"pt": "gatilho: a rodada não tem o sinal {fonte}", "en": "trigger: the run has no signal {fonte}"},
+    "scope_srv.gatilho_sem_captura": {"pt": "gatilho: esta captura já não está guardada", "en": "trigger: this capture is no longer kept"},
     "scope_srv.gatilho_outra_rodada": {"pt": "gatilho: a rodada ao vivo já é outra", "en": "trigger: the live run is another one now"},
     "scope_srv.xy_campo": {"pt": "XY: o campo {campo} está fora do esperado", "en": "XY: the {campo} field is out of range"},
     "scope_srv.xy_outra_rodada": {"pt": "XY: a rodada ao vivo já é outra", "en": "XY: the live run is another one now"},

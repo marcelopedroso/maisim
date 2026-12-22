@@ -1,6 +1,7 @@
 """Publicador do scope: o run.py (com --scope URL) entrega uma amostra por passo de controle; uma thread envia em lotes
 ao servidor (POST /publicar), para não atrasar a simulação; ao fim grava tudo em scope_<tag>.npz (modo Comparar).
 Se o servidor não estiver de pé, a simulação segue e só o arquivo é gravado."""
+import base64
 import contextvars
 import json
 import math
@@ -13,8 +14,11 @@ from collections import deque
 
 import numpy as np
 
+import gatilho
+
 TWO_PI = 2 * np.pi
 TENTA_S = 1.0                          # a bancada cujo envio falhou: a tela inteira de novo, no máximo a cada segundo
+ATENTO_S = 10.0                        # sem o scope repetir os gatilhos armados há tanto tempo, a vigia para (ele caiu)
 RETOMA_S = 2.0                         # a bancada que cedeu o ao vivo a outra rodada tenta voltar a cada 2 s (só volta com ele livre)
 
 
@@ -174,6 +178,10 @@ class PublicadorScope:
         self.prox_tenta = 0.0              # bancada: depois de um envio que falhou, só tenta de novo a partir daqui
         self.ao_ceder = None               # bancada: chamado com True ao ceder o ao vivo e False ao voltar (o aviso do simu)
         self.trecho = None                 # bancada: o "Gravar daqui" em andamento (grava_trecho), ou None
+        # bancada: os gatilhos armados nas páginas do Scope (vêm na resposta de cada envio): com um deles, a rodada não pula
+        # amostra, e o disparo vai inteiro ao scope ("disparo"), por mais curta que seja a tela
+        self.vigia = gatilho.Vigia((float(meta.get("dt") or 0) or 1e-6) * self.janela) if self.janela else None
+        self.vigia_quando, self.disparos = 0.0, []
         self._inicio()
         self.th = threading.Thread(target=self._laco, daemon=True)   # i18n-ok (sem texto; o run.py de fora importa este arquivo sem o config/)
         self.th.start()
@@ -214,6 +222,10 @@ class PublicadorScope:
                 j = json.loads(resp or b"null")
             except ValueError:
                 return None
+            if self.vigia is not None and isinstance(j, dict) and isinstance(j.get("atentos"), list):
+                with self.trava:
+                    self.vigia.poe(j["atentos"])
+                    self.vigia_quando = time.monotonic()
             if isinstance(j, dict) and j.get("vendo"):   # uma página do Scope aberta: alguém olhando (o Run online pausa sem ninguém)
                 self.visto = time.monotonic()
             return j
@@ -264,10 +276,28 @@ class PublicadorScope:
         with self.trava:
             self.enchendo = {}
 
-    def salto(self, canais):
-        """Uma amostra do trecho que a rodada anda sem ler (entre um quadro e outro): só a tendência e o valor atual."""
+    def atento(self):
+        """Alguém espera um disparo (o gatilho no Único ou no Normal de um painel): a rodada passa por aqui todas as amostras."""
+        if self.vigia is None or not self.vigia.ativa:
+            return False
+        if time.monotonic() - self.vigia_quando > ATENTO_S:
+            with self.trava:
+                self.vigia.poe([])
+            return False
+        return True
+
+    def bloco_atento(self, cols):
+        """Um bloco do salto em resolução cheia ({canal: vetor}), com um gatilho armado: só a vigia o vê."""
+        with self.trava:
+            self.vigia.bloco(cols)
+
+    def salto(self, canais, densa=False):
+        """Uma amostra do trecho que a rodada anda sem ler (entre um quadro e outro): só a tendência e o valor atual. densa: a
+        rodada está lendo todas (um gatilho armado), e esta ainda não passou pela vigia."""
         with self.trava:
             cv = {k: float(v) for k, v in canais.items()}
+            if densa:
+                self.vigia.amostra(cv)
             self._ultimo(cv)
             self.tendencia.amostra(cv.get("t", 0.0), cv)
             self.novo = True
@@ -334,6 +364,8 @@ class PublicadorScope:
         self.novo = True
         if self.trecho is not None:        # "Gravar daqui": a amostra vai também para o trecho
             self._no_trecho(cv)
+        if self.vigia.ativa:               # um gatilho armado
+            self.vigia.amostra(cv)
         if self.enchendo is not None:      # capturando um quadro
             q = self.enchendo
             for k, v in cv.items():
@@ -379,7 +411,12 @@ class PublicadorScope:
             quadro, reinicio = None, self.reinicia and not final
             if self.pronto or reinicio:        # um quadro novo (ou o scope que reiniciou): vai a tela inteira, e o lote não
                 quadro, lote, self.pronto, self.reinicia = {k: list(v) for k, v in self.tudo.items()}, {}, False, False
-            foto = None
+            foto, densos = None, []
+            if self.janela:
+                self.vigia.olha()
+                self.disparos += self.vigia.prontas
+                self.vigia.prontas, densos = [], self.vigia.densos
+                self.vigia.densos = []
             if self.janela and (lote or quadro or self.novo or final):   # copiado aqui, calculado fora da trava (a rodada
                 self.novo = False                                         # não espera a conta)
                 self.vezes += 1                    # a tendência: ~1 vez/s, e a última no fim
@@ -397,8 +434,15 @@ class PublicadorScope:
             self._entrega({"tipo": "quadro", "lote": arred(quadro)})
         if lote:
             self._entrega({"tipo": "dados", "lote": arred(lote)})
-        if foto is not None:
-            self._post(self._foto_bancada(*foto))
+        while self.disparos:               # o que a vigia pegou, antes do aviso de que ela largou o pedido
+            d = self.disparos[0]
+            if self._post({"tipo": "disparo", "id": d["id"], "t": d["t"], "lote": {
+                    k: base64.b64encode(np.asarray(v, dtype="<f8").tobytes()).decode() for k, v in d["lote"].items()}}) is None and self.rede:
+                del self.disparos[:-4]     # não chegou: tenta de novo no próximo envio (os últimos)
+                break
+            self.disparos.pop(0)
+        if foto is not None:               # (o pedido que veio na resposta do envio acima já conta: a página sabe antes)
+            self._post(dict(self._foto_bancada(*foto), vigiando=list(self.vigia.pedidos), densos=densos))
 
     def _entrega(self, obj):
         """As amostras ao scope. Na bancada, um envio que não chegou deixaria um buraco na tela até rolar para fora: a próxima

@@ -9,6 +9,7 @@
 // - o seletor Escala: parado com o Pausar, e nunca menos de duas amostras; o recado da captura fica na linha de estado;
 // - no fim do Run, o zoom volta a ser um trecho fixo; uma conexão recusada (CLOSED) volta sozinha; a rodada seguinte, com fim:
 //   o t₀ e os cursores do Run voltam para dentro dela, o Pausar sai e o aviso da escala some;
+// - o Único com o disparo entre dois quadros: armando, armado, capturado; o Medir nas amostras da captura; a janela grande avisa;
 // - numa gravação, o gatilho ligado com o Pausar marcado desenha; no celular, dois dedos num gatilho dão zoom nele, não no tempo.
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("child_process");
@@ -18,19 +19,19 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
 const RAIZ = path.resolve(__dirname, "../../..");
 const livre = () => new Promise((feito) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => feito(p)); }); });
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-let PORTA, rodada = null;
+let PORTA, rodada = null, atentos = [], vigiando = [];
 const pub = (obj) => new Promise((feito, erro) => {
   if (obj.tipo !== "inicio") obj = Object.assign({ rodada }, obj);
   const d = Buffer.from(JSON.stringify(obj));
   const r = http.request({ host: "127.0.0.1", port: PORTA, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
-    (res) => { let b = ""; res.on("data", (x) => { b += x; }); res.on("end", () => { if (obj.tipo === "inicio") rodada = JSON.parse(b).rodada; feito(res.statusCode); }); });
+    (res) => { let b = ""; res.on("data", (x) => { b += x; }); res.on("end", () => { const j = JSON.parse(b || "{}"); if (obj.tipo === "inicio") rodada = j.rodada; atentos = j.atentos || []; feito(res.statusCode); }); });
   r.on("error", erro); r.end(d);
 });
 const J = 4000, DT = 1e-5, T0 = 1048, META = { planta: "gecko-maisim", rotulo: "run_firme", dt: DT, bancada: { janela: J } };
 let k = 0, publicando = false;
 const amostras = (i0, n, t0 = T0) => { const t = [], v = [], c = []; for (let i = 0; i < n; i++) { const tt = t0 + (i0 + i) * DT, w = 2 * Math.PI * 50 * tt;
   t.push(+tt.toFixed(8)); v.push(+(5 + 100 * Math.sin(w)).toFixed(6)); c.push(+(10 * Math.sin(w - Math.PI / 6)).toFixed(6)); } return { t, v_a: v, i_a: c }; };
-async function publica() { publicando = true; while (publicando) { await pub({ tipo: "quadro", lote: amostras(k * J / 2, J) }); k++; await pub({ tipo: "bancada", t: T0 + k * J / 2 * DT, atual: { v_a: 5 } }); await espera(200); } }
+async function publica() { publicando = true; while (publicando) { await pub({ tipo: "quadro", lote: amostras(k * J / 2, J) }); k++; await pub({ tipo: "bancada", t: T0 + k * J / 2 * DT, atual: { v_a: 5 }, vigiando }); await espera(200); } }
 // o painel "p": o que está desenhado, o Medir (o pico de v em 50 Hz ou o erro) e os cursores
 const estado = (pg) => pg.evaluate(() => {
   const p = paineis().find((q) => q.titulo === "p"), u = p.u, x = u.data[0] || [], mn = u.scales.x.min, mx = u.scales.x.max, r = (p.medRes || [])[0], [ca, cb] = curDe(p);
@@ -160,6 +161,28 @@ np.savez(sys.argv[1], meta=np.array(json.dumps(meta)), t=t, v_a=5 + 100*np.sin(2
     await espera(900);
     const g = await pg.evaluate(() => { const p = paineis().find((x) => x.gat && x.gat.on); return { r: !!(p.gatRes && p.gatRes.A), t: p.gatTexto }; });
     ok(g.r && /disparo 1? ?\d* de \d+/.test(g.t), `numa gravação, o gatilho ligado com o Pausar marcado desenha: ${g.t}`);
+
+    // o Único com o disparo entre dois quadros: a página espera a vigia do Run, mostra a captura e o Medir mede as amostras dela
+    await pub({ tipo: "inicio", meta: Object.assign({}, META, { rotulo: "run_vigia" }) }); pubs = publica();
+    const pv = await ctx.newPage(); pv.on("pageerror", (x) => erros.push(x.message));
+    await pv.goto(URL0); await pv.waitForFunction(comDados, null, { timeout: 15000 });
+    await pv.evaluate(() => { const p = paineis().find((x) => x.u); p.titulo = "p"; p.sinais = ["v_a", "i_a"]; p.med.aberto = false; });
+    const V = { on: true, fonte: "v_a", borda: "subida", nivel: 500, hist: 1, janela: 0.05, pre: 0.2, modo: "auto" };
+    await poe(pv, V); await espera(300); await pv.locator('.g-modos button[data-m="unico"]').first().click();
+    const diz = (re) => pv.waitForFunction((re) => new RegExp(re).test(document.querySelector(".cartao .g-estado").textContent), re, { timeout: 6000 }).then(() => true, () => false);
+    const d1 = await diz("armando"); let id;
+    for (let i = 0; i < 25 && !id; i++) { await espera(100); id = (atentos.find((x) => x.nivel === 500) || {}).id; }   // vem na resposta de um envio do Run
+    vigiando = [id]; const d2 = await diz("armado: esperando");
+    const n = 6000, B64 = (v) => Buffer.from(Float64Array.from(v).buffer).toString("base64"), L = amostras(5e6, n), td = L.t[1500];   // 60 ms, o disparo a 15 ms
+    L.v_a = L.v_a.map((x, i) => (i > 1500 ? x + 1000 : x));
+    await pub({ tipo: "disparo", id, t: td, lote: { t: B64(L.t), v_a: B64(L.v_a), i_a: B64(L.i_a) } }); const d3 = await diz("capturado em");
+    e = await estado(pv); ok(id && d1 && d2 && d3 && Math.abs(e.mn + 10) < 0.1 && Math.abs(e.mx - 40) < 0.1, `o Único espera a vigia do Run (armando → armado) e mostra o disparo que nunca passou na tela (${e.mn} a ${e.mx} ms) ${id} ${d1} ${d2} ${d3}`);
+    await med(pv, { aberto: true, fourier: true, f0: 50, n: 1, hs: "1", tg: 5 });
+    const m1 = await pv.waitForFunction(() => { const p = paineis().find((q) => q.titulo === "p"), r = (p.medRes || [])[0]; return r && r.r.harm && Math.abs(r.r.harm[0][0] - 100) < 0.05; }, null, { timeout: 6000 }).then(() => true, () => false);
+    e = await estado(pv); ok(m1, `o Medir nas amostras da captura (o Run já está longe): h1 = ${e.h1} (${e.erro || "sem erro"})`);
+    await poe(pv, Object.assign({}, V, { janela: 3 })); await espera(300); await pv.locator('.g-modos button[data-m="unico"]').first().click();
+    ok(await diz("grande demais"), "a janela que o Run não consegue vigiar avisa");
+    await pv.close(); publicando = false; vigiando = []; await pubs;
 
     // no celular: dois dedos num painel com gatilho
     const pm = await ctx.newPage(); pm.on("pageerror", (x) => erros.push(x.message));

@@ -4633,6 +4633,7 @@ LOG_TETO = 2 << 20                                     # bytes: o controle.log d
 LOG_OLHA = 0.1                                         # s de relógio entre duas olhadas no tamanho do controle.log
 QUADRO_PERIODO = 0.25                                  # s de relógio: a bancada em quadros mostra um quadro novo a cada ~0,25 s
 SALTO_AMOSTRAS = 2000                                  # por s de relógio, no máximo, no salto entre os quadros (só a tendência)
+ATENTO_VALORES = 1_000_000                             # amostras × sinais num bloco do salto com um gatilho armado (8 MB)
 VIVOS_ARQ = "vivos.jsonl"                              # na pasta da rodada: o cabeçalho e um movimento por linha
 TRECHO_MAX = 1_000_000                                 # "Gravar daqui" (a bancada): amostras de um trecho, no máximo, e
 TRECHO_VALORES = 20_000_000                            # amostras × sinais (8 bytes por valor na memória enquanto grava: ~160 MB)
@@ -5659,7 +5660,7 @@ def _rodar(c, ctl_de_fora=None):
             lote["q"] = min(lote["q"] * 2, 100_000) if gasto < 0.05 else max(1, lote["q"] // 2) if gasto > 0.2 else lote["q"]
         return k
 
-    quadro = dict(janela=0, n=0, t0=None, ate=None, q=1000, taxa=None, prox=0.0)   # a bancada em quadros (conta_quadro)
+    quadro = dict(janela=0, n=0, t0=None, ate=None, q=1000, taxa=None, prox=0.0, qa=1000, taxa_a=None)   # a bancada em quadros (conta_quadro)
 
     def conta_quadro(nq):
         """A bancada em quadros (a janela curta, como um osciloscópio): nq amostras entraram na tela. Com a janela cheia em
@@ -5678,12 +5679,13 @@ def _rodar(c, ctl_de_fora=None):
                 quadro["ate"] = quadro["t0"] + QUADRO_PERIODO
             quadro.update(n=0, t0=None if quadro["ate"] else agora)
 
-    def saltando(pub):
-        """True no salto entre dois quadros; acabado o período, começa a captura do quadro seguinte."""
+    def saltando(pub, em_lote=False):
+        """True no salto entre dois quadros; acabado o período, começa a captura do quadro seguinte. em_lote: o laço sabe andar
+        o salto em resolução cheia (anda_atento), para o gatilho armado numa página do Scope não perder um disparo nele."""
         if quadro["ate"] is None:
             return False
-        if pub.trecho_gravando():                        # "Gravar daqui": resolução cheia até o fim do trecho (a tela rola,
-            quadro.update(ate=None, n=0, t0=time.monotonic())   # a partir de um quadro novo: sem emendar no de antes do salto)
+        if pub.trecho_gravando() or (pub.atento() and not em_lote):   # "Gravar daqui", ou um gatilho armado: resolução cheia
+            quadro.update(ate=None, n=0, t0=time.monotonic())   # (a tela rola, a partir de um quadro novo: sem emendar no de antes do salto)
             pub.quadro_novo()
             return False
         if time.monotonic() < quadro["ate"]:
@@ -5708,6 +5710,51 @@ def _rodar(c, ctl_de_fora=None):
                                                          # para cima (com int, entre 2000 e 4000 amostras/s passava tudo)
         return anda_bloco(pub, k, livre // f, mm=m * f, salto=True)
 
+    def anda_atento(pub, k):
+        """Um bloco do salto com um gatilho armado (o Único ou o Normal de um painel do Scope): todas as amostras de m passos,
+        numa chamada e em vetores (o caminho da tela, uma a uma no Python, seria 5 a 20 vezes mais lento), para a vigia do
+        publicador achar o disparo; a tendência e o valor atual seguem com as esparsas, como no anda_salto."""
+        w, np_ = 2 + len(sinais) + len(els_media), len(sinais)
+        livre = amostras_do_bloco(k, teto=min(quadro["qa"], ATENTO_VALORES // w))
+        if quadro["taxa_a"]:
+            livre = min(livre, max(1, int(quadro["taxa_a"] * (quadro["ate"] - time.monotonic()))))
+        if livre <= 0:
+            return None
+        f = max(1, min(livre, max(int(pub.tendencia.largura / (8 * m * dt)) if pub.tendencia else 1,
+                                  math.ceil(quadro["taxa_a"] / SALTO_AMOSTRAS if quadro["taxa_a"] else livre / 20))))
+        q = livre // f * f
+        nomes = [el for el, _ in sinais]
+        t0 = time.perf_counter()
+        try:
+            v = MOTOR.cmd(f"STEPSB {m} {q} {len(nomes)} {' '.join(nomes)} {len(els_media)} {' '.join(els_media)}".rstrip())
+        except ErroMotor as e:
+            if "SEM_LOTE" not in str(e):
+                raise
+            lote["usa"] = False
+            return None
+        import numpy as np
+        a = np.frombuffer(base64.b64decode(v), dtype="<f8").reshape(-1, w)
+        regs = len(a)
+        if not regs:
+            return k
+        curtas = np.flatnonzero(a[:, 1] < m)             # (o Gecko parou no meio: o erro de sempre)
+        i = int(curtas[0]) if curtas.size else regs - 1
+        andou(m, float(a[i, 0]), int(a[i, 1]))
+        cols = {"t": a[:, 0]}
+        cols.update({canal: fa * a[:, 2 + j] for j, ((_, canal), fa) in enumerate(zip(sinais, fator))})
+        medias = {k_: fa * a[:, 2 + np_ + j] for j, (k_, fa) in enumerate(canal_media)}
+        cols.update(medias)                              # as perdas: a média de cada amostra
+        if els_media:
+            relogio["t"] = float(a[-1, 0])
+        pub.bloco_atento(cols)
+        for i in range(f - 1, regs, f):
+            pub.salto(dict({c: float(x[i]) for c, x in cols.items()}, **{c: float(x[i - f + 1:i + 1].mean()) for c, x in medias.items()}))
+        rodada.update(t=float(a[-1, 0]))
+        gasto = time.perf_counter() - t0
+        quadro["qa"] = min(q * 2, 1_000_000) if gasto < 0.02 else max(1, q // 2) if gasto > 0.05 else q
+        quadro["taxa_a"] = q / max(gasto, 1e-6)
+        return k + regs * m
+
     def laco_simples(pub):
         """Sem controle: anda m passos, lê e publica — em blocos de amostras (STEPS, laco "novo") ou uma a uma."""
         k = 0
@@ -5717,10 +5764,10 @@ def _rodar(c, ctl_de_fora=None):
                 pausado(); continue
             rodada["estado"] = "rodando"
             aplica_vivos(k)                              # os controles ao vivo: escritos antes do passo k (o bloco para ali)
-            salto = saltando(pub)                        # a bancada em quadros: entre um quadro e outro, sem ler
+            salto = saltando(pub, lote["usa"])           # a bancada em quadros: entre um quadro e outro, sem ler
             if lote["usa"]:
                 if salto:
-                    k2 = anda_salto(pub, k)
+                    k2 = (anda_atento if pub.atento() else anda_salto)(pub, k)
                 else:
                     q = amostras_do_bloco(k)
                     if quadro["janela"]:                 # o bloco para no fim do quadro (a decisão de saltar vem ali)
@@ -5736,7 +5783,7 @@ def _rodar(c, ctl_de_fora=None):
             tt = anda(k, passo, escritas_do_trecho(k, passo)); k += passo
             amostra = dict(dict(t=tt, **le_gecko()), **media())
             if salto:
-                pub.salto(amostra)
+                pub.salto(amostra, densa=True)
             else:
                 pub.amostra(amostra)
                 conta_quadro(1)
