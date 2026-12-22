@@ -91,12 +91,16 @@ def repete(a, x, janela, viu):
     fim = a + max(1.05 * janela, 2.25 * (perto[-1] - a) if perto.size else 0.0)   # cabem dois períodos, com um pulso ou dois em cada
     if viu < fim:
         return None
-    d = np.diff(np.concatenate([[a], x[x <= fim]]))[:64]
-    for m in range(1, min(12, d.size // 2) + 1):         # m pulsos por período: os intervalos voltam, todos, de m em m
-        if np.all(np.abs(d[m:] - d[:-m]) <= 0.25 * d[:-m]):
+    d = np.diff(np.concatenate([[a], x[x <= fim]]))
+    if not d.size:
+        return 0.0
+    c, folga = d[:64], 0.25 if d.size >= 4 else 0.06     # (com três disparos só, quem aperta no mesmo ritmo erra mais do que isso)
+    for m in range(1, min(12, c.size // 2) + 1):         # m pulsos por período: os intervalos voltam, todos, de m em m
+        if np.all(np.abs(c[m:] - c[:-m]) <= folga * c[:-m]):
             return float(d.max())
-    # sem período certo (uma histerese, ruído): muitos, e parecidos; os repiques de um botão e o aperto seguinte não são
-    return float(d.max()) if d.size >= 4 and np.median(d) >= 0.1 * d.max() else 0.0
+    # sem período à vista (uma histerese, ruído): vários, e parecidos, o que os repiques de um botão e o aperto seguinte não são;
+    # ou mais do que dois apertos que repicam (o SPWM de três níveis, uma rajada: muitos pulsos e uma pausa longa)
+    return float(d.max()) if d.size >= 14 or (d.size >= 4 and np.median(d) >= 0.1 * d.max()) else 0.0
 
 
 def escolhe(T, sobe, inteiro, antes, depois, viu, parou=False):

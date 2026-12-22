@@ -56,7 +56,8 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     // 1. ligar pelo menu
     await pg.evaluate(`${P}.querySelector(".b-gat").click()`);
     await pg.click(".menu-gat .g-on");
-    await espera("p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gat.janela > 0.016 && p.gat.janela < 0.017");
+    // (a resposta já com o nível do Ajustar: a do pedido de antes dele, num computador carregado, ainda está na tela)
+    await espera("p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gat.janela > 0.016 && p.gat.janela < 0.017 && !p.gatPedindo && p.gatRes.A.cab.t.length");
     let v = await vista();
     ok(v.on && v.gat.fonte === "v_rampa" && Math.abs(v.gat.nivel - 5) < 0.1 && Math.abs(v.gat.janela - 1 / 60) < 2e-4 && v.gat.pre === 0.1,
        `ligado pelo menu: a fonte é o 1º sinal (v_rampa), o Ajustar: nível ${v.gat.nivel}, janela ${(v.gat.janela * 1e3).toFixed(3)} ms (dois meios ciclos), 10 % antes`);

@@ -185,6 +185,18 @@ for nome, onda in (("dois pulsos por período, a 60°", (fase < 0.05) | ((fase >
     for per in (1.0, 1.5, 2.0) if nome != "três" else (2.0, 3.0):
         falta[f"{nome}, janela de {per:g}"] = max(decide(onda * 5.0, int(b_), per / 60, float(p_), desde=float(rng.uniform(0.1, 0.12)))[1] or 0 for b_ in (100, 5000) for p_ in (0.1, 0.5, 0.9) for _ in range(6))
 ok(max(falta.values()) < 1e-3, f"os pulsos duplos de um tiristor: a janela sempre cheia ({'; '.join(f'{k_}: falta {v_:.0%}' for k_, v_ in falta.items())})")
+wt_ = 2 * np.pi * 60 * np.arange(60_000) * dt
+falta = {}
+for mf in (18, 30, 60):                                                               # vab de três níveis: ~mf / 2 pulsos positivos e meio ciclo sem nenhum
+    tri = np.abs(np.mod(np.arange(60_000) * dt * 60 * mf, 1.0) * 2 - 1); onda = ((0.8 * np.sin(wt_) > tri) * 1.0 - (-0.8 * np.sin(wt_) > tri)) * 5.0
+    for per in (1.0, 2.0) if mf > 18 else (2.0,):
+        falta[f"mf {mf}, janela de {per:g}"] = max(decide(onda, int(b_), per / 60, float(p_), desde=0.1 + f_ / 60 / 20)[1] or 0 for b_ in (100, 5000) for p_ in (0.5, 0.9) for f_ in range(20))
+ok(max(falta.values()) < 1e-3, f"a tensão de um inversor SPWM de três níveis (muitos pulsos e uma pausa): a janela sempre cheia ({'; '.join(f'{k_}: falta {v_:.0%}' for k_, v_ in falta.items())})")
+muito = lambda k: [(k + 40 * j, k + 40 * j + 20) for j in (0, 1, 3, 4, 7, 9)] + [(k + 440, k + 1500)]
+r = [decide(pulsos(*muito(10_100), *muito(17_000), n=60_000), b_, 0.1, 0.2)[0] for b_ in (100, 5000, 40_000)]
+ok(all(len(x_) == 1 and perto(x_[0], 0.101) for x_ in r), f"dois apertos que repicam muito (sete subidas cada): o 1º ({r})")
+r = [decide(pulsos((c1, c1 + 300), (c2, c2 + 300), (c3, c3 + 300), n=60_000), 500, 0.1, 0.2)[0] for c1, c2, c3 in ((10_100, 14_000, 18_500), (10_100, 14_500, 18_300), (11_000, 13_000, 15_400))]
+ok(all(perto(x_[0], c_) for x_, c_ in zip(r, (0.101, 0.101, 0.11))), f"três apertos quase no mesmo ritmo (10 a 20 % de diferença): o 1º ({r})")
 r = [decide(pulsos((10_100, 10_200), (17_000, 17_100)), 500, 0.1, p_, modo="normal")[0] for p_ in (0.5, 1.0)]
 ok(all(len(x_) == 2 and perto(x_[0], 0.101) and perto(x_[1], 0.17) for x_ in r), f"Normal: o disparo que vem enquanto o 1º é escolhido também vale, e nenhum aparece duas vezes ({r})")
 dif = 0
