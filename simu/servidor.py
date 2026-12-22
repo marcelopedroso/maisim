@@ -4354,9 +4354,9 @@ MEDIDA_SEM_PECA = re.compile(r'Error in measurement component (\S+)\s+The label 
 
 
 def inicia_gecko(dt, tfim):
-    """O INIT da rodada. Um medidor de um nó que só toca pinos de CI ou de subcircuito o Gecko recusa ("references to a
-    disabled component"); antes do patch 0015 ele só imprimia o erro e a rodada andava num núcleo sem preparo, toda em zero
-    e sem aviso. Agora o erro volta pelo motor: com a mensagem do MaiSim, que diz o que fazer."""
+    """O INIT da rodada. Um medidor de um nó sem nenhuma peça ativa ligada o Gecko recusa ("references to a disabled
+    component"; um nó só com pinos de CI ou de subcircuito ele mede, com o patch 0017); antes do patch 0015 ele só imprimia o
+    erro e a rodada andava num núcleo sem preparo, toda em zero e sem aviso. Agora o erro volta com a mensagem do MaiSim."""
     try:
         MOTOR.cmd(f"INIT {dt!r} {tfim!r}")
     except ErroMotor as e:
