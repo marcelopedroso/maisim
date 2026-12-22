@@ -100,6 +100,16 @@ ok(s and abs(s["nivel"]) < 0.02 and 0 < s["hist"] < 0.1 and abs(s["janela"] - 2 
    f"ajuste num seno de 60 Hz: nível {s['nivel']:.3f}, histerese {s['hist']:.3f}, janela {s['janela'] * 1e3:.2f} ms")
 s0 = g.sugere(t, z)
 ok(s0 and s0["janela"] is None and g.sugere(t, np.full_like(t, np.nan)) is None, "ajuste numa fonte parada: sem janela; sem valor: nada")
+# o botão do "Como usar" (1,8 V solto, 5 V apertado): solto, o Ajustar diz que a fonte está parada; os números do exemplo disparam
+solto = np.full(20_000, 1.8); resto = solto + 1e-9 * np.sin(np.arange(solto.size)); tb = np.arange(solto.size) * 1e-5
+aperto = solto.copy(); aperto[12_000:12_100] = 5.0                                      # 1 ms em 200: menos de 1 % da tela
+p1, p2, p3 = (g.sugere(tb, y_) for y_ in (solto, resto, aperto))
+ok(p1.get("parado") == 1.8 and abs(p2.get("parado", 9) - 1.8) < 1e-6 and "parado" not in s, f"o botão solto, com ou sem o resto numérico do solver: parado em {p1.get('parado')} V; um seno, não")
+ok("parado" not in p3 and abs(p3["nivel"] - 3.4) < 1e-9 and 0 < p3["hist"] < 0.2, f"um aperto mais estreito que 1 % da tela conta: o nível no meio ({p3['nivel']:g} V)")
+um = lambda nivel, hist: g.calcula(tb, aperto, {"v": aperto}, {"nivel": nivel, "borda": "subida", "hist": hist, "janela": 0.02, "pre": 0.1, "holdoff": 0, "modo": "unico", "n": 1, "pontos": 200, "desde": 0.05})["t"]
+r_ = {c: um(*c) for c in ((3.4, 0.0), (3.4, 0.3), (0.0, 4.0), (1.8, 0.0))}
+ok(all(len(r_[c]) == 1 and abs(r_[c][0] - 0.12) < 2e-5 for c in ((3.4, 0.0), (3.4, 0.3))) and not len(r_[(0.0, 4.0)]) and not len(r_[(1.8, 0.0)]),
+   f"o exemplo do Como usar: nível 3,4 com histerese 0 ou 0,3 pega o aperto; nível 0 com histerese 4, e o nível no valor de solto, nunca ({r_})")
 
 # 4. as rotas, num scope subido aqui
 TMP = Path(tempfile.mkdtemp(prefix="maisim-gatilho-"))

@@ -102,11 +102,13 @@ try:
         api("editor/controle", {"controle": dict(BASE, **ctl)})
         j = roda("gat_botao", tfim="0.02", amostras="2000", bancada="1", velocidade="1")
         alvo = next((v["alvo"] for v in j.get("vivos") or []), None); rod = meta_do_scope()["_rodada_vivo"]; pegos, cab, erros = 0, {}, []
+        aj = json.loads(urllib.request.urlopen(SC + "gatilho/ajuste?" + urllib.parse.urlencode({"rodada": rod, "fonte": "v_n"}), timeout=20).read())["ajuste"]
+        ok(aj and abs(aj.get("parado", 9)) < 0.01, f"{rot}: o Ajustar com o botão solto diz que a fonte está parada ({aj})")
         for i in range(4):
             q = dict(rodada=rod, fonte="v_n", canais="v_n", nivel=3, hist=0.1, janela=0.03, pre=0.2, modo="unico", desde=api("editor/rodada")["t"], pontos=300)
             c = ate(lambda c: c.get("vigiando"), 6, lambda: gatilho(**q), 0.4)
-            if i == 3:                                    # o último, com o pré-disparo inteiro: as amostras em volta são conferidas
-                anda(q["desde"] + 0.01)
+            if i == 3:                                    # o último, com o pré-disparo inteiro depois de armado: as amostras em volta são conferidas
+                anda(api("editor/rodada")["t"] + 0.01)
             t0 = api("editor/rodada")["t"]
             api("editor/vivo", {"alvo": alvo, "valor": 1, "rodada": j["inicio"]}); time.sleep(0.03 * i)
             t1 = anda(t0 + 0.04)                          # apertado por mais que a janela, em tempo simulado (com carga o Run anda menos)

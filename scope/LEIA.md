@@ -143,7 +143,8 @@ continuam (quem publica rodadas de fora usa `/publicar`).
   margem; a ondulação de um PWM não dispara várias vezes), janela e pré-disparo, holdoff e persistência (1 a 16 varreduras
   sobrepostas, as de antes mais apagadas; na legenda, só a mais nova). O eixo vira t − t_disparo, com o instante do disparo
   interpolado entre duas amostras. **Ajustar**: o nível no meio da faixa (percentis 1 e 99), a histerese em 3 % dela e a
-  janela de dois períodos (pelos disparos). Numa gravação, ◀ ▶ ▶| andam de um disparo a outro (mudar o nível fica no mesmo
+  janela de dois períodos (pelos disparos); com a fonte parada (um botão solto), avisa e não muda nada: um nível igual ao
+  valor dela nunca dispararia. O passo a passo, com o exemplo de um botão, está no próprio menu, em **Como usar**. Numa gravação, ◀ ▶ ▶| andam de um disparo a outro (mudar o nível fica no mesmo
   ponto da rodada); ao vivo, **Auto** (sem disparo, desenha o fim), **Normal** (só com disparo; senão fica a última) e
   **Único** (arma, captura o 1º disparo e congela a tela com a rodada andando). Cursores A e B (Δt, 1/Δt); o nível se arrasta
   pela linha tracejada com o T; arrastar = zoom; duplo clique volta. A conta é no servidor do scope (`gatilho.py`, numpy;

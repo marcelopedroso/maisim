@@ -2857,19 +2857,35 @@ function janelaAbsGat(p) {                               // a varredura mais nov
 }
 // a configuração (Gatilho ▾): ligar, a fonte, a borda, o nível e a histerese, a janela, o pré-disparo, o holdoff, a
 // persistência, e o Ajustar (o nível no meio da fonte e a janela de dois períodos, pelo servidor)
+// uma parte do "Como usar": o título e o texto; uma linha com "• " é um item, com "1. " um passo
+function comoGat(k) {
+  const lin = tr(`scope.gat.como_${k}`).split("\n"), sai = [`<h4>${escH(lin.shift())}</h4>`]; let lista = "";
+  for (const l of [...lin, ""]) {
+    const q = /^(•|\d+\.) (.*)$/.exec(l), tipoL = !q ? "" : q[1] === "•" ? "ul" : "ol";
+    if (tipoL !== lista) { if (lista) sai.push(`</${lista}>`); if (tipoL) sai.push(`<${tipoL}>`); lista = tipoL; }
+    if (q) { const [, nome, resto] = /^([^:]{1,28}: )?(.*)$/.exec(q[2]); sai.push(`<li>${tipoL === "ul" && nome ? `<b>${escH(nome)}</b>` : escH(nome || "")}${escH(resto)}</li>`); }
+    else if (l) sai.push(`<p>${escH(l)}</p>`);
+  }
+  return sai.join("");
+}
 function menuGat(p) {
   const m = document.createElement("div"); m.className = "menu menu-gat";
   if (!p.gat) p.gat = novoGat(null);
+  let parado = null, como = false;                       // o aviso do Ajustar; o "Como usar" aberto (o menu se redesenha a cada mudança)
   const ajusta = async () => {
     const G = p.gat; if (!G.fonte || !A) return;
     const r = await buscaGat("gatilho/ajuste", pedidoGat(p, A, true)).catch(() => null), aj = r && r.json && r.json.ajuste;
     if (!aj) return;
+    // a fonte parada (um botão solto): o nível no valor dela nunca dispararia; fica o que a pessoa pôs, com o aviso
+    parado = aj.parado != null ? { fonte: G.fonte, v: aj.parado } : null;
+    if (parado) { desenha(); return; }
     G.nivel = +aj.nivel.toPrecision(5); G.hist = +aj.hist.toPrecision(3); G.pre = aj.pre; if (aj.janela) G.janela = +aj.janela.toPrecision(5);
     p.gatEm = null; p.gatK = null; p.gatZoom = null; p.yZoom = null; guardaLayout(); criaGrafico(p); desenha();
   };
   const desenha = () => {
     const G = p.gat, cs = catalogo().filter((c) => tipo(c.canal) !== "f" && (temSinal(A, c.canal) || (B && temSinal(B, c.canal))));
     const num = (cls, v, extra = "") => `<input type="number" step="any" class="${cls}" value="${+(+v).toPrecision(8)}"${extra}>`;
+    const rolado = m.scrollTop;
     m.innerHTML = `<div class="menu-topo"><b>${escH(tr("scope.gat.config"))}</b><button class="menu-fecha" type="button" title="${escH(tr("scope.p.fechar_esc"))}">×</button></div>
       <label title="${escH(tr("scope.gat.t_ligado"))}"><input type="checkbox" class="g-on"${G.on ? " checked" : ""}> ${escH(tr("scope.gat.ligado"))}</label>
       <label>${escH(tr("scope.gat.fonte"))} <select class="g-fonte">${G.fonte ? "" : `<option value="">—</option>`}${cs.map((c) =>
@@ -2881,9 +2897,12 @@ function menuGat(p) {
       <label title="${escH(tr("scope.gat.t_holdoff"))}">${escH(tr("scope.gat.holdoff"))} ${num("g-holdoff", G.holdoff * 1e3, ' min="0"')} ms</label>
       <label title="${escH(tr("scope.gat.t_persist"))}">${escH(tr("scope.gat.persist"))} <select class="g-n">${GAT_PERSIST.map((k) => `<option value="${k}"${G.n === k ? " selected" : ""}>${k}</option>`).join("")}</select></label>
       <button class="g-ajusta" title="${escH(tr("scope.gat.t_ajusta"))}">${escH(tr("scope.gat.ajusta"))}</button>
-      <p class="sutil">${escH(tr("scope.gat.ajuda"))}</p>`;
+      ${parado ? `<p class="g-parado" role="status">${escH(tr("scope.gat.parado", { fonte: (cs.find((c) => c.canal === parado.fonte) || { rotulo: parado.fonte }).rotulo, v: maisimI18n.num(+parado.v.toPrecision(4), { maximumSignificantDigits: 4, useGrouping: false }) }))}</p>` : ""}
+      <details class="g-como"${como ? " open" : ""}><summary>${escH(tr("scope.gat.como"))}</summary>${["ideia", "campos", "botao", "ajustar", "nada", "conta"].map((k) => comoGat(k)).join("")}</details>`;
+    m.scrollTop = rolado;
+    m.querySelector(".g-como").ontoggle = (e) => { como = e.target.open; };
     // uma mudança: numa gravação, fica no disparo mais perto do que está à vista; muda a persistência ou liga: refaz o gráfico
-    const muda = (f, refaz) => { const G2 = p.gat, eraOn = G2.on, eraN = G2.n; f(G2);
+    const muda = (f, refaz) => { const G2 = p.gat, eraOn = G2.on, eraN = G2.n; f(G2); parado = null;
       p.gatEm = gatVivo() ? null : (p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gatRes.A.cab.t.length ? p.gatRes.A.cab.t.slice(-1)[0] : null);
       if (G2.on && p.banc) { p.banc = null; p.rolZoom = null; marcaBanc(p); }   // um modo por vez
       if (G2.on !== eraOn) { p.gatRes = null; p.gatK = null; p.gatEm = null; p.gatZoom = null; p.yZoom = null; p.pZoom = null; p.gatCongelado = false; p.gatArmado = null; }

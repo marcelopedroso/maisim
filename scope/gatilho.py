@@ -417,15 +417,19 @@ def da_captura(c, canais, cfg):
 def sugere(t, x):
     """O ajuste automático (o "Auto set" de um osciloscópio): o nível no meio da faixa da fonte, 3 % dela de histerese e
     a janela de dois períodos, pelos disparos na subida. Sem período (menos de 3 disparos): janela None (fica a de antes).
-    Fonte sem valor: None."""
+    Fonte parada (um botão solto): "parado", o valor dela; um nível igual a ele nunca dispararia, e a página não o usa (mantém o
+    da pessoa e avisa). Fonte sem valor: None."""
     t = np.asarray(t, dtype=float)[-1_000_000:]
     x = np.asarray(x, dtype=float)[-1_000_000:]
     fin = x[np.isfinite(x)]
     if fin.size < 4:
         return None
     lo, hi = (float(v) for v in np.percentile(fin, [1, 99]))
-    if not hi - lo > 1e-12 * max(1.0, abs(hi)):
-        return {"nivel": hi, "hist": 0.0, "janela": None, "pre": 0.1}
+    parada = lambda lo, hi: hi - lo <= max(1e-12, 1e-6 * max(abs(lo), abs(hi)))     # (o resto numérico do solver não é variação)
+    if parada(lo, hi):                                   # um pulso mais estreito que 1 % da tela não chega aos percentis
+        lo, hi = float(fin.min()), float(fin.max())
+    if parada(lo, hi):
+        return {"nivel": hi, "hist": 0.0, "janela": None, "pre": 0.1, "parado": float(fin[-1])}
     nivel, hist = (lo + hi) / 2, 0.03 * (hi - lo)
     T = disparos(t, x, nivel, "subida", hist)
     janela = None

@@ -21,7 +21,7 @@ const grava = (arq, alfa) => execFileSync(process.env.MAISIM_PYTHON || "python3"
 t = np.arange(0, 0.1, 1e-5); f = (2*np.pi*60*t) % (2*np.pi); h = f % np.pi
 meta = {"planta": "gecko-maisim", "rotulo": "gatilho_teste", "modelo": "gatilho_teste.ipes", "dt": 1e-5, "Ts": 1e-5, "n_fino": 1, "tfim": 0.1, "acionamentos": []}
 np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, v_rede=180*np.sin(2*np.pi*60*t), v_rampa=10*h/np.pi,
-         pulso=((h > ${alfa}*np.pi) & (h < ${alfa}*np.pi + 0.15)).astype(float))`]);
+         pulso=((h > ${alfa}*np.pi) & (h < ${alfa}*np.pi + 0.15)).astype(float), v_solto=np.full(t.size, 1.8), v_aperto=np.where((t > 0.05) & (t < 0.0505), 5.0, 1.8))`]);
 const pub = (obj) => new Promise((feito, erro) => { const d = Buffer.from(JSON.stringify(obj));
   const r = http.request({ host: "127.0.0.1", port: 7211, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { res.resume(); res.on("end", feito); }); r.on("error", erro); r.end(d); });
@@ -119,6 +119,29 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     v = await vista();
     ok(!v.on && v.rot === "t (ms)" && v.x1 > 90 && v.med !== "none", `desligado: o tempo da rodada de novo (até ${v.x1 && v.x1.toFixed(1)} ms), com a medição`);
     await pg.keyboard.press("Escape");
+    // 9b. o Ajustar com a fonte parada (um botão solto) mantém o nível da pessoa e avisa; o "Como usar", com o passo a passo
+    const menu = (pagina) => pagina.evaluate(`(() => { const m = document.querySelector(".menu-gat"), G = ${P}._painel.gat, c = m.querySelector(".g-como"), a = m.querySelector(".g-parado");
+      return { nivel: G.nivel, hist: G.hist, janela: G.janela, on: G.on, aviso: a ? a.textContent : "", como: !!(c && c.open), h4: m.querySelectorAll(".g-como h4").length,
+        passos: m.querySelectorAll(".g-como ol li").length, texto: c ? c.textContent : "", cabe: m.scrollWidth <= m.clientWidth + 1, rola: m.scrollTop }; })()`);
+    const avisa = () => pg.waitForSelector(".menu-gat .g-parado", { timeout: 5000 }).catch(() => {});
+    await pg.evaluate(`${P}.querySelector(".b-gat").click()`); await pg.click(".menu-gat .g-on");
+    const antes9 = await menu(pg);
+    await pg.selectOption(".menu-gat .g-fonte", "v_solto"); await avisa();
+    let mn = await menu(pg);
+    ok(/v_solto.*1,8/.test(mn.aviso) && mn.nivel === antes9.nivel && mn.hist === antes9.hist && mn.janela === antes9.janela, `a fonte parada: o Ajustar avisa ("${mn.aviso.slice(0, 60)}…") e o nível fica o de antes (${mn.nivel})`);
+    await pg.fill(".menu-gat .g-nivel", "3.4"); await pg.press(".menu-gat .g-nivel", "Tab"); mn = await menu(pg);
+    ok(mn.nivel === 3.4 && !mn.aviso, `digitar o nível (${mn.nivel}) tira o aviso`);
+    await pg.click(".menu-gat .g-ajusta"); await avisa(); mn = await menu(pg);
+    ok(mn.nivel === 3.4 && !!mn.aviso, `o botão Ajustar, com a fonte parada: o nível digitado fica (${mn.nivel})`);
+    await pg.selectOption(".menu-gat .g-fonte", "v_aperto");
+    await espera("Math.abs(p.gat.hist - 0.096) < 1e-6 && !p.gatPedindo && p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gatRes.A.cab.t.length === 1").catch(() => {});
+    mn = await menu(pg); v = await vista();
+    ok(!mn.aviso && Math.abs(mn.nivel - 3.4) < 1e-6 && v.cab && v.cab.t.length === 1 && Math.abs(v.cab.t[0] - 0.05) < 3e-5, `um aperto de 0,5 ms na gravação: o Ajustar acha o meio (${mn.nivel}) e dispara nele (${v.cab && v.cab.t[0]} s)`);
+    await pg.evaluate(() => { const s = document.querySelector(".menu-gat .g-como summary"); if (s) s.click(); }); await pg.waitForTimeout(80);
+    await pg.evaluate(() => { document.querySelector(".menu-gat").scrollTop = 200; document.querySelector('.menu-gat [data-borda="descida"]').click(); }); mn = await menu(pg);
+    ok(mn.como && mn.h4 === 6 && mn.passos === 5 && mn.cabe && mn.rola === 200 && /3,4 V/.test(mn.texto), `Como usar: ${mn.h4} partes, ${mn.passos} passos para pegar o aperto; continua aberto, no mesmo ponto, depois de uma mudança`);
+    await (await pg.$(".menu-gat")).screenshot({ path: "scope_gatilho_como.png" });
+    await pg.evaluate(() => document.querySelector('.menu-gat [data-borda="subida"]').click()); await pg.keyboard.press("Escape"); await pg.mouse.click(5, 5);
     // 10. ao vivo
     const pv = await ctx.newPage(); pv.on("pageerror", (e) => erros.push(e.message));
     let pedVivo = 0; pv.on("request", (q) => { if (/\/gatilho\?/.test(q.url())) pedVivo++; });
