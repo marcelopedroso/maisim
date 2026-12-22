@@ -1471,6 +1471,16 @@ def pot_do_elemento(nome, folha):
     raise ErroMotor(lingua.tr("pot.nao_e", nome=nome))
 
 
+def nas_folhas(corpo, f):
+    """A mesma mudança em cada folha de corpo["folhas"] (os subcircuitos iguais, com "mudar os N juntos"; sem a lista, só em
+    corpo["folha"]), num passo só do desfazer. Volta a resposta da última: o estado com todas mudadas."""
+    fs = corpo.get("folhas")
+    fs = [str(x) for x in fs][:200] if isinstance(fs, list) and fs else [str(corpo.get("folha", "0"))]
+    for x in fs:
+        r = f(x)
+    return r
+
+
 def pot_muda(nome, folha, R, pos):
     """As propriedades do potenciômetro: R (ohms) e a posição do cursor (%). Volta {R, pos} como ficaram."""
     p = pot_do_elemento(nome, folha)
@@ -5200,7 +5210,7 @@ def _rodar(c, ctl_de_fora=None):
     ritmo = controle_rodada["ritmo"] = dict(vel=velocidade, t0=None, r0=None, mt=None, mr=None)
     rodada.clear()
     rodada.update(estado="rodando", nome=nome, t=0.0, tfim=tfim, dt=dt, passos=None if bancada else n, amostras=0, sinais=list(canais_scope),
-                  bancada=bancada,
+                  bancada=bancada, circuito=chave_layout(),   # de qual circuito é (a página só liga as peças do desenho dele)
                   arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), inicio=inicio, avisos=avisos_rodada,
                   laco=laco, controle_py=bool(trab), velocidade=velocidade, ritmo=None, vivos_n=0,
                   vivos=[dict({k: x for k, x in v.items() if k != "bloco"}, valor=valores_vivos[a]) for a, v in vivos_def.items()])
@@ -9310,11 +9320,13 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if rota == "/editor/rodada/guardar":          # {arq: o scope_*.npz, guardar: true|false}: "por cima" não a substitui
             return self._editor(lambda: guarda_rodada(str(corpo.get("arq", "")), corpo.get("guardar", True) is not False))
         if rota == "/editor/pot":                      # {nome, folha, R, pos}: as propriedades de um potenciômetro
-            return self._editor(com_desfazer(lambda: pot_muda(str(corpo.get("nome", "")), str(corpo.get("folha", "0")), corpo.get("R"), corpo.get("pos")),
-                                             corpo.get("descr") or lingua.tr("pot.descr", nome=str(corpo.get("nome", "")))))
+            return self._editor(com_desfazer(lambda: nas_folhas(corpo, lambda f: pot_muda(str(corpo.get("nome", "")), f, corpo.get("R"), corpo.get("pos"))),
+                                             corpo.get("descr") or lingua.tr("pot.descr", nome=str(corpo.get("nome", ""))),
+                                             manter_se_falhar=len(corpo.get("folhas") or []) > 1))
         if rota == "/editor/peca":                     # {nome, folha, ligada | cor}: a posição de uma chave, a cor de um LED
-            return self._editor(com_desfazer(lambda: peca_muda(str(corpo.get("nome", "")), str(corpo.get("folha", "0")), corpo.get("ligada"), corpo.get("cor")),
-                                             corpo.get("descr") or lingua.tr("peca.descr", nome=str(corpo.get("nome", "")))))
+            return self._editor(com_desfazer(lambda: nas_folhas(corpo, lambda f: peca_muda(str(corpo.get("nome", "")), f, corpo.get("ligada"), corpo.get("cor"))),
+                                             corpo.get("descr") or lingua.tr("peca.descr", nome=str(corpo.get("nome", ""))),
+                                             manter_se_falhar=len(corpo.get("folhas") or []) > 1))
         if rota == "/editor/vivo":                     # um controle ao vivo mexido: o laço o escreve no bloco seguinte
             return self._editor(lambda: vivo_recebe(corpo))
         if rota == "/editor/captura":                  # "Capturar a tela" da bancada (o Scope): grava a tela de agora
@@ -9392,7 +9404,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                         pass                                  # como antes: uma falha ao copiar não apaga o padrão que o destino tinha
                 if not chave_vistas or not arquivo_scope(ipes_do_modelo(chave_vistas)).exists():
                     arquivo_scope(dest).unlink(missing_ok=True)   # sem padrão na origem: o que estava no destino era de outro circuito
+                era = chave_layout()
                 marca_aberto(str(relativo(dest)))
+                if rodada.get("circuito") == era:       # salvo (com outro nome): a rodada continua a ser deste circuito
+                    rodada["circuito"] = chave_layout()
                 if not chave_vistas:                      # um circuito novo ganhou nome: as rodadas dele vão junto (a IA as acha)
                     resumo_rodada.muda_modelo(RODADAS, "novo (sem arquivo)", str(relativo(dest)), editor.get("novo_desde"))  # i18n-ok (marcador)
                 muda_chave_vistas(chave_vistas, str(relativo(dest)))   # o que foi nas mensagens também segue

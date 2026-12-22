@@ -149,13 +149,25 @@ continuam (quem publica rodadas de fora usa `/publicar`).
   pela linha tracejada com o T; arrastar = zoom; duplo clique volta. A conta é no servidor do scope (`gatilho.py`, numpy;
   `GET /gatilho` e `/gatilho/ajuste`), sobre todas as amostras: com mais amostras que pontos na tela, cada ponto leva o mínimo
   e o máximo delas (a envoltória: um pulso de uma amostra não some), e a resposta é binária (float32, com um cabeçalho em
-  JSON); a mesma conta serve ao modo bancada (F4). Numa gravação, os canais ficam num cache (duas gravações) e os disparos
+  JSON); a mesma conta serve ao Run. Numa gravação, os canais ficam num cache (duas gravações) e os disparos
   também: andar de um disparo ao outro custa ~2 ms; ao vivo, um pedido por vez no ritmo do redesenho (≥ 400 ms), sobre o fim
   da rodada. Os sinais do passo fino (que a página reconstrói) ficam fora; comparando, a B dispara pela mesma regra, separada.
-  Medir e o tempo comum saem do painel com gatilho; o PNG leva uma linha com o gatilho e os cursores. No layout, nas visões
+  O tempo comum sai do painel com gatilho; o **Medir** fica, com a janela contada a partir do disparo que está na tela (a
+  varredura mais nova; comparando, cada rodada do seu), sobre todas as amostras. O PNG leva uma linha com o gatilho e os cursores. No layout, nas visões
   exportadas e no padrão do circuito (`gat` no item): o `exemplo_tca785_ponte` abre com um ciclo disparado na subida da rede
   (a rampa e os pulsos parados na tela; o cursor B no pulso Q2: 2,812 ms = 60,7°). Testes: `gatilho_offline` (a conta e as
   rotas), `scope_gatilho_tela` (gravação, comparação e ao vivo).
+
+- **Run (sem fim)**: cada painel do tempo ganha **Run ▾**, com três modos: **Janela** (os últimos segundos, a do ⚙),
+  **Rolagem** (a sessão inteira, em mínimo e máximo) e **Mostrador** (o valor de agora, a média e o eficaz). **Capturar a
+  tela** guarda a janela, o mostrador e a tendência numa gravação à parte, com a rodada andando. **Escala** é o tempo por divisão, como no
+  osciloscópio: escolhe quanto da janela aparece, com o 0 à esquerda. Uma janela curta vai em quadros inteiros, uns quatro
+  por segundo. **Pausar**, num Run, segura a tela como estava (as medidas e o gatilho leem os mesmos dados) enquanto a
+  simulação anda; a rodada seguinte o desliga. No MaiSim online a tela andando vai reduzida (mínimo e máximo de cada
+  trecho, `MAISIM_SCOPE_ENVIO_KIB_S`); com a simulação pausada chega inteira, e é aí que o Medir vale. O modo do painel, a
+  escala e o gatilho ficam no layout do circuito. `GET /xy` dá a tela inteira de um par de sinais para o painel XY. Testes:
+  `scope_run_firme_tela`, `scope_escala_run_tela`, `scope_envio_online_tela`, `bancada_scope_tela`,
+  `bancada_scope_paineis_tela`, `scope_gatilho_medir_tela`.
 
 ## Arquivos
 `servidor.py` (HTTP + Server-Sent Events, só biblioteca padrão), `publica.py` (fila com envio em lotes e as máscaras de

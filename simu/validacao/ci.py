@@ -21,6 +21,7 @@ for saida in (sys.stdout, sys.stderr):
     saida.reconfigure(encoding="utf-8", errors="replace")
 
 SO_LINUX = {
+    "run_online_api": "reinicia o servidor da instância de teste no modo online pelo reinicia_servidor_teste.sh (o MaiSim online só roda no Linux)",
     # (a instância isolada do scope ao vivo, ISOLADOS, entra aqui no main(): sobe por bash, sobe_fila.sh)
     "gecko_novo_api": "derruba e sobe o Gecko da instância de teste pelo reinicia_gecko_teste.sh",
     "lancador_app_offline": "confere como o lançador abre o navegador no Linux (no Windows, o teste do instalador sobe o lançador de verdade)",

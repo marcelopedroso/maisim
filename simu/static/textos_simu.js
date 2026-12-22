@@ -1716,6 +1716,8 @@ maisimI18n.add({
   "simu.t_vv_chave": { pt: "clique: liga ({max}) e desliga ({min})", en: "click: on ({max}) and off ({min})" },
   "simu.t_vv_pulso": { pt: "clique: {max} por {largura} (tempo simulado) e volta a {min}", en: "click: {max} for {largura} (simulated time), then back to {min}" },
   "simu.vv_movimentos": { pt: { one: "{n} movimento nesta rodada", other: "{n} movimentos nesta rodada" }, en: { one: "{n} move in this run", other: "{n} moves in this run" } },
+  "simu.vv_continuar": { pt: "Continuar", en: "Resume" },
+  "simu.t_vv_continuar": { pt: "o Run está pausado: continua de onde parou", en: "the continuous run is paused: it resumes where it stopped" },
   "simu.vv_gravar": { pt: "● Gravar daqui…", en: "● Record from here…" },
   "simu.t_vv_gravar": { pt: "grava os próximos segundos simulados do Run em resolução cheia, numa pasta de rodada à parte (o Comparar, o Figuras e o resumo a leem como uma rodada); o Run continua",
     en: "records the continuous run's next simulated seconds at full resolution, in a run folder of its own (Compare, Figures and the summary read it as a run); the continuous run goes on" },

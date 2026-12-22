@@ -128,7 +128,7 @@ while time.perf_counter() - r0 < 3:
     time.sleep(0.08)
 j = api("editor/rodada")
 d, g = j["t"] - t0, time.perf_counter() - r0
-ok(0.4 * g * 0.01 <= d <= 1.6 * g * 0.01 + 0.0025, f"arrastando ({k} movimentos em {g:.1f} s), a simulação anda no ritmo pedido: {1e3 * d:.1f} ms (o pedido: {1e3 * g * 0.01:.1f} ms)")
+ok(0.4 * g * 0.01 <= d <= 1.6 * g * 0.01 + 0.0025, f"arrastando ({k} movimentos em {g:.1f} s), a simulação anda no ritmo pedido: {1e3 * d:.1f} ms (o pedido: {1e3 * g * 0.01:.1f} ms) {j.get('estado')} {j.get('erro') or j.get('erro_pausa') or ''}")
 time.sleep(1)
 j2 = api("editor/rodada")
 ok(j2["t"] > j["t"], f"e segue andando logo depois: {1e3 * j['t']:.1f} → {1e3 * j2['t']:.1f} ms")

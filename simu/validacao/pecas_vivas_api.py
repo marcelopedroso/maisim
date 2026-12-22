@@ -224,6 +224,22 @@ try:
     ok(abs((i_led(j, "LED1") or 0) - I1) < 1e-6, f"e o LED de dentro acende ({i_led(j, 'LED1')} A)")
     api("editor/parar", {}); pasta_de(espera(j))
 
+    # 5b. os subcircuitos iguais ("mudar os N juntos"): a mesma chave em cada folha, num passo só do desfazer
+    api("editor/novo", {"modo": "descartar"})
+    cmd("CREATE", "SM1", 20, 10, "SUBCIRCUIT")
+    f1 = next(e["uid"] for e in api("editor/estado")["folhas"]["0"]["elementos"] if e["nome"] == "SM1")
+    api("editor/ci", {"acao": "inserir", "id": "CHAVE", "x": 6, "y": 4, "folha": f1})
+    api("editor/ci", {"acao": "inserir", "id": "RVAR", "x": 6, "y": 12, "folha": f1})
+    api("editor/copiar", {"nomes": ["SM1"], "fios": [], "folha": "0"}); api("editor/colar", {"x": 40, "y": 10, "folha": "0"})   # a cópia, com os mesmos nomes dentro
+    fs = [e["uid"] for e in api("editor/estado")["folhas"]["0"]["elementos"] if e["tipo"] == "SUBCIRCUIT"]
+    ligadas = lambda e: [next(q["peca"]["ligada"] for q in e["folhas"][f]["elementos"] if q["nome"] == "SW1") for f in fs]
+    r = api("editor/peca", {"nome": "SW1", "folha": fs[0], "folhas": fs, "ligada": True})
+    d = api("editor/desfazer", {})
+    ok(len(fs) == 2 and ligadas(r) == [True, True] and ligadas(api("editor/estado")) == [False, False], f"a chave dos subcircuitos iguais muda nos dois, e um desfazer volta os dois: {ligadas(r)} {r.get('erro', '')} {d.get('erro', '')}")
+    r = api("editor/pot", {"nome": "RV1", "folha": fs[0], "folhas": fs, "pos": 20})
+    ps = [api(f"editor/pot?nome=RV1&folha={f}").get("pos") for f in fs]
+    ok(ps == [20.0, 20.0], f"e o resistor variável também: {ps} {r.get('erro', '')}")
+
     # 6. o potenciômetro também vale sozinho: de 0 a 100 %, sem nada no painel Controle, e volta no fim
     api("editor/novo", {"modo": "descartar"})
     peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=10.0); pt = poe("POT", 12, 6, {"A": "vcc", "W": "w", "B": "gnd"}); peca("R.1", 20, 30, "R", "w", "gnd", R=1e6)
