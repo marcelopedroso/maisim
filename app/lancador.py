@@ -794,8 +794,10 @@ def main():
             else:
                 os.kill(e["lancador"], signal.SIGKILL)
             espera(lambda: not vivo(e["lancador"]), 3)
-            try:
-                e = json.loads(est.read_text())          # a lista de agora (ele pode ter religado algo há pouco)
+            try:                                         # a lista de agora (ele pode ter religado algo há pouco); só se ainda for a
+                agora = json.loads(est.read_text())      # dele: outro lançador, que esperava este sair para abrir, já escreve a sua,
+                if agora.get("lancador") == e["lancador"]:   # sem a página, o scope e o simu deste, que ficavam soltos
+                    e = agora
             except (OSError, ValueError):
                 pass
         lc = Lancador()

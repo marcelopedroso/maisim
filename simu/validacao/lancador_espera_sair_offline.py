@@ -111,5 +111,35 @@ with tempfile.TemporaryDirectory() as base:
         v.kill()
     v.wait()
 
+# o mesmo com outro lançador esperando este sair (o ícone clicado de novo com o MaiSim travado): assim que ele sai, o outro
+# escreve no lancador.json a lista dele, só com o que adotou; o que era do primeiro não pode ficar solto
+OUTRO = """
+import json, os, sys, time
+est, pid = sys.argv[1], int(sys.argv[2])
+print("pronto", flush=True)
+while True:
+    try:
+        if open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] == "Z":
+            break
+    except OSError:
+        break
+    time.sleep(0.02)
+with open(est, "w") as f:
+    json.dump({"lancador": os.getpid(), "processos": {}}, f)
+time.sleep(60)
+"""
+with tempfile.TemporaryDirectory() as base:
+    est = Path(base) / "lancador.json"; filhos = {n: filho(DEMORA) for n in ("pagina", "scope", "simu")}
+    v = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    est.write_text(json.dumps({"lancador": v.pid, "parando": True, "processos": {n: p.pid for n, p in filhos.items()}}))
+    o = subprocess.Popen([sys.executable, "-c", OUTRO, str(est), str(v.pid)], stdout=subprocess.PIPE, text=True, start_new_session=True); o.stdout.readline()
+    r = subprocess.run([sys.executable, str(R / "app" / "lancador.py"), "--parar", "--forcar"], env={**os.environ, "MAISIM_CACHE": base}, capture_output=True, text=True, timeout=60)
+    soltos = [n for n, p in filhos.items() if anda(p.pid)]
+    ok(r.returncode == 0 and not anda(v.pid) and not soltos, f"--parar --forcar com outro lançador esperando a vez: nada do primeiro fica no ar (soltos: {soltos or 'nenhum'})")
+    for p in (v, o, *filhos.values()):
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)
