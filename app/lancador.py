@@ -788,6 +788,16 @@ def main():
             fala("o lançador não respondeu; tente --parar --forcar", "the launcher did not respond; try --parar --forcar")
             return 1
         # o lançador já saiu (ou --forcar): o que ficou no ar dele (o Gecko que ficou por um circuito sem salvar)
+        if a.forcar and vivo(e.get("lancador")):         # o lançador primeiro, e só ele (os filhos, abaixo): vivo, a vigia dele
+            if WIN:                                      # via o Gecko derrubado como caído e subia outro, que ficava solto
+                subprocess.run(["taskkill", "/PID", str(e["lancador"]), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                os.kill(e["lancador"], signal.SIGKILL)
+            espera(lambda: not vivo(e["lancador"]), 3)
+            try:
+                e = json.loads(est.read_text())          # a lista de agora (ele pode ter religado algo há pouco)
+            except (OSError, ValueError):
+                pass
         lc = Lancador()
         lc.subiu = {n: Morto(pid) for n, pid in e.get("processos", {}).items() if vivo(pid)}
         if a.forcar:
@@ -795,11 +805,6 @@ def main():
                 termina(p.pid)
             espera_sair(lc.subiu.values())
             lc.subiu = {}
-            if vivo(e.get("lancador")):                  # e o próprio lançador (só ele: os filhos já foram)
-                if WIN:
-                    subprocess.run(["taskkill", "/PID", str(e["lancador"]), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    os.kill(e["lancador"], signal.SIGKILL)
             lc.grava()
             fala("parado (forçado)", "stopped (forced)")
         else:

@@ -4,8 +4,10 @@ logo em seguida; o simu velho ainda estava na porta e foi adotado, a página nov
 - um processo que demora ~2 s para sair depois do SIGTERM: espera_sair só volta depois que ele saiu;
 - um que ignora o SIGTERM: depois do prazo, SIGKILL, e ele sai;
 - para() (o --parar do Atualizar) só volta com o simu derrubado fora do ar (sem a espera, voltava com ele vivo);
-- nada para esperar: volta na hora."""
-import os, signal, socket, subprocess, sys, tempfile, time
+- nada para esperar: volta na hora;
+- --parar --forcar com o lançador no ar (22/12): ele sai antes dos filhos; vivo, a vigia dele via o Gecko derrubado como caído
+  e subia outro, que ficava solto, com a versão antiga, e o MaiSim seguinte o adotava."""
+import json, os, signal, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 R = Path(__file__).resolve().parents[2]
@@ -66,6 +68,48 @@ with tempfile.TemporaryDirectory() as base:
     if vivo_depois:
         os.killpg(simu.pid, signal.SIGKILL); simu.wait()
     ok(lc.subiu == {} and lc.parando, "para(): nada fica na lista do lançador")
+
+# --parar --forcar, de verdade, com um lançador de mentira que religa o "gecko" assim que ele deixa de responder
+GECKO = """
+import signal, sys, time
+signal.signal(signal.SIGTERM, lambda *a: (time.sleep(2), sys.exit(0)))
+print("pronto", flush=True)
+time.sleep(60)
+"""
+VIGIA = """
+import json, os, subprocess, sys, time
+est, gecko = sys.argv[1:]
+def sobe():
+    p = subprocess.Popen([sys.executable, "-c", gecko], stdout=subprocess.PIPE, start_new_session=True)
+    p.stdout.readline()
+    with open(est + ".pids", "a") as f:
+        print(p.pid, file=f)
+    with open(est, "w") as f:
+        json.dump({"lancador": os.getpid(), "processos": {"gecko": p.pid}}, f)
+    return p
+p = sobe()
+print("pronto", flush=True)
+while True:
+    time.sleep(0.1)
+    if p.poll() is not None:
+        p = sobe()
+"""
+def anda(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+with tempfile.TemporaryDirectory() as base:
+    est = Path(base) / "lancador.json"
+    v = subprocess.Popen([sys.executable, "-c", VIGIA, str(est), GECKO], stdout=subprocess.PIPE, text=True, start_new_session=True); v.stdout.readline()
+    r = subprocess.run([sys.executable, str(R / "app" / "lancador.py"), "--parar", "--forcar"], env={**os.environ, "MAISIM_CACHE": base}, capture_output=True, text=True, timeout=60)
+    time.sleep(0.5); pids = [int(x) for x in Path(f"{est}.pids").read_text().split()]; soltos = [x for x in pids if anda(x)]
+    ok(r.returncode == 0 and v.poll() == -signal.SIGKILL and not soltos and len(pids) == 1, f"--parar --forcar: o lançador sai primeiro e nada é religado (subiu {len(pids)} vez(es), soltos: {len(soltos)})")
+    for x in soltos:
+        os.killpg(x, signal.SIGKILL)
+    if v.poll() is None:
+        v.kill()
+    v.wait()
 
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)
