@@ -173,6 +173,56 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const trav2 = Object.assign(await estado(), { ligado: await pg.evaluate(() => ed.ligado), n: await nFios(), n8, modal: await pg.evaluate(() => (document.querySelector(".modal") || {}).innerText || "") });
   ok(!trav.alvo && !trav.classe && !trav2.ligado && !trav2.modo && trav2.n === n8, `cadeado fechado: nada acende, nada começa (${JSON.stringify([trav, trav2])})`);
 
+  // um circuito novo, pela página (Marcelo, 22/12: "não está aparecendo automático o fio aqui"): a folha vazia abria fora da proporção
+  // da janela, o navegador a centralizava e a conta mouse → quadrado errava. A peça cai onde se clica e o borne dela acende
+  const pn = await (await b.newContext({ viewport: { width: 1500, height: 900 }, locale: "pt-BR" })).newPage(); pn.on("pageerror", (e) => erros.push(e.message));
+  await post("editor/novo", { modo: "descartar" }); await pn.goto(S); await pn.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && ed.catalogo, null, { timeout: 30000 });
+  const prop = () => pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return (ver.w / ver.h) / (r.width / r.height); });
+  await pn.click("#bt-novo"); await pn.waitForSelector(".modal .m-ok"); await pn.waitForTimeout(200); await pn.click(".modal .m-ok");
+  await pn.waitForFunction(() => !document.querySelector(".modal") && ed.ligado && dados.folhas["0"].elementos.length === 0, null, { timeout: 30000 }); await pn.waitForTimeout(500);
+  const p1 = await prop();
+  await pn.evaluate(() => escolhe(ed.catalogo.abas.flatMap((a) => a.itens).find((i) => i.id === "R")));
+  const cen = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return [r.x + r.width * 0.6, r.y + r.height * 0.8]; });
+  await pn.mouse.move(cen[0], cen[1]); await pn.mouse.click(cen[0], cen[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }); await pn.waitForTimeout(300);
+  const nv = await pn.evaluate(() => { const s = $("svg"), e = dados.folhas["0"].elementos[0], na = (x, y) => { const p = s.createSVGPoint(); p.x = x * G; p.y = y * G; const r = p.matrixTransform(s.getScreenCTM()); return [r.x, r.y]; };
+    return { peca: na(e.x, e.y), borne: na(e.terminais[0].x, e.terminais[0].y), g: s.getScreenCTM().a * G }; });
+  await pn.mouse.move(5, 500); await pn.mouse.move(nv.borne[0] - 20, nv.borne[1] - 25); await pn.mouse.move(nv.borne[0], nv.borne[1], { steps: 3 }); await pn.waitForTimeout(150);
+  const ac = await pn.evaluate(() => $("svg").classList.contains("sobre-terminal")), longe = Math.hypot(nv.peca[0] - cen[0], nv.peca[1] - cen[1]) / nv.g;
+  ok(Math.abs(p1 - 1) < 0.002 && longe < 0.8 && ac, `circuito novo: a folha na proporção da janela (${p1.toFixed(3)}), a peça a ${longe.toFixed(2)} quadrado do clique e o borne acende (${ac})`);
+  // numa janela larga, com os painéis recolhidos (a área mais larga que 70 × 44): a borda esquerda da folha é o zero do Gecko,
+  // que não põe peça antes dele; com a sobra dividida dos dois lados, a peça caía até 11 quadrados à direita do clique
+  await pn.setViewportSize({ width: 1920, height: 900 }); await pn.evaluate(() => { paineis.paleta = paineis.props = true; aplicaPaineis(); }); await pn.waitForTimeout(300);
+  await pn.evaluate(async () => { mostraFechado(await api("editor/novo", { modo: "descartar" })); }); await pn.waitForTimeout(300);
+  const lg = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return { x: ver.x / G, w: ver.w / G, prop: r.width / r.height, ex: r.x + 3 * r.width * G / ver.w, ey: r.y + r.height / 2 }; });
+  ok(lg.prop > 70 / 44 && Math.abs(lg.x) < 1e-9 && lg.w > 70, `janela larga: a folha começa no zero e a sobra fica à direita (x = ${lg.x.toFixed(2)}, ${lg.w.toFixed(1)} quadrados)`);
+  // e continua assim quando a área muda antes da primeira peça: um painel aberto e fechado, a janela em outro tamanho, o ajustar
+  const beira = [], anota = async (nome) => { await pn.waitForTimeout(250); beira.push(await pn.evaluate((nome) => { const r = $("svg").getBoundingClientRect(); return [nome, +(ver.x / G).toFixed(2), +(ver.y / G).toFixed(2), +((ver.w / ver.h) / (r.width / r.height)).toFixed(3)]; }, nome)); };
+  await pn.evaluate(() => { paineis.props = false; aplicaPaineis(); }); await anota("painel aberto");
+  await pn.evaluate(() => { paineis.props = true; aplicaPaineis(); }); await anota("fechado");
+  await pn.setViewportSize({ width: 1300, height: 1000 }); await anota("janela alta"); await pn.setViewportSize({ width: 1900, height: 800 }); await anota("larga");
+  await pn.evaluate(() => ajusta()); await anota("ajustar");
+  ok(beira.every(([, x, y, p]) => x >= 0 && y >= 0 && Math.abs(p - 1) < 0.002), `folha vazia: nunca aparece o que fica antes do zero (${beira.map((v) => v.join(" ")).join("; ")})`);
+  await pn.evaluate(() => escolhe(ed.catalogo.abas.flatMap((a) => a.itens).find((i) => i.id === "R")));
+  const lado = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(), k = r.width / ver.w * G; return [r.x + 4 * k, r.y + 6 * k]; });
+  await pn.mouse.move(lado[0], lado[1]); await pn.mouse.click(lado[0], lado[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }).catch(() => {}); await pn.waitForTimeout(300);
+  const ond = await pn.evaluate(() => { const e = dados.folhas["0"].elementos[0]; return e && [e.x - ver.x / G, e.y - ver.y / G]; });
+  ok(ond && Math.abs(ond[0] - 4) < 0.8 && Math.abs(ond[1] - 6) < 0.8, `e a peça posta perto da borda esquerda cai onde se clica (${ond && ond.map((v) => v.toFixed(2))}, no quadrado 4, 6 da janela)`);
+  // e de novo vazia (o desfazer, o apagar), com a vista de antes à esquerda do zero (com uma peça, a janela mudou e o desenho foi
+  // centralizado): a próxima peça também cai onde se clica; e a roda do mouse, para longe, não passa do zero
+  await pn.evaluate(() => ajusta()); const com1 = await pn.evaluate(() => ver.x / G);
+  await pn.keyboard.press("Control+z"); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 0, null, { timeout: 20000 }).catch(() => {}); await pn.waitForTimeout(300);
+  const vz = await pn.evaluate(() => [ver.x / G, ver.y / G]);
+  await pn.evaluate(() => escolhe(ed.catalogo.abas.flatMap((a) => a.itens).find((i) => i.id === "R")));
+  const l2 = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(), k = r.width / ver.w * G; return [r.x + 4 * k, r.y + 6 * k]; });
+  await pn.mouse.move(l2[0], l2[1]); await pn.mouse.click(l2[0], l2[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }).catch(() => {}); await pn.waitForTimeout(300);
+  const o2 = await pn.evaluate(() => { const e = dados.folhas["0"].elementos[0]; return e && [e.x - ver.x / G, e.y - ver.y / G]; });
+  await pn.keyboard.press("Control+z"); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 0, null, { timeout: 20000 }).catch(() => {});
+  await pn.mouse.move(l2[0] + 200, l2[1] + 150); for (let k = 0; k < 4; k++) await pn.mouse.wheel(0, 240); await pn.waitForTimeout(200);
+  const rd = await pn.evaluate(() => [ver.x / G, ver.y / G, ver.w / G]);
+  ok(com1 < 0 && vz[0] >= 0 && vz[1] >= 0 && o2 && Math.abs(o2[0] - 4) < 0.8 && Math.abs(o2[1] - 6) < 0.8 && rd[0] >= 0 && rd[1] >= 0,
+    `desfeita a única peça, a folha vazia volta a começar no zero (de ${com1.toFixed(1)} a ${vz.map((v) => v.toFixed(1))}), a peça cai no clique (${o2 && o2.map((v) => v.toFixed(2))}) e a roda não passa dele (${rd.map((v) => v.toFixed(1))})`);
+  await pn.evaluate(() => { window.onbeforeunload = null; }); await pn.close({ runBeforeUnload: false });
+
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   await b.close(); process.exit(falhas ? 1 : 0);
 })();

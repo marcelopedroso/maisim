@@ -130,9 +130,9 @@ DO_SIMU = ("gecko-maisim", "gecko-pew")         # rodadas do simulador (gecko-pe
 _cache_meta, _cache_pasta = {}, {}
 
 
-def le_meta(f):
+def le_meta(f, st=None):
     try:
-        st = f.stat()
+        st = st or f.stat()
         chave = (str(f), st.st_mtime_ns, st.st_size)
         if chave in _cache_meta:
             return _cache_meta[chave]
@@ -157,10 +157,17 @@ RODADAS_SIMU = BUSCA[0]
 GUARDADA = ".guardada"
 
 
-def pasta_da_rodada(f, meta):
-    """A pasta inteira da rodada, se a gravação é de uma rodada do simu (senão None: só o .npz)."""
+def pasta_da_rodada(f, meta, reais=None):
+    """A pasta inteira da rodada, se a gravação é de uma rodada do simu (senão None: só o .npz). reais: os caminhos já
+    resolvidos nesta varredura (a lista resolve cada pasta uma vez, não uma por gravação)."""
+    if not (meta.get("planta") in DO_SIMU or meta.get("planta") == DO_SCRIPT):
+        return None
     try:
-        if f.parent.parent.resolve() == RODADAS_SIMU.resolve() and (meta.get("planta") in DO_SIMU or meta.get("planta") == DO_SCRIPT):
+        reais = {} if reais is None else reais
+        for x in (f.parent.parent, RODADAS_SIMU):
+            if x not in reais:
+                reais[x] = x.resolve()
+        if reais[f.parent.parent] == reais[RODADAS_SIMU]:
             return f.parent
     except OSError:
         pass
@@ -173,7 +180,14 @@ def tamanho_pasta(d):
     except OSError:
         return 0
     if chave not in _cache_pasta:
-        _cache_pasta[chave] = sum(x.stat().st_size for x in d.rglob("*") if x.is_file())
+        soma = 0
+        for pasta, _, arqs in os.walk(d):
+            for x in arqs:
+                try:
+                    soma += os.stat(os.path.join(pasta, x)).st_size
+                except OSError:                          # um temporário que saiu no meio da conta
+                    pass
+        _cache_pasta[chave] = soma
     return _cache_pasta[chave]
 
 
@@ -208,7 +222,76 @@ def pastas_orfas():
     return out
 
 
-def rotulo_rodada(f, meta=None):
+def varre_rodadas():
+    """Todas as gravações das pastas do scope, as mais novas primeiro (a lista da página inicial, do scope e do celular). Uma
+    rodada apagada no meio da varredura só não entra: a pasta que sumia derrubava a lista inteira, e a página ficava sem ela."""
+    lst, reais = [], {}
+    for base in BUSCA:
+        for pasta, subs, arqs in os.walk(base):              # (o os.walk pula a pasta que sumiu; o rglob dava erro)
+            subs[:] = [x for x in subs if not x.startswith(".")]   # uma importação (.msd_*) pela metade
+            for f in (Path(pasta) / x for x in arqs if x.startswith("scope_") and x.endswith(".npz")):
+                try:
+                    st = f.stat()
+                    meta = le_meta(f, st)
+                    if not meta and not f.exists():          # apagada depois do stat: o le_meta não achou o arquivo (e não diz)
+                        continue
+                    d = pasta_da_rodada(f, meta, reais)      # pasta: apagar leva a pasta inteira (e o tamanho é o dela)
+                    lst.append({"arq": nome(f), "mtime": st.st_mtime, "tamanho": st.st_size, "rotulo": rotulo_rodada(f, meta, st),
+                                "pasta": bool(d), "pasta_tam": tamanho_pasta(d) if d else st.st_size,
+                                "guardada": bool(d and (d / GUARDADA).exists()), **resumo_meta(f, meta)})
+                except (FileNotFoundError, PermissionError):   # (no Windows, um arquivo sendo apagado dá o segundo)
+                    continue
+    return sorted(lst, key=lambda x: -x["mtime"])
+
+
+class Junta:
+    """Os pedidos que chegam juntos dividem uma varredura só (Marcelo, 20/12: com 1870 rodadas, cada pedido varria tudo por
+    conta própria, a página que desistia não parava a varredura, e vários juntos (a página inicial, o scope, o celular)
+    dividiam o processador: a fila chegou a 60–90 s). Quem chega com uma varredura em andamento espera a seguinte, que
+    começa depois dele (a rodada gravada antes do pedido está na lista); todos os que esperam por ela recebem o mesmo
+    resultado. No máximo uma varredura por vez, e no máximo uma esperando."""
+
+    def __init__(self, fn):
+        self.fn, self.cond = fn, threading.Condition()
+        self.feitas, self.andando, self.resultado, self.erro = 0, False, None, None
+
+    def __call__(self):
+        with self.cond:
+            alvo = self.feitas + (2 if self.andando else 1)  # a varredura que começa depois deste pedido
+            while self.feitas < alvo:
+                if self.andando:
+                    self.cond.wait()
+                    continue
+                self.andando = True
+                self.cond.release()
+                try:
+                    r, e = self.fn(), None
+                except Exception as x:                       # a falha vai a quem esperava esta (a seguinte tenta de novo)
+                    r, e = None, x
+                finally:
+                    self.cond.acquire()
+                self.resultado, self.erro, self.andando = r, e, False
+                self.feitas += 1
+                self.cond.notify_all()
+            if self.erro is not None:
+                raise self.erro
+            return self.resultado
+
+
+_juntas_lista = {l: Junta(lambda l=l: _varre_em(l)) for l in lingua.LINGUAS}   # uma por idioma: os rótulos saem no idioma
+
+
+def _varre_em(l):                                        # de quem pediu (dois pedidos em idiomas diferentes não dividem)
+    with lingua.com(l):
+        return varre_rodadas()
+
+
+def lista_rodadas():
+    """A lista de rodadas no idioma deste pedido, dividida com os pedidos que chegam juntos no mesmo idioma."""
+    return _juntas_lista.get(lingua.atual(), _juntas_lista["pt"])()
+
+
+def rotulo_rodada(f, meta=None, st=None):
     """Nome legível de uma rodada gravada: planta · pasta · data e hora."""
     meta = le_meta(f) if meta is None else meta
     planta = "MaiSim / simu" if meta.get("planta") in DO_SIMU else {"gecko": "Gecko", "python": lingua.tr("scope_srv.planta_python")}.get(meta.get("planta", ""), meta.get("planta", "?"))
@@ -225,7 +308,7 @@ def rotulo_rodada(f, meta=None):
             circuito = lingua.tr("scope_srv.circuito_novo")
     intervalo = meta.get("Ts") or meta.get("dt")              # o intervalo entre as amostras guardadas (comparar: ver se casam)
     intv = (f"{intervalo * 1e3:.4g} ms" if intervalo >= 1e-3 else f"{intervalo * 1e6:.4g} µs") if isinstance(intervalo, (int, float)) and intervalo > 0 else ""
-    lt = time.localtime(f.stat().st_mtime)
+    lt = time.localtime((st or f.stat()).st_mtime)
     quando = lingua.tr("scope_srv.quando", dia=f"{lt.tm_mday:02d}", mes=f"{lt.tm_mon:02d}", hora=f"{lt.tm_hour:02d}", min=f"{lt.tm_min:02d}")
     return " · ".join(x for x in (planta, circuito, pasta, quando, intv) if x)
 
@@ -333,18 +416,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             if arq is not None and arq.is_file():
                 return self._resposta(200, arq.read_bytes(), TIPOS.get(arq.suffix, "application/octet-stream"))
             return self._resposta(404, {"erro": lingua.tr("scope_srv.nao_achei")})
-        if rota == "/rodadas":
-            lst = []
-            for base in BUSCA:
-                for f in (base.rglob("scope_*.npz") if base.is_dir() else []):
-                    if any(x.startswith(".") for x in f.relative_to(base).parts):   # uma importação (.msd_*) pela metade
-                        continue
-                    meta, st = le_meta(f), f.stat()
-                    d = pasta_da_rodada(f, meta)              # pasta: apagar leva a pasta inteira (e o tamanho é o dela)
-                    lst.append({"arq": nome(f), "mtime": st.st_mtime, "tamanho": st.st_size, "rotulo": rotulo_rodada(f, meta),
-                                "pasta": bool(d), "pasta_tam": tamanho_pasta(d) if d else st.st_size,
-                                "guardada": bool(d and (d / GUARDADA).exists()), **resumo_meta(f, meta)})
-            return self._resposta(200, sorted(lst, key=lambda x: -x["mtime"]))
+        if rota == "/rodadas":                         # (uma varredura para os pedidos que chegam juntos: Junta)
+            return self._resposta(200, lista_rodadas())
         if rota == "/estilos":                         # o Figuras: os estilos prontos (largura, fonte, corpo) e as fontes instaladas
             try:
                 fs = figura.fontes()
