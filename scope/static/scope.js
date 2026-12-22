@@ -818,6 +818,20 @@ function fmtSI(v, un) {
   return `${(v / f).toPrecision(4)} ${s}${un}`;
 }
 // as marcas do eixo da potência: todas com o mesmo prefixo (o do maior valor à vista) e o W: 0 W, 500 W, 1 kW, 1.5 kW
+// os números de um eixo (o Y e os dois do XY), com as casas que o passo das marcas pede. Eram sempre 3: a corrente de um LED
+// (0,2 mA, 0,4 mA…) virava "0", "0", "0.001", e 1000, 1020, 1040 viravam três "1.0k". Abaixo de 1 mili, com prefixo (200µ)
+function marcasNum(vals) {
+  const n = vals.filter((v) => v != null), M = Math.max(0, ...n.map(Math.abs)), passo = n.length > 1 ? Math.abs(n[1] - n[0]) : 0;
+  const casas = (q) => { let d = 0; for (let x = q; d < 12 && (Math.round(x) < 1 || Math.abs(x - Math.round(x)) > 1e-3); x = q * 10 ** ++d); return d; };
+  const [f, s] = M > 0 && M < 1e-3 ? [[1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]].find(([g]) => M >= g * 0.9995) || [1e-12, "p"] : [1, ""];
+  const um = (v) => {
+    const [g, k] = (f === 1 && [[1e9, "G"], [1e6, "M"], [1e3, "k"]].find(([q]) => Math.abs(v) >= q && (!passo || passo >= q / 100))) || [f, s];
+    if (!v || Math.abs(v) < passo * 1e-6) return "0";
+    if (g > 1) return (v / g).toFixed(Math.max(1, passo ? casas(passo / g) : 1)) + k;
+    return `${passo ? +(v / g).toFixed(casas(passo / g)) : +(v / g).toPrecision(4)}${k}`;
+  };
+  return vals.map((v) => (v == null ? "" : um(v)));
+}
 function valoresW(u, vals) {
   const a = Math.max(0, ...vals.filter((v) => v != null).map(Math.abs));
   const [f, s] = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"]].find(([f]) => a >= f) || [1, ""];
@@ -1174,7 +1188,7 @@ function criaGrafico(p, manter) {
   const potVis = p.series.filter((se) => se.pot && mostra(se)), corP = new Set(potVis.map((se) => se.cor));
   p.eixoP = potVis.length > 0;
   const axes = [{ label: "t (ms)", stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade } },
-    { size: 64, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => vals.map((v) => v == null ? "" : (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : +v.toFixed(3))) }];
+    { size: 64, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => marcasNum(vals) }];
   if (p.eixoP) axes.push({ scale: "p", side: 1, size: 70, label: tr("scope.med.eixo_pot"), labelSize: 20, stroke: corP.size === 1 ? [...corP][0] : cores().eixo,
     grid: { show: false }, ticks: { stroke: cores().grade }, values: valoresW });
   const opts = {
@@ -2063,7 +2077,7 @@ function criaGraficoXY(p) {
     p.area.innerHTML = `<div class="vazio">${escH(tr("scope.p.nao_existem"))}</div>`; return;
   }
   const C = cores(), [nx, ny] = eixosXY(p.xy);
-  const vals = (u, vs) => vs.map((v) => v == null ? "" : (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : +v.toFixed(3)));
+  const vals = (u, vs) => marcasNum(vs);
   const eixo = { stroke: C.eixo, grid: { stroke: C.grade }, ticks: { stroke: C.grade }, values: vals };
   p.u = new uPlot({
     width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
