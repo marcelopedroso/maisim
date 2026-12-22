@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **`--parar --forcar` stops everything** (`app/lancador.py`): the forced stop ended GeckoCIRCUITS first and the launcher last. The launcher, still alive, saw GeckoCIRCUITS fall and started another one, which was left running on its own; the next MaiSim adopted it, even after an update. The launcher now goes first. Test: `lancador_espera_sair_offline`.
+- **`--parar --forcar` stops everything** (#470; `app/lancador.py`): the forced stop ended GeckoCIRCUITS first and the launcher last. The launcher, still alive, saw GeckoCIRCUITS fall and started another one, which was left running on its own; the next MaiSim adopted it, even after an update. The launcher now goes first. Test: `lancador_espera_sair_offline`.
 
 ## [0.8.1] - 2026-12-18
 
