@@ -1,0 +1,23 @@
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
+@@ -574,6 +574,19 @@
+             }
+         }
+ 
++        // MaiSim: no component of this sheet touches the label, but a subcircuit pin may (the node between two subcircuits
++        // has nothing else on it). The terminal inside the subcircuit is an element of the netlist, on the same node as its
++        // pin on the block, and the pin belongs to the sheet of the block. Terminals of disabled subcircuits are not here
++        for (int i = 0; i < eLKneu.length; i++) {
++            if (!(eLKneu[i] instanceof SubCircuitTerminable) || eLKneu[i]._isEnabled.getValue() == Enabled.DISABLED) {
++                continue;
++            }
++            final AbstractTerminal pin = ((SubCircuitTerminable) eLKneu[i]).getBlockTerminal();
++            if (pin != null && pin.getCircuitSheet() == parentCircuitSheet
++                    && pin.getLabelObject().getLabelString().equals(searchLabel)) {
++                return knotenX[i];
++            }
++        }
+ 
+         throw new RuntimeException("Error in measurement component " + measurement.getStringID()
+                 + "\nThe label reference \"" + searchLabel + "\" references to a disabled component.\n"

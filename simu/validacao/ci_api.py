@@ -1733,18 +1733,32 @@ try:
         ok(0.29 < ipk < 0.35, f"MC34063 com 1 Ω no IPK: a corrente de pico fica em {ipk:.3f} A (0,3 V / 1 Ω = 0,3)")
     else:
         ok(False, f"MC34063, limite: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
-    # 35. um medidor num nó que só toca pinos de CI (a 2ª saída do LM393, sem pull-up): o Gecko recusa ("references to a
-    # disabled component"). Sem o patch 0015 a rodada terminava em "fim", toda em zero e sem aviso; agora ela para com a
-    # mensagem do MaiSim, que diz o medidor, o nó e o que fazer
+    # 35. um voltímetro num nó que só toca pinos de CI (as duas saídas de um LM393 sem mais nada nelas). O Gecko procurava o nó
+    # só nas peças soltas da folha e recusava ("references to a disabled component"); com o patch 0017 ele acha também os pinos
+    # dos subcircuitos. A saída 2 está em 0 (o transistor dela conduz); a 1, com 10 kΩ ao VCC, em 5 V
     api("editor/novo", {"modo": "descartar"})
     u = poe_ci(id_="LM393")
     liga(u, {"1IN+": "vcc", "1IN-": "gnd", "1OUT": "o1", "2IN+": "gnd", "2IN-": "vcc", "2OUT": "o2", "VCC": "vcc", "GND": "gnd"})
     peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("R.1", "R", "vcc", "o1", 8, R=10e3)
     volt("VOLT.1", "v_o1", "o1", "gnd", 50); volt("VOLT.2", "v_o2", "o2", "gnd", 54)
-    z, seg, r = roda("ci_medida_sem_peca", 1e-6, 1e-4)
-    erro = str(r.get("erro") or "")
-    ok(z is None and r.get("estado") != "fim" and "VOLT.2" in erro and '"o2"' in erro and "1 MΩ" in erro,
-       f"um medidor num nó que só toca pinos de CI: a rodada para com o aviso ({r.get('estado')}: {erro[:90]}…), não termina em zero")
+    z, seg, r = roda("ci_medida_so_pinos", 1e-6, 1e-4)
+    if z is not None:
+        ok(abs(float(z["v_o1"][-1]) - 5.0) < 0.01 and abs(float(z["v_o2"][-1])) < 0.01,
+           f"um voltímetro num nó que só toca pinos de CI mede: a saída 1 em {float(z['v_o1'][-1]):.3f} V (5) e a 2 em {float(z['v_o2'][-1]):.4f} V (0)")
+    else:
+        ok(False, f"um voltímetro num nó que só toca pinos de CI: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 36. um pino encostado no fundo de um fio em U: o Gecko comparava só a caixa das duas pontas do fio e deixava o pino de fora,
+    # com a bolinha de ligação no desenho (patch 0018). A U.1 e o R.3 nas pontas do U, o R.2 no fundo, o R.4 do R.2 ao U.1
+    api("editor/novo", {"modo": "descartar"})
+    for n, t, x, y in (("U.1", "U", 30, 30), ("R.3", "R", 40, 30), ("R.2", "R", 35, 40)):
+        cmd("CREATE", n, x, y, t)
+    cmd("SETP", "U.1", "type", 401); cmd("SETP", "U.1", "uDC", 5.0); cmd("SETP", "R.3", "R", 1e3); cmd("SETP", "R.2", "R", 1e3)
+    cmd("INNODE", "U.1", 0, "p"); cmd("INNODE", "R.3", 0, "p"); cmd("OUTNODE", "R.2", 0, "q"); peca("R.4", "R", "q", "p", 50, R=1e3)
+    api("editor/fio", {"cantos": [[30, 32], [30, 38], [40, 38], [40, 32]], "dom": "LK"})
+    volt("VOLT.1", "v_pq", "p", "q", 60)
+    z, seg, r = roda("ci_fio_em_u", 1e-5, 1e-3)
+    v = float(z["v_pq"][-1]) if z is not None else float("nan")
+    ok(abs(v - 2.5) < 1e-6, f"o pino no fundo de um fio em U está ligado: {v:.4f} V no R.4 (2,5; sem a ligação, 0) {r.get('erro') or ''}")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]
