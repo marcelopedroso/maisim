@@ -91,6 +91,16 @@ try:
     m.no_ar = True; srv.espera_gecko()
     ok(len(m.pedidos) == 2 and not srv.DEVOLVER_ANTES.exists(), "e os valores voltam quando ele responde")
 
+    m = cena({"CONST.1": 7.0}); m.no_ar = False; no_comeco[:] = ["não rodou"]
+    try:
+        srv.rodar({}); r = "a rodada começou"
+    except srv.ErroMotor as e:
+        r = str(e)
+    ok(r == "fora do ar" and no_comeco == ["não rodou"] and srv.rodada["estado"] == "parada" and srv.DEVOLVER_ANTES.exists(),
+       f"o ▶ com o Gecko ainda subindo é recusado: ele poderia ficar pronto logo depois, com os CONST da interrompida ({r})")
+    m.no_ar = True; srv.rodar({})
+    ok(len(no_comeco) == 2 and "CONST.1" in no_comeco[1], f"e o ▶ seguinte devolve os valores antes de começar ({no_comeco})")
+
     m = cena({"CONST.1": 7.0}); m.no_ping = lambda: srv.DEVOLVER_ANTES.unlink(missing_ok=True)   # o que o refaz_gecko faz
     srv.recupera_rodada_interrompida()
     ok(m.pedidos == [], "o Gecko é outro (o circuito reaberto do arquivo): nada é escrito nele")

@@ -4215,14 +4215,15 @@ def separa_devolver():
 def recupera_rodada_interrompida(no_comeco=False):
     """Depois da partida (ou logo antes da 1ª rodada, o que vier primeiro; com a trava_rodada): se uma rodada foi interrompida
     (servidor derrubado no meio), termina a simulação no Gecko e devolve os CONST que ela escrevia ao valor de antes.
-    no_comeco: a chamada é a do ▶. Se o Gecko é outro, a rodada é recusada com o aviso dele, como qualquer pedido: o circuito
-    foi reaberto do arquivo, e a rodada sairia de um desenho que não é o da página, sem dizer onde ficou o que não foi salvo."""
+    no_comeco: a chamada é a do ▶. Sem a resposta do Gecko a rodada é recusada, com o aviso dele: se ele ainda sobe, ela
+    poderia pegá-lo pronto um instante depois, com os CONST da interrompida; se é outro, o circuito foi reaberto do arquivo, e
+    ela sairia de um desenho que não é o da página, sem dizer onde ficou o que não foi salvo."""
     if gecko.get("devolveu") or not DEVOLVER_ANTES.exists() or rodada.get("estado") in RODANDO:
         return
     try:
         MOTOR.cmd("PING")
-    except ErroMotor as e:                           # o Gecko ainda subindo: fica para a conferência da partida
-        if no_comeco and e.extra.get("codigo") == "gecko_novo":
+    except ErroMotor:                                # o Gecko ainda subindo: fica para a conferência da partida (ou o próximo ▶)
+        if no_comeco:
             raise
         return
     if not DEVOLVER_ANTES.exists():                  # o PING conferiu o Gecko, e ele é outro: os valores eram do de antes
