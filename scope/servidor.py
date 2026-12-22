@@ -233,6 +233,8 @@ def varre_rodadas():
                 try:
                     st = f.stat()
                     meta = le_meta(f, st)
+                    if not meta and not f.exists():          # apagada depois do stat: o le_meta não achou o arquivo (e não diz)
+                        continue
                     d = pasta_da_rodada(f, meta, reais)      # pasta: apagar leva a pasta inteira (e o tamanho é o dela)
                     lst.append({"arq": nome(f), "mtime": st.st_mtime, "tamanho": st.st_size, "rotulo": rotulo_rodada(f, meta, st),
                                 "pasta": bool(d), "pasta_tam": tamanho_pasta(d) if d else st.st_size,

@@ -197,6 +197,23 @@ ok(st == 200 and lst and ficam <= {x["nome"] for x in lst}, f"{len(apagadas)} ro
 _, lst, st = pede()
 ok(st == 200 and lst and {x["nome"] for x in lst} == ficam, f"e a seguinte só tem as que ficaram ({len(lst or [])})")
 
+# e a que some entre o stat e a leitura dela (ainda sem o meta na memória); uma que está lá e não se lê continua na lista
+some = cria(N + 5, "some")
+(cria(N + 6, "quebrada") / "scope_quebrada.npz").write_bytes(b"nao e um npz")
+
+
+def apaga_esta(f):
+    if f.name == "scope_some.npz":
+        shutil.rmtree(some)
+
+
+gancho["antes"] = apaga_esta
+_, lst, st = pede()
+gancho["antes"] = None
+arqs = [Path(x["arq"]).name for x in lst or []]
+ok(st == 200 and not some.exists() and "scope_some.npz" not in arqs and "scope_quebrada.npz" in arqs,
+   f"uma rodada apagada logo antes de ser lida não entra na lista (entrou: {'scope_some.npz' in arqs}); a que não se lê, sim")
+
 servidor.shutdown()
 esperados = (BrokenPipeError, ConnectionResetError)
 outros = [repr(e) for e in Servidor.erros if not isinstance(e, esperados) and str(e) != "disco saiu"]
