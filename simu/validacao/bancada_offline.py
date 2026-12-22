@@ -713,5 +713,29 @@ tarde = posta({"tipo": "inicio", "retoma": True, "meta": {"planta": "x", "rotulo
 ok(cedo == 409 and tarde == 200 and srv.vivo["meta"]["rotulo"] == "volta", f"o ao vivo de quem não manda nada há {srv.MUDO_S:g} s fica livre: {cedo} → {tarde}")
 servidor.shutdown()
 
+# um motor de antes (sem o INITB ou o STEPSB): o servidor o reconhece, seja qual for o idioma da mensagem que a página recebe
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import socketserver, threading  # noqa: E401,E402
+import motor as motor_mod  # noqa: E402
+
+
+class MotorVelho(socketserver.StreamRequestHandler):
+    def handle(self):
+        for ln in self.rfile:
+            self.wfile.write(b"ERR unknown command: " + ln.split()[0] + b" (commands: [PING, INIT])\n")
+
+
+with socketserver.ThreadingTCPServer(("127.0.0.1", 0), MotorVelho) as velho:
+    velho.daemon_threads = True
+    threading.Thread(target=velho.serve_forever, daemon=True).start()
+    M, ach = motor_mod.Motor(velho.server_address[1]), []
+    for c in ("INITB 1e-6", "STEPSB 1 2 0 0"):
+        try:
+            M.cmd(c)
+        except motor_mod.ErroMotor as e:
+            ach.append((motor_mod.desconhece(e, c.split()[0]), motor_mod.desconhece(e, "STEPS"), "unknown" in str(e)))
+    velho.shutdown()
+ok(ach == [(True, False, False)] * 2, f"um motor sem o INITB ou o STEPSB é reconhecido, com a mensagem já traduzida: {ach}")
+
 print(f"\n{total - falhas}/{total} OK")
 raise SystemExit(1 if falhas else 0)

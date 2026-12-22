@@ -108,7 +108,7 @@ try:
             bom = c.get("vigiando") is True and cab["estado"] == "disparo" and t0 - 0.3 < cab["t"][0] < t1 + 0.3
             pegos += bom
             if not bom:
-                erros.append([c.get("estado"), c.get("vigiando"), cab["estado"], cab.get("t"), t0, t1])
+                erros.append([api("editor/rodada").get("estado"), api("editor/rodada").get("erro"), c.get("estado"), c.get("vigiando"), cab["estado"], cab.get("t"), t0, t1])
         ok(pegos == 4, f"{rot}: tela de 20 ms, {pegos} de 4 apertos capturados pelo Único {erros or ''}")
         if cab.get("captura"):
             a = amostras(cab["vigia"], ["v_n"]); t, v = a["t"] - cab["t"][0], a["v_n"]

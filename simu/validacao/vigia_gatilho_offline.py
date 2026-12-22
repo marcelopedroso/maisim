@@ -83,8 +83,17 @@ pegos = []
 for i in range(0, t.size, 5000):
     vig.bloco({"t": t[i:i + 5000], "v": v[i:i + 5000], "w": w[i:i + 5000]}); pegos += vig.prontas; vig.prontas = []; time.sleep(0.06)
 ok(len(pegos) >= 2 and vig.ativa and not vig.densos and np.all(np.diff([p["t"] for p in pegos]) >= 0.008), f"Normal: {len(pegos)} capturas de uma fonte lenta, e segue vigiando")
-vig = g.Vigia(0.5); vig.poe([ped(modo="normal", nivel=0.2)]); vig.bloco({"t": t, "v": v, "w": w})
+vig = g.Vigia(0.06); vig.poe([ped(modo="normal", nivel=0.2)]); vig.bloco({"t": t, "v": np.sin(2 * np.pi * 50 * t), "w": w})
 ok(len(vig.prontas) == 1 and vig.densos == ["a"] and not vig.ativa, "Normal: com 3 disparos por tela, larga o pedido (os quadros já os mostram)")
+rep = np.zeros(t.size); rep[20_000:20_080] = 5; rep[20_120:20_200] = 5; rep[20_260:20_500] = 5      # o botão repica: três subidas em 3 ms
+for borda in ("subida", "qualquer"):
+    vig = g.Vigia(0.02); vig.poe([ped(modo="normal", nivel=2.5, borda=borda)])
+    for i in range(0, t.size, 1000):
+        vig.bloco({"t": t[i:i + 1000], "v": rep[i:i + 1000]})
+    ok(len(vig.prontas) == 1 and vig.ativa and not vig.densos, f"Normal, {borda}: um botão que repica é um evento só, e o pedido segue de pé")
+vig = g.Vigia(0.02); q_ = ped(nivel=2.5); vig.poe([q_]); vig.bloco({"t": t, "v": rep}); vig.poe([q_]); vig.bloco({"t": t + 1, "v": rep}); n1 = len(vig.prontas)
+vig.poe([]); vig.poe([q_]); vig.bloco({"t": t + 2, "v": rep})
+ok(n1 == 1 and len(vig.prontas) == 2, "o Único que já disparou não arma de novo enquanto o scope ainda o lista")
 vig = g.Vigia(0.02); vig.poe([ped(modo="normal", nivel=0.2, antes=0.004, depois=0.036)]); vig.bloco({"t": t, "v": np.sin(2 * np.pi * 200 * t), "w": w})
 ok(len(vig.prontas) == 1 and vig.ativa and not vig.densos, "Normal com a janela maior que a tela: nenhum quadro a tem inteira, e o pedido não é largado")
 vig = g.Vigia(0.02); vig.poe([ped(nivel=0.2, desde=0.15)]); vig.poe([ped(nivel=0.2, desde=0.15, medir=0.03)]); s = da_vigia(vig, lambda: 700)
@@ -210,6 +219,14 @@ try:
     # a janela grande demais
     c = le(pede("gatilho", dict(q, janela=3.0, desde=run.k * dt))[1])[0]
     ok(c["estado"] == "armado" and c.get("demais"), "a janela que não cabe numa captura avisa")
+    # armar com o Run pausado: nenhuma amostra vai, e mesmo assim o pedido chega a ele
+    q7 = dict(q, nivel=2.05, desde=run.k * dt); c = [le(pede("gatilho", q7)[1])[0].get("vigiando")]; time.sleep(1.6); c.append(le(pede("gatilho", q7)[1])[0].get("vigiando"))
+    run.periodo(no_salto=[0.01]); ta = run.pulsos[-1]; c7 = run.ate(lambda c: c["estado"] == "disparo", q7, 3)[0]
+    ok(c == [False, True] and c7["estado"] == "disparo" and abs(c7["t"][0] - ta) < 2 * dt, f"armado com o Run pausado, ele já volta vigiando ({c})")
+    # pausar, armar, apertar e continuar: o disparo é o 1º passo da volta (o pré-disparo falta, a não ser que outro painel já vigiasse)
+    run.periodo(); run.periodo(); q9 = dict(q, nivel=2.06, desde=run.k * dt); pede("gatilho", q9); time.sleep(1.8); pede("gatilho", q9)
+    run.periodo(no_quadro=[0.0]); ta = run.pulsos[-1]; c9, x, vs = run.ate(lambda c: c["estado"] == "disparo", q9, 3)
+    ok(c9["estado"] == "disparo" and abs(c9["t"][0] - ta) < 2 * dt and not vs[0][0][0] > 0 and np.nanmax(vs[0][0]) == 5, f"pausar, armar, apertar e continuar: pego no 1º passo ({c9['estado']})")
     # o Run pausado (nenhum envio) segue armado
     q6 = dict(q, nivel=2.1, vive=60, desde=run.k * dt); run.ate(lambda c: c.get("vigiando"), q6); publica.ATENTO_S = 0.3; time.sleep(0.8)
     a6 = run.pub.atento(); run.periodo(no_salto=[0.01]); ta = run.pulsos[-1]; c = run.ate(lambda c: c["estado"] == "disparo", q6, 3)[0]
@@ -220,6 +237,11 @@ try:
     while run.pub.atento() and time.monotonic() < fim:
         run.periodo()
     ok(a1 and not run.pub.atento(), "a página que fechou: em ~10 s o Run para de vigiar")
+    # outra rodada no ao vivo: nada se acumula
+    q8 = dict(qn, nivel=2.02); run.ate(lambda c: c.get("vigiando"), q8); a1 = run.pub.vigia.ativa
+    run.pub.cedida, run.pub.prox_retoma = True, time.monotonic() + 60; run.periodo(no_salto=[0.01]); run.periodo(no_salto=[0.01])
+    ok(a1 and not run.pub.vigia.ativa and not run.pub.disparos and not run.pub.vigia.prontas, "com outra rodada no ao vivo, o Run para de vigiar e não guarda capturas")
+    run.pub.cedida = False
     run.pub.fecha()
     c = le(pede("gatilho", dict(q, desde=run.k * dt + 9))[1])[0]
     ok(c["estado"] == "armado" and "vigiando" not in c, "o Run que acabou não arma ninguém")

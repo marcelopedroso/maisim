@@ -43,10 +43,17 @@ def religando():
 
 
 class ErroMotor(Exception):
-    """Um erro para a página. codigo: o que a página confere (nunca o texto, que muda com o idioma); extra: mais campos na resposta."""
-    def __init__(self, msg="", codigo=None, **extra):
+    """Um erro para a página. codigo: o que a página confere (nunca o texto, que muda com o idioma); extra: mais campos na resposta.
+    bruto: o texto do motor, antes da tradução (o que o servidor confere)."""
+    def __init__(self, msg="", codigo=None, bruto="", **extra):
         super().__init__(msg)
+        self.bruto = bruto
         self.extra = dict(extra, **({"codigo": codigo} if codigo else {}))
+
+
+def desconhece(e, comando):
+    """O motor no ar é de antes deste comando? (a mensagem dele chega à página traduzida: pelo texto, nunca se saberia)"""
+    return f"unknown command: {comando} " in e.bruto + " "
 
 
 class Motor:
@@ -121,4 +128,4 @@ class Motor:
                 self._local.repetiu = False
         if r.startswith("ERR java.rmi.") and religando():     # o Gecko caiu e o lançador o está religando
             raise ErroMotor(lingua.tr("motor.religando"))
-        raise ErroMotor(traduz_erro(r[4:] if r.startswith("ERR ") else r))
+        raise ErroMotor(traduz_erro(r[4:] if r.startswith("ERR ") else r), bruto=r[4:] if r.startswith("ERR ") else r)

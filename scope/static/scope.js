@@ -2566,15 +2566,18 @@ async function buscaGat(rota, q) {                       // o binário MAIG (sco
 // já capturado, não pede mais (a tela congela, a rodada continua)
 let bytesGat = 0;                                         // o que os pedidos do gatilho trouxeram (o ritmo online)
 // o Único armado sem tela nova para desenhar (o Pausar, o Run pausado, a aba escondida): o Run só vigia enquanto alguém pede, e
-// sem este pedido o disparo de depois de 10 s passava. A resposta espera no servidor: aqui só se renova o pedido
+// sem este pedido o disparo de depois de 10 s passava. Com o Pausar ou a aba escondida, a captura espera no servidor
 function renovaVigia() {
   if (!A || !gatVivo() || !runNoAr()) return;
   for (const p of paineis()) {
-    if (!gatOn(p) || !p.u || !p.gat.fonte || p.gat.modo !== "unico" || p.gatCongelado || !p.gatRes || performance.now() - (p.gatFoi || 0) < 3500) continue;
+    if (!gatOn(p) || !p.u || !p.gat.fonte || p.gat.modo !== "unico" || p.gatCongelado || !p.gatRes) continue;
+    const c = p.gatRes.A && p.gatRes.A.cab, desenha = !pausado && !document.hidden;
+    if (performance.now() - (p.gatFoi || 0) < (desenha && c && c.vigiando === false ? 900 : 3500)) continue;
+    if (desenha) { pedeGat(p); continue; }               // o Run pausado: "armando…" vira "armado" sem tela nova
     p.gatFoi = performance.now(); fetch(`gatilho?${pedidoGat(p, A)}`).then((r) => r.arrayBuffer()).catch(() => {});
   }
 }
-setInterval(renovaVigia, 2000);
+setInterval(renovaVigia, 1000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { for (const p of paineis()) p.gatFoi = 0; renovaVigia(); } });
 function pedeGat(p) {
   if (!gatOn(p) || !A || !p.u || !p.gat.fonte || (pausado && gatVivo() && p.gatRes)) return;   // (numa gravação, o Pausar não vale)

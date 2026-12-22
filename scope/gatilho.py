@@ -200,28 +200,40 @@ class Vigia:
     amostras em volta deles. A mesma regra do disparos(): a histerese lembra, de um bloco para o outro, de que lado a fonte
     estava. Guarda só o que uma captura ainda pode usar (o pré-disparo, ou desde o disparo que espera o fim da janela).
     Um pedido: {id, fonte, borda, nivel, hist, antes, depois, medir, espaco, modo, desde} (medir: até onde o Medir lê, em s do
-    disparo; a captura vai até lá). tela: a duração da tela do Run (s): no Normal, com disparos mais juntos que meia tela, todo
+    disparo; a captura vai até lá). tela: a duração da tela do Run (s): no Normal, com 6 disparos seguidos mais juntos que meia tela, todo
     quadro tem um inteiro, e a vigia larga o pedido (densos); não com a janela maior que a tela, que nenhum quadro tem."""
 
     def __init__(self, tela=0.0):
         self.tela = float(tela)
-        self.pedidos, self.blocos, self.pend = {}, [], []
+        self.pedidos, self.blocos, self.pend, self.feitos = {}, [], [], set()   # feitos: os Únicos que já dispararam
         self.prontas, self.densos = [], []
 
     @property
     def ativa(self):
         return bool(self.pedidos)
 
-    def poe(self, lista):
-        """Os pedidos de agora: entra o que é novo, sai o que não está na lista."""
+    def poe(self, lista, parado=None):
+        """Os pedidos de agora: entra o que é novo, sai o que não está na lista. parado: a última amostra ({canal: valor}), com a
+        rodada pausada: quem arma e aperta o botão antes de continuar quer o disparo do 1º passo, mesmo sem o pré-disparo."""
         novos = {str(c["id"]): c for c in lista}
+        if parado and self.pedidos:            # outro pedido já vigiava: a última amostra é a que a vigia tem
+            self.olha()
+            parado = {k: float(v[-1]) for k, v in self.blocos[-1].items()} if self.blocos else parado
         for i in [i for i in self.pedidos if i not in novos]:
             del self.pedidos[i]
+        self.feitos &= set(novos)              # o scope ainda o lista até a captura chegar lá: não arma de novo
         for i, c in novos.items():
+            if i in self.feitos:
+                continue
             if i in self.pedidos:
                 self.pedidos[i]["medir"] = c.get("medir") or 0.0
             else:
-                self.pedidos[i] = dict(c, id=i, lado={}, ant=None, cand=None, desde_t=None, brutos=[], livre=0.0)
+                self.pedidos[i] = dict(c, id=i, lado={}, ant=None, cand=None, desde_t=None, brutos=[], livre=0.0, solto=False)
+                if parado and c["fonte"] in parado and "t" in parado:
+                    if not self.blocos:
+                        self.blocos = [{k: np.array([v], dtype=float) for k, v in parado.items()}]
+                    self._procura(self.pedidos[i], np.array([parado["t"]], dtype=float), np.array([parado[c["fonte"]]], dtype=float))
+                    self.pedidos[i]["solto"] = True
         if not self.pedidos:
             self.blocos, self.pend = [], []
 
@@ -255,9 +267,10 @@ class Vigia:
                 self.prontas.append({"id": i, "t": T, "lote": self._corta(T - p["antes"], T + fim)})
                 if p["modo"] == "unico":
                     del self.pedidos[i]
+                    self.feitos.add(i)
                     break
                 d = np.diff(p["brutos"])
-                if d.size and float(np.median(d)) <= 0.5 * self.tela and p["antes"] + p["depois"] <= self.tela:
+                if d.size >= 5 and float(d.max()) <= 0.5 * self.tela and p["antes"] + p["depois"] <= self.tela:
                     self.densos.append(i)
                     del self.pedidos[i]
                     break
@@ -292,12 +305,14 @@ class Vigia:
         T = np.sort(np.concatenate(achados))
         if not T.size:
             return
-        p["brutos"] = (p["brutos"] + [float(v) for v in T[-6:]])[-6:]
+        for v in T[-400:]:                                   # os últimos 6, a um quarto de tela um do outro: um botão que repica,
+            if not p["brutos"] or v - p["brutos"][-1] >= 0.25 * self.tela:   # ou um pulso curto no "qualquer", é um só
+                p["brutos"] = p["brutos"][-5:] + [float(v)]
         if p["cand"] is not None or time.monotonic() < p["livre"]:
             return
         # o pré-disparo inteiro: guardado aqui e depois do instante em que se armou
         ini = self.blocos[0]["t"][0] - 1e-12
-        de = max(ini, p["desde"] if p["desde"] is not None else -math.inf)
+        de = -math.inf if p["solto"] else max(ini, p["desde"] if p["desde"] is not None else -math.inf)
         ok = T[(T - p["antes"] >= de) & (T >= (p["desde_t"] if p["desde_t"] is not None else -math.inf))]
         if ok.size:
             p["cand"] = float(ok[0])

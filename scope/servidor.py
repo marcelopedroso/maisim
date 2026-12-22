@@ -640,13 +640,12 @@ def anota_vigia(vigiando=(), densos=()):
         v["vigiando"] = i in vigiando
         if i in densos:
             v["denso"] = time.monotonic() + DENSO_S
-            v["capturas"].clear()
 
 
 def guarda_captura(corpo):
     """Uma captura do Run (as amostras em volta do disparo, float64 em base64). Com a trava."""
     v = vigias.get(corpo.get("id"))
-    if v is None:                            # o pedido já saiu: ninguém espera
+    if v is None or (v["cfg"]["modo"] == "unico" and v["capturas"]):   # o pedido já saiu, ou o Único já tem a dele (a 1ª)
         return
     v["capturas"].append({"t": float(corpo["t"]), "lote": {k: np.frombuffer(base64.b64decode(x), dtype="<f8") for k, x in corpo["lote"].items()}})
     tam = lambda: sum(x.size for w in vigias.values() for c in w["capturas"] for x in c["lote"].values())
@@ -670,6 +669,9 @@ def vigia_do(rodada, cfg, registra=True):
             while len(vigias) > VIGIAS_MAX:
                 vigias.popitem(last=False)
         v["cfg"].update(medir=cfg["medir"], vive=cfg["vive"])
+        if v["denso"] and agora >= v["denso"]:   # acabou o descanso: as capturas de antes dele já são velhas
+            v["denso"] = 0.0
+            v["capturas"].clear()
         v["quando"] = agora
         vigias.move_to_end(i)
         return {"id": i, "vigiando": v["vigiando"], "denso": agora < v["denso"], "capturas": list(v["capturas"])[-n:]}
@@ -912,17 +914,17 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             if not retomada:
                 return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
             return self._resposta(200, {"ok": True, "rodada": rodada, "vendo": len(clientes)})   # quem publica manda a rodada nas mensagens seguintes
-        if tipo not in ("dados", "quadro", "bancada", "disparo", "fim"):
+        if tipo not in ("dados", "quadro", "bancada", "vigia", "disparo", "fim"):
             return self._resposta(200, {"ok": True})
-        vigia = {k: corpo.pop(k, None) or [] for k in ("vigiando", "densos")} if tipo == "bancada" else {}   # (não é da página)
-        msg = b"" if tipo == "disparo" else codifica(tipo, {} if tipo == "fim" else corpo if tipo == "bancada" else corpo["lote"])
+        vigia = {k: corpo.pop(k, None) or [] for k in ("vigiando", "densos")} if tipo in ("bancada", "vigia") else {}   # (não é da página)
+        msg = b"" if tipo in ("disparo", "vigia") else codifica(tipo, {} if tipo == "fim" else corpo if tipo == "bancada" else corpo["lote"])
         with trava:
             sem_inicio = vivo["meta"] is None
             # o publicador daqui manda sempre o número da rodada (None: o início dele não chegou); um de antes, nunca
             numerada = "rodada" in corpo
             outra = not sem_inicio and (corpo["rodada"] != vivo["meta"].get("_rodada_vivo") if numerada
                                         else vivo["janela"] > 0)
-            if not outra:
+            if not outra and tipo != "vigia":    # (o Run pausado que só pergunta não segura o ao vivo)
                 vivo["quando"] = time.monotonic()
             if outra:
                 pass                             # outra rodada começou a publicar depois desta (um run.py com --scope no meio
@@ -955,6 +957,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 vivo["bancada"] = guardado
                 anota_vigia(**vigia)
                 difunde_com_trava("bancada", msg)
+            elif tipo == "vigia":                # o Run pausado: só o que ele vigia (e a resposta, com quem espera)
+                anota_vigia(**vigia)
             elif tipo == "disparo":              # um disparo que a vigia do Run pegou: a página o recebe no próximo pedido dela
                 guarda_captura(corpo)
             else:
@@ -997,7 +1001,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 antes = cfg["janela"] * cfg["pre"]
                 registra = not np.any((T - antes >= tela[0][0]) & (T + cfg["janela"] - antes <= tela[0][-1]))
         v = vigia_do(rodada, cfg, registra)
-        if v and v["capturas"]:
+        if v and v["capturas"] and not v["denso"]:       # (densos: a tela mostra os mais novos)
             rs = [gatilho.da_captura(c, cfg["canais"], cfg) for c in v["capturas"]]
             r = rs[-1]
             rs = [q for q in rs if q["x"].size == r["x"].size and q["y"].keys() == r["y"].keys()]

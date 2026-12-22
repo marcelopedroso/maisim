@@ -40,7 +40,7 @@ from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lid
 import textos  # noqa: E402,F401               os textos do simu nos dois idiomas (registra o catálogo)
 
 from ipes import descomprime, monta, LED_CORES, SOLVERS, solver_do_texto, solver_valido, troca_solver, TRAFOS
-from motor import ErroMotor, Motor
+from motor import ErroMotor, Motor, desconhece
 import arquivos  # noqa: E402                 trocar e apagar arquivos sem quebrar no Windows
 import contextos
 import ia as ias_maisim
@@ -4784,7 +4784,7 @@ def inicia_gecko(dt, tfim, bancada=False):
     try:
         MOTOR.cmd(f"INITB {dt!r}" if bancada else f"INIT {dt!r} {tfim!r}")
     except ErroMotor as e:
-        if bancada and ("SEM_BANCADA" in str(e) or "unknown command: INITB" in str(e)):
+        if bancada and ("SEM_BANCADA" in str(e) or desconhece(e, "INITB")):
             raise ErroMotor(lingua.tr("rodada.bancada_sem_patch")) from e
         m = MEDIDA_SEM_PECA.search(str(e))
         if m:
@@ -5725,30 +5725,37 @@ def _rodar(c, ctl_de_fora=None):
         q = livre // f * f
         nomes = [el for el, _ in sinais]
         t0 = time.perf_counter()
+        pede = f"{m} {q} {len(nomes)} {' '.join(nomes)} {len(els_media)} {' '.join(els_media)}".rstrip()
         try:
-            v = MOTOR.cmd(f"STEPSB {m} {q} {len(nomes)} {' '.join(nomes)} {len(els_media)} {' '.join(els_media)}".rstrip())
+            v = MOTOR.cmd(("STEPSB " if lote.get("bin", True) else "STEPS ") + pede)
         except ErroMotor as e:
+            if desconhece(e, "STEPSB"):      # um motor de antes, que ainda não o conhece: em texto
+                lote["bin"] = False
+                return anda_atento(pub, k)
             if "SEM_LOTE" not in str(e):
                 raise
             lote["usa"] = False
             return None
         import numpy as np
-        a = np.frombuffer(base64.b64decode(v), dtype="<f8").reshape(-1, w)
+        a = (np.frombuffer(base64.b64decode(v), dtype="<f8") if lote.get("bin", True) else np.array(v.split()[1:], dtype=float)).reshape(-1, w)
         regs = len(a)
         if not regs:
             return k
         curtas = np.flatnonzero(a[:, 1] < m)             # (o Gecko parou no meio: o erro de sempre)
-        i = int(curtas[0]) if curtas.size else regs - 1
-        andou(m, float(a[i, 0]), int(a[i, 1]))
+        parou = a[int(curtas[0])] if curtas.size else a[-1]
+        a = a[:int(curtas[0])] if curtas.size else a     # as de antes da parada ainda valem: o disparo pode estar nelas
+        regs = len(a)
         cols = {"t": a[:, 0]}
         cols.update({canal: fa * a[:, 2 + j] for j, ((_, canal), fa) in enumerate(zip(sinais, fator))})
         medias = {k_: fa * a[:, 2 + np_ + j] for j, (k_, fa) in enumerate(canal_media)}
         cols.update(medias)                              # as perdas: a média de cada amostra
-        if els_media:
-            relogio["t"] = float(a[-1, 0])
-        pub.bloco_atento(cols)
+        if regs:
+            pub.bloco_atento(cols)
         for i in range(f - 1, regs, f):
             pub.salto(dict({c: float(x[i]) for c, x in cols.items()}, **{c: float(x[i - f + 1:i + 1].mean()) for c, x in medias.items()}))
+        andou(m, float(parou[0]), int(parou[1]))
+        if els_media:
+            relogio["t"] = float(a[-1, 0])
         rodada.update(t=float(a[-1, 0]))
         gasto = time.perf_counter() - t0
         quadro["qa"] = min(q * 2, 1_000_000) if gasto < 0.02 else max(1, q // 2) if gasto > 0.05 else q
