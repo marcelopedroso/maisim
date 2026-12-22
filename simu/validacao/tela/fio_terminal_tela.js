@@ -207,6 +207,20 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   await pn.mouse.move(lado[0], lado[1]); await pn.mouse.click(lado[0], lado[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }).catch(() => {}); await pn.waitForTimeout(300);
   const ond = await pn.evaluate(() => { const e = dados.folhas["0"].elementos[0]; return e && [e.x - ver.x / G, e.y - ver.y / G]; });
   ok(ond && Math.abs(ond[0] - 4) < 0.8 && Math.abs(ond[1] - 6) < 0.8, `e a peça posta perto da borda esquerda cai onde se clica (${ond && ond.map((v) => v.toFixed(2))}, no quadrado 4, 6 da janela)`);
+  // e de novo vazia (o desfazer, o apagar), com a vista de antes à esquerda do zero (com uma peça, a janela mudou e o desenho foi
+  // centralizado): a próxima peça também cai onde se clica; e a roda do mouse, para longe, não passa do zero
+  await pn.evaluate(() => ajusta()); const com1 = await pn.evaluate(() => ver.x / G);
+  await pn.keyboard.press("Control+z"); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 0, null, { timeout: 20000 }).catch(() => {}); await pn.waitForTimeout(300);
+  const vz = await pn.evaluate(() => [ver.x / G, ver.y / G]);
+  await pn.evaluate(() => escolhe(ed.catalogo.abas.flatMap((a) => a.itens).find((i) => i.id === "R")));
+  const l2 = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(), k = r.width / ver.w * G; return [r.x + 4 * k, r.y + 6 * k]; });
+  await pn.mouse.move(l2[0], l2[1]); await pn.mouse.click(l2[0], l2[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }).catch(() => {}); await pn.waitForTimeout(300);
+  const o2 = await pn.evaluate(() => { const e = dados.folhas["0"].elementos[0]; return e && [e.x - ver.x / G, e.y - ver.y / G]; });
+  await pn.keyboard.press("Control+z"); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 0, null, { timeout: 20000 }).catch(() => {});
+  await pn.mouse.move(l2[0] + 200, l2[1] + 150); for (let k = 0; k < 4; k++) await pn.mouse.wheel(0, 240); await pn.waitForTimeout(200);
+  const rd = await pn.evaluate(() => [ver.x / G, ver.y / G, ver.w / G]);
+  ok(com1 < 0 && vz[0] >= 0 && vz[1] >= 0 && o2 && Math.abs(o2[0] - 4) < 0.8 && Math.abs(o2[1] - 6) < 0.8 && rd[0] >= 0 && rd[1] >= 0,
+    `desfeita a única peça, a folha vazia volta a começar no zero (de ${com1.toFixed(1)} a ${vz.map((v) => v.toFixed(1))}), a peça cai no clique (${o2 && o2.map((v) => v.toFixed(2))}) e a roda não passa dele (${rd.map((v) => v.toFixed(1))})`);
   await pn.evaluate(() => { window.onbeforeunload = null; }); await pn.close({ runBeforeUnload: false });
 
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);

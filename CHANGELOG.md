@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **On a new circuit, parts land under the mouse and terminals start a wire again** (#464; `simu/static/simu.js`): the empty sheet of a new (or closed) circuit opened with fixed proportions instead of the window's. The browser centred the drawing, and the position of the mouse on the grid came out wrong, by more and more squares away from the centre of the sheet: a part landed away from the click, and a terminal under the mouse neither lit up nor started a wire, until the first "fit". The empty sheet now opens in the proportions of the window. In a drawing area wider than the sheet, the extra width goes to the right: Gecko places nothing left of zero, and a part clicked there landed up to 11 squares away. It stays so when the window or a side panel changes size before the first part.
+- **On a new circuit, parts land under the mouse and terminals start a wire again** (#464; `simu/static/simu.js`): the empty sheet of a new (or closed) circuit opened with fixed proportions instead of the window's. The browser centred the drawing, and the position of the mouse on the grid came out wrong, by more and more squares away from the centre of the sheet: a part landed away from the click, and a terminal under the mouse neither lit up nor started a wire, until the first "fit". The empty sheet now opens in the proportions of the window. In a drawing area wider than the sheet, the extra width goes to the right: Gecko places nothing left of zero, and a part clicked there landed up to 11 squares away. It stays so when the window or a side panel changes size before the first part, and when undo or delete empties the sheet again.
 
 ## [0.8.1] - 2026-12-18
 

@@ -1163,13 +1163,14 @@ function ajusta() {
   ver = { x: ((x0 + x1) / 2) * G - w / 2, y: ((y0 + y1) / 2) * G - h / 2, w, h };
   aplicaVer();
 }
-function aplicaVer() { $("svg").setAttribute("viewBox", `${ver.x} ${ver.y} ${ver.w} ${ver.h}`); }
+function aplicaVer() {
+  if (semNada()) { ver.x = Math.max(ver.x, 0); ver.y = Math.max(ver.y, 0); }   // o Gecko não põe peça antes do zero (ver folhaVazia)
+  $("svg").setAttribute("viewBox", `${ver.x} ${ver.y} ${ver.w} ${ver.h}`);
+}
 // a área do desenho mudou de largura (painel recolhido ou expandido): mesma escala e mesmo centro, proporção da área nova
 function reajustaAspecto() {
   const r = $("svg").getBoundingClientRect(); if (!r.width || !r.height) return;
-  const nw = ver.h * r.width / r.height; ver.x += (ver.w - nw) / 2; ver.w = nw;
-  if (semNada() && ver.x < 0) ver.x = 0;                 // (ver folhaVazia)
-  aplicaVer();
+  const nw = ver.h * r.width / r.height; ver.x += (ver.w - nw) / 2; ver.w = nw; aplicaVer();
 }
 // a folha principal sem nenhuma peça nem conexão
 function semNada() { const f = folhaAtual === "0" && dados && dados.folhas && dados.folhas["0"]; return !!f && !f.elementos.length && !(f.fios || []).length; }
@@ -1594,7 +1595,7 @@ async function desfazer() {
   catch (e) { msg(e.message, "erro"); }
 }
 document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#bt-desfazer")) desfazer(); });
-function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true); desenha(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
+function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true); desenha(); if (semNada()) aplicaVer(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
   if (typeof ligacoesMudaram === "function") ligacoesMudaram();
   if (j.renomeados && j.renomeados.length) setTimeout(() => perguntaRenomes(j.renomeados), 120); }   // depois do "ok" de quem pediu
 // um sinal que o controle usa mudou de nome (Marcelo, 19/10: "quando a gente muda uma variável de nome e ela está sendo usada
