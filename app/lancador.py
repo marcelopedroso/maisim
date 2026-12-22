@@ -774,6 +774,53 @@ def forcando(est):
         return False
 
 
+def espera_forcado(est):
+    if forcando(est):
+        fala("um --parar --forcar está terminando; espero e abro em seguida", "a --parar --forcar is finishing; waiting to start")
+        espera(lambda: not forcando(est), 60)
+
+
+def recente(est, segundos=120):
+    """O lancador.json é de agora há pouco? O de antes de o computador reiniciar traz um pid que hoje pode ser de outro programa."""
+    try:
+        return abs(time.time() - est.stat().st_mtime) < segundos
+    except OSError:
+        return False
+
+
+def vez_de_subir(est, segundos=240):
+    """A vez de subir o MaiSim: um lançador por vez, do começo até a página dele estar no ar. O ícone clicado duas vezes subia dois
+    (os dois não viam nenhum no ar, ou esperavam juntos o anterior sair), e o --parar só achava um. O segundo espera aqui; depois,
+    acha o MaiSim no ar e só abre a janela. A trava é do sistema: some com quem a tem, se ele cair. Devolve o arquivo trancado
+    (fechar entrega a vez), ou None onde não dá para trancar ou se a espera passar do prazo: sobe assim mesmo, como antes."""
+    try:
+        arq = open(est.with_name("lancador.vez"), "a")   # noqa: SIM115
+    except OSError:
+        return None
+    fim, disse = time.monotonic() + segundos, False
+    while True:
+        try:
+            if WIN:
+                import msvcrt
+                arq.seek(0)
+                msvcrt.locking(arq.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(arq, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return arq
+        except (BlockingIOError, PermissionError):       # é de outro (no Windows, o "acesso negado")
+            if time.monotonic() > fim:
+                break
+            if not disse:
+                fala("outro lançador já está abrindo o MaiSim; espero por ele", "another launcher is already opening MaiSim; waiting for it")
+                disse = True
+            time.sleep(0.3)
+        except (OSError, ImportError):                   # um disco que não tranca
+            break
+    arq.close()
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=t("MaiSim: sobe, abre e para (Linux e Windows).", "MaiSim: start, open and stop (Linux and Windows)."))
     ap.add_argument("--produto", action="store_true", help=t("o perfil da versão \"só usar\" (config/produto.env)", "the \"just use it\" profile (config/produto.env)"))
@@ -816,7 +863,10 @@ def main():
             if WIN:                                      # via o Gecko derrubado como caído e subia outro, que ficava solto
                 subprocess.run(["taskkill", "/PID", str(e["lancador"]), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
-                os.kill(e["lancador"], signal.SIGKILL)
+                try:
+                    os.kill(e["lancador"], signal.SIGKILL)
+                except OSError:                          # saiu sozinho nesse instante: os filhos, abaixo, ainda são deste comando
+                    pass
             espera(lambda: not vivo(e["lancador"]), 3)
             agora = do_registro(est)                     # a lista de agora (ele pode ter religado algo há pouco); só se ainda for a
             if agora.get("lancador") == e["lancador"]:   # dele: outro lançador (de outra versão, sem o forcando) já podia ter escrito
@@ -839,19 +889,20 @@ def main():
             lc.para()
         return 0
     est = Path(os.environ["MAISIM_CACHE"]) / "lancador.json"
-    try:
-        anterior = json.loads(est.read_text())
-    except (OSError, ValueError):
-        anterior = {}
+    est.parent.mkdir(parents=True, exist_ok=True)
+    vez = vez_de_subir(est)
+    espera_forcado(est)                                  # antes de olhar o que está no ar: vai sair
+    anterior = do_registro(est)
     lc = Lancador(a.sem_gecko)
     lc.abrir = a.abrir
-    if a.abrir and vivo(anterior.get("lancador")) and no_ar(lc.porta("PAGINA")):
+    if a.abrir and vivo(anterior.get("lancador")) and (no_ar(lc.porta("PAGINA")) or (anterior.get("parando") and recente(est))):
         if not anterior.get("parando") and lc.segura():   # o ícone de novo, com o MaiSim no ar: só a janela
-            lc.abre()
+            lc.abre("" if anterior.get("pronto", True) else "abrindo.html")   # ainda subindo o Gecko: a mesma espera da 1ª janela
             return 0
         fala("o MaiSim anterior está desligando; espero e abro de novo", "the previous MaiSim is shutting down; waiting to start again")
-        espera(lambda: not vivo(anterior["lancador"]), 90)
-    espera(lambda: not forcando(est), 60)                # (uma volta só, sem esperar, quando não há nenhum)
+        espera(lambda: not vivo(anterior["lancador"]), 90)   # (a página dele sai antes do simulador: sem ela no ar, também)
+        espera_forcado(est)                              # um --parar --forcar nesse meio tempo: ele saiu, e os filhos ainda não
+        anterior = do_registro(est) or anterior          # o que ele deixou no ar (o Gecko de um circuito sem salvar)
     lc.adota(anterior)
     lc.grava()
     parar = {"ja": False}
@@ -868,6 +919,8 @@ def main():
     fala(f"subindo o MaiSim (registros em {lc.logs})", f"starting MaiSim (logs in {lc.logs})")
     if not lc.servidores():
         fim()
+    if vez:                                              # no ar: quem esperava a vez só abre a janela
+        vez.close()
     if a.abrir:
         lc.abre("" if a.sem_gecko else "abrindo.html")   # a janela já abre; a tela inicial vem quando o Gecko estiver no ar
     lc.estado.with_name("lancador.religando").unlink(missing_ok=True)   # a de um lançador que caiu religando

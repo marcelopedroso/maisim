@@ -6,6 +6,7 @@ logo em seguida; o simu velho ainda estava na porta e foi adotado, a página nov
 - para() (o --parar do Atualizar) só volta com o simu derrubado fora do ar (sem a espera, voltava com ele vivo);
 - nada para esperar: volta na hora;
 - outro lançador que sobe no meio de um --parar --forcar espera ele terminar, e o registro dele não é apagado;
+- um lançador por vez: o ícone clicado duas vezes (sem nada no ar, ou no meio de um --parar, comum ou --forcar) sobe um só;
 - --parar --forcar com o lançador no ar (22/12): ele sai antes dos filhos; vivo, a vigia dele via o Gecko derrubado como caído
   e subia outro, que ficava solto, com a versão antiga, e o MaiSim seguinte o adotava."""
 import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
@@ -199,7 +200,7 @@ with tempfile.TemporaryDirectory() as base:
         time.sleep(0.1)
     r = subprocess.run(L + ["--parar", "--forcar"], env=env, capture_output=True, text=True, timeout=60)
     fim = time.monotonic() + 25; linhas = lambda: saida.read_text().splitlines()
-    while len(linhas()) < 3 and b.poll() is None and time.monotonic() < fim:     # a espera, "subindo" e "no ar em"
+    while f":{P}/" not in saida.read_text() and b.poll() is None and time.monotonic() < fim:     # "no ar em http://localhost:…"
         time.sleep(0.2)
     time.sleep(0.5)
     def atende(p):
@@ -215,6 +216,56 @@ with tempfile.TemporaryDirectory() as base:
     ok(j["lancador"] == b.pid and sorted(j["processos"]) == ["pagina", "scope", "simu"] and not (cache / "lancador.forcando").exists(), f"o registro é o dele, com os três ({sorted(j['processos'])})")
     r = subprocess.run(L + ["--parar"], env=env, capture_output=True, text=True, timeout=90)
     ok(b.poll() is not None and not any(atende(p) for p in PORTAS.values()), "e o --parar comum o para")
+
+    # um por vez: dois cliques no ícone subiam dois lançadores, e o --parar só achava um
+    abertos = []
+    def abre_mais():
+        f_ = Path(base) / f"c{len(abertos)}.txt"; p_ = subprocess.Popen(L + ["--abrir", "--sem-gecko"], env=env, stdout=open(f_, "w"), stderr=subprocess.STDOUT, start_new_session=True)
+        recolhe(p_); abertos.append(p_); p_.saida = f_; return p_
+    def ate(cond, s_=30):
+        fim_ = time.monotonic() + s_
+        while not cond() and time.monotonic() < fim_:
+            time.sleep(0.05)
+        return cond()
+    def um_so(dois, nome):
+        """Dos dois cliques, um fica e o outro só abre a janela e sai; a página, o scope e o simulador são dele, e o --parar para tudo."""
+        ate(lambda: sum(p_.poll() is None for p_ in dois) < 2 and all(atende(x) for x in PORTAS.values())); time.sleep(1.2)
+        ficou = [p_ for p_ in dois if p_.poll() is None]; j_ = json.loads(est.read_text()); ar_ = all(atende(x) for x in PORTAS.values())
+        r_ = subprocess.run(L + ["--parar"], env=env, capture_output=True, text=True, timeout=90); time.sleep(0.3)
+        resto = [p_.pid for p_ in dois if p_.poll() is None] + [n_ for n_, x in PORTAS.items() if atende(x)]
+        ok(len(ficou) == 1 and [p_.poll() for p_ in dois].count(0) == 2 and ar_ and j_["lancador"] == ficou[0].pid and sorted(j_["processos"]) == ["pagina", "scope", "simu"] and r_.returncode == 0 and not resto,
+           f"{nome}: fica um lançador, com os três dele, e o --parar para tudo (ficaram {len(ficou)}, sobrou {resto or 'nada'})")
+        return j_
+    um_so([abre_mais(), abre_mais()], "dois cliques sem nada no ar")
+    a_ = abre_mais(); ate(lambda: f":{P}/" in a_.saida.read_text() and "simu" in json.loads(est.read_text())["processos"]); time.sleep(1.2)
+    p_ = subprocess.Popen(L + ["--parar"], env=env, stdout=subprocess.DEVNULL, start_new_session=True); recolhe(p_)
+    ok(ate(lambda: not atende(PORTAS["pagina"])) and atende(PORTAS["simu"]), "(o MaiSim desligando: a página já saiu, e o simulador ainda não)")
+    um_so([abre_mais(), abre_mais()], "dois cliques nesse momento")
+    a_ = abre_mais(); ate(lambda: f":{P}/" in a_.saida.read_text() and "simu" in json.loads(est.read_text())["processos"]); time.sleep(0.5)
+    p_ = subprocess.Popen(L + ["--parar", "--forcar"], env=env, stdout=subprocess.DEVNULL, start_new_session=True); recolhe(p_)
+    ate((cache / "lancador.forcando").exists)
+    um_so([abre_mais(), abre_mais()], "dois cliques durante um --parar --forcar")
+    ok(p_.poll() == 0, "e o --parar --forcar terminou bem")
+
+    # o lançador que sai sozinho no instante em que o --parar --forcar ia derrubá-lo: os filhos saem do mesmo jeito
+    f_ = filho(DEMORA); v2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True); recolhe(v2, f_)
+    est.write_text(json.dumps({"lancador": v2.pid, "processos": {"simu": f_.pid}}))
+    SAI = f"""
+import os, sys, time
+sys.path.insert(0, {str(raiz / 'app')!r}); import lancador
+antes = lancador.vivo
+def vivo(pid):
+    r = antes(pid)
+    while pid == {v2.pid} and os.path.exists({str(cache / 'lancador.forcando')!r}) and antes(pid):   # já com o aviso escrito
+        os.kill(pid, 9); time.sleep(0.05)
+    return r
+lancador.vivo = vivo; sys.argv = ["lancador.py", "--parar", "--forcar"]; sys.exit(lancador.main())
+"""
+    r = subprocess.run([sys.executable, "-c", SAI], env=env, capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0 and not anda(f_.pid), f"o lançador que sai sozinho nesse instante não interrompe o --parar --forcar (saída {r.returncode} {r.stderr[-90:]})")
+    for x in (*(p_.pid for p_ in abertos), f_.pid, v2.pid):
+        if anda(x):
+            os.killpg(x, signal.SIGKILL)
     for p in (v, b, *filhos.values(), *(type("P", (), {"pid": x}) for x in j["processos"].values())):
         if anda(p.pid):
             os.killpg(p.pid, signal.SIGKILL)
