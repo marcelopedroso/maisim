@@ -2597,17 +2597,18 @@ function pedeGat(p) {
     if (ra.status === 409) { if (p.gatDeNovo) pedeGat(p); return; }            // a rodada ao vivo já é outra: a nova chega pelo "inicio"
     // Normal sem disparo novo: a última varredura fica na tela (como num osciloscópio), com o aviso de que espera
     const velho = p.gatRes && p.gatRes.A, fica = gatVivo() && p.gat.modo === "normal" && ra.status === 200 && ra.cab.estado === "esperando"
-      && velho && velho.status === 200 && velho.cab.t.length && velho.cab.rodada === ra.cab.rodada && velho.x.length === ra.x.length;
-    p.gatRes = fica ? { A: Object.assign({}, velho, { cab: Object.assign({}, velho.cab, { estado: "esperando" }) }), B: null }
+      && velho && velho.status === 200 && velho.cab.t.length && velho.cab.estado !== "auto" && velho.cab.rodada === ra.cab.rodada;   // (ela leva o próprio eixo: o painel pode ter mudado de largura)
+    p.gatRes = fica ? { A: Object.assign({}, velho, { cab: Object.assign({}, velho.cab, { estado: "esperando", demais: ra.cab.demais }) }), B: null }
       : { A: ra, B: rb && rb.status === 200 ? rb : null };
     if (ra.status === 200) {
       p.gatEm = null;
       if (!gatVivo() && ra.cab.k != null) p.gatK = ra.cab.k;
       if (gatVivo() && p.gat.modo === "unico" && ra.cab.estado === "disparo") p.gatCongelado = true;
       // armado sem disparo até t_fim: o próximo só pode ter começado depois de t_fim − janela (senão já estaria inteiro);
-      // mais uma janela de folga, para a histerese ver a fonte do outro lado do nível antes dele
+      // mais uma janela de folga, para a histerese ver a fonte do outro lado do nível antes dele, e duas para o servidor saber se
+      // o sinal se repete (scope/gatilho.py, repete)
       const ar = p.gatArmado;
-      if (gatVivo() && ar && ra.cab.estado === "armado" && ra.cab.rodada === ar.rodada) ar.de = Math.max(ar.de, ra.cab.t_fim - 2 * p.gat.janela);
+      if (gatVivo() && ar && ra.cab.estado === "armado" && ra.cab.rodada === ar.rodada) ar.de = Math.max(ar.de, ra.cab.t_fim - 4 * p.gat.janela);
     }
     amostrasGat(p);
     desenhaGat(p);
@@ -3346,7 +3347,11 @@ poePorLinha();                                         // já na abertura: sem n
 $("ck-fixar").onchange = (e) => { fixar = e.target.checked; };
 $("ck-pausar").onchange = (e) => {
   const run = modo === "vivo" && ehBancada(A) && !A.parado;
-  if (run && e.target.checked) prendeEscala(true);         // (antes de pausar: com o fim de agora)
+  // já chegou uma tela mais nova que a desenhada (o redesenho é a cada 0,4 s): desenha agora, senão o Medir e os cursores presos ao
+  // que se via liam outra, e num Run rápido, que pula entre duas telas, "sem amostras na janela"
+  const atras = run && e.target.checked && redesenhoPendente;
+  if (atras) for (const p of paineis()) if (p.u) atualiza(p);
+  if (run && e.target.checked) prendeEscala(true, atras);  // (antes de pausar: com o fim de agora)
   pausado = e.target.checked;
   if (run && pausado) guardado = { dados: A.dados, reduzida: A.reduzida, bancada: A.bancada };
   if (guardado && !pausado) { Object.assign(A, guardado); guardado = null; limpaCaches(A); }

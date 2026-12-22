@@ -65,7 +65,13 @@ np.savez(sys.argv[1], meta=np.array(json.dumps(meta)), t=t, v_a=5 + 100*np.sin(2
     let e = await estado(pg), e0;
 
     // o Pausar segura os dados
-    await pg.check("#ck-pausar"); await espera(200); e0 = await estado(pg);
+    // (pausado quando já chegou uma tela mais nova que a desenhada: a que fica desenhada é a dos dados, e o Medir lê a mesma)
+    const pausa = await pg.evaluate(() => new Promise((feito) => { const ini = performance.now(), p = paineis().find((q) => q.titulo === "p"), fimU = () => { const x = p.u.data[0]; return x[x.length - 1]; };
+      const v = setInterval(() => { const atras = redesenhoPendente && fimTela(A) - fimU() > 1; if (!atras && performance.now() - ini < 8000) return;
+        clearInterval(v); const antes = fimU(); $("ck-pausar").click(); setTimeout(() => feito({ atras, antes, desenhado: fimU(), dados: fimTela(A), fimMed: p.med.t0 + p.med.n * 1e3 / p.med.f0 }), 30); }, 3); }));
+    ok(pausa.atras && Math.abs(pausa.desenhado - pausa.dados) < 1e-6 && Math.abs(pausa.fimMed - pausa.dados) < 0.02,
+       `pausar com uma tela mais nova ainda por desenhar: ela aparece na hora, e o Medir é dela (desenhado até ${pausa.desenhado.toFixed(2)} ms, dados até ${pausa.dados.toFixed(2)}, Medir até ${pausa.fimMed.toFixed(2)}; antes ${pausa.antes.toFixed(2)})`);
+    await espera(200); e0 = await estado(pg);
     await espera(1800);
     await med(pg, { n: 2, t0: e0.fim - 40 + 0.005 }); await espera(200); e = await estado(pg);
     ok(!e.erro && Math.abs(e.h1 - 100) < 0.01 && e.fimA === e0.fimA && e.mx === e0.mx, `pausado há 2 s, o Medir ainda mede o trecho da tela, agora com 2 períodos: h1 = ${e.h1} (${e.erro || "sem erro"}); os dados até ${e.fimA} ms (antes ${e0.fimA})`);

@@ -77,7 +77,8 @@ PREFIXO = "/maisim/scope"
 PORTAS_PAGINA = {int(os.environ["MAISIM_PORTA_PAGINA"])} | {int(v) for v in [os.environ.get("MAISIM_PORTA_PAGINA_ISOLADA", "")] if v.isdigit()}
 LIMITE_PUBLICAR = 256 << 20                  # bytes: o maior lote da publicação ao vivo (uma rodada longa manda vários)
 FIGURAS = "/maisim/figuras"                 # o módulo Figuras (figuras para artigo): a página e a figura, com as rodadas daqui
-vivo = {"meta": None, "dados": {}, "fim": False, "n": 0, "janela": 0, "bancada": None, "quando": 0.0}
+vivo = {"meta": None, "dados": {}, "fim": False, "n": 0, "janela": 0, "bancada": None, "quando": 0.0,
+        "amostra": 0.0, "ritmo": 0.0}            # a hora da última amostra e o intervalo entre os envios delas (s)
 MUDO_S = 30.0                               # quem está no ao vivo e não manda nada há tanto tempo morreu sem dizer "fim" (um run.py
                                             # interrompido): a bancada que espera a vez pode voltar
 FILA_CLIENTE = 2000                         # na bancada (a rodada sem fim), a fila de um cliente do /eventos que fica para trás
@@ -617,6 +618,7 @@ def pedido_gatilho(q):
 vigias = OrderedDict()                       # id → {cfg, quando, vigiando, capturas}, só da rodada ao vivo (com a trava)
 VIGIA_VIVE_S = 10.0                          # a página que não pergunta há tanto tempo fechou, ou saiu do gatilho
 VIGIAS_MAX = 16
+PAROU_S = 2.0                                # sem amostra nova há tanto tempo (e há 3 envios): o Run está pausado (ou acabou)
 DENSO_S = 5.0                                # disparos juntos (todo quadro tem um): por tanto tempo, o Normal vive só dos quadros
 
 
@@ -654,6 +656,24 @@ def guarda_captura(corpo):
             w["capturas"].popleft()
 
 
+def completa_captura(c, antes):
+    """O começo que falta numa captura (o disparo logo depois de armar: a vigia ainda não guardava), das amostras que a tela tem,
+    se emendam sem buraco. Com a trava."""
+    ts, tl = vivo["dados"].get("t") or [], c["lote"]["t"]
+    if not len(ts) or tl.size < 2:
+        return
+    dt = gatilho.passo_tipico(tl)
+    if tl[0] <= c["t"] - antes + 1e-3 * dt:
+        return
+    b, a = bisect.bisect_left(ts, tl[0] - 0.5 * dt), bisect.bisect_left(ts, c["t"] - antes - 2.5 * dt)
+    x = np.array(ts[a:b], dtype=float)
+    if not x.size or tl[0] - x[-1] > 1.5 * dt:
+        return
+    a += int(np.flatnonzero(np.diff(x) > 1.5 * dt)[-1]) + 1 if np.any(np.diff(x) > 1.5 * dt) else 0
+    d = vivo["dados"]
+    c["lote"] = {k: np.concatenate([np.array(d[k][a:b] if k in d and len(d[k]) >= b else [np.nan] * (b - a), dtype=float), v]) for k, v in c["lote"].items()}
+
+
 def vigia_do(rodada, cfg, registra=True):
     """O registro do pedido da página, ou None: {id, vigiando, capturas}. registra: passa a valer (se ainda não havia)."""
     chave = [rodada] + [cfg[k] for k in ("modo", "fonte", "borda", "nivel", "hist", "janela", "pre", "holdoff")] + [
@@ -674,6 +694,8 @@ def vigia_do(rodada, cfg, registra=True):
             v["capturas"].clear()
         v["quando"] = agora
         vigias.move_to_end(i)
+        for c in v["capturas"]:
+            completa_captura(c, cfg["janela"] * cfg["pre"])
         return {"id": i, "vigiando": v["vigiando"], "denso": agora < v["denso"], "capturas": list(v["capturas"])[-n:]}
 
 
@@ -907,7 +929,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     rodada = f"{PARTIDA}-{vivo['n']}"
                     meta = dict(corpo["meta"], _rodada_vivo=rodada)
                     janela = (meta.get("bancada") or {}).get("janela") if isinstance(meta.get("bancada"), dict) else None
-                    vivo.update(meta=meta, dados={}, fim=False, bancada=None, quando=time.monotonic(),
+                    vivo.update(meta=meta, dados={}, fim=False, bancada=None, quando=time.monotonic(), amostra=time.monotonic(), ritmo=0.0,
                                 janela=int(janela) if isinstance(janela, (int, float)) and janela > 0 else 0)
                     vigias.clear()
                     difunde_com_trava("inicio", codifica("inicio", meta))
@@ -926,6 +948,9 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                                         else vivo["janela"] > 0)
             if not outra and tipo != "vigia":    # (o Run pausado que só pergunta não segura o ao vivo)
                 vivo["quando"] = time.monotonic()
+                if tipo in ("dados", "quadro"):
+                    vivo["ritmo"] = max(min(vivo["quando"] - vivo["amostra"], 5.0), vivo["ritmo"] / 2)   # (uma pausa some em poucos envios)
+                    vivo["amostra"] = vivo["quando"]
             if outra:
                 pass                             # outra rodada começou a publicar depois desta (um run.py com --scope no meio
                                                  # da bancada), ou esta não tem número e a do ao vivo é uma bancada: não entra
@@ -990,6 +1015,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             dt, J, n_can = float((vivo["meta"] or {}).get("dt") or 0), vivo["janela"], len(vivo["dados"])
             anda = J > 0 and not vivo["fim"]             # (com fim, a rodada traz todas as amostras; a que acabou não espera nada)
         cabe = anda and gatilho.vigia_cabe(cfg["janela"], dt, n_can)
+        cfg0 = cfg
         if not gatilho.vigia_cabe(cfg["janela"] * cfg["pre"] + cfg["medir"], dt, n_can):
             cfg = dict(cfg, medir=0)                     # o Medir longo demais: a captura fica na janela do gatilho
         registra = cabe
@@ -1010,6 +1036,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return r
         if anda and not cabe:
             extra["demais"] = True                       # a página avisa: um disparo entre duas telas pode passar
+            if J * dt < 4 * cfg["janela"]:               # e a tela não guarda a espera pela varredura cheia (escolhe): vale o que ela tem
+                cfg0["parou"] = True
         if not (anda and v) or v["denso"]:
             return None
         extra.update(vigia=v["id"], vigiando=v["vigiando"])
@@ -1037,7 +1065,9 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             if ajuste:
                 got = vetores_vivo(nomes, rodada, amostras=1_000_000)
             elif cfg["modo"] == "unico" and cfg["desde"] is not None:   # armado: desde o clique (ou de onde a página já olhou)
-                got = vetores_vivo(nomes, rodada, desde=max(cfg["desde"], cfg["de"] or 0))
+                got = vetores_vivo(nomes, rodada, desde=max(cfg["desde"], cfg["de"] or 0) - 1.001 * antes)   # (com o pré-disparo)
+                with trava:
+                    cfg["parou"] = vivo["fim"] or time.monotonic() - vivo["amostra"] > max(PAROU_S, 3 * vivo["ritmo"])
             else:                                   # do fim para trás, até achar as n varreduras (ou a rodada inteira)
                 got = vetores_vivo(nomes, rodada, ultimos_s=4 * cfg["n"] * (janela + cfg["holdoff"]) + 3 * janela)
             if got is None:

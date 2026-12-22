@@ -142,8 +142,21 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     // parada por mais amostras do que o scope procura para trás (VIVO_PROCURA_MAX, 250 mil): a página guarda a última
     for (let i = 0; i < 26; i++) await pub(lote(10000, true));
     await pv.waitForTimeout(1200); e = await est();
-    const tem = await pv.evaluate(`(() => { const d = ${P}._painel.u.data; return d.slice(1).some((y) => Array.prototype.some.call(y, (v) => v > 1)); })()`);
+    const curva = () => pv.evaluate(`(() => { const p = ${P}._painel, y = p.u.data[p.gatSeries.findIndex((q) => q.se.canal === "v_rampa" && q.k === (p.gatN || 1) - 1) + 1]; return y ? Array.prototype.filter.call(y, (v) => v > 1).length : -1; })()`);   // os pontos da varredura mais nova
+    const tem = await curva() > 100;
     ok(/esperando o disparo/.test(e) && tem, `Normal, parada há mais que o scope procura: espera, com a última varredura na tela ("${e}")`);
+    // o painel mudou de largura (a janela, ou o eixo Y com números mais longos): com mais amostras na janela que o dobro da largura
+    // (aqui 6667), as respostas passam a ter outro número de pontos
+    await pv.evaluate(`(() => { const p = ${P}._painel; p.gat.janela = 4 / 60; marcaGat(p); guardaLayout(); criaGrafico(p); })()`);
+    for (let i = 0; i < 12; i++) { await pub(lote(1000)); await pv.waitForTimeout(40); }
+    for (let i = 0; i < 26; i++) await pub(lote(10000, true));
+    await pv.waitForTimeout(1200);
+    const larg = () => pv.evaluate(`${P}._painel.u.bbox.width`), vp = pv.viewportSize(), l0 = await larg();
+    await pv.setViewportSize({ width: vp.width - 180, height: vp.height }); await pv.waitForTimeout(500);
+    for (let i = 0; i < 3; i++) { await pub(lote(300, true)); await pv.waitForTimeout(500); }
+    const l1 = await larg(), tem2 = await curva(); e = await est();
+    ok(l1 < l0 - 50 && tem2 > 100 && /esperando o disparo/.test(e), `e com o painel mais estreito (${l0} → ${l1} px), a última varredura continua na tela (${tem2} pontos; "${e}")`);
+    await pv.setViewportSize(vp); await pv.evaluate(`(() => { const p = ${P}._painel; p.gat.janela = 1 / 60; marcaGat(p); guardaLayout(); criaGrafico(p); })()`); await pv.waitForTimeout(300);
     await modoV("auto"); await pub(lote(300, true)); await pv.waitForTimeout(900); e = await est();
     ok(/sem disparo/.test(e), `Auto, com a fonte parada: desenha o fim sem disparo ("${e}")`);
     await modoV("unico"); await pub(lote(300, true)); await pv.waitForTimeout(800); e = await est();

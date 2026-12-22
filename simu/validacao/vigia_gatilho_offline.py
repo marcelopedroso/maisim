@@ -54,7 +54,7 @@ def da_vigia(vig, blocos):
 # 1. a vigia dá os mesmos disparos da conta de uma vez só
 for borda in g.BORDAS:
     certo = g.disparos(t, v, 0.2, borda, 0.1)
-    certo = certo[(certo - 0.002 >= 0.15) & (certo + 0.008 <= t[-1])]
+    certo = certo[(certo >= 0.15) & (certo + 0.008 <= t[-1])]
     difs = []
     for _ in range(12):
         vig = g.Vigia(0.02); vig.poe([ped(borda=borda, nivel=0.2, desde=0.15)])
@@ -101,6 +101,99 @@ ok(len(s) == 1 and s[0]["lote"]["t"][-1] >= s[0]["t"] + 0.03, "com o Medir lendo
 tams = {g.calcula(1000 + a + np.arange(2004) * dt, np.zeros(2004), {}, {"janela": 0.02, "pre": 0.1, "nivel": 0, "borda": "subida", "hist": 0, "holdoff": 0, "modo": "auto", "n": 1, "pontos": 1500})["x"].size
         for a in rng.uniform(0, 9, 60)}
 ok(len(tams) == 1, f"o eixo da varredura tem sempre o mesmo tamanho, seja qual for o instante ({tams})")
+# o aperto logo depois de armar, antes de haver o pré-disparo inteiro (num Run lento são segundos com a tela dizendo "armado")
+def dos_dois(sinal, desde=0.1, dados=None, janela=0.01, pre=0.2, nivel=2.5, parou=False, **k):
+    """O instante que a vigia pega (em blocos sorteados) e o que a tela daria (calcula), com as amostras de "dados" em diante (o
+    normal: desde o clique): (vigia, tela, a 1ª amostra da captura)."""
+    c0 = int(round((desde if dados is None else dados) / dt)); tt = np.arange(sinal.size) * dt
+    q = ped(nivel=nivel, desde=desde, antes=janela * pre, depois=janela - janela * pre, **k)
+    vig = g.Vigia(0.02); vig.poe([q]); i_ = c0
+    while i_ < sinal.size:
+        n = int(rng.choice([1, 7, 90, 1500, 6000])); vig.bloco({"t": tt[i_:i_ + n], "v": sinal[i_:i_ + n]}); i_ += n
+    r = g.calcula(tt[c0:], sinal[c0:], {"v": sinal[c0:]}, {"nivel": nivel, "borda": q["borda"], "hist": q["hist"], "janela": janela, "pre": pre, "holdoff": 0, "modo": "unico",
+                                                          "n": 1, "pontos": 1001, "desde": desde, "parou": parou})
+    v_ = vig.prontas[0] if vig.prontas else None
+    return v_ and v_["t"], float(r["t"][0]) if len(r["t"]) else None, v_ and float(v_["lote"]["t"][0])
+
+
+def pulsos(*pares, n=30_000):
+    s_ = np.zeros(n)
+    for a, b in pares:
+        s_[a:b] = 5.0
+    return s_
+
+
+perto = lambda x_, y_, tol=2 * dt: x_ is not None and abs(x_ - y_) < tol
+pv, pt, ini = dos_dois(pulsos((10_100, 12_000)))                                      # armado em 100 ms, o aperto em 101 (o pré-disparo: 2)
+ok(perto(pv, 0.101) and perto(pt, pv, 1e-9), f"o aperto 1 ms depois de armar, com 2 ms de pré-disparo: pego ({pv}, na tela {pt})")
+pv, pt, ini = dos_dois(pulsos((10_100, 10_500)), borda="qualquer")
+ok(perto(pv, 0.101) and pt == pv, f"com as duas bordas, o aperto, e não a soltura 4 ms depois ({pv}, {pt})")
+pv, pt, ini = dos_dois(pulsos((11_000, 12_000), (17_000, 18_000)), janela=0.1)
+ok(perto(pv, 0.11) and pt == pv, f"apertar de novo antes de a captura aparecer não troca o 1º aperto pelo 2º ({pv}, {pt})")
+pv, pt, ini = dos_dois(pulsos((11_000, 12_000), (17_000, 18_000), n=19_500), janela=0.1, parou=True)
+ok(perto(pt, 0.11), f"com o Run pausado, a varredura inteira do 1º aperto aparece, sem esperar mais amostras ({pt})")
+pv, pt, ini = dos_dois(pulsos(*[(k, k + 50) for k in range(50, 30_000, 100)]))          # 1 kHz
+ok(perto(pv, 0.1025) and pt == pv and ini <= pv - 0.002, f"num sinal que se repete, o 1º com a janela cheia ({pv}, {pt})")
+pior = {}
+for f0, per, pre in ((60, 2, 0.5), (60, 2, 0.9), (50, 1, 0.5), (50, 2, 0.5), (60, 2, 0.1), (120, 4, 0.8)):
+    janela, seno, falta = round(per / f0, 5 if f0 == 60 else 9), np.sin(2 * np.pi * f0 * np.arange(60_000) * dt), []
+    for _ in range(25):
+        de = float(rng.uniform(0.1, 0.13)); pv, pt, ini = dos_dois(seno, desde=de, janela=janela, pre=pre, nivel=0.0, hist=0.05)
+        falta.append(9 if pv is None or pt is None or abs(pv - pt) > 1e-9 else max(0, ini - (pv - janela * pre)) / janela)
+    pior[f"{f0} Hz, {per} períodos, {pre:.0%}"] = max(falta)
+ok(max(pior.values()) < 1e-3, f"uma rede em regime, armada em qualquer instante: a janela sempre cheia ({'; '.join(f'{k}: falta {v:.1%}' for k, v in pior.items())})")
+tq = np.concatenate([np.arange(a, a + 0.02, dt) for a in (0.0803, 0.3003, 0.5203)]); vq = (np.mod(tq, 1e-3) >= 5e-4) * 5.0     # quadros de 20 ms
+r = g.calcula(tq, vq, {"v": vq}, {"nivel": 2.5, "borda": "subida", "hist": 0.1, "janela": 0.01, "pre": 0.2, "holdoff": 0, "modo": "unico", "n": 1, "pontos": 1001, "desde": 0.11})
+ok(len(r["t"]) == 1 and r["t"][0] - 0.002 >= 0.3003 - dt and r["t"][0] < 0.31, f"entre dois quadros não há amostra: num sinal que se repete, a varredura inteira do quadro ({r['t']})")
+vig = g.Vigia(0.02); vig.poe([ped(nivel=2.5, desde=0.1)], {"t": 0.1, "v": 0.0}); onda = pulsos(*[(k, k + 50) for k in range(50, 30_000, 100)])
+vig.bloco({"t": np.arange(10_001, 14_000) * dt, "v": onda[10_001:14_000]})
+ok(len(vig.prontas) == 1 and perto(vig.prontas[0]["t"], 0.1025), f"armado com o Run pausado, num sinal que se repete: também a janela cheia ({vig.prontas and vig.prontas[0]['t']})")
+vig = g.Vigia(0.0); vig.poe([ped(modo="normal", nivel=2.5, antes=2.5e-3, depois=5e-3, desde=None)]); degraus = pulsos((99, 150), (199, 260), n=300)
+for k in range(300):                                                                   # uma amostra por envio, a cada 1 ms
+    vig.bloco({"t": np.array([k * 1e-3]), "v": degraus[k:k + 1]}); time.sleep(0.006)
+ok(len(vig.prontas) == 2 and all(p["lote"]["t"][0] <= p["t"] - 2.5e-3 for p in vig.prontas), f"uma amostra por envio (o Run bem lento): os dois degraus, com o pré-disparo ({[p['t'] for p in vig.prontas]})")
+iguais, n_pegos, antes_ = 0, 0, 0
+for _ in range(400):
+    c_ = np.cumsum(rng.integers(3, int(rng.choice([60, 700, 6000])), 40)); c_ = c_[c_ < 29_000]; de = float(rng.uniform(0, 0.2))
+    pv, pt, ini = dos_dois(pulsos(*zip(c_[::2], c_[1::2])), borda=str(rng.choice(g.BORDAS)), desde=de, dados=float(rng.uniform(0, de)) if rng.random() < 0.5 else None,
+                           pre=float(rng.choice([0, 0.1, 0.5, 0.9, 1])))
+    iguais += pv == pt or perto(pv, pt or 9, 1e-9); n_pegos += pv is not None; antes_ += pv is not None and pv < de - 1e-9
+ok(iguais == 400 and n_pegos > 60 and not antes_, f"a vigia e a tela dão o mesmo disparo em {iguais} de 400 sinais sorteados ({n_pegos} com disparo, nenhum de antes de armar)")
+vig = g.Vigia(0.02); vig.poe([ped(modo="normal", nivel=2.5, desde=None)]); vig.bloco({"t": np.arange(5000) * dt, "v": pulsos((100, 900), n=5000)})
+ok(len(vig.prontas) == 1 and perto(vig.prontas[0]["t"], 0.001) and vig.ativa, "Normal: o 1º disparo também vale sem o pré-disparo inteiro, e segue vigiando")
+
+# o botão que repica (três subidas em 0,8 ms) e o aperto seguinte não são um sinal que se repete; com blocos de qualquer tamanho
+def decide(sinal, bloco, janela, pre, desde=0.1, borda="subida", modo="unico", **k):
+    """Os disparos da vigia, com blocos deste tamanho, e quanto falta à esquerda do 1º (em janelas)."""
+    c0, espera = int(round(desde / dt)), g.VIGIA_ESPERA
+    vig = g.Vigia(0.0); vig.poe([ped(nivel=2.5, desde=desde, antes=janela * pre, depois=janela - janela * pre, borda=borda, modo=modo, **k)])
+    g.VIGIA_ESPERA = 0.0
+    for i_ in range(c0, sinal.size, bloco):
+        vig.bloco({"t": np.arange(i_, min(i_ + bloco, sinal.size)) * dt, "v": sinal[i_:i_ + bloco]})
+    g.VIGIA_ESPERA = espera
+    q_ = vig.prontas[0] if vig.prontas else None
+    return [round(v_["t"], 4) for v_ in vig.prontas], q_ and max(0.0, float(q_["lote"]["t"][0]) - q_["t"] + janela * pre) / janela
+
+
+repica = lambda k: [(k, k + 20), (k + 40, k + 60), (k + 80, k + 1000)]
+r = [decide(pulsos(*repica(10_100), *repica(16_000), n=45_000), b_, 0.1, 0.2)[0] for b_ in (100, 2500, 20_000)]
+ok(all(len(x_) == 1 and perto(x_[0], 0.101) for x_ in r), f"o botão repica e é apertado de novo na mesma janela: o 1º aperto, com qualquer bloco ({r})")
+r = [decide(pulsos(*repica(10_100), (30_000, 31_000), n=60_000), b_, 0.1, 0.2)[0] for b_ in (100, 2500, 40_000)]
+ok(all(len(x_) == 1 and perto(x_[0], 0.101) for x_ in r), f"e com o outro aperto duas janelas depois, num Run rápido (tudo num bloco) ou lento ({r})")
+fase, falta = np.mod(np.arange(60_000) * dt * 60, 1.0), {}
+for nome, onda in (("dois pulsos por período, a 60°", (fase < 0.05) | ((fase > 1 / 6) & (fase < 1 / 6 + 0.05))), ("três", (fase < 0.05) | ((fase > 0.1) & (fase < 0.15)) | ((fase > 0.5) & (fase < 0.55)))):
+    for per in (1.0, 1.5, 2.0) if nome != "três" else (2.0, 3.0):
+        falta[f"{nome}, janela de {per:g}"] = max(decide(onda * 5.0, int(b_), per / 60, float(p_), desde=float(rng.uniform(0.1, 0.12)))[1] or 0 for b_ in (100, 5000) for p_ in (0.1, 0.5, 0.9) for _ in range(6))
+ok(max(falta.values()) < 1e-3, f"os pulsos duplos de um tiristor: a janela sempre cheia ({'; '.join(f'{k_}: falta {v_:.0%}' for k_, v_ in falta.items())})")
+r = [decide(pulsos((10_100, 10_200), (17_000, 17_100)), 500, 0.1, p_, modo="normal")[0] for p_ in (0.5, 1.0)]
+ok(all(len(x_) == 2 and perto(x_[0], 0.101) and perto(x_[1], 0.17) for x_ in r), f"Normal: o disparo que vem enquanto o 1º é escolhido também vale, e nenhum aparece duas vezes ({r})")
+dif = 0
+for _ in range(150):
+    c_ = np.cumsum(rng.choice([3, 40, 400, 3000], 60, p=rng.dirichlet(np.ones(4)))); c_ = c_[c_ < 39_000][:60]; c_ = c_[: c_.size // 2 * 2]
+    if c_.size:
+        k_ = dict(janela=float(rng.choice([0.01, 0.05])), pre=float(rng.choice([0.1, 0.5, 0.9])), desde=float(rng.uniform(0, 0.05)), borda=str(rng.choice(g.BORDAS)))
+        x_ = pulsos(*zip(c_[::2], c_[1::2]), n=60_000); dif += len({str(decide(x_, b_, **k_)[0]) for b_ in (130, 2000, 55_000)}) > 1
+ok(dif == 0, f"o tamanho dos blocos (a velocidade do Run) não muda o disparo escolhido, em 150 sinais sorteados ({dif} mudaram)")
 ok(g.vigia_cabe(0.02, 1e-6, 16) and not g.vigia_cabe(1.0, 1e-6, 1) and not g.vigia_cabe(0.19, 1e-6, 60), "o que cabe numa captura: por sinal e no total")
 
 # 2. num scope de verdade

@@ -36,7 +36,7 @@ def disparos(t, x, nivel, borda="subida", hist=0.0):
     x = np.asarray(x, dtype=float)
     h = max(0.0, float(hist))
     saida = []
-    for b in (("subida", "descida") if borda == "qualquer" else (borda,)):
+    for b in bordas(borda):
         y = (x - nivel) if b == "subida" else (nivel - x)          # a descida é a subida de −x
         rot = np.zeros(y.size, dtype=np.int8)
         with np.errstate(invalid="ignore"):
@@ -72,6 +72,57 @@ def rearma(T, espaco):
     return T[aceitos]
 
 
+def bordas(borda):
+    return ("subida", "descida") if borda == "qualquer" else (borda,)
+
+
+def junta_bordas(achados):
+    """[(borda, disparos dela)] → (todos os disparos em ordem, quais são de subida)."""
+    T = np.concatenate([a for _, a in achados])
+    k = np.argsort(T, kind="stable")
+    return T[k], np.concatenate([np.full(a.size, b == "subida") for b, a in achados])[k]
+
+
+def repete(a, x, janela, viu):
+    """Os disparos seguintes x (da mesma borda, em ordem) dizem que o sinal se repete, e não que o botão repicou ou foi apertado de
+    novo? O maior intervalo dele (s), ou 0: não se repete. None: até o instante viu ainda não dá para saber. Olha sempre o mesmo
+    trecho (pouco mais de uma janela), para a resposta não depender do tamanho dos blocos."""
+    perto = x[x <= a + 1.05 * janela][:2]
+    fim = a + max(1.05 * janela, 2.25 * (perto[-1] - a) if perto.size else 0.0)   # cabem dois períodos, com um pulso ou dois em cada
+    if viu < fim:
+        return None
+    d = np.diff(np.concatenate([[a], x[x <= fim]]))[:64]
+    for m in range(1, min(12, d.size // 2) + 1):         # m pulsos por período: os intervalos voltam, todos, de m em m
+        if np.all(np.abs(d[m:] - d[:-m]) <= 0.25 * d[:-m]):
+            return float(d.max())
+    # sem período certo (uma histerese, ruído): muitos, e parecidos; os repiques de um botão e o aperto seguinte não são
+    return float(d.max()) if d.size >= 4 and np.median(d) >= 0.1 * d.max() else 0.0
+
+
+def escolhe(T, sobe, inteiro, antes, depois, viu, parou=False):
+    """O disparo que vale, dos que vieram depois de armar (T, em ordem; sobe: a borda; inteiro: as amostras vão, sem buraco, do
+    pré-disparo em diante), ou None: ainda espera. É o 1º, mesmo sem o pré-disparo inteiro: num Run lento, ou com a janela larga,
+    juntá-lo leva segundos, e o aperto do botão se perdia com a tela dizendo "armado"; o que falta fica vazio. Só num sinal que se
+    repete vale o seguinte da mesma borda com a janela cheia, que vem até um intervalo depois do pré-disparo do 1º. viu: até onde
+    há amostras; parou: não vem mais nenhuma."""
+    if not T.size:
+        return None
+    a = float(T[0])
+    if not inteiro[0]:
+        k = np.flatnonzero((sobe == sobe[0]) & (T > a))
+        g = repete(a, T[k], antes + depois, math.inf if parou else viu)
+        if g is None:
+            return None
+        if g:
+            fim = a + antes + 1.25 * g
+            c = k[inteiro[k] & (T[k] <= fim)]
+            if c.size and (T[c[0]] + depois <= viu + 1e-15 or not parou):
+                a = float(T[c[0]])
+            elif not c.size and not parou and viu < fim:
+                return None
+    return a if a + depois <= viu + 1e-15 else None
+
+
 def passo_tipico(t):
     """O intervalo de amostragem (mediana dos intervalos das últimas amostras; 0 com menos de duas)."""
     t = np.asarray(t, dtype=float)
@@ -80,6 +131,18 @@ def passo_tipico(t):
     d = np.diff(t[-4001:])
     d = d[np.isfinite(d) & (d > 0)]
     return float(np.median(d)) if d.size else 0.0
+
+
+def sem_buraco(t, T, antes, depois):
+    """Quais disparos têm as amostras de T − antes a T + depois sem buraco (entre dois quadros do Run não há amostra); a ponta
+    da direita que ainda não chegou não conta como buraco."""
+    if t.size < 2:
+        return np.zeros(T.size, dtype=bool)
+    dt = passo_tipico(t)
+    c = np.flatnonzero(np.diff(t) > 3 * dt)
+    k = np.searchsorted(t[c + 1], T, side="right")
+    ini, fim = np.concatenate([t[:1], t[c + 1]])[k], np.concatenate([t[c], [np.inf]])[k]
+    return (T - antes >= ini - 1e-3 * dt) & (T + depois <= fim + 1e-3 * dt)
 
 
 def grade(antes, depois, pontos, dt):
@@ -126,7 +189,7 @@ def corta(t, y, T, antes, depois, x, env, pontos):
 def calcula(t, fonte, canais, cfg, vivo=False, T_aceitos=None):
     """O pedido inteiro. t, fonte: vetores; canais: {nome: vetor} (do mesmo tamanho de t); cfg: nivel, borda, hist, janela,
     pre (0…1), holdoff, modo, n, k (índice do disparo mais novo à vista; negativo conta do fim), em (s: o disparo mais perto
-    dele, no lugar do k), desde (Único: s), pontos.
+    dele, no lugar do k), desde (Único: s), parou (Único: não vem mais amostra), pontos.
     vivo: a rodada em andamento (no Auto, a fonte parada há mais de duas janelas desenha sem disparo).
     T_aceitos: os disparos já aceitos (o cache do servidor), para não refazer a conta ao navegar.
     Devolve {estado, disparos, k, t, t_fim, x, env, y: {canal: [varreduras]}, T_aceitos}."""
@@ -144,12 +207,13 @@ def calcula(t, fonte, canais, cfg, vivo=False, T_aceitos=None):
     estado, mostra, k = "disparo", np.zeros(0), None
     modo = cfg["modo"]
     if modo == "unico" and cfg.get("desde") is not None:
-        # armado no instante "desde": o 1º disparo com o pré-disparo inteiro depois dele (o rearme conta a partir dali,
-        # não dos disparos de antes do clique)
-        bruto = disparos(t, fonte, float(cfg["nivel"]), cfg["borda"], float(cfg["hist"]))
-        cand = bruto[(bruto - antes >= float(cfg["desde"])) & (bruto + depois <= t_fim + 1e-15)]
-        if cand.size:
-            mostra = cand[:1]
+        # armado no instante "desde": o rearme conta a partir dali, não dos disparos de antes do clique
+        bruto, sobe = junta_bordas([(b, disparos(t, fonte, float(cfg["nivel"]), b, float(cfg["hist"]))) for b in bordas(cfg["borda"])])
+        novo = bruto >= float(cfg["desde"])
+        bruto, sobe = bruto[novo], sobe[novo]
+        um = escolhe(bruto, sobe, sem_buraco(t, bruto, antes, depois), antes, depois, t_fim, bool(cfg.get("parou")))
+        if um is not None:
+            mostra = np.array([um])
         else:
             estado = "armado"
     elif M:
@@ -207,6 +271,7 @@ class Vigia:
         self.tela = float(tela)
         self.pedidos, self.blocos, self.pend, self.feitos = {}, [], [], set()   # feitos: os Únicos que já dispararam
         self.prontas, self.densos = [], []
+        self.fim, self.dt = None, 0.0                                 # a última amostra e o passo entre as últimas
 
     @property
     def ativa(self):
@@ -228,12 +293,13 @@ class Vigia:
             if i in self.pedidos:
                 self.pedidos[i]["medir"] = c.get("medir") or 0.0
             else:
-                self.pedidos[i] = dict(c, id=i, lado={}, ant=None, cand=None, desde_t=None, brutos=[], livre=0.0, solto=False)
+                self.pedidos[i] = dict(c, id=i, lado={}, ant=None, cand=None, desde_t=None, brutos=[], livre=0.0, T=np.zeros(0), sobe=np.zeros(0, dtype=bool))
                 if parado and c["fonte"] in parado and "t" in parado:
                     if not self.blocos:
                         self.blocos = [{k: np.array([v], dtype=float) for k, v in parado.items()}]
                     self._procura(self.pedidos[i], np.array([parado["t"]], dtype=float), np.array([parado[c["fonte"]]], dtype=float))
-                    self.pedidos[i]["solto"] = True
+                    if c.get("desde") is not None:
+                        self.pedidos[i]["desde"] = min(c["desde"], float(parado["t"]))
         if not self.pedidos:
             self.blocos, self.pend = [], []
 
@@ -259,28 +325,40 @@ class Vigia:
     def _bloco(self, cols):
         self.blocos.append(cols)
         t = cols["t"]
+        if t.size > 1:
+            self.dt = passo_tipico(t[-3:])
+        elif self.fim is not None and t[-1] > self.fim:
+            self.dt = float(t[-1]) - self.fim
+        self.fim = float(t[-1])
         for i, p in list(self.pedidos.items()):
             self._procura(p, t, cols.get(p["fonte"]))
+            if p["cand"] is None and p["T"].size:
+                inteiro = p["T"] - p["antes"] >= self.blocos[0]["t"][0] - 1e-3 * self.dt
+                p["cand"] = escolhe(p["T"], p["sobe"], inteiro, p["antes"], p["depois"], self.fim)
             fim = max(p["depois"], p.get("medir") or 0.0)
-            while p["cand"] is not None and t[-1] >= p["cand"] + fim:
-                T, p["cand"] = p["cand"], None
-                self.prontas.append({"id": i, "t": T, "lote": self._corta(T - p["antes"], T + fim)})
-                if p["modo"] == "unico":
-                    del self.pedidos[i]
-                    self.feitos.add(i)
-                    break
-                d = np.diff(p["brutos"])
-                if d.size >= 5 and float(d.max()) <= 0.5 * self.tela and p["antes"] + p["depois"] <= self.tela:
-                    self.densos.append(i)
-                    del self.pedidos[i]
-                    break
-                p["desde_t"], p["livre"] = T + p["depois"] + p["espaco"], time.monotonic() + VIGIA_ESPERA
+            if p["cand"] is None or self.fim < p["cand"] + fim:
+                continue
+            T, p["cand"] = p["cand"], None
+            # (o 1º pode ter esperado mais de uma janela pela escolha: os que já vieram depois da varredura dele ainda valem)
+            k = (p["T"] > T) & (p["T"] >= (T + p["depois"] + p["espaco"] if p["desde_t"] is None else math.inf))
+            p["T"], p["sobe"] = p["T"][k], p["sobe"][k]
+            self.prontas.append({"id": i, "t": T, "lote": self._corta(T - p["antes"], T + fim)})
+            if p["modo"] == "unico":
+                del self.pedidos[i]
+                self.feitos.add(i)
+                continue
+            d = np.diff(p["brutos"])
+            if d.size >= 5 and float(d.max()) <= 0.5 * self.tela and p["antes"] + p["depois"] <= self.tela:
+                self.densos.append(i)
+                del self.pedidos[i]
+                continue
+            p["desde_t"], p["livre"] = T + p["depois"] + p["espaco"], time.monotonic() + VIGIA_ESPERA
         if not self.pedidos:
             self.blocos, self.pend = [], []
             return
         # só o que ainda serve: do pré-disparo (do disparo à espera, ou de agora) em diante, com duas amostras de folga
-        folga = 2 * passo_tipico(t[-3:]) if t.size > 1 else 0.0
-        guarda = min((p["cand"] if p["cand"] is not None else t[-1]) - p["antes"] for p in self.pedidos.values()) - folga
+        de = lambda p: p["cand"] if p["cand"] is not None else float(p["T"][0]) if p["T"].size else self.fim
+        guarda = min(de(p) - p["antes"] for p in self.pedidos.values()) - 2 * self.dt
         n = 0
         while n < len(self.blocos) - 1 and self.blocos[n]["t"][-1] < guarda:
             n += 1
@@ -290,32 +368,29 @@ class Vigia:
         if y is None:
             return
         achados = []
-        for b in (("subida", "descida") if p["borda"] == "qualquer" else (p["borda"],)):
+        for b in bordas(p["borda"]):
             lado, ant = p["lado"].get(b), p["ant"]
             pre = [q for q in (lado, ant) if q is not None]     # a última de um dos lados do nível e a última de todas
             tt = np.concatenate([[q[0] for q in pre], t])
             yy = np.concatenate([[q[1] for q in pre], y])
-            achados.append(disparos(tt, yy, p["nivel"], b, p["hist"]))
+            achados.append((b, disparos(tt, yy, p["nivel"], b, p["hist"])))
             v = (y - p["nivel"]) if b == "subida" else (p["nivel"] - y)
             with np.errstate(invalid="ignore"):
                 j = np.flatnonzero((v >= 0) | ((v < 0) & (v <= -p["hist"])))
             if j.size:
                 p["lado"][b] = (float(t[j[-1]]), float(y[j[-1]]))
         p["ant"] = (float(t[-1]), float(y[-1]))
-        T = np.sort(np.concatenate(achados))
+        T, sobe = junta_bordas(achados)
         if not T.size:
             return
         for v in T[-400:]:                                   # os últimos 6, a um quarto de tela um do outro: um botão que repica,
             if not p["brutos"] or v - p["brutos"][-1] >= 0.25 * self.tela:   # ou um pulso curto no "qualquer", é um só
                 p["brutos"] = p["brutos"][-5:] + [float(v)]
-        if p["cand"] is not None or time.monotonic() < p["livre"]:
+        if p["cand"] is not None or (not p["T"].size and time.monotonic() < p["livre"]):
             return
-        # o pré-disparo inteiro: guardado aqui e depois do instante em que se armou
-        ini = self.blocos[0]["t"][0] - 1e-12
-        de = -math.inf if p["solto"] else max(ini, p["desde"] if p["desde"] is not None else -math.inf)
-        ok = T[(T - p["antes"] >= de) & (T >= (p["desde_t"] if p["desde_t"] is not None else -math.inf))]
-        if ok.size:
-            p["cand"] = float(ok[0])
+        k = T >= max(p["desde"] if p["desde"] is not None else -math.inf, p["desde_t"] if p["desde_t"] is not None else -math.inf)
+        if k.any():
+            p["T"], p["sobe"] = np.concatenate([p["T"], T[k]]), np.concatenate([p["sobe"], sobe[k]])
 
     def _corta(self, t0, t1):
         """As amostras de t0 a t1, com duas de folga de cada lado (a varredura interpola nas pontas)."""
