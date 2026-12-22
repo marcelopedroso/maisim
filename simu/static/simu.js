@@ -3220,6 +3220,22 @@ delete sim.par.solver;                                 // a escolha guardada no 
 // pergunta ou no ⚙). Fica neste navegador, fora do sim.par (que vai ao servidor a cada rodada)
 const perguntaSalvar = () => { try { return localStorage.getItem("maisim-simu-salvar-antes") !== "0"; } catch (e) { return true; } };
 const guardaPerguntaSalvar = (sim_) => { try { localStorage.setItem("maisim-simu-salvar-antes", sim_ ? "1" : "0"); } catch (e) { /* vale até recarregar */ } };
+// o Run (a rodada sem fim; o nome técnico é bancada) é um botão ao lado do ▶ (Marcelo, 21/12/2026: ficava no meio do ⚙, e quem não
+// sabia dele não o achava): ligado, o ▶ anda até o Parar, e o tempo final é a janela do Scope. Andando, ele trava e mostra o modo
+// DESTA rodada (a do Virar rodada tem fim, mesmo com o botão ligado)
+const modoRun = () => sim.par.bancada === "1";
+function mostraRun() {
+  const viva = simulando(), on = viva && sim.ultimaRodada ? !!sim.ultimaRodada.bancada : modoRun(), b = $("bt-run");
+  b.classList.toggle("ativo", on); b.setAttribute("aria-pressed", String(on)); b.disabled = viva;
+  b.title = tr(viva ? (on ? "simu.t_run_andando" : "simu.t_run_andando_fim") : on ? "simu.t_run_ligado" : "simu.t_run_desligado");
+}
+function poeRun(on) {
+  if (simulando()) return;
+  sim.par.bancada = on ? "1" : "0"; try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* vale até recarregar */ }
+  mostraRun(); tituloPlay(); msg(tr(on ? "simu.run_ligou" : "simu.run_desligou", { tfim: si(lerNumero(sim.par.tfim), "s") }), "ok");
+}
+$("bt-run").onclick = () => poeRun(!modoRun());
+mostraRun(); tituloPlay();
 // ⚙ Parâmetros da simulação, em duas abas: "simulação" (Δt, tempo final… — valem ao iniciar) e "variáveis globais ($)", como
 // o Tools > Parameters do Gecko: criar, mudar, apagar (cada mudança vale na hora; Ctrl+Z desfaz). O $x abre na segunda aba
 // o nome da próxima depois de guardar uma rodada: rodada_teste → rodada_teste_2 → rodada_teste_3
@@ -3242,7 +3258,7 @@ const duracao = (x) => (x < 60 ? si(x, "s") : x < 3600 ? `${Math.floor(x / 60)} 
 const milhar = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");   // 10 000 (o espaço fino: nem ponto nem vírgula)
 async function parametrosSim(aba = "sim", op = {}) {
   const intervalo = intervaloAmostra();
-  const SIM = [{ nome: "dt", rotulo: escT(tr("simu.m_dt")), valor: numCampo(sim.par.dt) }, { nome: "tfim", rotulo: escT(tr("simu.m_tfim")), valor: numCampo(sim.par.tfim) },
+  const SIM = [{ nome: "dt", rotulo: escT(tr("simu.m_dt")), valor: numCampo(sim.par.dt) }, { nome: "tfim", rotulo: escT(tr(modoRun() ? "simu.m_janela" : "simu.m_tfim")), valor: numCampo(sim.par.tfim), dica: modoRun() ? escT(tr("simu.dica_janela")) : "" },
                { nome: "nome", rotulo: escT(tr("simu.m_nome_rodada")), valor: sim.par.nome, dica: escT(tr("simu.dica_nome")) },
                { nome: "amostra", rotulo: escT(tr("simu.m_amostra")), valor: numCampo(intervalo), dica: escT(tr("simu.dica_amostra")) },
                { nome: "velocidade", rotulo: escT(tr("simu.m_velocidade")), valor: sim.par.velocidade ? numCampo(sim.par.velocidade) : "", dica: escT(tr("simu.dica_velocidade")) }];
@@ -3251,7 +3267,7 @@ async function parametrosSim(aba = "sim", op = {}) {
   // simulando: só para ver (Marcelo, 22/10) — as variáveis mexem no circuito na hora, e a rodada usa o do início; os
   // parâmetros da simulação travam junto (valeriam só para a próxima). Copiar o nome de uma variável continua
   const roda = sim.estado === "rodando" || sim.estado === "pausada";
-  let porCima = sim.par.por_cima !== "0", bancada = sim.par.bancada === "1", solver = solverAtual(), salvarAntes = perguntaSalvar();
+  let porCima = sim.par.por_cima !== "0", solver = solverAtual(), salvarAntes = perguntaSalvar();
   if (op.nome) SIM.find((c) => c.nome === "nome").valor = op.nome;   // depois de guardar uma rodada: o nome da próxima
   const r = await modal({ titulo: escT(tr("simu.m_param")), foco: op.nome ? 'input[name="nome"]' : null, ok: escT(tr(roda ? "simu.fechar" : "simu.guardar")), cancelar: roda ? "" : escT(tr("simu.cancelar")), largo: comVars,
     html: `${roda ? `<p class="m-trava">${escT(tr("simu.m_trava"))}</p>` : ""}${comVars ? `<div class="m-abas" role="tablist"><button type="button" data-aba="sim">${escT(tr("simu.m_aba_sim"))}</button><button type="button" data-aba="vars">${escT(tr("simu.m_aba_vars"))}</button></div>` : ""}
@@ -3261,8 +3277,6 @@ async function parametrosSim(aba = "sim", op = {}) {
         <p class="m-aviso-amostra" role="status" hidden></p>
         <label><span>${escT(tr("simu.m_solver"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_solver"))}">i</span></span><select class="m-solver"${roda ? " disabled" : ""}>
           ${SOLVERS.map((k) => `<option value="${k}"${k === solver ? " selected" : ""}>${escT(tr(`simu.solver_${k}`))}</option>`).join("")}</select></label>
-        <label><span>${escT(tr("simu.m_fim"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_bancada"))}">i</span></span><select class="m-bancada"${roda ? " disabled" : ""}>
-          <option value="0"${bancada ? "" : " selected"}>${escT(tr("simu.bancada_nao"))}</option><option value="1"${bancada ? " selected" : ""}>${escT(tr("simu.bancada_sim"))}</option></select></label>
         <label><span>${escT(tr("simu.m_rodada_nova"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_porcima"))}">i</span></span><select class="m-porcima"${roda ? " disabled" : ""}>
           <option value="1"${porCima ? " selected" : ""}>${escT(tr("simu.porcima_sim"))}</option><option value="0"${porCima ? "" : " selected"}>${escT(tr("simu.porcima_nao"))}</option></select></label>
         <label><span>${escT(tr("simu.m_antes_rodar"))}<span class="ctl-i" tabindex="0" title="${escT(tr("simu.t_antes_rodar"))}">i</span></span><select class="m-salvar-antes"${roda ? " disabled" : ""}>
@@ -3275,7 +3289,6 @@ async function parametrosSim(aba = "sim", op = {}) {
         const f = fundo.querySelector(`.m-aba[data-aba="${a}"] input`); if (f) setTimeout(() => f.focus(), 0); };
       fundo.querySelectorAll(".m-abas button").forEach((b) => b.onclick = () => mostra(b.dataset.aba));
       fundo.querySelector(".m-porcima").onchange = (ev) => { porCima = ev.target.value === "1"; };
-      fundo.querySelector(".m-bancada").onchange = (ev) => { bancada = ev.target.value === "1"; };
       fundo.querySelector(".m-salvar-antes").onchange = (ev) => { salvarAntes = ev.target.value === "1"; };
       // os números com prefixo (0,5u, 20m, 2µ): embaixo de cada um, o que foi entendido; o da amostra, quantas dá e o aviso da
       // portadora (a amostra mais longa que meio período dela: os pulsos somem entre uma amostra e outra)
@@ -3306,7 +3319,7 @@ async function parametrosSim(aba = "sim", op = {}) {
       conf.aba(); if (i) setTimeout(() => i.focus(), 0); return false; }) });
   if (!r) return false;
   if (roda) return true;
-  r.por_cima = porCima ? "1" : "0"; r.bancada = bancada ? "1" : "0";
+  r.por_cima = porCima ? "1" : "0";
   if (salvarAntes !== perguntaSalvar()) guardaPerguntaSalvar(salvarAntes);   // é do navegador, não da rodada: vale já
   // o que vai ao servidor é o número (o texto que não mudou fica com o valor exato de antes: o campo o mostra arredondado)
   const valor = (k, antes) => (r[k] === inicial[k] ? antes : lerNumero(r[k]));
@@ -3321,13 +3334,13 @@ async function parametrosSim(aba = "sim", op = {}) {
     catch (e) { msg(e.message, "erro"); return false; }
   }
   const igual = (k) => r[k] === undefined || String(r[k]) === String(sim.par[k]) || (["dt", "tfim", "amostra"].includes(k) && lerNumero(r[k]) === lerNumero(sim.par[k]));
-  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima", "bancada"].every((k) => k !== "bancada" ? igual(k) : String(r.bancada) === String(sim.par.bancada || "0")) && String(r.velocidade) === String(sim.par.velocidade || "")) {   // nada mais mudou
+  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima"].every(igual) && String(r.velocidade) === String(sim.par.velocidade || "")) {   // nada mais mudou
     if (mudouSolver) msg(tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) }), "ok");
     return true;
   }
   Object.assign(sim.par, r); try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* ok */ }
   if (typeof infoTs === "function" && $("ctl-ts")) { infoTs(); infoAtraso(); }   // Ts = n × Δt no painel do controle
-  msg(tr("simu.sim_par", { dt: si(dtN, "s"), tfim: si(tfimN, "s"), amostra: si(I, "s") }) + (mudouSolver ? ` · ${tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) })}` : ""), "ok"); return true;
+  msg(tr(modoRun() ? "simu.sim_par_run" : "simu.sim_par", { dt: si(dtN, "s"), tfim: si(tfimN, "s"), amostra: si(I, "s") }) + (mudouSolver ? ` · ${tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) })}` : ""), "ok"); return true;
 }
 async function iniciaSim(extra = null) {                 // extra: o que vai junto só nesta rodada (vivos_de: repetir os movimentos)
   if (VISTA_CODIGO) { msg(tr("simu.play_no_circuito"), "erro"); return; }
@@ -3372,7 +3385,7 @@ function estadoBotoesSim() {
 }
 function tituloPlay() {                                 // antes do primeiro estado, o título do HTML (que também fala do continuar)
   const st = sim.estado;
-  $("bt-play").title = tr(st === "pausada" ? "simu.t_play_continuar" : st === "rodando" ? "simu.t_play_simulando" : sim.botoes ? "simu.t_play" : "simu.t_play_ini");
+  $("bt-play").title = tr(st === "pausada" ? "simu.t_play_continuar" : st === "rodando" ? "simu.t_play_simulando" : modoRun() ? "simu.t_play_run" : sim.botoes ? "simu.t_play" : "simu.t_play_ini");
 }
 // "guardar esta rodada": o título diz se a desta rodada já foi guardada
 function tituloGuardar() {
@@ -3385,7 +3398,7 @@ $("bt-guardar").onclick = () => guardaRodada(sim.guardarJ);
 $("bt-parar").onclick = () => controlaSim("parar");
 function acompanha(j) {
   sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso");
-  sim.ultimaRodada = j; desenhaVivos(j); pintaPecas(); avisaTrechos(j);
+  sim.ultimaRodada = j; mostraRun(); desenhaVivos(j); pintaPecas(); avisaTrechos(j);
   if (typeof travaControle === "function") travaControle(j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando");
   if (j.avisos && j.avisos.length) {
     let vistos = {}; try { vistos = JSON.parse(sessionStorage.getItem("maisim-simu-avisos") || "{}"); } catch (e) { /* ok */ }
@@ -4118,7 +4131,7 @@ addEventListener("storage", (ev) => {                   // Δt e tempo final mud
 // o idioma mudou (o PT/EN do trilho, nesta janela ou noutra): o que este arquivo escreve na página volta no idioma novo (o HTML
 // estático o aplica() já trocou). A linha de mensagens e o histórico ficam como foram escritos
 maisimI18n.aoMudar(() => {
-  titulosCabecalho(); titulosPaineis(); estadoVer(); textosRede();
+  titulosCabecalho(); titulosPaineis(); estadoVer(); textosRede(); mostraRun();
   document.querySelectorAll(".num-lido").forEach((n) => { if (n._campo && n._campo._confere) n._campo._confere(); });   // as notas dos números
   if (typeof marcaColunas === "function") marcaColunas();   // os títulos do ⇔ da IA
   const op = $("sel-modelo").querySelector(`option[value="${NOVO}"]`);   // o circuito novo, na lista escondida e no botão do modelo
@@ -4259,6 +4272,9 @@ if (MOVEL) (() => {
   const acompanhaOriginal = acompanha;
   acompanha = function (j) { const r = acompanhaOriginal.apply(this, arguments);
     casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0, bancada: !!j.bancada }); return r; };
+  // o Run: o botão ao lado do ▶ da casca acompanha o desta página
+  const mostraRunOriginal = mostraRun;
+  mostraRun = function () { mostraRunOriginal(); casca({ tipo: "run", on: $("bt-run").classList.contains("ativo"), trava: $("bt-run").disabled }); };
   // dentro de um subcircuito: o "‹ principal" (no PC, a trilha do cabeçalho, que aqui não aparece)
   const volta = document.createElement("button"); volta.id = "mv-volta"; volta.type = "button"; volta.hidden = true; volta.onclick = () => abre("0");
   document.body.append(volta);
@@ -4276,7 +4292,7 @@ if (MOVEL) (() => {
   }
   addEventListener("message", (ev) => {
     if (ev.origin !== location.origin || ev.source !== parent) return; const m = ev.data || {};
-    const pedidos = { vista: () => vista(m.vista), rodar: () => $("bt-play").click(), pausar: () => $("bt-pausa").click(), parar: () => $("bt-parar").click(),
+    const pedidos = { vista: () => vista(m.vista), run: () => $("bt-run").click(), rodar: () => $("bt-play").click(), pausar: () => $("bt-pausa").click(), parar: () => $("bt-parar").click(),
       paleta: () => { document.body.classList.remove("mv-props"); alca($("paleta"), () => { document.body.classList.remove("mv-paleta", "mv-cheia"); casca({ tipo: "painel", on: false }); });
         casca({ tipo: "painel", on: document.body.classList.toggle("mv-paleta") }); },
       // fechar: o mesmo do PC (com algo sem salvar, a pergunta: salvar, salvar como ou descartar); fechado, a casca volta ao Início
@@ -4306,6 +4322,7 @@ if (MOVEL) (() => {
     else if (ed.ligando) { try { await ed.ligando; } catch (e) { /* só ver */ } }   // a página já está abrindo a edição: o "aberto" vai quando o servidor abriu
     if (typeof ccAbre === "function") { const ccAbreOriginal = ccAbre;   // (o claude_chat.js carrega depois deste arquivo: aqui ele já está)
       ccAbre = function (on) { const r = ccAbreOriginal.apply(this, arguments); if (typeof cc !== "undefined" && cc.aberto && document.body.classList.contains("vm-controle")) casca({ tipo: "aba", aba: "ia" }); return r; }; }
+    mostraRun();                                            // a casca começa sem saber do Run
     casca({ tipo: "aberto", arq: $("sel-modelo").value || "", nome: $("sel-modelo").value === NOVO ? ed.novo : "", scope: urlScope(sim.ultimo), elementos: dados.folhas[folhaAtual].elementos.length, camadas: ["bt-controle", "bt-rotulos", "bt-medicoes", "bt-corrente"].map((id) => ({ id, on: $(id).classList.contains("ativo") })) });
     setTimeout(ajusta, 80);
     // o arquivo do circuito muda sem a casca pedir (Salvar como…, Novo, abrir outro aqui dentro): ela fica sabendo (o título,

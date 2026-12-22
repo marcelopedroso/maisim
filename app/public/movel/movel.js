@@ -187,7 +187,7 @@
   }
   function topo() {
     const com = !!est.arq, t = est.tab;
-    $("rodar").hidden = !com || t === "inicio"; $("mais").hidden = !com || !["circuito", "controle", "ia"].includes(t);
+    $("rodar").hidden = $("run").hidden = !com || t === "inicio"; $("mais").hidden = !com || !["circuito", "controle", "ia"].includes(t);
     const marca = ATU && ATU.tipo === "online" ? "MaiSim · Online" : "MaiSim · Android";   // (nomes, não se traduzem)
     $("titulo").textContent = t === "inicio" || !com ? marca : est.nome || nomeDe(est.arq);
     if (!est.vivo) $("sub").textContent = t === "inicio" || !com ? tr("mv.sub_inicio") : est.n == null ? tr("mv.sub_abrindo") : est.n === 1 ? tr("mv.sub_edit1") : est.n ? tr("mv.sub_edit", { n: est.n }) : tr("mv.sub_vazio");   // (null: abrindo; 0: a folha em branco de um novo)
@@ -240,6 +240,7 @@
   }
   // ── o ▶ e o andamento (o editor conta pelo postMessage) ──
   $("rodar").onclick = () => pedeSimu({ cmd: est.vivo ? "parar" : "rodar" });
+  $("run").onclick = () => { est.querRun = true; pedeSimu({ cmd: "run" }); };   // o Run (sem fim), ao lado do ▶: quem guarda é o editor
   const si = (v) => v >= 1 ? `${+v.toPrecision(3)} s` : v >= 1e-3 ? `${+(v * 1e3).toPrecision(3)} ms` : `${+(v * 1e6).toPrecision(3)} µs`;
   addEventListener("message", (ev) => {
     if (ev.origin !== location.origin || ev.source !== fSimu.contentWindow) return; const m = ev.data || {};
@@ -252,6 +253,9 @@
       est.arq = null; est.nome = ""; est.n = null; est.scope = null; fScope.src = "about:blank"; fSimu.src = "about:blank";
       document.querySelectorAll('.aba[data-tab="circuito"], .aba[data-tab="controle"], .aba[data-tab="ia"]').forEach((b) => { b.disabled = true; });
       aba("inicio"); aviso(tr("mv.fechado")); }                 // o editor pede outra aba (a IA, pelos botões do Controle)   // Salvar como… (ou outro aberto no editor): o arquivo de agora
+    if (m.tipo === "run") {                                     // o Run ligado ou não (e travado, com a simulação andando)
+      $("run").setAttribute("aria-pressed", String(m.on)); $("run").disabled = m.trava;
+      if (est.querRun) { est.querRun = false; aviso(tr(m.on ? "mv.run_ligou" : "mv.run_desligou")); } }
     if (m.tipo === "painel") est.painel = m.on;
     if (m.tipo === "janela") est.janela = m.on;
     if (m.tipo === "painel" || m.tipo === "janela") $("paleta").hidden = est.painel || est.janela || est.tab !== "circuito";   // o + não cobre o painel nem a janela   // o painel ou a paleta abertos: o + sai da frente
