@@ -788,6 +788,12 @@ def recente(est, segundos=120):
         return False
 
 
+def desligando(est, anterior):
+    """O lançador anterior ainda está desligando, com a página dele já fora do ar? Só se aquele pid ainda for dele: o número pode ter
+    passado a outro programa, e o MaiSim esperaria por ele à toa (sem dar para ler a linha de comando, vale o registro)."""
+    return bool(anterior.get("parando")) and recente(est) and "lancador" in (linha_de_comando(anterior["lancador"]) or "lancador")
+
+
 def vez_de_subir(est, segundos=240):
     """A vez de subir o MaiSim: um lançador por vez, do começo até a página dele estar no ar. O ícone clicado duas vezes subia dois
     (os dois não viam nenhum no ar, ou esperavam juntos o anterior sair), e o --parar só achava um. O segundo espera aqui; depois,
@@ -895,7 +901,7 @@ def main():
     anterior = do_registro(est)
     lc = Lancador(a.sem_gecko)
     lc.abrir = a.abrir
-    if a.abrir and vivo(anterior.get("lancador")) and (no_ar(lc.porta("PAGINA")) or (anterior.get("parando") and recente(est))):
+    if a.abrir and vivo(anterior.get("lancador")) and (no_ar(lc.porta("PAGINA")) or desligando(est, anterior)):
         if not anterior.get("parando") and lc.segura():   # o ícone de novo, com o MaiSim no ar: só a janela
             lc.abre("" if anterior.get("pronto", True) else "abrindo.html")   # ainda subindo o Gecko: a mesma espera da 1ª janela
             return 0

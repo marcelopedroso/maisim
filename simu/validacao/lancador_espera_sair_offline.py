@@ -247,6 +247,13 @@ with tempfile.TemporaryDirectory() as base:
     um_so([abre_mais(), abre_mais()], "dois cliques durante um --parar --forcar")
     ok(p_.poll() == 0, "e o --parar --forcar terminou bem")
 
+    # o registro de um que já desligou, com o número do processo hoje em outro programa: não espera por ele (eram até 90 s)
+    alheio = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True); recolhe(alheio)
+    est.write_text(json.dumps({"lancador": alheio.pid, "parando": True, "processos": {}})); t0 = time.monotonic(); a_ = abre_mais()
+    subiu = ate(lambda: f":{P}/" in a_.saida.read_text(), 20); t1 = time.monotonic() - t0
+    r = subprocess.run(L + ["--parar"], env=env, capture_output=True, text=True, timeout=90)
+    ok(subiu and r.returncode == 0 and anda(alheio.pid), f"um pid que hoje é de outro programa não segura a partida ({t1:.1f} s), e ele continua no ar"); os.killpg(alheio.pid, signal.SIGKILL)
+
     # o lançador que sai sozinho no instante em que o --parar --forcar ia derrubá-lo: os filhos saem do mesmo jeito
     f_ = filho(DEMORA); v2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True); recolhe(v2, f_)
     est.write_text(json.dumps({"lancador": v2.pid, "processos": {"simu": f_.pid}}))
