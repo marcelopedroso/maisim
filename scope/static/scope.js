@@ -2013,9 +2013,11 @@ function escalaXY(p, segue) {
     const s = Math.max((x1 - x0) / W, (y1 - y0) / H), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     x0 = cx - s * W / 2; x1 = cx + s * W / 2; y0 = cy - s * H / 2; y1 = cy + s * H / 2;
   }
+  const E = u.scales, igual = E.x.min === x0 && E.x.max === x1 && E.y.min === y0 && E.y.max === y1;
   sincronizando = true;
   u.batch(() => { u.setScale("x", { min: x0, max: x1 }); u.setScale("y", { min: y0, max: y1 }); });
-  sincronizando = false;
+  if (igual && !segue) u.redraw(false, true);            // o mesmo enquadramento de novo (dois cliques): o uPlot não refaria o eixo,
+  sincronizando = false;                                 // que ficava na largura dos números de antes
 }
 let tCursor = null, tCursorPendente = false;             // o instante sob o cursor de um painel do tempo (ms), marcado nas trajetórias
 function cursorTempo(u) {

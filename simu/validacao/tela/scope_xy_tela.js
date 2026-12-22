@@ -178,11 +178,16 @@ const api = async (rota, corpo) => (await fetch(SIMU + rota, corpo === undefined
       forma = curva(-10, 10, -400, 400); p.xyZoom = null; criaGraficoXY(p); p.u.setSize({ width: 600, height: 300 });
       for (let k = 0; k <= 40; k++) { const h = 0.0100 + k * 0.0001; p.xyZoom = { x: [100, 100.0406], y: [-311.02, -311.02 + h] }; escalaXY(p); await mede(`zoom ${h.toFixed(4)}`); }
       p.xyZoom = null; escalaXY(p); await dorme(90); const volta = p.u.axes[1]._size;
+      // ao vivo: os dados chegam com números compridos e depois curtos; o eixo fica largo, e dois cliques o trazem de volta
+      forma = curva(0, 10, 311.02, 311.0203); p.xy = Object.assign({}, p.xy, { iguais: false }); criaGraficoXY(p); await dorme(120); const vivo = [p.u.axes[1]._size];
+      forma = curva(0, 10, 0, 622); atualizaXY(p); await dorme(120); vivo.push(p.u.axes[1]._size);
+      p.u.over.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await dorme(120); vivo.push(p.u.axes[1]._size);
       window.curvasXY = curvas0; window.escalaXY = escala0; p.xy = xy0; criaGraficoXY(p); await dorme(90);
-      return { pior, casos, larga, volta, lacos };
+      return { pior, casos, larga, volta, lacos, vivo };
     });
     ok(!laco.lacos && laco.larga > 64 && laco.volta === 64,
       `a escala igual sossega em ${laco.casos} enquadramentos (sem parar em ${laco.lacos}; o pior refez a escala ${laco.pior.n}×: ${laco.pior.nome}); o eixo foi a ${laco.larga} px e voltou a ${laco.volta}`);
+    ok(laco.vivo[0] > 64 && laco.vivo[2] === 64, `dois cliques trazem o eixo de volta à largura dos números de agora (${laco.vivo.join(" → ")} px)`);
     ok(!erros.length, `sem erros na página (${erros.join(" | ")})`);
   } catch (e) { ok(false, "exceção: " + (e.stack || e)); }
   finally { if (b) await b.close(); fs.rmSync(TMP, { recursive: true, force: true }); }
