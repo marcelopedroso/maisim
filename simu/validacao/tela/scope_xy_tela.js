@@ -164,6 +164,25 @@ const api = async (rota, corpo) => (await fetch(SIMU + rota, corpo === undefined
     await pg.mouse.move(bx.x + bx.width * 0.6, bx.y + bx.height / 2); await pg.waitForTimeout(200);
     const tc = await pg.evaluate(() => tCursor);
     ok(tc > 0 && tc < 50, `o cursor de tempo chega aos painéis XY (t = ${tc && tc.toFixed(3)} ms)`);
+    // 8. a escala igual e o eixo vertical: a largura dos números muda a escala, que muda os números. Perto da troca do passo das
+    // marcas, os dois se alternavam sem fim e o painel ficava redesenhando. Números de 10000 a 10000.6 e zooms fundos, um painel por vez
+    const laco = await pg.evaluate(async () => {
+      const p = paineis().find((x) => x.xy && x.u), curvas0 = curvasXY, escala0 = escalaXY, xy0 = p.xy, dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+      let n = 0, forma = null; const pior = { n: 0 }; let casos = 0, larga = 0, lacos = 0;
+      window.curvasXY = () => [forma]; window.escalaXY = (...a) => { n++; return escala0(...a); };
+      const curva = (x0, x1, y0, y1) => { const x = [], y = [], t = []; for (let k = 0; k <= 200; k++) { const s = k / 200; x.push(x0 + (x1 - x0) * s); y.push(y0 + (y1 - y0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * s))); t.push(s); }
+        return { x, y, t, rot: "teste", cor: "#888" }; };
+      const mede = async (nome) => { n = 0; await dorme(90); casos++; larga = Math.max(larga, p.u.axes[1]._size); if (n > 6) lacos++; if (n > pior.n) Object.assign(pior, { n, nome }); };
+      p.xy = Object.assign({}, xy0, { modo: "livre", iguais: true });
+      for (let k = 0; k <= 40; k++) { const a = 3.4 + k * 0.01; forma = curva(0, a, 10000, 10000.6); p.xyZoom = null; criaGraficoXY(p); p.u.setSize({ width: 600, height: 340 }); await mede(`0 a ${a.toFixed(2)}`); }
+      forma = curva(-10, 10, -400, 400); p.xyZoom = null; criaGraficoXY(p); p.u.setSize({ width: 600, height: 300 });
+      for (let k = 0; k <= 40; k++) { const h = 0.0100 + k * 0.0001; p.xyZoom = { x: [100, 100.0406], y: [-311.02, -311.02 + h] }; escalaXY(p); await mede(`zoom ${h.toFixed(4)}`); }
+      p.xyZoom = null; escalaXY(p); await dorme(90); const volta = p.u.axes[1]._size;
+      window.curvasXY = curvas0; window.escalaXY = escala0; p.xy = xy0; criaGraficoXY(p); await dorme(90);
+      return { pior, casos, larga, volta, lacos };
+    });
+    ok(!laco.lacos && laco.larga > 64 && laco.volta === 64,
+      `a escala igual sossega em ${laco.casos} enquadramentos (sem parar em ${laco.lacos}; o pior refez a escala ${laco.pior.n}×: ${laco.pior.nome}); o eixo foi a ${laco.larga} px e voltou a ${laco.volta}`);
     ok(!erros.length, `sem erros na página (${erros.join(" | ")})`);
   } catch (e) { ok(false, "exceção: " + (e.stack || e)); }
   finally { if (b) await b.close(); fs.rmSync(TMP, { recursive: true, force: true }); }

@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **The Scope's axes show small values as they are** (#468; `scope/static/scope.js`): the numbers on the vertical axis (and on both axes of an XY panel) were always rounded to 3 decimals, so the current of an LED read "0", "0", "0.001" for 0.2, 0.4 and 0.6 mA, and 1000, 1020 and 1040 all read "1.0k". Each mark now has the decimals its step needs, with a prefix below a thousandth (200µ) and from a million (1.5M). The vertical axis gets wider when a number needs it, so its first characters are never cut. Axes with ordinary values look the same. Tests: `simu/validacao/tela/eixo_numeros_tela.js` (new).
+- **The Scope's axes show small values as they are** (#468; `scope/static/scope.js`): the numbers on the vertical axis (and on both axes of an XY panel) were always rounded to 3 decimals, so the current of an LED read "0", "0", "0.001" for 0.2, 0.4 and 0.6 mA, and 1000, 1020 and 1040 all read "1.0k". Each mark now has the decimals its step needs, with a prefix below a thousandth (200µ) and from a million (1.5M). The vertical axis gets wider when a number needs it, so its first characters are never cut. Axes with ordinary values look the same. Tests: `simu/validacao/tela/eixo_numeros_tela.js` (new), `scope_xy_tela`.
 
 ## [0.8.1] - 2026-12-18
 

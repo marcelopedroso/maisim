@@ -1992,9 +1992,12 @@ function estatXY(cv) {
   return { n, cx, cy, r: rm, rdp: Math.sqrt(Math.max(0, sr2 / n - rm * rm)), rmin, rmax, espalha: dmax };
 }
 // as escalas: os dados (com a origem, nos modos vetor e U–Z·i), ou o zoom do painel; com a escala igual, o eixo mais folgado
-// cresce até os dois terem as mesmas unidades por pixel
-function escalaXY(p) {
+// cresce até os dois terem as mesmas unidades por pixel. segue: ninguém mudou o enquadramento (o gráfico mudou de largura, ou
+// chegaram dados), e o eixo vertical não encolhe: com a escala igual, a largura dele muda a escala, que muda os números dele, e
+// os dois ficavam se alternando sem fim, com o painel redesenhando
+function escalaXY(p, segue) {
   const u = p.u; if (!u) return;
+  if (!segue) p.xyEixo = 0;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   if (p.xyZoom) [x0, x1, y0, y1] = [...p.xyZoom.x, ...p.xyZoom.y];
   else {
@@ -2081,7 +2084,7 @@ function atualizaXY(p) {
   p.curvas = (B ? [A, B] : [A]).flatMap((F) => curvasXY(p, F, F === B));
   p.series = p.curvas.map((cv) => ({ rot: cv.rot, cor: cv.cor, largura: 1.5, dash: cv.dash || undefined }));   // a legenda do PNG
   p.xyStat = estatXY(p.curvas[0]);
-  if (!fixar || p.u.scales.x.min == null) escalaXY(p);
+  if (!fixar || p.u.scales.x.min == null) escalaXY(p, true);
   p.u.redraw(false, false); leituraXY(p);
 }
 function criaGraficoXY(p) {
@@ -2094,19 +2097,19 @@ function criaGraficoXY(p) {
     p.semDados = !!(A.dados && A.dados.t && A.dados.t.length);
     p.area.innerHTML = `<div class="vazio">${escH(tr("scope.p.nao_existem"))}</div>`; return;
   }
-  const C = cores(), [nx, ny] = eixosXY(p.xy);
+  const C = cores(), [nx, ny] = eixosXY(p.xy); p.xyEixo = 0;
   const vals = (u, vs) => marcasNum(vs);
   const eixo = { stroke: C.eixo, grid: { stroke: C.grade }, ticks: { stroke: C.grade }, values: vals };
   p.u = new uPlot({
     width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
     scales: { x: { time: false, auto: false }, y: { auto: false } },
     series: [{}, { stroke: "transparent", points: { show: false } }],   // uma série vazia: o uPlot desenha só os eixos e a grade
-    axes: [Object.assign({ label: nx, space: distanciaX }, eixo), Object.assign({ label: ny, size: espacoY, labelSize: 20 }, eixo)],
+    axes: [Object.assign({ label: nx, space: distanciaX }, eixo), Object.assign({ label: ny, size: (u, vs, i, passada) => (p.xyEixo = Math.max(p.xyEixo || 0, espacoY(u, vs, i, passada))), labelSize: 20 }, eixo)],
     legend: { show: false },
     cursor: { drag: { x: true, y: true, setScale: false, dist: 3 }, bind: { dblclick: () => null }, points: { show: false } },
     hooks: {
       draw: [(u) => desenhaXY(u, p)],
-      setSize: [() => setTimeout(() => { if (p.u) { if (!p.xyZoom || p.xy.iguais) escalaXY(p); } }, 0)],
+      setSize: [() => setTimeout(() => { if (p.u) { if (!p.xyZoom || p.xy.iguais) escalaXY(p, true); } }, 0)],
       setSelect: [(u) => {                               // o retângulo arrastado vira o zoom (nos dois eixos)
         const s = u.select; if (s.width < 3 && s.height < 3) return;
         p.xyZoom = { x: [u.posToVal(s.left, "x"), u.posToVal(s.left + s.width, "x")], y: [u.posToVal(s.top + s.height, "y"), u.posToVal(s.top, "y")] };
