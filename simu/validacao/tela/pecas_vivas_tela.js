@@ -118,7 +118,16 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
       return { pos: +g.dataset.pos, txt: g.querySelector(".gira-valor").textContent, gira: g.classList.contains("gira"), ang: g.querySelector(".gira-ponteiro").getAttribute("transform"),
         cartao: l && l.querySelector("output").textContent, rg: l && +l.querySelector("input").value, ver: `${ver.x},${ver.w}`, dica: g.querySelector("title").textContent }; }, nome);
     let g0 = await giro("RV1"); const gp = await giro("POT1");
-    ok(g0.pos === 50 && /^5(,0+)? kΩ$/.test(g0.txt) && !g0.gira && gp.pos === 50 && /^10 kΩ · 50 %$/.test(gp.txt), `parado, o desenho diz a resistência: ${JSON.stringify([g0.txt, gp.txt])}`);
+    ok(g0.pos === 50 && /^5(,0+)? kΩ$/.test(g0.txt) && !g0.gira && gp.pos === 50 && gp.txt === "5 kΩ [10 kΩ] · 50 %" && gp.dica.endsWith("\nA–W: 5 kΩ · W–B: 5 kΩ"), `parado, o desenho diz a resistência: ${JSON.stringify([g0.txt, gp.txt, gp.dica])}`);
+    // a resistência que o circuito vê (Marcelo, 23/12: "se é de 10k e está no 50 %, mostrar 5k [10k] · 50 %"): com o W no B, do A ao W;
+    // com o W no A, do W ao B; com o W solto, o R inteiro, e o desenho diz por quê (os valores contra a simulação: pecas_vivas_api, 12)
+    const wEm = (rede) => pg.evaluate(async (rede) => { await api("editor/pot", { nome: "POT1", folha: "0", pos: rede === "w" ? 50 : 15 }); await api("editor/cmd", { op: "INNODE", args: ["POT1", 1, rede] }); novoEstado(await api("editor/estado"));
+      return [dados.cursores["0"].POT1, document.querySelector('.el.peca[data-peca="0|POT1"] .gira-valor').textContent]; }, rede);
+    const wr = [await wEm("gnd"), await wEm("vcc"), await wEm("")]; await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300); wr.push(["", (await giro("POT1")).txt]); await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(200);
+    ok(JSON.stringify(wr) === JSON.stringify([["B", "1.5 kΩ [10 kΩ] · 15 %"], ["A", "8.5 kΩ [10 kΩ] · 15 %"], ["solto", "10 kΩ · 15 % · W solto"], ["", "10 kΩ · 15 % · W open"]]), `o valor segue onde o W está ligado: ${JSON.stringify(wr)}`);
+    ok((await wEm("w"))[1] === "5 kΩ [10 kΩ] · 50 %", "e volta com o W noutro nó");
+    const lg = await pg.evaluate(() => { const g = document.querySelector('.el.peca[data-peca="0|POT1"]'), t = g.querySelector(".gira-valor"), q = t.getBBox(), e = dados.folhas["0"].elementos.find((x) => x.nome === "POT1"), x = (l) => e.terminais.find((z) => z.lado === l).x * G; return [(q.x - x("e")) / G, (x("d") - q.x - q.width) / G].map((v) => +v.toFixed(2)); });
+    ok(lg.every((v) => v > 0), `o valor cabe entre os dois pinos (folga de cada lado, em quadrados): ${lg}`);
     // o cursor do potenciômetro (Marcelo, 23/12: "tá estranho aquele ponto W"): o fio sai do pino W, vai até o corpo e não passa pelo
     // botão, em posição nenhuma; a seta fica em cima do corpo e anda com a posição (0 %: perto do A)
     const cursor = (pos) => pg.evaluate((pos) => { const e = dados.folhas["0"].elementos.find((q) => q.nome === "POT1"), g = document.querySelector('.el.peca[data-peca="0|POT1"]'), f = g.querySelector(".gira-cursor"), w = e.terminais.find((t) => t.interno === "W");
@@ -154,7 +163,10 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     ok(g1.pos === 10.5, `com Shift, um degrau de 0,5 %: ${g1.pos}`);
     for (let k = 0; k < 6; k++) await pg.mouse.wheel(0, 1000); await pg.waitForTimeout(150); g1 = await giro("RV1"); ok(g1.pos === 0, `a roda para no fim do curso: ${g1.pos} % (${g1.txt})`);
     m = await meio("POT1"); const e0 = await elem("POT1"); await pg.mouse.move(m[0], m[1]); await pg.mouse.down(); await pg.mouse.move(m[0] + 40, m[1], { steps: 4 }); await pg.mouse.up(); g1 = await giro("POT1"); const e1 = await elem("POT1");
-    ok(g1.pos === 70 && e1.x === e0.x && /70 %/.test(g1.txt) && g1.cartao === "70 %", `arrastar gira o potenciômetro, sem mover a peça: ${JSON.stringify([g1.pos, g1.txt, g1.cartao])}`);
+    ok(g1.pos === 70 && e1.x === e0.x && g1.txt === "7 kΩ [10 kΩ] · 70 %" && g1.cartao === "7 kΩ · 70 %", `arrastar gira o potenciômetro, sem mover a peça: ${JSON.stringify([g1.pos, g1.txt, g1.cartao])}`);
+    const cart = await pg.evaluate(() => { const v = sim.ultimaRodada.vivos.find((x) => x.alvo === "POT1"), l = $("vivos").querySelector('.vv[data-alvo="POT1"]'), c = dados.cursores["0"], antes = c.POT1;
+      const r = ["A", "B", "solto", antes].map((q) => { c.POT1 = q; mostraVivo(l, v); return l.querySelector("output").textContent; }); return r; });
+    ok(JSON.stringify(cart) === JSON.stringify(["3 kΩ · 70 %", "7 kΩ · 70 %", "10 kΩ · 70 %", "7 kΩ · 70 %"]), `o cartão também segue onde o W está: ${JSON.stringify(cart)}`);
     const c70 = await cursor(); ok(certo(c70) && Math.abs(c70.x - 0.36) < 0.01, `e a seta do W acompanha: ${JSON.stringify(c70)}`);
     await pg.mouse.move(m[0] + 90, m[1] - 30); await pg.waitForTimeout(100); ok((await giro("POT1")).pos === 70, "depois de soltar, o mouse não gira mais");
     await pg.screenshot({ path: "pecas_rvar_rodando.png" });

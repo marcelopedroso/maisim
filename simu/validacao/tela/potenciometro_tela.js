@@ -63,7 +63,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.waitForTimeout(700);
     const cartao = await pg.evaluate(() => ({ val: $("vivos").querySelector('.vv[data-alvo="POT1"] input').value, out: $("vivos").querySelector('.vv[data-alvo="POT1"] output').textContent }));
     const srvU = await pg.evaluate(async () => ((await api("editor/rodada")).vivos || []).find((v) => v.alvo === "POT1"));
-    ok(ini === "30" && cartao.val === "72.5" && /72[.,]5 %/.test(cartao.out) && srvU && srvU.valor === 72.5,
+    ok(ini === "30" && cartao.val === "72.5" && cartao.out === "1.45 kΩ · 72.5 %" && srvU && srvU.valor === 72.5,
       `o cartão começa em 30 % e gira o cursor (72,3 → ${cartao.val}, "${cartao.out}"); o servidor: ${srvU && srvU.valor}`);
     await pg.screenshot({ path: "potenciometro_cartao.png" });
     await pg.waitForFunction(() => sim.estado === "fim" || sim.estado === "erro", null, { timeout: 90000 });

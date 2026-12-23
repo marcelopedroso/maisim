@@ -3480,7 +3480,7 @@ function desenhaVivos(j) {
       const linha = (v) => { const nome = `<span class="vv-nome" title="${escT(v.alvo)}">${htmlMat(v.alvo)}</span>`, un = v.unidade || "";
         const fx = { min: si(v.min, un), max: si(v.max, un) };
         if (v.tipo === "botao") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<input type="range" min="${v.min}" max="${v.max}" step="${v.passo > 0 ? v.passo : (v.max - v.min) / 1000}"
-          value="${v.valor}" title="${escT(tr("simu.t_vv_botao", fx))}" aria-label="${escT(v.alvo)}"><output></output></div>`;
+          value="${v.valor}" title="${escT(tr("simu.t_vv_botao", fx))}" aria-label="${escT(v.alvo)}"><output${v.ci === "POT" ? ' class="vv-pot"' : ""}></output></div>`;
         if (v.tipo === "chave") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-chave" aria-pressed="false" title="${escT(tr("simu.t_vv_chave", fx))}"></button><output></output></div>`;
         if (v.tipo === "aperta") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-aperta" title="${escT(tr("simu.t_vv_aperta"))}">${escT(tr("simu.vv_aperta"))}</button></div>`;
         return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-pulso" title="${escT(tr("simu.t_vv_pulso", { ...fx, largura: si(v.largura, "s") }))}">⏵ ${escT(tr("simu.vv_pulso"))}</button></div>`; };
@@ -3514,7 +3514,7 @@ function mostraVivo(lin, v) {                            // o valor ao lado do c
   if (ch) ch.textContent = tr(ch.getAttribute("aria-pressed") === "true" ? (contato ? "simu.peca.fechada" : "simu.vv_ligado") : contato ? "simu.peca.aberta" : "simu.vv_desligado");
   if (!out || contato) return;
   const x = rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min;
-  out.textContent = v.ci === "RVAR" && v.r ? si(v.r * x / 100, "Ω") : si(x, v.unidade || "");
+  out.textContent = v.ci === "RVAR" && v.r ? si(v.r * x / 100, "Ω") : v.ci === "POT" && v.r ? `${si(potAgora(v.r, x, cursorDe(v.folha, v.elemento)), "Ω")} · ${si(x, "%")}` : si(x, v.unidade || "");
 }
 function mandaVivo(alvo, valor) {                       // o último valor de cada controle; um pedido por vez, com ~80 ms entre eles
   vivosUi.mexeu[alvo] = Date.now(); vivosUi.fila[alvo] = valor;
@@ -3544,7 +3544,12 @@ const PECAS = { CHAVE: "chave", BOTAO: "aperta", LED: "led", RVAR: "gira", POT: 
 // estranho aquele ponto W"), o fio do W desce direto ao corpo, com a seta, que anda com a posição (0 %: perto do A); o botão fica
 // ao lado, fora do fio e do curso da seta
 const GIRA = ["RVAR", "POT"];
-const giroAng = (pos) => -135 + 2.7 * pos, giroTexto = (ci, R, pos) => ci === "RVAR" ? si(R * pos / 100, "Ω") : `${si(R, "Ω")} · ${si(pos, "%")}`;
+const giroAng = (pos) => -135 + 2.7 * pos, cursorDe = (folha, nome) => (((dados || {}).cursores || {})[folha] || {})[nome] || "";
+// a resistência que o circuito vê no potenciômetro (Marcelo, 23/12: "se é de 10k e está no 50 %, mostrar 5k [10k] · 50 %"): do A
+// ao W; com o W ligado no A (reostato) ou o A solto, do W ao B; com o W solto, girar não muda nada: o R inteiro, e o desenho diz por quê
+const potAgora = (R, pos, cursor) => cursor === "solto" ? R : R * (cursor === "A" ? 100 - pos : pos) / 100;
+const giroTexto = (ci, R, pos, cursor) => ci === "RVAR" ? si(R * pos / 100, "Ω") : cursor === "solto" ? `${si(R, "Ω")} · ${si(pos, "%")} · ${tr("simu.pot.w_solto")}`
+  : `${si(potAgora(R, pos, cursor), "Ω")} [${si(R, "Ω")}] · ${si(pos, "%")}`;
 const setaGira = (x, cy) => `${(x - 0.2) * G},${(cy - 0.66) * G} ${(x + 0.2) * G},${(cy - 0.66) * G} ${x * G},${(cy - 0.38) * G}`;
 function cursorGira(g, pos) {                            // o cursor do potenciômetro na posição (%): do W ao corpo, com a seta
   const f = g.querySelector(".gira-cursor"); if (!f) return;
@@ -3575,17 +3580,18 @@ function desenhaGira(e, g, op) {
     if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
   }
   no("title", {}, g);
-  texto(g, cx, cy + 0.85, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });
-  texto(g, cx, cy + 1.45, "", { class: "gira-valor", "text-anchor": "middle", fill: COR.nome, "font-size": 0.52 * G });
+  const tx = (a.x + b.x) / 2;                             // os textos no meio dos dois pinos: o valor cabe entre os fios que descem deles
+  texto(g, tx, cy + 0.85, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });
+  texto(g, tx, cy + 1.45, "", { class: "gira-valor", "text-anchor": "middle", fill: COR.nome, "font-size": (w ? 0.48 : 0.52) * G });
 }
 function pintaGira(e, g) {
   const v = vivoDaPeca(g.dataset.peca), mao = v && pecasMao[v.alvo], p = e.peca || {};
   const pos = v ? (mao && mao.pos !== undefined && Date.now() - mao.t < 1500 ? mao.pos : v.valor) : p.pos === undefined ? 50 : p.pos, R = v && v.r ? v.r : p.R || 0;
   const pt = g.querySelector(".gira-ponteiro"); if (!pt) return;
   pt.setAttribute("transform", `rotate(${giroAng(pos)} ${pt.dataset.cx} ${pt.dataset.cy})`); g.dataset.pos = pos; cursorGira(g, pos);
-  g.querySelector(".gira-valor").textContent = R ? giroTexto(e.ci, R, pos) : "";
+  g.querySelector(".gira-valor").textContent = R ? giroTexto(e.ci, R, pos, cursorDe(folhaAtual, e.nome)) : "";
   const viva = !!v && v.tipo === "botao"; g.classList.toggle("mao", viva); g.classList.toggle("gira", viva);
-  g.querySelector("title").textContent = tr(viva ? "simu.peca.dica_gira_viva" : "simu.peca.dica_gira", { nome: e.nome });
+  g.querySelector("title").textContent = tr(viva ? "simu.peca.dica_gira_viva" : "simu.peca.dica_gira", { nome: e.nome }) + (R && e.ci === "POT" ? `\nA–W: ${si(R * pos / 100, "Ω")} · W–B: ${si(R * (100 - pos) / 100, "Ω")}` : "");
 }
 // girar pela mão no desenho: a posição nova (no degrau do controle), o cartão junto e o servidor pelo mandaVivo
 const giroBruto = {};                                    // a posição sem o degrau: vários passos pequenos da roda somam

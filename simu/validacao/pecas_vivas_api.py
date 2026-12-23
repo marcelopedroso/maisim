@@ -308,6 +308,30 @@ try:
     com = [a for a in j.get("avisos", []) if "POT1" in a]
     cmd("INNODE", "POT1", 1, "a"); j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "0.001", "nome": "pecas_w"})); carrega(j)
     ok(len(com) == 1 and "cursor W" in com[0] and not [a for a in j.get("avisos", []) if "POT1" in a], f"o cursor W solto avisa: {com}")
+
+    # 12. a resistência que o desenho do potenciômetro diz (Marcelo, 23/12: "mostrar o valor da resistência aplicada") é a que o
+    # circuito vê: 5 V – POT1 (10 kΩ em 25 %) – LED1. O W solto: 10 kΩ; no B: do A ao W, 2,5 kΩ; no A: do W ao B, 7,5 kΩ
+    api("editor/novo", {"modo": "descartar"}); onde = lambda n="POT1": (api("editor/estado").get("cursores") or {}).get("0", {}).get(n)
+    peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=5.0); poe("POT", 20, 14, {}); livre = onde()
+    cmd("INNODE", "POT1", 0, "vcc"); cmd("INNODE", "POT1", 2, "a"); poe("LED", 30, 14, {"A": "a", "K": "gnd"}); solto = onde()
+    api("editor/fio", {"acao": "novo", "cantos": [[22, 13], [22, 10], [25, 10]], "dom": "LK", "rotulo": ""}); ponta = onde()   # um fio que não chega a nada
+    cmd("CREATE", "OP.1", 34, 6, "OP-AMP"); cega = onde(); cmd("DELETE", "OP.1")   # o fio pode acabar num amp-op do Gecko, que o leitor não sabe onde tem os pinos
+    w = next(t for e in api("editor/estado")["folhas"]["0"]["elementos"] if e["nome"] == "POT1" for t in e["terminais"] if t["interno"] == "W")
+    ok((livre, solto, ponta, cega, onde()) == ("livre", "solto", "solto", "", "solto") and (w["x"], w["y"]) == (22, 13), f"onde o W está: a peça nova, o W solto, com um fio sem fim e com um amp-op do Gecko na folha: {(livre, solto, ponta, cega)} {w}")
+    api("editor/pot", {"nome": "POT1", "folha": "0", "pos": 25}); vistos = []
+    for rede, diz, R in (("", "solto", 10e3), ("a", "B", 2.5e3), ("vcc", "A", 7.5e3)):
+        if rede:
+            cmd("INNODE", "POT1", 1, rede)
+        d = carrega(espera(api("editor/rodar", {"dt": "1e-05", "tfim": "0.001", "nome": "pecas_w"}))); vistos.append((onde(), diz, float(d["i_LED1"][-1]), 3.2 / (R + 10)))
+    ok(all(a == b and abs(i - c) < 1e-6 for a, b, i, c in vistos), f"o W solto, no B e no A: o circuito vê 10, 2,5 e 7,5 kΩ: {vistos}")
+    poe("POT", 20, 24, {"A": "vcc", "W": "meio", "B": "gnd"}); ok((onde("POT1"), onde("POT2")) == ("A", ""), f"noutro nó, é um divisor: {(onde('POT1'), onde('POT2'))}")
+    # o A solto, o W na fonte e o B no LED: o circuito também vê do W ao B; e o voltímetro no nó do fio do W é um divisor
+    api("editor/novo", {"modo": "descartar"}); peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=5.0)
+    poe("POT", 20, 14, {"W": "vcc", "B": "a"}); poe("LED", 30, 14, {"A": "a", "K": "gnd"}); api("editor/pot", {"nome": "POT1", "folha": "0", "pos": 25})
+    d = carrega(espera(api("editor/rodar", {"dt": "1e-05", "tfim": "0.001", "nome": "pecas_w"}))); i = float(d["i_LED1"][-1])
+    ok(onde() == "A" and abs(i - 3.2 / 7510) < 1e-6, f"com o A solto, do W ao B (7,5 kΩ): {onde()!r} {1e3 * i:.4f} mA")
+    poe("POT", 20, 24, {"A": "vcc", "B": "gnd"}); api("editor/fio", {"acao": "novo", "cantos": [[22, 23], [22, 20], [25, 20]], "dom": "LK", "rotulo": "vw"}); antes = onde("POT2")
+    volt("VOLT.1", 36, 20, "m", "vw"); ok((antes, onde("POT2")) == ("solto", ""), f"o fio do W com um voltímetro no nó dele: {(antes, onde('POT2'))}")
 finally:
     if api("editor/rodada").get("estado") in ("rodando", "pausada"):
         api("editor/parar", {}); espera(api("editor/rodada"))

@@ -440,6 +440,7 @@ def estado():
     r["canais"] = dict(sinais_da_rodada(r))          # {componente (ou SM#componente): canal}: o nome que a rodada usa (com o "_" de desempate)
     r["canais_saidas"] = canais_por_saida(r, ap)     # {bloco: [canal de cada saída]}: os de várias saídas (bloco@saída em canais)
     r["nos_medidos"] = nos_medidos(r)                # {folha: {rótulo: [{nome, x, y}]}}
+    r["cursores"] = cursores(r)                      # {folha: {potenciômetro: onde o W está ligado}}
     return r
 
 
@@ -1442,16 +1443,44 @@ def pot_le(p):
     return a + b, (pot_pos(100.0 * a / (a + b)) if a + b > 0 else 50.0)
 
 
+def cursores(r):
+    """Onde o cursor W de cada potenciômetro está ligado: {folha: {nome: "A", "B", "solto", "livre" ou ""}}. "A" ou "B": no
+    mesmo nó dessa ponta (reostato: o circuito vê só a parte entre o W e a outra ponta; com o A solto e o W e o B ligados, é
+    também a do W ao B: "A"); "solto": em nada, com o A ou o B ligado (girar não muda nada: entre o A e o B, sempre o R
+    inteiro); "livre": nenhum dos três ligado (a peça que acabou de entrar); "": noutro nó (o divisor). É com isso que o desenho
+    diz a resistência que o circuito vê (giroTexto no simu.js)."""
+    out = {}
+    for fid, fl in r["folhas"].items():
+        pots = [e for e in fl["elementos"] if e.get("ci") == "POT" and e.get("ativo", True)]
+        if not pots:
+            continue
+        rede, rot, terms = redes_basicas(fl, "LK")
+        quantos = defaultdict(int)
+        for e, i, _t in terms:
+            quantos[rede(e, i)] += 1
+        medidas = {rot(n) for e in fl["elementos"] if e["tipo"] == "VOLT" for n in (e["mede"] or [])[:2] if n}
+        com_fio = {tuple(p) for f in fl["fios"] if f["dom"] == "LK" for p in f["pts"]}
+        # peças do Gecko que o leitor não sabe onde têm os pinos (OP-AMP, BJT...) e peças em curto: um fio pode acabar numa delas
+        cega = any(e["dom"] == "LK" and (not e.get("terminais") or not e.get("ativo", True)) for e in fl["elementos"])
+
+        def solto(e, i, t):
+            """O pino sem nada ligado: nenhum outro pino nem voltímetro no nó dele (um fio que não chega a lugar nenhum não conta)."""
+            return quantos[rede(e, i)] < 2 and not t.get("rotulo") and rede(e, i) not in medidas and not (cega and (t["x"], t["y"]) in com_fio)
+
+        for e in pots:
+            nos = {t.get("interno"): (rede(e, i), solto(e, i, t)) for i, t in enumerate(e["terminais"])}
+            if not {"A", "B", "W"} <= set(nos):
+                continue
+            (a, a_so), (b, b_so), (w, w_so) = nos["A"], nos["B"], nos["W"]
+            out.setdefault(fid, {})[e["nome"]] = ("livre" if a_so and b_so else "solto") if w_so else \
+                "A" if w == a or (a_so and not b_so) else "B" if w == b else ""
+    return out
+
+
 def cursor_solto(r, p):
-    """O cursor W de um potenciômetro sem nada ligado: girar não muda nada entre o A e o B, e o desenho não mostra por quê."""
-    fl = r["folhas"][p["folha"]]
-    e = next((e for e in fl["elementos"] if e["nome"] == p["elemento"]), None)
-    w = next((t for t in (e or {}).get("terminais", []) if t.get("interno") == "W"), None)
-    if p["ci"] != "POT" or not w or w.get("rotulo"):
-        return False
-    xy = (w["x"], w["y"])
-    return not any(tuple(q) == xy for f in fl["fios"] for q in f["pts"]) and \
-        not any((t["x"], t["y"]) == xy for o in fl["elementos"] if o is not e for t in o.get("terminais") or [])
+    """O cursor W de um potenciômetro sem nada ligado (também com um fio que não chega a lugar nenhum): girar não muda nada
+    entre o A e o B, e a rodada avisa."""
+    return p["ci"] == "POT" and cursores(r).get(p["folha"], {}).get(p["elemento"]) in ("solto", "livre")
 
 
 def pot_do_elemento(nome, folha):
@@ -8582,6 +8611,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 return self._resposta(500, {"erro": lingua.tr("modelos.nao_leu", arq=rel, erro=e)})
             r["arq"] = rel
             r["canais_saidas"] = canais_por_saida(r, aparencia_do_arquivo(arq))   # os blocos de várias saídas: um canal por saída
+            r["cursores"] = cursores(r)                 # e o que o desenho do potenciômetro diz
             return self._resposta(200, r)
         if rota == "/editor/controle":
             return self._resposta(200, painel_controle())
