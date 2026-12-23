@@ -5633,6 +5633,13 @@ def regras_texto(l=None):
     return arq.read_text(encoding="utf-8").removesuffix("\n"), l
 
 
+def limites_texto(l):
+    """Os limites do conteúdo (ia/limites.<idioma>.md): o assunto e o que a IA nunca escreve. Vão no fim das regras de toda IA, as
+    do controle e as do script (a Microsoft Store pede: Store Policies, 11.16). São instruções, não um filtro do que ela responde."""
+    arq = REGRAS / f"limites.{l}.md"
+    return "\n\n" + (arq if arq.is_file() else REGRAS / "limites.pt.md").read_text(encoding="utf-8").removesuffix("\n")
+
+
 def uso_texto(texto):
     """As linhas do /usage ("Current session: 39% used · resets Oct 18, 1:50pm (…)") em {rotulo, pct, renova}."""
     meses = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
@@ -6274,8 +6281,8 @@ def regras_script(a):
     l = lingua.atual()
     arq = REGRAS / f"regras_script.{l}.md"
     if not arq.is_file():
-        arq = REGRAS / "regras_script.pt.md"
-    return arq.read_text(encoding="utf-8").removesuffix("\n")   # "a IA do MaiSim": serve para qualquer IA (sem o nome dela)
+        l, arq = "pt", REGRAS / "regras_script.pt.md"
+    return arq.read_text(encoding="utf-8").removesuffix("\n") + limites_texto(l)   # "a IA do MaiSim": serve para qualquer IA (sem o nome dela)
 
 
 def script_ia_pede(nome, texto, modelo="", esforco="", ia="claude"):
@@ -6561,7 +6568,8 @@ def regras_da(a):
     """As regras do MaiSim para a IA, no idioma do pedido (as mesmas para todas; só o nome dela no começo)."""
     r, l = regras_texto()
     with lingua.com(l):                                 # a frase do nome no idioma das regras que vieram (sem o .en.md, as pt)
-        return r if a.id == "claude" else r.replace(lingua.tr("ia.voce_claude"), lingua.tr("ia.voce_ia", nome=a.nome), 1)
+        r = r if a.id == "claude" else r.replace(lingua.tr("ia.voce_claude"), lingua.tr("ia.voce_ia", nome=a.nome), 1)
+    return r + limites_texto(l)
 
 
 def _claude_lanca(prompt, c, dt, vez, chave, conv, pasta, anexos, memoria, modelo="", esforco="", ia="claude", regras=None, editaveis=None):
