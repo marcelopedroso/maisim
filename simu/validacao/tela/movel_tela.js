@@ -210,12 +210,14 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       await pg.frameLocator("#f-simu").locator(`#svg g.el[data-i="${iSub}"]`).tap({ force: true }); await pg.waitForTimeout(1200);
       await pg.frameLocator("#f-simu").locator("#mv-abre-sub").tap(); await pg.waitForTimeout(1500); folhaSub.depois = await sm().evaluate(() => folhaAtual); }
     ok(iSub >= 0 && folhaSub.depois && folhaSub.depois !== folhaSub.antes && await pg.frameLocator("#f-simu").locator("#mv-volta").isVisible(), `o Abrir do painel entra no subcircuito (folha ${folhaSub.antes} → ${folhaSub.depois}, com o ‹ de volta)`);
-    // + Novo circuito no Início: o editor pede o nome e o título da casca passa a ser ele
+    // + Novo circuito no Início: o editor pede o nome e o título da casca passa a ser ele (quando o servidor responde: espera o
+    // nome aparecer, e não um tempo fixo, que numa máquina lenta acabava antes; se não vier, a conferência falha com o que ficou)
+    const esperaTitulo = (nome) => pg.waitForFunction((n) => document.getElementById("titulo").textContent.includes(n), nome, { timeout: 15000 }).catch(() => {});
     await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(600);
     await pg.locator("#novo-bt").tap(); await pg.waitForTimeout(4000);
     const d4 = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" }); if (await d4.count()) { await d4.first().tap(); await pg.waitForTimeout(2500); }
     const campoNome = pg.frameLocator("#f-simu").locator(".modal input").first();
-    if (await campoNome.count()) { await campoNome.fill("movel_novo_teste"); await pg.frameLocator("#f-simu").locator(".modal button.primario, .modal .m-ok").first().tap(); await pg.waitForTimeout(2000); }
+    if (await campoNome.count()) { await campoNome.fill("movel_novo_teste"); await pg.frameLocator("#f-simu").locator(".modal button.primario, .modal .m-ok").first().tap(); await esperaTitulo("movel_novo_teste"); await pg.waitForTimeout(500); }
     ok(/movel_novo_teste/.test(await pg.locator("#titulo").textContent()) && !(await pg.locator('.aba[data-tab="circuito"]').isDisabled()), `+ Novo circuito: o nome pedido vira o título ("${await pg.locator("#titulo").textContent()}")`);
     await pg.locator("#mais").tap(); await pg.waitForTimeout(500); const titMenu = await pg.locator("#g-tit").textContent(); await pg.locator("#g-fechar").tap(); await pg.waitForTimeout(300);
     ok(titMenu === "movel_novo_teste", `o ⋯ de um circuito novo tem o nome dele, não o interno ("${titMenu}")`);
@@ -240,7 +242,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const pergunta = await pg.locator("#gaveta.on").count() ? await pg.locator("#g-corpo").innerText() : "";
     if (pergunta) { await pg.locator("#g-corpo .menu-lista button").nth(1).tap(); await pg.waitForTimeout(4500); }
     const nomeL = pg.frameLocator("#f-simu").locator(".modal input").first();
-    if (await nomeL.count()) { await nomeL.fill("movel_limpo"); await pg.frameLocator("#f-simu").locator(".modal .m-ok").first().tap(); await pg.waitForTimeout(2500); }
+    if (await nomeL.count()) { await nomeL.fill("movel_limpo"); await pg.frameLocator("#f-simu").locator(".modal .m-ok").first().tap(); await esperaTitulo("movel_limpo"); await pg.waitForTimeout(500); }
     const limpo = await pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url())).evaluate(() => dados.folhas[folhaAtual].elementos.length).catch(() => -1);
     ok(/Descartar/.test(pergunta) && limpo === 0 && /movel_limpo/.test(await pg.locator("#titulo").textContent()) && await pg.frameLocator("#f-simu").locator(".modal").count() === 0,
       `+ Novo com um rascunho sem salvar: pergunta antes, e o novo vem em branco (${limpo} peças) com o nome dado ("${await pg.locator("#titulo").textContent()}")`);
