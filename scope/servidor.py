@@ -33,6 +33,7 @@ from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentr
 from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lido até o fim antes de fechar (o RST no Windows)
 import textos_scope  # noqa: E402,F401         os textos do scope nos dois idiomas (registra o catálogo)
 import figura  # noqa: E402                     as figuras para artigo (o módulo Figuras; o matplotlib só ao gerar)
+import figura_matlab  # noqa: E402              o pacote MATLAB de uma figura (.mat + .m)
 
 AQUI = Path(__file__).parent
 RAIZ = AQUI.parent                          # a raiz do projeto
@@ -546,7 +547,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return arq
         try:
             info = {}
-            dados, tipo = figura.figura(corpo, resolve, info)
+            if corpo.get("formato") == "matlab":         # o pacote MATLAB: os dados (.mat) e o script que redesenha (.m)
+                dados, tipo = figura_matlab.pacote(corpo, resolve)
+            else:
+                dados, tipo = figura.figura(corpo, resolve, info)
         except figura.ErroFigura as e:
             return self._resposta(503 if "matplotlib" in str(e) else 400, {"erro": str(e)})
         return self._resposta(200, dados, tipo, {"X-Eixos": json.dumps(info.get("eixos") or []),

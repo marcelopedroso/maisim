@@ -2,8 +2,9 @@
 gravação pequena feita aqui (simu/validacao/tmp_figuras, uma das pastas do scope de teste; apagada no fim):
 - /maisim/figuras/ (a página) e /maisim/figuras (redireciona); a lista das rodadas com a gravação; os estilos e as fontes;
 - /canais: os sinais, a meta e o começo e o fim do tempo; um arquivo fora das pastas: recusado;
-- /figura: o PDF (IEEE 1 coluna, 3,5 pol) e a prévia; sem o X-MaiSim, recusado (403); sem sinais, 400 com a mensagem."""
-import json, re, shutil, urllib.request
+- /figura: o PDF (IEEE 1 coluna, 3,5 pol) e a prévia; sem o X-MaiSim, recusado (403); sem sinais, 400 com a mensagem;
+- /figura com o formato "matlab": o .zip com o .mat e o .m (o conteúdo: figura_matlab_offline)."""
+import io, json, re, shutil, urllib.request, zipfile
 from pathlib import Path
 import numpy as np
 R = Path(__file__).resolve().parents[2]
@@ -49,6 +50,11 @@ try:
     ok(st == 200 and tipo == "application/pdf" and pdf.startswith(b"%PDF") and mb and abs(float(mb.group(1)) - 252) < 0.5, f"o PDF ({st}, {len(pdf)} bytes, {mb and mb.group(1)} pt)")
     st, tipo, png = pede("figura", {**ped, "formato": "previa"}, {"X-MaiSim": "1"})
     ok(st == 200 and tipo == "image/png" and png.startswith(b"\x89PNG"), f"a prévia ({st}, {len(png)} bytes)")
+    st, tipo, z = pede("figura", {**ped, "formato": "matlab", "nome": "figura_teste"}, {"X-MaiSim": "1"})
+    nomes = zipfile.ZipFile(io.BytesIO(z)).namelist() if st == 200 else []
+    ok(st == 200 and tipo == "application/zip" and nomes == ["figura_teste.mat", "figura_teste.m"], f"o pacote MATLAB ({st}, {tipo}): {nomes}")
+    st, _, _ = pede("figura", {**ped, "formato": "matlab"})
+    ok(st == 403, f"o pacote MATLAB sem o X-MaiSim: recusado ({st})")
     st, _, _ = pede("figura", {**ped, "formato": "pdf"})
     ok(st == 403, f"sem o X-MaiSim: recusado ({st})")
     st, _, corpo = pede("figura", {**ped, "paineis": [], "formato": "pdf"}, {"X-MaiSim": "1"})

@@ -34,6 +34,14 @@ T = {
     "figura.eixo.angulo": {"pt": "Ângulo", "en": "Angle"},
     "figura.eixo.vel_angular": {"pt": "Velocidade angular", "en": "Angular speed"},
     "figura.eixo.torque": {"pt": "Torque", "en": "Torque"},
+    # o script .m do pacote MATLAB (figura_matlab.py): os comentários do começo, no idioma da figura
+    "figura.m.titulo": {"pt": "{nome}: figura feita no MaiSim (maisim.org)", "en": "{nome}: figure made with MaiSim (maisim.org)"},
+    "figura.m.dados": {"pt": "Os dados estão em {mat}, na mesma pasta: um struct por rodada (A, B…), com o tempo t em segundos e um campo por sinal.",
+                       "en": "The data is in {mat}, in the same folder: one struct per run (A, B…), with the time t in seconds and one field per signal."},
+    "figura.m.versao": {"pt": "Rode este script no MATLAB R2020b ou mais novo; ele salva a figura em PDF e em PNG ao lado dele.",
+                        "en": "Run this script in MATLAB R2020b or newer; it saves the figure as PDF and PNG next to it."},
+    "figura.m.reduzido": {"pt": "Uma curva com mais de {n} pontos na janela foi reduzida ao envelope (o mínimo e o máximo de cada trecho).",
+                          "en": "A curve with more than {n} points in the window was reduced to its envelope (the minimum and the maximum of each stretch)."},
     "figura.so_maisim": {"pt": "só a página do MaiSim gera figuras", "en": "only the MaiSim page makes figures"},
 }
 
