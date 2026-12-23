@@ -170,6 +170,19 @@ def le_rodada(arq):
     return out, meta
 
 
+def _chave_nome(nome):
+    return str(nome).replace("_", "").lower()
+
+
+def casa_nomes(A, F):
+    """Uma rodada comparada (F) vista com os nomes da rodada A: o sinal de mesmo nome e, sem ele, o que só difere nas
+    maiúsculas e nos _ (v_dc e Vdc: a rodada que veio de um .mat do MATLAB e a do MaiSim)."""
+    por = {}
+    for k in F:
+        por.setdefault(_chave_nome(k), k)
+    return {**{a: F[por[_chave_nome(a)]] for a in A if a not in F and _chave_nome(a) in por}, **F}
+
+
 def _clareia(cor, f=0.45):
     from matplotlib.colors import to_rgb
     r, g, b = to_rgb(cor)
@@ -207,7 +220,7 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
     # as rodadas comparadas (Marcelo, 30/10: "um + para comparar mais de 2 casos"), cada uma com o rótulo da legenda (B, C… sem um)
     comp = [c for c in (pedido.get("comparar") or ([{"arq": pedido["arqB"]}] if pedido.get("arqB") else [])) if c and c.get("arq")]
     RODADAS = [(A, str(pedido.get("rotuloA") or ("A" if comp else "")), 0)] + \
-              [(le_rodada(resolve(c["arq"]))[0], str(c.get("rotulo") or chr(66 + i)), i + 1) for i, c in enumerate(comp[:8])]
+              [(casa_nomes(A, le_rodada(resolve(c["arq"]))[0]), str(c.get("rotulo") or chr(66 + i)), i + 1) for i, c in enumerate(comp[:8])]
     tudo = [v[0] for v in A.values()]
     t_ini = min(float(x[0]) for x in tudo) if tudo else 0.0
     t_fim = max(float(x[-1]) for x in tudo) if tudo else 1.0

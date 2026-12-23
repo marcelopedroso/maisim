@@ -11,11 +11,18 @@ As mensagens de erro (ErroMat) são em inglês: o módulo também é usado de de
 Os nomes de variável e de campo têm de ser nomes válidos do MATLAB: nome_valido(texto) faz um a partir de qualquer texto e
 nomes_validos(textos) faz vários sem repetir.
 
+le(arq) lê um .mat v5 ou v7 (o v7 é o v5 com cada variável comprimida pelo zlib; os dois jeitos de ordenar os bytes) e
+devolve {nome: valor}: uma matriz numérica → array do numpy com a forma do MATLAB (um vetor: N×1 ou 1×N) e o tipo dela
+(double, single, inteiros; lógica → bool; complexa → complex); um texto → str; um struct 1×1 → dict; uma matriz de structs
+ou um cell → lista; o que não dá para ler (objetos como timeseries, tabelas, funções, matrizes esparsas) → NaoLido. Um
+arquivo v7.3 (HDF5), um que não é .mat ou um estragado: ErroMat com o código (ver a classe).
+
 O formato (MAT-File Format, MathWorks): o cabeçalho de 128 bytes e, por variável, um elemento miMATRIX com os subelementos
 (as marcas, as dimensões, o nome e os dados), cada um alinhado em 8 bytes; um dado de até 4 bytes vai no formato curto."""
 import re
 import struct
 import time
+import zlib
 
 import numpy as np
 
@@ -27,7 +34,12 @@ mxSTRUCT, mxCHAR, mxDOUBLE = 2, 4, 6
 
 
 class ErroMat(ValueError):
-    pass
+    """codigo: "v73" (o arquivo é do formato 7.3, HDF5), "nao_mat" (não é um .mat v5/v7), "corrompido", "grande"; os de
+    gravar, "gravar". Quem mostra na tela traduz pelo código; a mensagem (em inglês) é a do modo script."""
+
+    def __init__(self, mensagem, codigo="gravar"):
+        super().__init__(mensagem)
+        self.codigo = codigo
 
 
 def nome_valido(texto, prefixo="x"):
@@ -106,3 +118,166 @@ def conteudo(variaveis, descricao="MaiSim"):
 def grava(arq, variaveis, descricao="MaiSim"):
     with open(arq, "wb") as f:
         f.write(conteudo(variaveis, descricao))
+
+
+# ---- ler
+MAX_LIDO = 2 << 30                                       # bytes depois de descomprimir, somando as variáveis
+MAX_NIVEL = 32                                           # structs dentro de structs
+miCOMPRESSED = 15
+TIPOS = {1: "i1", 2: "u1", 3: "i2", 4: "u2", 5: "i4", 6: "u4", 7: "f4", 9: "f8", 12: "i8", 13: "u8"}
+CLASSES = {6: "f8", 7: "f4", 8: "i1", 9: "u1", 10: "i2", 11: "u2", 12: "i4", 13: "u4", 14: "i8", 15: "u8"}
+NOMES_CLASSE = {3: "object", 5: "sparse", 16: "function_handle", 17: "opaque"}
+HDF5 = b"\x89HDF\r\n\x1a\n"
+
+
+class NaoLido:
+    """Uma variável que este leitor não lê (um objeto do MATLAB, uma função, uma matriz esparsa): classe diz o quê."""
+
+    def __init__(self, classe):
+        self.classe = classe
+
+    def __repr__(self):
+        return f"<NaoLido {self.classe}>"
+
+
+def _corrompido(o_que="unexpected end of data"):
+    return ErroMat(f"damaged .mat file ({o_que})", "corrompido")
+
+
+class _Leitor:
+    def __init__(self, b, e, gasto):
+        self.b, self.e, self.i, self.gasto = b, e, 0, gasto   # gasto: [bytes descomprimidos até aqui] (de todos os leitores)
+
+    def fim(self):
+        return self.i >= len(self.b)
+
+    def elem(self):
+        """(tipo, dados) do próximo elemento; anda até o seguinte (alinhado em 8 bytes; o comprimido não tem enchimento)."""
+        b, i = self.b, self.i
+        if i + 8 > len(b):
+            raise _corrompido()
+        tipo, n = struct.unpack_from(self.e + "II", b, i)
+        if tipo >> 16:                                       # o formato curto: o tipo e o tamanho nos mesmos 4 bytes
+            n, tipo = tipo >> 16, tipo & 0xFFFF
+            if n > 4:
+                raise _corrompido("bad small element")
+            self.i = i + 8
+            return tipo, b[i + 4:i + 4 + n]
+        fim = i + 8 + n
+        if fim > len(b):
+            raise _corrompido()
+        self.i = fim if tipo == miCOMPRESSED else fim + (-n % 8)
+        return tipo, b[i + 8:fim]
+
+    def numeros(self, dtype=None):
+        """O próximo elemento como um vetor do numpy (do tipo em que foi guardado, ou convertido)."""
+        tipo, d = self.elem()
+        if tipo not in TIPOS:
+            raise _corrompido(f"data type {tipo}")
+        dt = np.dtype(self.e + TIPOS[tipo])
+        a = np.frombuffer(d, dt, count=len(d) // dt.itemsize)
+        return a if dtype is None else a.astype(dtype, copy=False)
+
+    def matriz(self, nivel=0):
+        """(nome, valor) do conteúdo de um miMATRIX (este leitor está só sobre ele)."""
+        if nivel > MAX_NIVEL:
+            raise _corrompido("too many nested levels")
+        if self.fim():                                       # a matriz vazia de um campo de struct: []
+            return "", np.zeros((0, 0))
+        marcas = self.numeros("u4")
+        if len(marcas) < 1:
+            raise _corrompido("array flags")
+        classe, logica, complexa = int(marcas[0]) & 0xFF, bool(int(marcas[0]) & 0x0200), bool(int(marcas[0]) & 0x0800)
+        if classe == 17:                                     # opaco (um objeto novo: timeseries, table, string…): sem dimensões
+            _, nome = self.elem()
+            return bytes(nome).decode("latin-1"), NaoLido("opaque")
+        dims = [int(x) for x in self.numeros("i8")]
+        _, nome = self.elem()
+        nome = bytes(nome).decode("latin-1")
+        if any(x < 0 for x in dims) or len(dims) < 2:
+            raise _corrompido("dimensions")
+        n = int(np.prod(dims, dtype=object))
+        if classe in CLASSES:
+            a = self.numeros()
+            if complexa:
+                a = a.astype("f8") + 1j * self.numeros("f8")[:len(a)]
+            if len(a) != n:
+                raise _corrompido("array size")
+            a = a.astype(bool) if logica else a.astype(CLASSES[classe] if not complexa else "c16", copy=False)
+            return nome, a.reshape(dims, order="F")
+        if classe == mxCHAR:
+            tipo, d = self.elem()
+            if tipo == 16:                                   # UTF-8: uma linha só
+                return nome, bytes(d).decode("utf-8", "replace")
+            if tipo not in TIPOS:
+                raise _corrompido(f"char type {tipo}")
+            dt = np.dtype(self.e + TIPOS[tipo])
+            u = np.frombuffer(d, dt, count=len(d) // dt.itemsize).astype("<u2" if dt.itemsize <= 2 else "<u4")
+            if len(u) != n:
+                raise _corrompido("char size")
+            cod = "utf-16-le" if u.dtype.itemsize == 2 else "utf-32-le"
+            linhas = [u.reshape(dims[0], -1, order="F")[k].tobytes().decode(cod, "replace") for k in range(dims[0])] if n else [""]
+            return nome, linhas[0] if len(linhas) == 1 else linhas
+        if classe in (mxSTRUCT, 3):
+            if classe == 3:                                  # objeto antigo: o nome da classe e depois como um struct
+                self.elem()
+            larg = self.numeros("i8")
+            _, ns = self.elem()
+            larg = int(larg[0]) if len(larg) else 0
+            if larg <= 0 and len(ns):
+                raise _corrompido("field names")
+            campos = [bytes(ns[k:k + larg]).split(b"\0")[0].decode("latin-1") for k in range(0, len(ns), larg)] if larg > 0 else []
+            if n * max(1, len(campos)) > len(self.b):        # cada campo ocupa pelo menos 8 bytes
+                raise _corrompido("struct size")
+            itens = [{c: self.sub(nivel) for c in campos} for _ in range(n)]
+            return nome, itens[0] if dims == [1, 1] else itens
+        if classe == 1:                                      # cell
+            if n > len(self.b):
+                raise _corrompido("cell size")
+            return nome, [self.sub(nivel) for _ in range(n)]
+        return nome, NaoLido(NOMES_CLASSE.get(classe, f"class {classe}"))
+
+    def sub(self, nivel):
+        tipo, d = self.elem()
+        if tipo != miMATRIX:
+            raise _corrompido("array expected")
+        return _Leitor(d, self.e, self.gasto).matriz(nivel + 1)[1]
+
+
+def le_bytes(b, max_lido=MAX_LIDO):
+    """{nome: valor} dos bytes de um .mat v5/v7 (ver o cabeçalho do módulo)."""
+    b = memoryview(bytes(b) if not isinstance(b, (bytes, memoryview)) else b)
+    cab = bytes(b[:128])
+    if cab.startswith(b"MATLAB 7.3 MAT-file") or cab.startswith(HDF5) or bytes(b[512:520]) == HDF5:
+        raise ErroMat("this is a MATLAB 7.3 (HDF5) file, which is not read yet: in MATLAB, save it again with "
+                      "save('file.mat', 'variables', '-v7')", "v73")
+    if len(cab) < 128 or cab[126:128] not in (b"IM", b"MI") or not cab.startswith(b"MATLAB 5.0 MAT-file"):
+        raise ErroMat("not a MATLAB .mat file (v5 or v7)", "nao_mat")
+    e = "<" if cab[126:128] == b"IM" else ">"
+    gasto, V = [0], {}
+    L = _Leitor(b[128:], e, gasto)
+    try:
+        while not L.fim():
+            tipo, d = L.elem()
+            if tipo == miCOMPRESSED:
+                z = zlib.decompressobj()
+                d = z.decompress(d, max_lido - gasto[0] + 1)
+                gasto[0] += len(d)
+                if gasto[0] > max_lido or z.unconsumed_tail:
+                    raise ErroMat("the .mat file is too large to read", "grande")
+                tipo, d = _Leitor(memoryview(d), e, gasto).elem()
+            if tipo != miMATRIX:                             # (o que não é variável: pula)
+                continue
+            nome, v = _Leitor(d, e, gasto).matriz()
+            if nome:                                         # (sem nome: os dados internos dos objetos)
+                V[nome] = v
+    except ErroMat:
+        raise
+    except (struct.error, zlib.error, ValueError, IndexError, OverflowError, MemoryError, RecursionError, UnicodeError) as x:
+        raise _corrompido(type(x).__name__) from x
+    return V
+
+
+def le(arq, max_lido=MAX_LIDO):
+    with open(arq, "rb") as f:
+        return le_bytes(f.read(), max_lido)

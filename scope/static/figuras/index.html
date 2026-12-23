@@ -127,7 +127,12 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
       <div class="comparacao"><span class="letra">A</span><select id="sel-a" aria-label="A"></select><span></span>
         <input type="text" id="rot-a" placeholder="A (na legenda, ao comparar)" data-tr-ph="fig.rodada.rot_a" title="rótulo" data-tr-title="fig.rodada.rotulo"></div>
       <div id="comparacoes"></div>
-      <div class="botoes"><button type="button" id="bt-comparar" data-tr="fig.rodada.mais_comparar">+ Comparar com outra rodada</button></div>
+      <div class="botoes"><button type="button" id="bt-comparar" data-tr="fig.rodada.mais_comparar">+ Comparar com outra rodada</button>
+        <button type="button" id="bt-importar-mat" data-tr="fig.mat.importar" title="traz os sinais de um arquivo .mat do MATLAB como uma rodada, para comparar na mesma figura" data-tr-title="fig.mat.t_importar">Importar .mat</button>
+        <input type="file" id="arq-mat" accept=".mat" hidden></div>
+      <div class="campo" id="escolhe-tempo" hidden><label for="sel-tempo-mat" data-tr="fig.mat.tempo">Vetor do tempo</label><select id="sel-tempo-mat"></select>
+        <button type="button" id="bt-tempo-mat" data-tr="fig.mat.usar">Importar</button></div>
+      <div class="info" id="info-mat" role="status"></div>
       <div class="info" id="info-rodada"></div>
       </div>
     </section>

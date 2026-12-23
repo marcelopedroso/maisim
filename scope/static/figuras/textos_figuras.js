@@ -15,6 +15,16 @@ maisimI18n.add({
   "fig.rodada.tira_comp": { pt: "tirar esta rodada da comparação", en: "remove this run from the comparison" },
   "fig.rodada.nenhuma_gravada": { pt: "nenhuma rodada gravada ainda: simule um circuito", en: "no recorded run yet: simulate a circuit" },
   "fig.rodada.info": { pt: { one: "{n} sinal · {dur}", other: "{n} sinais · {dur}" }, en: { one: "{n} signal · {dur}", other: "{n} signals · {dur}" } },
+  // importar um .mat do MATLAB
+  "fig.mat.importar": { pt: "Importar .mat", en: "Import .mat" },
+  "fig.mat.t_importar": { pt: "traz os sinais de um arquivo .mat do MATLAB como uma rodada, para comparar na mesma figura",
+    en: "brings the signals of a MATLAB .mat file in as a run, to compare in the same figure" },
+  "fig.mat.lendo": { pt: "lendo {arq}…", en: "reading {arq}…" },
+  "fig.mat.importado": { pt: { one: "{arq}: {n} rodada importada", other: "{arq}: {n} rodadas importadas (a primeira entrou na figura; as outras estão na lista)" },
+    en: { one: "{arq}: {n} run imported", other: "{arq}: {n} runs imported (the first one is in the figure; the others are in the list)" } },
+  "fig.mat.tempo": { pt: "Vetor do tempo", en: "Time vector" },
+  "fig.mat.usar": { pt: "Importar", en: "Import" },
+  "fig.mat.erro": { pt: "não deu para importar o arquivo", en: "could not import the file" },
   "fig.rodada.erro": { pt: "não deu para abrir a rodada", en: "could not open the run" },
   // a janela de tempo
   "fig.janela.titulo": { pt: "Janela de tempo", en: "Time window" },

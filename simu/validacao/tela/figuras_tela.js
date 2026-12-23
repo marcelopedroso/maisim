@@ -4,7 +4,7 @@
 //    correntes e os sem unidade); a prévia (uma "folha" branca) e o tamanho da figura;
 //  - a lista dos sinais com filtro (só os escolhidos aparecem, como etiquetas); o estilo de um sinal (a cor) muda só a figura;
 //  - trocar o estilo (IEEE 2 colunas) muda a largura; 2 por linha; o PDF baixa com o nome figura_maisim_<circuito>_<data>.pdf;
-//    o pacote MATLAB baixa como .zip, com o .mat e o .m;
+//    o pacote MATLAB baixa como .zip, com o .mat e o .m; importar um .mat põe a rodada na comparação; o 7.3 dá o erro legível;
 //  - os cartões que recolhem (guardado ao recarregar); o "Abrir no Figuras" do scope chega com os painéis e o zoom;
 //  - em inglês, os textos trocam e a figura sai com "Time"; no tema escuro, a página escura e a prévia continua branca
 const { chromium } = require("playwright");
@@ -65,6 +65,27 @@ const espera = (pg, f, arg) => pg.waitForFunction(f, arg ?? null, { timeout: 600
     const zm = fs.readFileSync(await dm.path()), nm = dm.suggestedFilename().replace(/\.zip$/, "");
     ok(/^figura_maisim_exemplo_buck_\d{8}_\d{4}\.zip$/.test(dm.suggestedFilename()) && zm.subarray(0, 2).toString() === "PK"
       && zm.includes(nm + ".mat") && zm.includes(nm + ".m"), `o pacote MATLAB baixado: ${dm.suggestedFilename()} (com o .mat e o .m)`);
+    // importar um .mat do MATLAB: a rodada entra na comparação (a B) e a página diz; um arquivo que não é .mat: o erro legível
+    const MAT = path.join(PASTA, "simulink.mat"), RUIM = path.join(PASTA, "ruim.mat");
+    execFileSync(process.env.MAISIM_PYTHON || "python3", ["-c", `
+import sys, numpy as np
+sys.path.insert(0, r"${path.join(RAIZ, "config")}")
+import arquivo_mat
+t = np.arange(0, 0.01, 1e-6)
+arquivo_mat.grava(r"${MAT}", {"t": t, "V_o": 20 + 0 * t})
+open(r"${RUIM}", "wb").write(b"MATLAB 7.3 MAT-file".ljust(512) + bytes([0x89]) + b"HDF" + bytes([13, 10, 26, 10]) + bytes(64))`]);
+    await pg.setInputFiles("#arq-mat", MAT);
+    await espera(pg, () => /simulink\.mat/.test(document.getElementById("info-mat").textContent) && document.querySelectorAll("#comparacoes .comparacao").length === 1);
+    const im = await pg.evaluate(() => ({ info: document.getElementById("info-mat").textContent, cls: document.getElementById("info-mat").className,
+      b: document.querySelector("#comparacoes select").selectedOptions[0].textContent, rot: document.querySelector("#comparacoes input").value }));
+    ok(/1 rodada importada/.test(im.info) && im.cls === "info" && /^MATLAB · simulink\.mat/.test(im.b) && im.rot === "simulink", `importar um .mat: a rodada entra para comparar (${JSON.stringify(im)})`);
+    const importada = await pg.evaluate(() => document.querySelector("#comparacoes select").value);
+    await pg.setInputFiles("#arq-mat", RUIM);
+    await espera(pg, () => document.getElementById("info-mat").className === "erro");
+    const er = await pg.evaluate(() => document.getElementById("info-mat").textContent);
+    ok(/7\.3/.test(er) && /-v7/.test(er), `um .mat 7.3: o erro legível na página (${er})`);
+    await pg.click("#comparacoes .comparacao button");
+    await pg.evaluate((arq) => fetch("/maisim/scope/apagar", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify({ arqs: [arq] }) }), importada);
     // a página não rola, só a coluna dos ajustes; a prévia ocupa a moldura (mais larga que o tamanho real)
     const rola = await pg.evaluate(() => ({ pag: document.documentElement.scrollHeight <= innerHeight + 1, aj: getComputedStyle(document.getElementById("lado-ajustes")).overflowY }));
     ok(rola.pag && rola.aj === "auto", `a página não rola, a coluna dos ajustes sim (${JSON.stringify(rola)})`);

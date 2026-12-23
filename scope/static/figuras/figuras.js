@@ -244,6 +244,31 @@ async function abreRodada(arq, de = null) {
   desenhaRodadas(); desenhaPaineis(); desenhaJanela(); desenhaEstilo(); mudou(false, true);
 }
 $("sel-a").addEventListener("change", (e) => abreRodada(e.target.value));
+// ---- importar um .mat do MATLAB (Marcelo, 23/12: comparar o resultado de um coautor com as rodadas daqui): o servidor grava
+// cada grupo de sinais do arquivo como uma rodada (scope/importa_mat.py); a primeira entra na figura (a A, ou mais uma para
+// comparar). Sem um vetor de tempo com nome conhecido, o servidor devolve os candidatos e a pessoa escolhe
+let matPendente = null;
+function infoMat(txt, erro) { const e = $("info-mat"); e.textContent = txt || ""; e.className = erro ? "erro" : "info"; }
+async function importaMat(arq, tempo) {
+  infoMat(tr("fig.mat.lendo", { arq: arq.name })); $("bt-importar-mat").disabled = true;
+  try {
+    const r = await fetch(`importar_mat?nome=${encodeURIComponent(arq.name)}${tempo ? "&tempo=" + encodeURIComponent(tempo) : ""}`,
+      { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-MaiSim": "1" }, body: arq });
+    const j = await r.json().catch(() => ({})), cand = j.candidatos || [];
+    matPendente = !r.ok && cand.length ? arq : null; $("escolhe-tempo").hidden = !matPendente;
+    if (matPendente) $("sel-tempo-mat").innerHTML = cand.map((c) => `<option>${escH(c)}</option>`).join("");
+    if (!r.ok) throw new Error(j.erro || tr("fig.mat.erro"));
+    const novas = j.rodadas || [];
+    RODADAS = await fetch("rodadas").then((x) => x.json()).catch(() => RODADAS);
+    if (!R.arq) await abreRodada(novas[0].arq);
+    else { if (comparar.length < 8) comparar.push({ arq: novas[0].arq, rotulo: novas[0].rotulo || "" }); desenhaRodadas(); mudou(); }
+    infoMat(tr("fig.mat.importado", { n: novas.length, arq: arq.name }));
+  } catch (e) { infoMat(e.message, true); }
+  $("bt-importar-mat").disabled = false;
+}
+$("bt-importar-mat").onclick = () => $("arq-mat").click();
+$("arq-mat").addEventListener("change", (e) => { const a = e.target.files[0]; e.target.value = ""; if (a) importaMat(a); });
+$("bt-tempo-mat").onclick = () => { if (matPendente) importaMat(matPendente, $("sel-tempo-mat").value); };
 $("rot-a").addEventListener("input", (e) => { rotuloA = e.target.value; mudou(); });
 $("bt-comparar").onclick = () => {                     // a próxima rodada da lista (a mais recente que ainda não está na figura)
   const usadas = new Set([R.arq, ...comparar.map((c) => c.arq)]), prox = RODADAS.find((r) => !usadas.has(r.arq)) || RODADAS[0];
