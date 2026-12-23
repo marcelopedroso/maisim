@@ -216,11 +216,13 @@ ok(st == 200 and not some.exists() and "scope_some.npz" not in arqs and "scope_q
    f"uma rodada apagada logo antes de ser lida não entra na lista (entrou: {'scope_some.npz' in arqs}); a que não se lê, sim")
 
 # 6. a página dos eventos ao vivo fechou: no Windows, a escrita seguinte dá ConnectionAbortedError (aqui, forçado na fila dela)
+forcado = ConnectionAbortedError(10053, "a conexão caiu (teste)")
+
+
 def fechou(*a, **k):
-    raise ConnectionAbortedError(10053, "a conexão caiu (teste)")
+    raise forcado
 
 
-antes_erros = len(Servidor.erros)
 eventos = urllib.request.urlopen(urllib.request.Request(URL.replace("/rodadas", "/eventos"), headers={"Host": "localhost"}), timeout=10)
 eventos.read(6)                                    # o ": ok" do começo: a página já está na lista do servidor
 fila = srv.clientes[-1]
@@ -231,8 +233,9 @@ while time.monotonic() < ate and (fila in srv.clientes):
     time.sleep(0.05)
 time.sleep(0.2)
 eventos.close()
-ok(fila not in srv.clientes and len(Servidor.erros) == antes_erros,
-   f"a página dos eventos que fecha no Windows sai da lista, sem erro no servidor ({[repr(e) for e in Servidor.erros[antes_erros:]]})")
+# (só o erro forçado conta: outra conexão que fecha na mesma hora também deixa o dela, e esse é esperado)
+ok(fila not in srv.clientes and not any(e is forcado for e in Servidor.erros),
+   "a página dos eventos que fecha no Windows sai da lista, sem erro no servidor")
 
 servidor.shutdown()
 esperados = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)   # quem desistiu (Aborted: o 10053 do Windows)
