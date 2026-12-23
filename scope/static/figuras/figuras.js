@@ -250,7 +250,7 @@ $("sel-a").addEventListener("change", (e) => abreRodada(e.target.value));
 let matPendente = null;
 function infoMat(txt, erro) { const e = $("info-mat"); e.textContent = txt || ""; e.className = erro ? "erro" : "info"; }
 async function importaMat(arq, tempo) {
-  infoMat(tr("fig.mat.lendo", { arq: arq.name })); $("bt-importar-mat").disabled = true;
+  infoMat(tr("fig.mat.lendo", { arq: arq.name })); $("bt-importar-mat").disabled = $("bt-tempo-mat").disabled = true;
   try {
     const r = await fetch(`importar_mat?nome=${encodeURIComponent(arq.name)}${tempo ? "&tempo=" + encodeURIComponent(tempo) : ""}`,
       { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-MaiSim": "1" }, body: arq });
@@ -264,7 +264,7 @@ async function importaMat(arq, tempo) {
     else { if (comparar.length < 8) comparar.push({ arq: novas[0].arq, rotulo: novas[0].rotulo || "" }); desenhaRodadas(); mudou(); }
     infoMat(tr("fig.mat.importado", { n: novas.length, arq: arq.name }));
   } catch (e) { infoMat(e.message, true); }
-  $("bt-importar-mat").disabled = false;
+  $("bt-importar-mat").disabled = $("bt-tempo-mat").disabled = false;
 }
 $("bt-importar-mat").onclick = () => $("arq-mat").click();
 $("arq-mat").addEventListener("change", (e) => { const a = e.target.files[0]; e.target.value = ""; if (a) importaMat(a); });

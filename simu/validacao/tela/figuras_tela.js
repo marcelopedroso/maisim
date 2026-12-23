@@ -66,13 +66,14 @@ const espera = (pg, f, arg) => pg.waitForFunction(f, arg ?? null, { timeout: 600
     ok(/^figura_maisim_exemplo_buck_\d{8}_\d{4}\.zip$/.test(dm.suggestedFilename()) && zm.subarray(0, 2).toString() === "PK"
       && zm.includes(nm + ".mat") && zm.includes(nm + ".m"), `o pacote MATLAB baixado: ${dm.suggestedFilename()} (com o .mat e o .m)`);
     // importar um .mat do MATLAB: a rodada entra na comparação (a B) e a página diz; um arquivo que não é .mat: o erro legível
-    const MAT = path.join(PASTA, "simulink.mat"), RUIM = path.join(PASTA, "ruim.mat");
+    const MAT = path.join(PASTA, "simulink.mat"), RUIM = path.join(PASTA, "ruim.mat"), SEM = path.join(PASTA, "sem_tempo.mat");
     execFileSync(process.env.MAISIM_PYTHON || "python3", ["-c", `
 import sys, numpy as np
 sys.path.insert(0, r"${path.join(RAIZ, "config")}")
 import arquivo_mat
 t = np.arange(0, 0.01, 1e-6)
 arquivo_mat.grava(r"${MAT}", {"t": t, "V_o": 20 + 0 * t})
+arquivo_mat.grava(r"${SEM}", {"instante": t, "V_o": 21 + 0 * t})
 open(r"${RUIM}", "wb").write(b"MATLAB 7.3 MAT-file".ljust(512) + bytes([0x89]) + b"HDF" + bytes([13, 10, 26, 10]) + bytes(64))`]);
     await pg.setInputFiles("#arq-mat", MAT);
     await espera(pg, () => /simulink\.mat/.test(document.getElementById("info-mat").textContent) && document.querySelectorAll("#comparacoes .comparacao").length === 1);
@@ -84,7 +85,17 @@ open(r"${RUIM}", "wb").write(b"MATLAB 7.3 MAT-file".ljust(512) + bytes([0x89]) +
     await espera(pg, () => document.getElementById("info-mat").className === "erro");
     const er = await pg.evaluate(() => document.getElementById("info-mat").textContent);
     ok(/7\.3/.test(er) && /-v7/.test(er), `um .mat 7.3: o erro legível na página (${er})`);
-    await pg.click("#comparacoes .comparacao button");
+    // sem um vetor de tempo de nome conhecido: a página pergunta qual é, e com a escolha importa (mais uma na comparação)
+    await pg.setInputFiles("#arq-mat", SEM);
+    await espera(pg, () => !document.getElementById("escolhe-tempo").hidden);
+    const cand = await pg.evaluate(() => [...document.querySelectorAll("#sel-tempo-mat option")].map((o) => o.textContent).join(","));
+    await pg.click("#bt-tempo-mat");
+    await espera(pg, () => document.querySelectorAll("#comparacoes .comparacao").length === 2 && document.getElementById("escolhe-tempo").hidden);
+    const dois = await pg.evaluate(() => ({ n: document.querySelectorAll("#comparacoes .comparacao").length, info: document.getElementById("info-mat").textContent,
+      arqs: [...document.querySelectorAll("#comparacoes select")].map((s) => s.value) }));
+    ok(cand === "instante" && dois.n === 2 && /sem_tempo\.mat: 1 rodada importada/.test(dois.info), `sem tempo conhecido: a página pergunta (${cand}) e importa com a escolha (${dois.info})`);
+    for (let k = 0; k < 2; k++) await pg.click("#comparacoes .comparacao button");
+    await pg.evaluate((arqs) => fetch("/maisim/scope/apagar", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify({ arqs }) }), dois.arqs);
     await pg.evaluate((arq) => fetch("/maisim/scope/apagar", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify({ arqs: [arq] }) }), importada);
     // a página não rola, só a coluna dos ajustes; a prévia ocupa a moldura (mais larga que o tamanho real)
     const rola = await pg.evaluate(() => ({ pag: document.documentElement.scrollHeight <= innerHeight + 1, aj: getComputedStyle(document.getElementById("lado-ajustes")).overflowY }));

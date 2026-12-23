@@ -20,6 +20,7 @@ import lingua
 PLANTA = "matlab"
 TEMPOS = ("t", "time", "tempo", "tout")
 MAX_RODADAS = 64                                         # de um arquivo só
+MAX_LIDO = 1 << 30                                       # bytes do arquivo depois de descomprimir (a memória do servidor)
 MAX_COLUNAS = 32                                         # de uma matriz que vira sinais
 
 
@@ -97,7 +98,7 @@ def importa(dados, nome_arq, pasta, tempo=None):
     """Grava em `pasta` (a das rodadas) uma gravação por grupo do .mat em `dados` (bytes); devolve os arquivos gravados, na
     ordem do arquivo. nome_arq: o nome do .mat (vai para o rótulo). Um arquivo que não dá para ler ou sem sinais: ErroImporta."""
     try:
-        variaveis = arquivo_mat.le_bytes(dados)
+        variaveis = arquivo_mat.le_bytes(dados, MAX_LIDO)
     except arquivo_mat.ErroMat as e:
         raise ErroImporta(erro_de_leitura(e)) from e
     origem = Path(str(nome_arq or "arquivo.mat").replace("\\", "/")).name[:120]
@@ -120,6 +121,8 @@ def importa(dados, nome_arq, pasta, tempo=None):
             d, k = d.with_name(f"{time.strftime('%Y-%m-%d_%H%M%S')}_{nome}_{k}"), k + 1
         d.mkdir(parents=True)
         arq = d / f"scope_{nome}.npz"
-        np.savez_compressed(arq, meta=json.dumps(meta, ensure_ascii=False), t=t, **canais)
+        tmp = d / "gravando.npz"                             # só entra na lista (scope_*) depois de gravada inteira
+        np.savez_compressed(tmp, meta=json.dumps(meta, ensure_ascii=False), t=t, **canais)
+        tmp.replace(arq)
         feitos.append(arq)
     return feitos
