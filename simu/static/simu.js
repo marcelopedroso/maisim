@@ -3540,24 +3540,37 @@ function mandaVivo(alvo, valor) {                       // o último valor de ca
 const PECAS = { CHAVE: "chave", BOTAO: "aperta", LED: "led", RVAR: "gira", POT: "gira" };
 // o resistor variável e o potenciômetro (Marcelo, 22/12: "seria melhor se fosse como um resistor e tivesse um botão que pudéssemos
 // ir alterando a resistência, um scroll"): o símbolo do resistor com um botão em cima; com a rodada andando, a roda do mouse
-// sobre a peça (ou arrastar o botão, também no celular) o gira, pelo caminho dos controles ao vivo
+// sobre a peça (ou arrastar o botão, também no celular) o gira, pelo caminho dos controles ao vivo. No potenciômetro (23/12: "tá
+// estranho aquele ponto W"), o fio do W desce direto ao corpo, com a seta, que anda com a posição (0 %: perto do A); o botão fica
+// ao lado, fora do fio e do curso da seta
 const GIRA = ["RVAR", "POT"];
 const giroAng = (pos) => -135 + 2.7 * pos, giroTexto = (ci, R, pos) => ci === "RVAR" ? si(R * pos / 100, "Ω") : `${si(R, "Ω")} · ${si(pos, "%")}`;
+const setaGira = (x, cy) => `${(x - 0.2) * G},${(cy - 0.66) * G} ${(x + 0.2) * G},${(cy - 0.66) * G} ${x * G},${(cy - 0.38) * G}`;
+function cursorGira(g, pos) {                            // o cursor do potenciômetro na posição (%): do W ao corpo, com a seta
+  const f = g.querySelector(".gira-cursor"); if (!f) return;
+  const cx = +f.dataset.cx, cy = +f.dataset.cy, wy = +f.dataset.wy, x = cx + (Math.min(100, Math.max(0, pos)) - 50) / 50 * +f.dataset.curso, yv = Math.max(wy, cy - 1.2);
+  f.setAttribute("points", [[cx, wy], [cx, yv], [x, yv], [x, cy - 0.6]].map(([a, b]) => `${a * G},${b * G}`).join(" "));
+  g.querySelector(".gira-seta").setAttribute("points", setaGira(x, cy));
+}
 function desenhaGira(e, g, op) {
   const [bx, by] = e.tamanho, dt = (l) => e.terminais.find((t) => t.lado === l), a = dt("e"), b = dt("d"), w = dt("c"); if (!a || !b) return;
-  const cx = (a.x + b.x) / 2, cy = a.y, kx = w ? w.x : cx, ky = cy - 1.35, L = { stroke: COR.lk, "stroke-width": 1.6, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  // com o W, o corpo fica embaixo dele e o botão à esquerda; num bloco estreito (2 ou 3 quadrados), o corpo, o curso da seta e o
+  // botão encolhem para caber no bloco
+  const cx = w ? w.x : (a.x + b.x) / 2, cy = a.y, esq = cx - e.x + 0.5, mc = w ? Math.min(1.25, cx - a.x - 0.3, b.x - cx - 0.3) : 1.25, kr = w ? Math.min(0.6, 0.28 * esq) : 0.66;
+  const curso = Math.max(0, Math.min(0.9, mc - 0.3, esq - 2 * kr - 0.35)), kx = w ? cx - curso - 0.2 - kr : cx, ky = cy - 1.35, L = { stroke: COR.lk, "stroke-width": 1.6, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
   const linha = (x1, y1, x2, y2, pai = g, at = {}) => no("line", { x1: x1 * G, y1: y1 * G, x2: x2 * G, y2: y2 * G, ...L, ...at }, pai);
   no("rect", { class: "caixa corpo caixa-peca", x: (e.x - 0.5) * G, y: (e.y - 0.5) * G, width: bx * G, height: by * G, fill: "transparent", stroke: "transparent", "stroke-width": 1.6, rx: 4 }, g);
   g.classList.add("peca", `peca-${e.ci}`); g.dataset.peca = `${folhaAtual}|${e.nome}`;
-  linha(a.x, cy, cx - 1.25, cy); linha(cx + 1.25, cy, b.x, cy); if (w) linha(kx, w.y, kx, ky - 0.66);
-  no("rect", { x: (cx - 1.25) * G, y: (cy - 0.36) * G, width: 2.5 * G, height: 0.72 * G, ...L, fill: COR.corpo }, g);
-  linha(kx, ky + 0.66, kx, cy - 0.6);                     // a seta do botão ao corpo
-  no("polygon", { points: `${(kx - 0.2) * G},${(cy - 0.66) * G} ${(kx + 0.2) * G},${(cy - 0.66) * G} ${kx * G},${(cy - 0.38) * G}`, fill: COR.lk, stroke: "none" }, g);
-  no("circle", { class: "gira-botao", cx: kx * G, cy: ky * G, r: 0.66 * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.8 }, g);
-  linha(kx, ky - 0.12, kx, ky - 0.5, g, { class: "gira-ponteiro", stroke: "#d64545", "stroke-width": 2.8, "data-cx": kx * G, "data-cy": ky * G });
+  linha(a.x, cy, cx - mc, cy); linha(cx + mc, cy, b.x, cy);
+  no("rect", { x: (cx - mc) * G, y: (cy - 0.36) * G, width: 2 * mc * G, height: 0.72 * G, ...L, fill: COR.corpo }, g);
+  if (w) no("polyline", { class: "gira-cursor", ...L, "data-cx": cx, "data-cy": cy, "data-wy": w.y, "data-curso": curso }, g);   // o fio do W (os pontos: cursorGira)
+  else linha(kx, ky + kr, kx, cy - 0.6);                  // do botão ao corpo
+  no("polygon", { class: "gira-seta", points: setaGira(cx, cy), fill: COR.lk, stroke: "none" }, g);
+  no("circle", { class: "gira-botao", cx: kx * G, cy: ky * G, r: kr * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.8 }, g);
+  linha(kx, ky - 0.12, kx, ky - kr + 0.16, g, { class: "gira-ponteiro", stroke: "#d64545", "stroke-width": 2.8, "data-cx": kx * G, "data-cy": ky * G });
   for (const t of e.terminais) {
     const s = t.lado === "d" ? 1 : -1;
-    if (e.ci === "POT") texto(g, t.lado === "c" ? t.x + 0.45 : t.x - 0.5 * s, t.lado === "c" ? t.y + 0.45 : t.y + 0.5, t.interno, { "text-anchor": "middle", fill: COR.rot, "font-size": 0.5 * G });
+    if (e.ci === "POT") texto(g, t.lado === "c" ? t.x + 0.45 : t.x - (s > 0 ? 0.38 : -0.5), t.lado === "c" ? t.y + 0.45 : t.y + 0.5, t.interno, { "text-anchor": "middle", fill: COR.rot, "font-size": 0.5 * G });
     op.rotulo(t, t.x + 0.3 * s, t.y - 0.45, { "text-anchor": s < 0 ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, s < 0 ? "e" : "d");
     if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
   }
@@ -3569,7 +3582,7 @@ function pintaGira(e, g) {
   const v = vivoDaPeca(g.dataset.peca), mao = v && pecasMao[v.alvo], p = e.peca || {};
   const pos = v ? (mao && mao.pos !== undefined && Date.now() - mao.t < 1500 ? mao.pos : v.valor) : p.pos === undefined ? 50 : p.pos, R = v && v.r ? v.r : p.R || 0;
   const pt = g.querySelector(".gira-ponteiro"); if (!pt) return;
-  pt.setAttribute("transform", `rotate(${giroAng(pos)} ${pt.dataset.cx} ${pt.dataset.cy})`); g.dataset.pos = pos;
+  pt.setAttribute("transform", `rotate(${giroAng(pos)} ${pt.dataset.cx} ${pt.dataset.cy})`); g.dataset.pos = pos; cursorGira(g, pos);
   g.querySelector(".gira-valor").textContent = R ? giroTexto(e.ci, R, pos) : "";
   const viva = !!v && v.tipo === "botao"; g.classList.toggle("mao", viva); g.classList.toggle("gira", viva);
   g.querySelector("title").textContent = tr(viva ? "simu.peca.dica_gira_viva" : "simu.peca.dica_gira", { nome: e.nome });
@@ -3889,7 +3902,7 @@ const IC_PECA = {
   CHAVE: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M10.7 11.2l8.6-6"/>',
   BOTAO: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M8 7.5h14M15 7.5v-4M12 3h6"/>',
   RVAR: '<path d="M1 13h7M22 13h7"/><rect x="8" y="10.5" width="14" height="5" rx="1"/><circle cx="15" cy="5" r="3.6"/><path d="M15 5l2-2.4M15 8.6v1.9"/>',
-  POT: '<path d="M1 13h7M22 13h7M15 0v1.4"/><rect x="8" y="10.5" width="14" height="5" rx="1"/><circle cx="15" cy="5" r="3.6"/><path d="M15 5l2-2.4M15 8.6v1.9"/>',
+  POT: '<path d="M1 13h7M22 13h7M16 0.8v9M14.2 7.6l1.8 2.4l1.8-2.4"/><rect x="8" y="10.5" width="14" height="5" rx="1"/><circle cx="7.6" cy="4.8" r="3.4"/><path d="M7.6 4.8l1.7-2"/>',
   LED: '<path d="M1 10h9M18 10h11"/><path d="M10 5v10l8-5z" fill="currentColor"/><path d="M18 5v10M19.5 5l3-3M22.5 7l3-3"/>',
 };
 function icone(it) {

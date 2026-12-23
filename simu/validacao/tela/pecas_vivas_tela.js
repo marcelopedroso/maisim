@@ -119,6 +119,26 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
         cartao: l && l.querySelector("output").textContent, rg: l && +l.querySelector("input").value, ver: `${ver.x},${ver.w}`, dica: g.querySelector("title").textContent }; }, nome);
     let g0 = await giro("RV1"); const gp = await giro("POT1");
     ok(g0.pos === 50 && /^5(,0+)? kΩ$/.test(g0.txt) && !g0.gira && gp.pos === 50 && /^10 kΩ · 50 %$/.test(gp.txt), `parado, o desenho diz a resistência: ${JSON.stringify([g0.txt, gp.txt])}`);
+    // o cursor do potenciômetro (Marcelo, 23/12: "tá estranho aquele ponto W"): o fio sai do pino W, vai até o corpo e não passa pelo
+    // botão, em posição nenhuma; a seta fica em cima do corpo e anda com a posição (0 %: perto do A)
+    const cursor = (pos) => pg.evaluate((pos) => { const e = dados.folhas["0"].elementos.find((q) => q.nome === "POT1"), g = document.querySelector('.el.peca[data-peca="0|POT1"]'), f = g.querySelector(".gira-cursor"), w = e.terminais.find((t) => t.interno === "W");
+      if (!f) return null; if (pos !== undefined) cursorGira(g, pos);
+      const P = [...f.points].map((p) => [p.x / G, p.y / G]), S = [...g.querySelector(".gira-seta").points].map((p) => [p.x / G, p.y / G]), c = g.querySelector(".gira-botao"), k = [+c.getAttribute("cx") / G, +c.getAttribute("cy") / G, +c.getAttribute("r") / G];
+      const corpo = [...g.querySelectorAll("rect")].find((r) => !r.classList.contains("caixa-peca")).getBBox(), dist = ([ax, ay], [bx, by]) => { const l = (bx - ax) ** 2 + (by - ay) ** 2, u = l ? Math.min(1, Math.max(0, ((k[0] - ax) * (bx - ax) + (k[1] - ay) * (by - ay)) / l)) : 0; return Math.hypot(ax + u * (bx - ax) - k[0], ay + u * (by - ay) - k[1]); };
+      const folga = Math.min(...[P, [...S, S[0]]].flatMap((L) => L.slice(1).map((q, i) => dist(L[i], q)))) - k[2], x = S[2][0];
+      // o fio termina na seta (na base dela, em cima do corpo) e o botão fica dentro do bloco
+      const [fx, fy] = P[P.length - 1], naSeta = Math.abs(fx - x) < 0.01 && fy >= S[0][1] - 0.01 && fy <= S[2][1] && P.every((q, i) => !i || q[0] === P[i - 1][0] || q[1] === P[i - 1][1]);
+      const dentro = k[0] - k[2] >= e.x - 0.5 && k[0] + k[2] <= e.x - 0.5 + e.tamanho[0], [a, b2] = ["e", "d"].map((l) => e.terminais.find((t) => t.lado === l).x);
+      return { x: +(x - w.x).toFixed(3), naSeta, dentro: dentro && corpo.x / G > a && (corpo.x + corpo.width) / G < b2, noW: P[0][0] === w.x && P[0][1] === w.y, folga: +folga.toFixed(2), noCorpo: Math.min(...S.map((q) => q[0])) >= corpo.x / G && Math.max(...S.map((q) => q[0])) <= (corpo.x + corpo.width) / G && Math.abs(S[2][1] - corpo.y / G) < 0.1 }; }, pos);
+    const certo = (c) => !!c && c.noW && c.naSeta && c.noCorpo && c.dentro && c.folga > 0.1, c50 = await cursor(), cs = []; for (const p of [0, 10, 25, 75, 90, 100, 50]) cs.push(await cursor(p));
+    ok(c50 && c50.x === 0 && cs.every(certo) && cs[0].x < cs[1].x && cs[1].x < cs[2].x && cs[2].x < 0 && cs[3].x > 0 && cs[5].x > cs[4].x, `o fio do W vai direto ao corpo, fora do botão, e a seta anda com a posição: ${JSON.stringify(cs)}`);
+    // o bloco com outro tamanho (largura × altura, nas propriedades): tudo continua dentro dele
+    const outros = []; for (const [lx, ly] of [[2, 4], [3, 4], [5, 4], [4, 3], [8, 6], [4, 4]]) {
+      await pg.evaluate(async ([x, y]) => { await api("editor/cmd", { op: "SETP", args: ["POT1", "blockSizeX", x] }); await api("editor/cmd", { op: "SETP", args: ["POT1", "blockSizeY", y] }); novoEstado(await api("editor/estado")); }, [lx, ly]);
+      for (const p of [0, 50, 100]) outros.push([`${lx}×${ly} ${p} %`, await cursor(p)]); if (lx === 3) await pg.screenshot({ path: "pecas_pot_estreito.png" });
+    }
+    await pg.evaluate(() => { pintaPecas(); ajusta(); });
+    ok(outros.length === 18 && outros.every(([q, c]) => certo(c) && Math.sign(c.x) === Math.sign(parseInt(q.split(" ")[1], 10) - 50)), `noutro tamanho de bloco, o desenho cabe nele: ${JSON.stringify(outros.filter(([, c]) => !certo(c)).slice(0, 4))}`);
     await pg.screenshot({ path: "pecas_rvar.png" });
     m = await meio("RV1"); await pg.mouse.move(m[0], m[1]); await pg.mouse.wheel(0, -100); await pg.waitForTimeout(150); let g1 = await giro("RV1");
     ok(g1.ver !== g0.ver && g1.pos === 50, "parada, a roda sobre a peça dá zoom, como no resto da folha"); await pg.evaluate(() => ajusta());
@@ -135,6 +155,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     for (let k = 0; k < 6; k++) await pg.mouse.wheel(0, 1000); await pg.waitForTimeout(150); g1 = await giro("RV1"); ok(g1.pos === 0, `a roda para no fim do curso: ${g1.pos} % (${g1.txt})`);
     m = await meio("POT1"); const e0 = await elem("POT1"); await pg.mouse.move(m[0], m[1]); await pg.mouse.down(); await pg.mouse.move(m[0] + 40, m[1], { steps: 4 }); await pg.mouse.up(); g1 = await giro("POT1"); const e1 = await elem("POT1");
     ok(g1.pos === 70 && e1.x === e0.x && /70 %/.test(g1.txt) && g1.cartao === "70 %", `arrastar gira o potenciômetro, sem mover a peça: ${JSON.stringify([g1.pos, g1.txt, g1.cartao])}`);
+    const c70 = await cursor(); ok(certo(c70) && Math.abs(c70.x - 0.36) < 0.01, `e a seta do W acompanha: ${JSON.stringify(c70)}`);
     await pg.mouse.move(m[0] + 90, m[1] - 30); await pg.waitForTimeout(100); ok((await giro("POT1")).pos === 70, "depois de soltar, o mouse não gira mais");
     await pg.screenshot({ path: "pecas_rvar_rodando.png" });
     await pg.evaluate(() => { const r = $("vivos").querySelector('.vv[data-alvo="RV1"] input'); r.value = "30"; r.dispatchEvent(new Event("input", { bubbles: true })); }); g1 = await giro("RV1");
