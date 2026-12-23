@@ -486,7 +486,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                         msg = b": ping\n\n"
                     self.wfile.write(msg)
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):   # a página fechou (Aborted: o 10053 do Windows)
                 pass
             finally:
                 with trava:
