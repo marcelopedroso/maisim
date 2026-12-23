@@ -7,6 +7,7 @@ lê). Cada variável pode ser:
   sinal no tempo) → double;
 - um texto → char;
 - um dict → struct 1×1, com um campo por chave (os valores, de novo um destes).
+As mensagens de erro (ErroMat) são em inglês: o módulo também é usado de dentro do script de quem usa (modo script).
 Os nomes de variável e de campo têm de ser nomes válidos do MATLAB: nome_valido(texto) faz um a partir de qualquer texto e
 nomes_validos(textos) faz vários sem repetir.
 
@@ -68,7 +69,7 @@ def _matriz(nome, valor):
         campos = list(valor)
         for c in campos:
             if nome_valido(c) != c:
-                raise ErroMat(f"nome de campo inválido para o MATLAB: {c!r}")
+                raise ErroMat(f"not a valid MATLAB field name: {c!r}")
         larg = max([len(c) for c in campos] + [1]) + 1   # cada nome num espaço fixo, com o zero no fim
         corpo = (_elem(miUINT32, struct.pack("<II", mxSTRUCT, 0)) + _elem(miINT32, struct.pack("<ii", 1, 1)) + _elem(miINT8, nome_b)
                  + _elem(miINT32, struct.pack("<i", larg)) + _elem(miINT8, b"".join(c.encode("ascii").ljust(larg, b"\0") for c in campos))
@@ -81,14 +82,14 @@ def _matriz(nome, valor):
         try:
             a = np.asarray(valor, dtype=np.float64)
         except (TypeError, ValueError) as e:
-            raise ErroMat(f"não sei gravar {type(valor).__name__} num .mat") from e
+            raise ErroMat(f"cannot write a {type(valor).__name__} to a .mat file") from e
         if a.ndim > 2:
-            raise ErroMat("só matrizes de até 2 dimensões")
+            raise ErroMat("only arrays of up to 2 dimensions")
         a = a.reshape(1, 1) if a.ndim == 0 else a.reshape(-1, 1) if a.ndim == 1 else a
         corpo = (_elem(miUINT32, struct.pack("<II", mxDOUBLE, 0)) + _elem(miINT32, struct.pack("<ii", *a.shape)) + _elem(miINT8, nome_b)
                  + _elem(miDOUBLE, a.astype("<f8").tobytes(order="F")))    # por colunas, como o MATLAB
     if len(corpo) >= 1 << 32:
-        raise ErroMat("variável grande demais para o formato v5 (4 GB)")
+        raise ErroMat("variable too large for the v5 format (4 GB)")
     return struct.pack("<II", miMATRIX, len(corpo)) + corpo
 
 
@@ -96,7 +97,7 @@ def conteudo(variaveis, descricao="MaiSim"):
     """Os bytes do .mat v5 com as variáveis ({nome: valor}), na ordem do dict."""
     for n in variaveis:
         if nome_valido(n) != n:
-            raise ErroMat(f"nome de variável inválido para o MATLAB: {n!r}")
+            raise ErroMat(f"not a valid MATLAB variable name: {n!r}")
     texto = f"MATLAB 5.0 MAT-file, Platform: {descricao}, Created on: {time.strftime('%a %b %d %H:%M:%S %Y')}"
     cab = texto.encode("ascii", "replace")[:116].ljust(116, b" ") + b" " * 8 + struct.pack("<H", 0x0100) + b"IM"
     return cab + b"".join(_matriz(n, v) for n, v in variaveis.items())
