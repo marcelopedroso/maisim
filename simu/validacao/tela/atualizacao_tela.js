@@ -75,6 +75,13 @@ const post = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(`/maisim/simu/at
     await pg.evaluate(() => window.maisimNav.situacaoVersao()); await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu"); await pg.waitForTimeout(400);
     ok(await pg.evaluate(() => document.querySelector("#maisim-atu .sozinho").hidden), "no MaiSim online: sem a caixa da procura sozinha");
     await pg.keyboard.press("Escape"); await pg.unroute("**/maisim/simu/atualizacao"); await pg.evaluate(() => window.maisimNav.situacaoVersao());
+    // o pacote da Microsoft Store: ela atualiza; sem o Procurar, o canal, a caixa e o Atualizar
+    await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...E, tipo: "loja", git: false, nova: null, verificado: 1, sem_rede: false }) }));
+    await pg.evaluate(() => window.maisimNav.situacaoVersao()); await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu"); await pg.waitForTimeout(400);
+    const lj = await pg.evaluate(() => ({ txt: document.querySelector("#maisim-atu").innerText.replace(/\s+/g, " "), sit: document.querySelector("#maisim-atu .situacao").textContent,
+      botoes: [...document.querySelectorAll("#maisim-atu button, #maisim-atu select, #maisim-atu input")].filter((x) => x.offsetParent).map((x) => x.className || x.tagName) }));
+    ok(/Microsoft Store/.test(lj.sit) && /Windows \(Microsoft Store\)/.test(lj.txt) && lj.botoes.join() === "depois", `o da Microsoft Store: "${lj.txt}", só com o Fechar (${lj.botoes.join()})`);
+    await pg.keyboard.press("Escape"); await pg.unroute("**/maisim/simu/atualizacao"); await pg.evaluate(() => window.maisimNav.situacaoVersao());
     // a pasta do ARM (o .tar.gz: o Android, no APK e no Termux) com o nome dela, não "código-fonte"
     await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...E, tipo: "pasta", git: false, nova: null, verificado: 1, sem_rede: false }) }));
     await pg.evaluate(() => window.maisimNav.situacaoVersao()); await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu"); await pg.waitForTimeout(400);

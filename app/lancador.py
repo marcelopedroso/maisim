@@ -126,15 +126,15 @@ def _propriedades_janela(hwnd, novos=None):
         ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(tabela[2])(ps)                                # Release
 
 
-def marca_janela(icone, comando, segundos=60):
+def marca_janela(novos, segundos=60):
     """Espera a janela do MaiSim no navegador (a que o Edge/Chrome abriu com --app=http://localhost:…, cujo ID tem
-    ".localhost_") e põe nela o nosso AppUserModelID, o ícone, o comando e o nome de relançamento. Numa linha à parte: a
-    janela leva alguns segundos para aparecer e o lançador segue subindo o Gecko."""
+    ".localhost_") e põe nela as propriedades novas ({pid da PKEY_AppUserModel_*: texto}: o nosso AppUserModelID, o ícone, o
+    comando e o nome de relançamento). Numa linha à parte: a janela leva alguns segundos para aparecer e o lançador segue
+    subindo o Gecko."""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32
     ctypes.windll.ole32.CoInitialize(None)
-    novos = {5: AUMID, 3: f"{icone},0", 2: comando, 4: "MaiSim"}
     fim = time.time() + segundos
     while time.time() < fim:
         achadas = []
@@ -176,6 +176,40 @@ def migra_cache_antigo():
                 shutil.move(str(novo.parent / nome), str(novo / nome))
         except OSError:
             pass
+
+
+def porta_livre(porta):
+    """Dá para escutar nesta porta de 127.0.0.1? (também não dá numa faixa reservada pelo Windows, que o no_ar não vê)"""
+    with socket.socket() as s:
+        if WIN:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            s.bind(("127.0.0.1", porta))
+            return True
+        except OSError:
+            return False
+
+
+def prepara_loja():
+    """Na Microsoft Store não há assistente de instalação. Na primeira vez, grava a config que ele gravaria: a porta (a
+    7100 ou, com alguma das sete ocupada, a seguinte de 100 em 100) e a pasta dos circuitos do MaiSim instalado pelo .exe,
+    se houver um (quem passa para o da loja continua vendo os seus circuitos)."""
+    import ler_config
+    if not ler_config.familia_loja() or ler_config.arquivo_pessoal().exists():
+        return
+    antes = {}
+    try:
+        antes = ler_config._le(Path(os.environ.get("APPDATA") or "") / "MaiSim" / "maisim.env")
+    except ValueError:                                   # a config do outro com uma linha estranha: fica o padrão
+        pass
+    base = next((b for b in range(7100, 65000, 100) if not ler_config.porta_bloqueada(b)
+                 and all(porta_livre(p) for p in range(b, b + len(ler_config.PORTAS)))), 7100)
+    linhas = ["# MaiSim: a porta e a pasta dos seus circuitos (gravado na primeira vez; pode editar)", f"MAISIM_PORTA={base}"]
+    if antes.get("MAISIM_DADOS"):
+        linhas.append(f"MAISIM_DADOS={antes['MAISIM_DADOS']}")
+    arq = ler_config.arquivo_pessoal()
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    arq.write_text("\n".join(linhas) + "\n", encoding="utf-8")
 
 
 def wsl():
@@ -604,7 +638,12 @@ class Lancador:
             exe = Path(sys.executable).with_name("pythonw.exe")
             perfil = " --produto" if os.environ.get("MAISIM_PERFIL") == "produto" else ""
             comando = f'"{exe if exe.is_file() else sys.executable}" "{Path(__file__).resolve()}"{perfil} --abrir'
-            threading.Thread(target=marca_janela, args=(icone, comando), daemon=True).start()
+            import ler_config
+            familia = ler_config.familia_loja()
+            # na loja, o ID do app do pacote (o AppxManifest.xml): o Windows já sabe o nome, o ícone e como abrir, e o caminho
+            # do programa muda a cada versão (fixar a janela na barra com ele quebraria na atualização seguinte)
+            novos = {5: f"{familia}!MaiSim"} if familia else {5: AUMID, 3: f"{icone},0", 2: comando, 4: "MaiSim"}
+            threading.Thread(target=marca_janela, args=(novos,), daemon=True).start()
 
     def para(self, motivo=""):
         """Derruba o que este lançador subiu; o Gecko (e a tela dele) só sem circuito por salvar."""
@@ -837,6 +876,7 @@ def main():
     a = ap.parse_args()
     if a.produto:
         os.environ["MAISIM_PERFIL"] = "produto"
+        prepara_loja()
     import ler_config
     try:
         ler_config.aplica()

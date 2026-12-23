@@ -1073,6 +1073,8 @@ T = {
                        "en": "in the developer version, update with git: git pull ({versao})"},
     "atualiza.online": {"pt": "no MaiSim online a versão é a da plataforma: todo mundo usa a mesma, e ela é trocada lá",
                         "en": "on MaiSim online the version is the platform's: everyone uses the same one, and it is changed there"},
+    "atualiza.loja": {"pt": "este MaiSim veio da Microsoft Store: é ela que baixa e instala as versões novas",
+                      "en": "this MaiSim came from the Microsoft Store: the Store downloads and installs new versions"},
     "atualiza.nada": {"pt": "não há atualização para baixar", "en": "there is no update to download"},
     "atualiza.pasta_dados": {"pt": "os seus dados estão dentro da pasta do programa ({pasta}): atualizar a trocaria e apagaria os circuitos. Instale de novo pelo instalador do Android (a pasta do programa vira ~/maisim-app) e copie os circuitos",
                              "en": "your data is inside the program's folder ({pasta}): updating would replace it and delete your circuits. Install again with the Android installer (the program's folder becomes ~/maisim-app) and copy your circuits"},
