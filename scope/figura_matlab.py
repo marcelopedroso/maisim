@@ -19,7 +19,7 @@ import arquivo_mat
 import figura
 import lingua
 
-MAX_PONTOS_MAT = 2_000_000
+MAX_PONTOS_MAT = 1_000_000                               # por curva (8 MB cada; a figura inteira fica na memória ao montar o .zip)
 TIPO = "application/zip"
 TAB10 = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"]   # C0…C9
 TRACOS_M = {"-": "-", "--": "--", ":": ":", "-.": "-."}
