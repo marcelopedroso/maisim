@@ -109,7 +109,7 @@ function iaDesenha() {
     const ultimo = k === hist.length - 1;
     if (x.erro && x.erro !== "parado") h += `<div class="cc-ele cc-erro">${esc(tr("scr.ia_erro", { erro: x.erro }))}</div>`;
     else if (x.erro === "parado") h += `<span class="cc-meta">${esc(tr("scr.ia_parado"))}</span>`;
-    if (x.resposta || x.fala) h += `<div class="cc-ele">${iaMd(x.resposta || x.fala)}</div>`;
+    if (x.resposta || x.fala) h += `<div class="cc-ele">${iaMd(x.resposta || x.fala)}<button type="button" class="cc-relata" data-relata="${k}" title="${esc(tr("cc.t_relatar"))}">${esc(tr("cc.relatar"))}</button></div>`;
     const meta = [x.gasto && x.gasto.segundos != null ? tr("scr.ia_gasto", { s: x.gasto.segundos }) : "", x.modelo || ""].filter(Boolean).join(" · ");
     if (meta || x.aplicada) h += `<span class="cc-meta">${esc(meta)}${x.aplicada ? ` · <span class="cc-ok ia-aplicada">${esc(tr("scr.ia_aplicada"))}</span>` : ""}</span>`;
     if (ultimo && p && !rodando && p.proposta && !p.aplicada) h += iaCartao(p.proposta);
@@ -121,6 +121,8 @@ function iaDesenha() {
   }
   M.innerHTML = h;
   M.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = () => iaAcao(b.dataset.ia); });
+  M.querySelectorAll("[data-relata]").forEach((b) => { b.onclick = () => { const x = hist[+b.dataset.relata], id = x.ia || "claude";   // a janela: ia_relato.js
+    iaRelata({ ia: (ia.ias.find((a) => a.id === id) || {}).nome || id, modelo: x.modelo, resposta: x.resposta || x.fala }); }; });
   if (noFim || rodando) M.scrollTop = M.scrollHeight;
 }
 function iaCartao(prop) {
