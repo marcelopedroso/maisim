@@ -177,7 +177,7 @@ class Gecko:
         time.sleep(self.atraso.get(c, 0))
         self.r = "OK "
         if c == "SAVEAS":
-            Path(linha.rstrip("\n")[7:]).write_text(self.texto, encoding="utf-8")
+            Path(linha.rstrip("\n")[7:]).write_text(self.texto, encoding="utf-8", newline="\n")      # como o Gecko grava, também no Windows
         elif c == "OPEN":
             self.texto = Path(linha.rstrip("\n")[5:]).read_text(encoding="utf-8")
         elif c == "CREATE":
@@ -336,7 +336,7 @@ def mostra(ex):
 
 def le(blocos):
     arq = T / "folha.ipes"
-    arq.write_text("".join(blocos) + FIM, encoding="utf-8")
+    arq.write_text("".join(blocos) + FIM, encoding="utf-8", newline="\n")
     return ipes.monta(arq)["folhas"]["0"]
 
 
@@ -484,7 +484,7 @@ ok(not perdidos, f"girar uma peça e mover outra logo em seguida: nenhum pedido 
 def arquivo(nome, texto):
     (T / "dados" / "circuitos").mkdir(parents=True, exist_ok=True)
     a = T / "dados" / "circuitos" / nome
-    a.write_text(texto, encoding="utf-8")
+    a.write_text(texto, encoding="utf-8", newline="\n")
     return a
 
 
