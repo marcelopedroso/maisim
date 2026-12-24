@@ -80,7 +80,41 @@ def _arquivos(d):
                     out.append((f, f.stat().st_size))
             except OSError:
                 continue
+    meta = d / "meta.json"
+    if arquivos.WIN and all(f != meta for f, _ in out) and _no_meio_da_troca(d):   # sumiu por um instante: já voltou
+        try:
+            out.append((meta, arquivos.de_novo(meta.stat).st_size))
+        except OSError:
+            pass
     return sorted(out)
+
+
+def _no_meio_da_troca(d):
+    """No Windows, o meta.json no meio do os.replace de outra thread: além do "Permission denied" (arquivos.de_novo), por um
+    instante ele não está lá (raro: 3 em 2108 pedidos, com a troca sem parar). O temporário dele ainda está: espera a troca
+    terminar (até 2 s) e diz se o meta.json voltou. Sem o temporário, não há troca, e uma pasta sem meta.json responde na hora."""
+    if not arquivos.WIN:
+        return False
+    for _ in range(arquivos.VEZES):
+        if (d / "meta.json").exists() or not any(d.glob(".meta_*.tmp")):
+            break
+        time.sleep(arquivos.ESPERA)
+    return (d / "meta.json").exists()
+
+
+def _de_novo_meta(d, f):
+    """f(), que lê o meta.json, com as novas tentativas do Windows: negado (arquivos.de_novo) ou sumido no meio da troca."""
+    for _ in range(5):
+        try:
+            return arquivos.de_novo(f)
+        except FileNotFoundError:
+            if not _no_meio_da_troca(d):
+                raise
+    return arquivos.de_novo(f)
+
+
+def _tem_meta(d):
+    return (d / "meta.json").is_file() or _no_meio_da_troca(d)
 
 
 def _tamanho(p):
@@ -88,8 +122,11 @@ def _tamanho(p):
 
 
 def _le_meta(d):
+    """O meta.json, ou None se não há. No Windows, lido no instante em que outra thread o troca (o resumo pela IA, o renomear),
+    abri-lo dava "Permission denied" (ou ele não estava lá): o contexto sumia da lista e "não havia" por um momento. Agora tenta
+    de novo, como quem grava."""
     try:
-        m = json.loads((d / "meta.json").read_text())
+        m = json.loads(_de_novo_meta(d, (d / "meta.json").read_text))
         return m if isinstance(m, dict) else None
     except (OSError, ValueError):
         return None
@@ -327,14 +364,15 @@ def apaga(base, cid):
 def exporta(base, cid, anexos=True):
     """O .maisimctx: o zip da pasta do contexto (sem os anexos, se pedido)."""
     d = base / _confere_id(cid)
-    if not (d / "meta.json").is_file():
+    if not _tem_meta(d):
         raise FileNotFoundError(lingua.tr("contextos.nao_ha", cid=cid))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f, _ in _arquivos(d):
             rel = f.relative_to(d)
-            if anexos or rel.parts[0] != "anexos":
-                z.write(f, f"{cid}/{rel.as_posix()}")
+            if anexos or rel.parts[0] != "anexos":     # (o arquivo é aberto antes de a entrada começar: tentar de novo não a duplica)
+                grava = lambda f=f, rel=rel: z.write(f, f"{cid}/{rel.as_posix()}")
+                _de_novo_meta(d, grava) if rel == Path("meta.json") else arquivos.de_novo(grava)
     return buf.getvalue()
 
 
