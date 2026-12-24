@@ -1,8 +1,59 @@
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java
+index 4cffb2d2..963c1d49 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java
+@@ -22,8 +22,9 @@ public final class SignalCalculatorRectangle extends AbstractSignalCalculatorPer
+     // 0.36 degrees late). A pulse generator firing a thyristor drifted by that much. Now the rising edge is at
+     // t = phase / (2 pi f) + k / f, to within one step, for the whole run.
+     // An edge that falls on a step (any PWM whose period is a whole number of steps) would land on that step or the next
+-    // one depending on the rounding of the time, which the engine sums step by step: an edge less than a thousandth of a
+-    // step after the step's time counts as on it, so every cycle has the same number of steps.
++    // one depending on the rounding of the time: an edge less than a thousandth of a step after the step's time counts as
++    // on it, so every cycle has the same number of steps. The time is counted in whole steps (StepTime): the engine's
++    // summed time drifts past that thousandth of a step after about 7 million steps (0.7 s with a 0.1 us step).
+     private static final double EDGE_TOLERANCE = 1e-3;   // of a step
+     private double _anchorCycles;     // the cycles at _anchorTime: f * t is counted from there, with the frequency of then
+     private double _anchorTime;
+@@ -31,6 +32,7 @@ public final class SignalCalculatorRectangle extends AbstractSignalCalculatorPer
+     private double _previousCycles;
+     private double _previousTime;
+     private boolean _start = true;    // the first step of a run counts the cycles from t = 0
++    private final StepTime _steps = new StepTime();
+ 
+     public SignalCalculatorRectangle(final int noInputs, final double amplitudeAC,
+             final double frequency, final double phase, final double anteilDC, final double duty) {
+@@ -39,6 +41,7 @@ public final class SignalCalculatorRectangle extends AbstractSignalCalculatorPer
+ 
+     @Override
+     public void berechneYOUT(final double deltaT) {
++        final double time = _steps.of(_time, deltaT);
+         if (_start) {
+             _anchorCycles = 0;
+             _anchorTime = 0;
+@@ -49,9 +52,9 @@ public final class SignalCalculatorRectangle extends AbstractSignalCalculatorPer
+             _anchorTime = _previousTime;
+             _anchorFrequency = _frequency;
+         }
+-        final double cycles = _anchorCycles + _anchorFrequency * (_time - _anchorTime);
++        final double cycles = _anchorCycles + _anchorFrequency * (time - _anchorTime);
+         _previousCycles = cycles;
+-        _previousTime = _time;
++        _previousTime = time;
+         final double position = cycles - _phase / (2 * Math.PI) + EDGE_TOLERANCE * _frequency * deltaT;
+         final double inCycle = position - Math.floor(position);    // 0 at the rising edge, 1 at the next one
+         if (inCycle < _dutyRatio) {
+@@ -65,5 +68,6 @@ public final class SignalCalculatorRectangle extends AbstractSignalCalculatorPer
+     protected void calculateStartSignal(final double dtx, final double txEnd,
+             final double phaseX) {
+         _start = true;
++        _steps.restart();
+     }
+ }
 diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java
-index 8d35b9d8..3e22b9a1 100644
+index 8d35b9d8..abd917e8 100644
 --- a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java
 +++ b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java
-@@ -14,63 +14,65 @@
+@@ -14,63 +14,68 @@
  package ch.technokrat.gecko.geckocircuits.control.calculators;
  
  public final class SignalCalculatorTriangle extends AbstractSignalCalculatorPeriodic {    
@@ -17,9 +68,10 @@ index 8d35b9d8..3e22b9a1 100644
 +    // (the time plus the step): kept, so a carrier that did not drift (most of them: 20 kHz with 0.5 us, 5 kHz with 1 us)
 +    // is where it was, and in the recording, which shows at t the value computed one step before, it is on time.
 +    // A crossing that falls on a step (a PWM whose period is a whole number of steps, compared with a reference equal to
-+    // the carrier there) would land on that step or the next one depending on the rounding of the time, which the engine
-+    // sums step by step: a point less than a thousandth of a step after the step's end counts as on it (the wave is
-+    // taken that much later), so every cycle has the same number of steps, as in the rectangle source.
++    // the carrier there) would land on that step or the next one depending on the rounding of the time: a point less
++    // than a thousandth of a step after the step's end counts as on it (the wave is taken that much later), so every
++    // cycle has the same number of steps, as in the rectangle source. The time is counted in whole steps (StepTime): the
++    // engine's summed time drifts past that thousandth of a step after about 7 million steps.
 +    private static final double EDGE_TOLERANCE = 1e-3;   // of a step
 +    private double _anchorCycles;     // the cycles at _anchorTime: f * t is counted from there, with the frequency of then
 +    private double _anchorTime;
@@ -27,6 +79,7 @@ index 8d35b9d8..3e22b9a1 100644
 +    private double _previousCycles;
 +    private double _previousTime;
 +    private boolean _start = true;    // the first step of a run counts the cycles from t = 0
++    private final StepTime _steps = new StepTime();
 +
      public SignalCalculatorTriangle(final int noInputs, final double amplitudeAC, final double frequency,
              final double phase, final double anteilDC, final double duty) {
@@ -61,6 +114,7 @@ index 8d35b9d8..3e22b9a1 100644
 -        }
 -        _triangle = -_triangle;
 +        _start = true;
++        _steps.restart();
      }
  
  
@@ -77,7 +131,7 @@ index 8d35b9d8..3e22b9a1 100644
 -            _triangle -= _dyDOWN;
 +        // signal = amplitudeAC * (2 / pi * asin(sin(2 pi f t - phase))) + anteilDC for duty 0.5: it rises through the
 +        // middle at t = phase / (2 pi f) + k / f, for duty / f from the bottom to the top, and falls for the rest
-+        final double time = _time + deltaT;
++        final double time = _steps.of(_time, deltaT) + deltaT;
 +        if (_start) {
 +            _anchorCycles = 0;
 +            _anchorTime = 0;
@@ -112,8 +166,115 @@ index 8d35b9d8..3e22b9a1 100644
 +        _outputSignal[0][0] = value + _anteilDC;
      }
  }
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/StepTime.java b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/StepTime.java
+new file mode 100644
+index 00000000..0193b1db
+--- /dev/null
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/StepTime.java
+@@ -0,0 +1,59 @@
++/*  This file is part of GeckoCIRCUITS. Copyright (C) ETH Zurich, Gecko-Simulations GmbH
++ *
++ *  GeckoCIRCUITS is free software: you can redistribute it and/or modify it under
++ *  the terms of the GNU General Public License as published by the Free Software
++ *  Foundation, either version 3 of the License, or (at your option) any later version.
++ *
++ *  GeckoCIRCUITS is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
++ *  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
++ *  PURPOSE.  See the GNU General Public License for more details.
++ *
++ *  You should have received a copy of the GNU General Public License along with
++ *  GeckoCIRCUITS.  If not, see <http://www.gnu.org/licenses/>.
++ */
++package ch.technokrat.gecko.geckocircuits.control.calculators;
++
++/**
++ * MaiSim: the simulation time as a whole number of steps. The engine sums the time step by step (t += dt), and the
++ * rounding of each sum adds up: after about 7 million steps of 0.1 us (0.7 s) the time is a thousandth of a step off
++ * n * dt, after 25 million (2.5 s) five thousandths. The rectangle and triangle sources count an edge that falls on a step
++ * on that step when it is less than a thousandth of a step after it, so past that point an edge of a PWM whose period is a
++ * whole number of steps moved to the next step in some cycles. Here the time is origin + n * dt, n the nearest whole
++ * number of steps to the summed time, so the error stays at the rounding of one product for the whole run.
++ * The count starts again at the start of a run, when the step changes (a continued run with another step) and when the
++ * time is not about a whole number of steps from the origin (a caller that does not step by dt): then it starts from
++ * the time it was given, which it returns as it is.
++ */
++final class StepTime {
++
++    private static final double OFF_THE_STEPS = 0.25;   // of a step: past this the time is not stepping by dt
++    private double _origin;
++    private double _step;
++    private double _perStep;   // 1 / _step: a product costs less than a division in every step
++    private boolean _restart = true;
++
++    /** The next time given starts the count. */
++    void restart() {
++        _restart = true;
++    }
++
++    /** The time on the steps: time is the engine's summed time, deltaT its step (0 when it evaluates the start). */
++    double of(final double time, final double deltaT) {
++        if (deltaT <= 0) {
++            return time;
++        }
++        if (_restart || deltaT != _step) {
++            _origin = time;
++            _step = deltaT;
++            _perStep = 1 / deltaT;
++            _restart = false;
++            return time;
++        }
++        final double onTheSteps = _origin + Math.rint((time - _origin) * _perStep) * deltaT;
++        if (Math.abs(time - onTheSteps) > OFF_THE_STEPS * deltaT) {
++            _origin = time;
++            return time;
++        }
++        return onTheSteps;
++    }
++}
+diff --git a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java
+index 22d483ab..3fdac05e 100644
+--- a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java
++++ b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java
+@@ -101,6 +101,20 @@ public final class SignalCalculatorRectangleTest {
+      */
+     @Test
+     public void wholeStepsPerPeriodEveryCycle() {
++        assertWholeStepsPerPeriod(200000);
++    }
++
++    /**
++     * MaiSim: the same PWM for 9.2 million steps (0.92 s). The engine's summed time is more than a thousandth of a step off
++     * n * dt from step 7 153 446 on (0.715 s): with that time an edge moved one step in some cycles (499 and 501 steps);
++     * the source counts the time in whole steps.
++     */
++    @Test
++    public void wholeStepsPerPeriodAfterMillionsOfSteps() {
++        assertWholeStepsPerPeriod(9200000);
++    }
++
++    private static void assertWholeStepsPerPeriod(final int steps) {
+         final double dt = 1e-7;
+         final SignalCalculatorRectangle pwm = new SignalCalculatorRectangle(0, 1, 20e3, 0, 0, 0.5);
+         pwm.initializeAtSimulationStart(dt);
+@@ -109,7 +123,7 @@ public final class SignalCalculatorRectangleTest {
+         int lastRise = -1;
+         int lastFall = -1;
+         int rises = 0;
+-        for (int k = 0; k <= 200000; k++) {
++        for (int k = 0; k <= steps; k++) {
+             AbstractControlCalculatable.setTime(time);
+             pwm.berechneYOUT(dt);
+             final double value = pwm._outputSignal[0][0];
+@@ -131,6 +145,6 @@ public final class SignalCalculatorRectangleTest {
+             previous = value;
+             time += dt;
+         }
+-        assertEquals(400, rises);
++        assertEquals(steps / 500, rises);
+     }
+ }
 diff --git a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java
-index ea14145f..6552b65f 100644
+index ea14145f..ba773087 100644
 --- a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java
 +++ b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java
 @@ -4,7 +4,7 @@
@@ -174,7 +335,7 @@ index ea14145f..6552b65f 100644
              maxValue = Math.max(result, maxValue);
              minValue = Math.min(result, minValue);            
          }
-@@ -65,4 +81,156 @@ public final class SignalCalculatorTriangleTest {
+@@ -65,4 +81,170 @@ public final class SignalCalculatorTriangleTest {
          assertEquals(EXPECTED_MIN, minValue, TOLERANCE);
          assertEquals(EXPECTED_MAX, maxValue, TOLERANCE);        
      }    
@@ -256,6 +417,20 @@ index ea14145f..6552b65f 100644
 +     */
 +    @Test
 +    public void crossingOnAStepEveryPeriod() {
++        assertCrossingOnAStep(200000);
++    }
++
++    /**
++     * MaiSim: the same PWM for 9.2 million steps (0.92 s). The engine's summed time is more than a thousandth of a step off
++     * n * dt from step 7 153 446 on (0.715 s): with that time the crossing moved one step in some cycles (499 and 501
++     * steps); the source counts the time in whole steps.
++     */
++    @Test
++    public void crossingOnAStepAfterMillionsOfSteps() {
++        assertCrossingOnAStep(9200000);
++    }
++
++    private static void assertCrossingOnAStep(final int steps) {
 +        final double dt = 1e-7;
 +        final SignalCalculatorTriangle carrier = new SignalCalculatorTriangle(0, 0.5, 20e3, 0, 0.5, 0.5);
 +        carrier.initializeAtSimulationStart(dt);
@@ -264,7 +439,7 @@ index ea14145f..6552b65f 100644
 +        int lastRise = -1;
 +        int high = 0;
 +        int rises = 0;
-+        for (int k = 0; k <= 200000; k++) {
++        for (int k = 0; k <= steps; k++) {
 +            AbstractControlCalculatable.setTime(time);
 +            carrier.berechneYOUT(dt);
 +            final boolean gate = 0.5 >= carrier._outputSignal[0][0];
@@ -283,7 +458,7 @@ index ea14145f..6552b65f 100644
 +            previous = gate;
 +            time += dt;
 +        }
-+        assertEquals(400, rises);
++        assertEquals(steps / 500, rises);
 +    }
 +
 +    /**
@@ -331,3 +506,82 @@ index ea14145f..6552b65f 100644
 +        assertEquals(DC_OFFSET + exact(-PHASE / (2 * Math.PI), AMPL, DUTY), _signalCalc._outputSignal[0][0], 1e-12);
 +    }
  }
+diff --git a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/StepTimeTest.java b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/StepTimeTest.java
+new file mode 100644
+index 00000000..0620a3c2
+--- /dev/null
++++ b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/StepTimeTest.java
+@@ -0,0 +1,73 @@
++/*  This file is part of GeckoCIRCUITS. Copyright (C) ETH Zurich, Gecko-Simulations GmbH
++ *
++ *  GeckoCIRCUITS is free software: you can redistribute it and/or modify it under
++ *  the terms of the GNU General Public License as published by the Free Software
++ *  Foundation, either version 3 of the License, or (at your option) any later version.
++ *
++ *  GeckoCIRCUITS is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
++ *  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
++ *  PURPOSE.  See the GNU General Public License for more details.
++ *
++ *  You should have received a copy of the GNU General Public License along with
++ *  GeckoCIRCUITS.  If not, see <http://www.gnu.org/licenses/>.
++ */
++package ch.technokrat.gecko.geckocircuits.control.calculators;
++
++import static org.junit.Assert.*;
++import org.junit.Test;
++
++/** MaiSim: the time of the rectangle and triangle sources, counted in whole steps. */
++public final class StepTimeTest {
++
++    /** The time summed step by step, as the engine does, comes back to n * dt, though it drifts from it. */
++    @Test
++    public void summedTimeComesBackToTheSteps() {
++        final double dt = 1e-7;
++        final StepTime steps = new StepTime();
++        double time = 0;
++        double drift = 0;
++        for (int k = 0; k <= 9200000; k++) {
++            assertEquals(k * dt, steps.of(time, dt), 0);
++            drift = Math.max(drift, Math.abs(time - k * dt) / dt);
++            time += dt;
++        }
++        assertTrue("the summed time drifts more than a thousandth of a step: " + drift, drift > 2e-3);
++    }
++
++    /** A continued run with another step counts from where the step changed. */
++    @Test
++    public void anotherStepCountsFromWhereItChanged() {
++        final StepTime steps = new StepTime();
++        double time = 0;
++        for (int k = 0; k < 1000; k++) {
++            steps.of(time, 1e-6);
++            time += 1e-6;
++        }
++        final double change = time;
++        for (int k = 0; k < 1000; k++) {
++            assertEquals(change + k * 2.5e-7, steps.of(time, 2.5e-7), 1e-20);
++            time += 2.5e-7;
++        }
++    }
++
++    /** A time that is not on the steps (a caller that does not step by dt) is followed as it is. */
++    @Test
++    public void aTimeOffTheStepsIsFollowed() {
++        final StepTime steps = new StepTime();
++        assertEquals(0, steps.of(0, 1e-6), 0);
++        assertEquals(1e-6, steps.of(1e-6 * (1 + 1e-9), 1e-6), 1e-20);
++        assertEquals(2.4e-6, steps.of(2.4e-6, 1e-6), 0);
++        assertEquals(3.4e-6, steps.of(3.4e-6 * (1 + 1e-12), 1e-6), 1e-20);
++    }
++
++    /** The evaluation of the start state (a step of 0) and a restart take the time as it is. */
++    @Test
++    public void zeroStepAndRestartTakeTheTime() {
++        final StepTime steps = new StepTime();
++        assertEquals(0.3e-6, steps.of(0.3e-6, 0), 0);
++        steps.of(0, 1e-6);
++        steps.restart();
++        assertEquals(5.5e-6, steps.of(5.5e-6, 1e-6), 0);
++        assertEquals(6.5e-6, steps.of(6.5e-6 * (1 + 1e-12), 1e-6), 1e-20);
++    }
++}

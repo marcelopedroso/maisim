@@ -11,6 +11,10 @@ em duas rodadas (passo de 1 µs por 200 ms; passo de 0,1 µs por 20 ms):
   dele, como antes: a portadora que não derivava, como a de 20 kHz com 0,5 µs, continua onde estava);
 - o PWM g = d ≥ portadora tem o número exato de passos em todo ciclo: 50 por período e 15 altos com d = 0,3 a 1 µs; 500 e
   250 com d = 0,5 a 0,1 µs (o cruzamento cai em cima de um passo: conta no mesmo passo em todo ciclo).
+E numa terceira rodada, de 9,4 milhões de passos de 0,1 µs (0,94 s), gravada a cada 250 passos, em cima dos cruzamentos: a
+portadora é a exata em n·Δt, e o PWM e uma retangular de 20 kHz trocam de valor no passo certo em todo ciclo. O Gecko soma o
+tempo passo a passo, e a soma passa de um milésimo de passo de n·Δt no passo 7 153 446 (0,715 s): as duas fontes contam o tempo
+em passos inteiros.
 Antes (o Gecko sem o 0020): a portadora de 1 µs errava até 1 inteiro (o dobro da amplitude) e o PWM tinha 52 passos; a
 de 60 Hz errava 27 passos do que ela anda num passo no fim; a de 45° a 0,1 µs, meio passo."""
 import json, os, time, urllib.request
@@ -91,8 +95,60 @@ def rodada(dt, tfim, tris, pwm):
     return p
 
 
+def rodada_longa():
+    """9,4 milhões de passos de 0,1 µs (0,94 s), gravados a cada 250 passos: as amostras caem em cima dos cruzamentos do
+    PWM de 20 kHz (500 passos por período) e das bordas de uma retangular de 20 kHz a 359,28° (um passo antes do 0°). O
+    Gecko soma o tempo passo a passo, e a soma se afasta de n·Δt: passa de um milésimo de passo no passo 7 153 446
+    (0,715 s). As duas fontes contam o tempo em passos inteiros; com o tempo somado, a partir daí a portadora se afastava
+    da exata e um cruzamento ou uma borda pulava para o passo seguinte."""
+    api("editor/novo", {"modo": "descartar"})
+    for a in (("U.1", 10, 10, "U"), ("R.1", 20, 10, "R")):
+        r = c("CREATE", *a); ok(not r.get("erro"), f"CREATE {a[0]} {r.get('erro', '')}")
+    c("INNODE", "U.1", 0, "a"); c("OUTNODE", "U.1", 0, "gnd"); c("INNODE", "R.1", 0, "a"); c("OUTNODE", "R.1", 0, "gnd")
+    c("SETP", "U.1", "uDC", 1.0); c("SETP", "R.1", "R", 1.0)
+    sinal("SIGNAL.1", "portadora", 10, type=403, amplMAX=0.5, offset=0.5, f=20e3, phase=0.0, d=0.5)
+    sinal("SIGNAL.2", "ret", 20, type=404, amplMAX=1.0, offset=0.0, f=20e3, phase=359.28, d=0.5)
+    sinal("SIGNAL.9", "nivel", 80, type=402, amplMAX=0.0, offset=0.5, f=60.0)
+    r = c("CREATE", "GE.1", 90, 30, "GE"); ok(not r.get("erro"), f"CREATE GE.1 {r.get('erro', '')}")
+    c("INNODE", "GE.1", 0, "nivel"); c("INNODE", "GE.1", 1, "portadora"); c("OUTNODE", "GE.1", 0, "g")
+    api("editor/controle", {"controle": {"ativo": False, "Ts": 1e-4, "atuacoes": [], "parametros": [], "acionamentos": [], "controladores": []}})
+    dt, n, cada = 1e-7, 9400000, 250
+    t0 = time.time()
+    j = api("editor/rodar", {"dt": str(dt), "tfim": str(n * dt), "nome": "gerador_triangular_longa", "amostras": str(n // cada)})
+    while j.get("estado") in ("rodando", "pausada", "preparando"): time.sleep(0.5); j = api("editor/rodada")
+    ok(j.get("estado") == "fim", f"0,94 s com Δt = 0,1 µs: rodada até o fim em {time.time() - t0:.0f} s ({j.get('estado')} {j.get('erro', '')})")
+    if j.get("estado") != "fim":
+        return None
+    p = j["arquivo"] if os.path.isabs(j["arquivo"]) else os.path.join(RAIZ_PROJ, j["arquivo"])
+    z = np.load(p); t = z["t"]
+    k = np.rint(t / dt)                                  # o passo de cada amostra
+    ok(len(t) > 30000 and set(np.diff(k).tolist()) == {cada}, f"uma amostra a cada {cada} passos ({sorted(set(np.diff(k).tolist()))[:3]}, {len(t)} amostras)")
+    if not all(x in z for x in ("portadora", "ret", "g")):
+        ok(False, "portadora, ret e g na gravação"); return p
+    # o valor gravado em t é o do passo anterior, e o valor de um passo da triangular é o do fim dele: a onda em t, mais o
+    # milésimo de passo da regra do cruzamento
+    passo = 2 * 0.5 * 20e3 * dt / 0.5
+    # (menos a amostra de t = 0: a avaliação do estado inicial, com passo 0, sem o milésimo de passo)
+    e = np.abs(z["portadora"] - 0.5 - exata(20e3 * k * dt + 1e-3 * 20e3 * dt, 0.5, 0.5))[1:]
+    tarde = k[1:] * dt > 0.715
+    ok(e.max() <= 1e-4 * passo,
+       f"a portadora é a triangular exata em n·Δt em todas as amostras: a menos de {e.max() / passo:.1e} do que ela anda num "
+       f"passo (até 1e-4); depois de 0,715 s {e[tarde].max() / passo:.1e}")
+    ok(np.abs(z["portadora"][1:] - 0.5).max() < 2e-3 * passo, "as amostras caem em cima dos cruzamentos (a portadora a 0,5 nelas)")
+    par = (k.astype(np.int64) // cada) % 2 == 0                 # a amostra de um passo múltiplo de 500
+    errados = lambda x, esperado: np.where((x[1:] > 0.5) != esperado[1:])[0] + 1
+    for nome, esperado, conta in (("g", ~par, "o PWM g = 0,5 ≥ portadora sobe no passo do cruzamento da descida da portadora "
+                                                  "e desce no da subida"),
+                                  ("ret", par, "a retangular sobe e desce no passo da borda")):
+        ruins = errados(z[nome], esperado)
+        ok(len(ruins) == 0, f"{conta}, em todos os {len(t) - 1} cruzamentos" + (
+            f": {len(ruins)} errados, o primeiro em {t[ruins[0]]:.4f} s" if len(ruins) else ""))
+    return p
+
+
 feitas = []
 try:
+    feitas.append(rodada_longa())
     feitas.append(rodada(1e-6, 0.2, (("t30", 60.0, 30.0, 0.5, 1.0, 0.0), ("t75", 60.0, 75.0, 0.3, 1.0, 0.0),
                                     ("portadora", 20e3, 0.0, 0.5, 0.5, 0.5)), (0.3, "portadora", 50, 15)))
     feitas.append(rodada(1e-7, 0.02, (("t30", 60.0, 30.0, 0.5, 1.0, 0.0), ("t45", 20e3, 45.0, 0.5, 1.0, 0.0),

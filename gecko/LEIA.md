@@ -71,7 +71,10 @@ mais (a portadora de 20 kHz com passo de 1 µs: 52 passos por período em vez de
 e achava a partida em passos de 1/1000 do período (até 0,36°); o valor de um passo continua sendo o do fim dele (o código
 antigo andava um passo antes de escrever: a portadora que não derivava, como a de 20 kHz com 0,5 µs, fica onde estava), e um
 cruzamento a menos de um milésimo de passo depois dele conta nele (o PWM que cruza a portadora em cima de um passo tem o mesmo
-número de passos em todo ciclo).
+número de passos em todo ciclo). O `0020` também faz as duas fontes (a retangular do `0019` e a triangular) contarem o tempo em
+passos inteiros (`StepTime`): o Gecko soma o tempo passo a passo, e a soma se afasta de n·Δt; depois de uns 7 milhões de passos
+(0,7 s com passo de 0,1 µs) passa de um milésimo de passo, e daí em diante uma borda em cima de um passo pulava, em alguns
+ciclos, para o passo seguinte.
 
 **Tudo de uma vez (recomendado):** em `app/`, `npm run maisim` sobe o scope, o simulador, este Gecko e a página, e o
 Ctrl+C derruba o que ele subiu (o Gecko só se não houver circuito sem salvar; ver `app/scripts/maisim.sh`).
