@@ -1218,7 +1218,7 @@ function dica(ev, e) {
   if (e.tipo === "FLOW" && e.mede[0]) linhas.unshift(txt(tr("simu.h_mede"), `${e.mede[0]} · ${tr("simu.perda_" + (PERDAS_FLOW.includes(e.losscomp) ? e.losscomp : "total"))}`));
   if (e.entradas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no1" : "simu.dica_entradas"), e.entradas.map((s) => s || "·").join(", ")));
   if (e.saidas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no2" : "simu.dica_saidas"), e.saidas.map((s) => s || "·").join(", ")));
-  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
+  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => pinoDito(e, t) + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
   const d = $("dica");
   d.innerHTML = `<b>${escT(e.nome)}</b> <span class="t">· ${escT(nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
   d.style.display = "block";
@@ -1648,7 +1648,7 @@ function foraDaFolha(p) {                            // a folha de um SM tem tam
   msg(tr("simu.fora_folha", { p, sm: nomeSM(folhaAtual), x: t[0] - 1, y: t[1] - 1 }), "erro"); return true;
 }
 function assinaturaFolha(f) {
-  return JSON.stringify([f.elementos.map((e) => JSON.stringify([e.nome, e.tipo, e.x, e.y, e.dir])).sort(), f.fios.map((w) => JSON.stringify([w.dom, w.pts])).sort()]);
+  return JSON.stringify([f.elementos.map((e) => JSON.stringify([e.nome, e.tipo, e.x, e.y, e.dir, e.ci || ""])).sort(), f.fios.map((w) => JSON.stringify([w.dom, w.pts])).sort()]);
 }
 function iguaisA(f) {                                  // a folha f primeiro, depois as iguais a ela (em ordem de número)
   const a = assinaturaFolha(dados.folhas[f]), num = (k) => +(dados.folhas[k].nome.match(/\d+$/) || [0])[0];
@@ -1793,6 +1793,8 @@ const ABA_MEDICAO = "Measure";
 // o que se mexe (ou acende) com a simulação rodando, numa aba só: a chave, o botão, o LED e o potenciômetro (Marcelo, 21/12: "vc
 // não criou o potenciômetro e as chaves?" — o potenciômetro estava no meio dos chips, na aba CI)
 const ABA_AO_VIVO = "ao_vivo", AO_VIVO = ["CHAVE", "BOTAO", "LED", "RVAR", "POT"];
+// a mesma peça com 2 pinos: não entra na lista (Marcelo, 23/12: "ele ser só potenciômetro"); vem das propriedades do Potenciômetro
+const SO_PELAS_PROPS = ["RVAR"];
 // o nome de uma peça para mostrar: o dos chips é o número deles; o da chave, do botão, do LED e do potenciômetro, no idioma
 const nomeCI = (id) => (maisimI18n.tem(`simu.ci.${id}.nome`) ? tr(`simu.ci.${id}.nome`) : id);
 function desenhaPaleta() {
@@ -1864,11 +1866,21 @@ async function camposPot(e, iR, iP, vez) {
   const muda = async (campo, i) => {
     const x = lerNumero(i.value);
     if (!Number.isFinite(x)) { if (i._confere) i._confere(true); msg(tr("simu.par_numero", { p: tr(campo === "R" ? "simu.pot.r" : "simu.pot.pos") }), "erro"); return; }
-    const descr = tr(campo === "R" ? "simu.pot.d_r" : "simu.pot.d_pos", { nome: e.nome, v: campo === "R" ? si(x, "Ω") : `${x} %` });
-    try { const r = await api("editor/pot", { nome: e.nome, folha, [campo]: x, descr }); novoEstado(r); msg(descr, "ok"); }
+    try { await mudaPot(e.nome, folha, { [campo]: x }, tr(campo === "R" ? "simu.pot.d_r" : "simu.pot.d_pos", { nome: e.nome, v: campo === "R" ? si(x, "Ω") : `${x} %` })); }
     catch (er) { msg(er.message, "erro"); i.value = j[campo]; if (i._confere) i._confere(); }
   };
   iR.onchange = () => muda("R", iR); iP.onchange = () => muda("pos", iP);
+}
+// a mudança num potenciômetro (R, pos ou pinos): dentro de um subcircuito, nele só ou em todos os iguais, como as outras
+async function mudaPot(nome, folha, campos, descr) {
+  const fs = folha === folhaAtual ? alvos() : [folha]; descr += nosSMs(fs);
+  const r = await api("editor/pot", { nome, folhas: fs, ...campos, descr }); novoEstado(r);
+  if (r.aviso) msg(`${descr} — ${r.aviso}`, "erro"); else msg(descr, "ok");
+}
+async function mudaPinos(e, caixa) {                     // 3 pinos ou só 2 (o W ligado no B por dentro): a mesma peça, com o nome, o R e a posição
+  caixa.disabled = true;
+  try { await mudaPot(e.nome, folhaAtual, { pinos: caixa.checked ? 2 : 3 }, tr(caixa.checked ? "simu.pot.d_2p" : "simu.pot.d_3p", { nome: e.nome })); }
+  catch (er) { caixa.checked = !caixa.checked; caixa.disabled = false; msg(er.message, "erro"); }
 }
 // abrir o circuito de exemplo do CI pela lista de circuitos (o mesmo caminho da troca de circuito: pergunta antes de perder
 // o que não foi salvo)
@@ -1886,7 +1898,7 @@ async function carregaCIs() {
     try {
       const lst = (await (await fetch("ci")).json()).filter((c) => !c.erro);
       ed.ciInfo = Object.fromEntries(lst.map((c) => [c.id, c]));
-      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, get nome() { return nomeCI(c.id); }, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
+      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, oculto: SO_PELAS_PROPS.includes(c.id), get nome() { return nomeCI(c.id); }, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
     } catch (e) { ed.cis = []; ed.ciInfo = {}; ed.ciCarga = null; }   // (sem resposta: tenta de novo no próximo pedido)
     if (dados && dados.folhas && dados.folhas[folhaAtual]) desenha();
   })();
@@ -2144,16 +2156,18 @@ async function montaProps() {
       <label title="${escT(tr("simu.peca.t_cor"))}"><span>${escT(tr("simu.peca.cor"))}</span><select id="p-peca-cor"${simulando() ? " disabled" : ""}>
         ${Object.keys(COR_LED).map((c) => `<option value="${c}"${corLed(e) === c ? " selected" : ""}>${escT(tr("simu.peca.cor_" + c))}</option>`).join("")}</select></label>
       <div class="aviso">${escT(tr("simu.peca.aviso_led"))}</div>` : ""}
-    ${GIRA.includes(e.ci) ? `<h4>${escT(tr(`simu.ci.${e.ci}.nome`))}</h4>
-      <label title="${escT(tr(e.ci === "RVAR" ? "simu.pot.t_rmax" : "simu.pot.t_r"))}"><span>${escT(tr(e.ci === "RVAR" ? "simu.pot.rmax" : "simu.pot.r"))} [Ω]</span><input id="p-pot-r" autocomplete="off" disabled></label>
-      <label title="${escT(tr(e.ci === "RVAR" ? "simu.pot.t_pos_rvar" : "simu.pot.t_pos"))}"><span>${escT(tr("simu.pot.pos"))} [%]</span><input id="p-pot-pos" autocomplete="off" disabled></label>
+    ${GIRA.includes(e.ci) ? `<h4>${escT(tr("simu.ci.POT.nome"))}</h4>
+      <label title="${escT(tr("simu.pot.t_r"))}"><span>${escT(tr("simu.pot.r"))} [Ω]</span><input id="p-pot-r" autocomplete="off" disabled></label>
+      <label title="${escT(tr(e.ci === "RVAR" ? "simu.pot.t_pos_2p" : "simu.pot.t_pos"))}"><span>${escT(tr("simu.pot.pos"))} [%]</span><input id="p-pot-pos" autocomplete="off" disabled></label>
+      <label class="p-desat" title="${escT(tr("simu.pot.t_2p"))}"><input type="checkbox" id="p-pot-2p"${e.ci === "RVAR" ? " checked" : ""}${simulando() ? " disabled" : ""}> ${escT(tr("simu.pot.so_2p"))}</label>
+      ${cursorDe(e, folhaAtual) === "solto" ? `<div class="aviso" id="p-pot-solto">${escT(tr("simu.pot.aviso_solto"))}</div>` : ""}
       <div class="aviso">${escT(tr("simu.pot.aviso"))}</div>` : ""}
     ${e.tipo === "SUBCIRCUIT" ? `${e.ci ? "" : `<div class="botoes"><button id="p-lib" title="${escT(tr("simu.t_p_lib"))}">${escT(tr("simu.p_lib"))}</button></div>`}
       <h4>${escT(tr("simu.h_bloco"))}</h4><label><span>${escT(tr("simu.p_larg_alt"))}</span><input id="p-bloco" value="${e.tamanho[0]} × ${e.tamanho[1]}" title="${escT(tr("simu.t_p_bloco"))}"></label>
       <div class="aviso">${resumoBornes(e)}</div>
       ${naFolhaPrincipal() ? caixaIguais(e) : ""}
       ${naFolhaPrincipal() && e.terminais.length ? `<h4>${tr("simu.h_rot_bornes_html")}</h4>
-      ${e.terminais.map((t) => `<label class="p-borne"><span title="${escT(tr("simu.t_borne", { nome: t.interno || "" }))}">${escT(nomeTerm(t.interno || ""))}</span><input data-borne="${escT(t.interno || "")}" value="${escT(t.rotulo || "")}" placeholder="${escT(tr("simu.sem_rotulo"))}" spellcheck="false"></label>`).join("")}
+      ${e.terminais.map((t) => `<label class="p-borne"><span title="${escT(tr("simu.t_borne", { nome: pinoDito(e, t) }))}">${escT(nomeTerm(pinoDito(e, t)))}</span><input data-borne="${escT(t.interno || "")}" value="${escT(t.rotulo || "")}" placeholder="${escT(tr("simu.sem_rotulo"))}" spellcheck="false"></label>`).join("")}
       <div class="aviso">${escT(tr("simu.bornes_aviso", { nome: nomeSub(e.nome) }))}</div>` : ""}` : ""}
     ${e.tipo === "TERM" && !naFolhaPrincipal() ? `<div class="aviso">${infoTerminal(e)}</div>` : ""}
     ${naFolhaPrincipal() ? "" : `<div class="aviso">${textoAlvos()}</div>`}
@@ -2230,7 +2244,7 @@ async function montaProps() {
   if (v("#p-ci-exemplo")) v("#p-ci-exemplo").onclick = (ev) => abreExemploCI(ev.currentTarget.dataset.exemplo);
   if (v("#p-peca-chave")) v("#p-peca-chave").onchange = (ev) => mudaPeca(e, { ligada: ev.target.value === "1" });
   if (v("#p-peca-cor")) v("#p-peca-cor").onchange = (ev) => mudaPeca(e, { cor: ev.target.value });
-  if (v("#p-pot-r")) camposPot(e, v("#p-pot-r"), v("#p-pot-pos"), vez);
+  if (v("#p-pot-r")) { camposPot(e, v("#p-pot-r"), v("#p-pot-pos"), vez); v("#p-pot-2p").onchange = (ev) => mudaPinos(e, ev.target); }
   // o rótulo de fora de cada borne do subcircuito (Marcelo, 19/10: um "+Vcc" ficou preso no borne depois de apagar o fio — era
   // a ligação por rótulo, que a tela não deixava tirar): o Gecko guarda no terminal de dentro (OUTNODE no SM#terminal)
   P.querySelectorAll("[data-borne]").forEach((inp) => inp.onchange = () => {
@@ -3480,7 +3494,7 @@ function desenhaVivos(j) {
       const linha = (v) => { const nome = `<span class="vv-nome" title="${escT(v.alvo)}">${htmlMat(v.alvo)}</span>`, un = v.unidade || "";
         const fx = { min: si(v.min, un), max: si(v.max, un) };
         if (v.tipo === "botao") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<input type="range" min="${v.min}" max="${v.max}" step="${v.passo > 0 ? v.passo : (v.max - v.min) / 1000}"
-          value="${v.valor}" title="${escT(tr("simu.t_vv_botao", fx))}" aria-label="${escT(v.alvo)}"><output${v.ci === "POT" ? ' class="vv-pot"' : ""}></output></div>`;
+          value="${v.valor}" title="${escT(tr("simu.t_vv_botao", fx))}" aria-label="${escT(v.alvo)}"><output${GIRA.includes(v.ci) ? ' class="vv-pot"' : ""}></output></div>`;
         if (v.tipo === "chave") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-chave" aria-pressed="false" title="${escT(tr("simu.t_vv_chave", fx))}"></button><output></output></div>`;
         if (v.tipo === "aperta") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-aperta" title="${escT(tr("simu.t_vv_aperta"))}">${escT(tr("simu.vv_aperta"))}</button></div>`;
         return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-pulso" title="${escT(tr("simu.t_vv_pulso", { ...fx, largura: si(v.largura, "s") }))}">⏵ ${escT(tr("simu.vv_pulso"))}</button></div>`; };
@@ -3514,7 +3528,7 @@ function mostraVivo(lin, v) {                            // o valor ao lado do c
   if (ch) ch.textContent = tr(ch.getAttribute("aria-pressed") === "true" ? (contato ? "simu.peca.fechada" : "simu.vv_ligado") : contato ? "simu.peca.aberta" : "simu.vv_desligado");
   if (!out || contato) return;
   const x = rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min;
-  out.textContent = v.ci === "RVAR" && v.r ? si(v.r * x / 100, "Ω") : v.ci === "POT" && v.r ? `${si(potAgora(v.r, x, cursorDe(v.folha, v.elemento)), "Ω")} · ${si(x, "%")}` : si(x, v.unidade || "");
+  out.textContent = GIRA.includes(v.ci) && v.r ? `${si(potAgora(v.r, x, cursorDe(v, v.folha)), "Ω")} · ${si(x, "%")}` : si(x, v.unidade || "");
 }
 function mandaVivo(alvo, valor) {                       // o último valor de cada controle; um pedido por vez, com ~80 ms entre eles
   vivosUi.mexeu[alvo] = Date.now(); vivosUi.fila[alvo] = valor;
@@ -3538,71 +3552,77 @@ function mandaVivo(alvo, valor) {                       // o último valor de ca
 // caminho dos controles ao vivo, sem nada no painel Controle); o LED mostra a corrente média que o servidor mede entre duas
 // consultas. Parada, a chave muda com dois cliques ou nas propriedades (um clique só a seleciona, como as outras peças)
 const PECAS = { CHAVE: "chave", BOTAO: "aperta", LED: "led", RVAR: "gira", POT: "gira" };
-// o resistor variável e o potenciômetro (Marcelo, 22/12: "seria melhor se fosse como um resistor e tivesse um botão que pudéssemos
-// ir alterando a resistência, um scroll"): o símbolo do resistor com um botão em cima; com a rodada andando, a roda do mouse
-// sobre a peça (ou arrastar o botão, também no celular) o gira, pelo caminho dos controles ao vivo. No potenciômetro (23/12: "tá
-// estranho aquele ponto W"), o fio do W desce direto ao corpo, com a seta, que anda com a posição (0 %: perto do A); o botão fica
-// ao lado, fora do fio e do curso da seta
+// o potenciômetro (Marcelo, 23/12: "a bolinha é ruim de mexer com o mouse e no celular vai ser pior; se for a seta em cima do
+// resistor, arrastando no sentido do resistor, e ele ser só potenciômetro, faz mais sentido"): a seta do cursor corre ao longo do
+// corpo (0 %: no A; 100 %: no B) e acompanha o mouse ou o dedo. Com a rodada andando, a peça inteira serve para arrastar (e a roda do
+// mouse, para o ajuste fino), pelo caminho dos controles ao vivo; parada, a seta muda a posição no circuito. Com 3 pinos (o CI POT),
+// o fio do W desce até a seta; com 2 (o CI RVAR, a mesma peça com o W ligado no B por dentro), o fio da seta volta para o B
 const GIRA = ["RVAR", "POT"];
-const giroAng = (pos) => -135 + 2.7 * pos, cursorDe = (folha, nome) => (((dados || {}).cursores || {})[folha] || {})[nome] || "";
+const cursorDe = (e, folha) => (e.ci === "RVAR" ? "B" : (((dados || {}).cursores || {})[folha] || {})[e.elemento || e.nome] || "");
 // a resistência que o circuito vê no potenciômetro (Marcelo, 23/12: "se é de 10k e está no 50 %, mostrar 5k [10k] · 50 %"): do A
-// ao W; com o W ligado no A (reostato) ou o A solto, do W ao B; com o W solto, girar não muda nada: o R inteiro, e o desenho diz por quê
+// ao W; com o W ligado no A (reostato) ou o A solto, do W ao B; com o W solto, a seta não muda nada: o R inteiro, e o desenho diz por quê
 const potAgora = (R, pos, cursor) => cursor === "solto" ? R : R * (cursor === "A" ? 100 - pos : pos) / 100;
-const giroTexto = (ci, R, pos, cursor) => ci === "RVAR" ? si(R * pos / 100, "Ω") : cursor === "solto" ? `${si(R, "Ω")} · ${si(pos, "%")} · ${tr("simu.pot.w_solto")}`
+const giroTexto = (R, pos, cursor) => cursor === "solto" ? `${si(R, "Ω")} · ${si(pos, "%")} · ${tr("simu.pot.w_solto")}`
   : `${si(potAgora(R, pos, cursor), "Ω")} [${si(R, "Ω")}] · ${si(pos, "%")}`;
-const setaGira = (x, cy) => `${(x - 0.2) * G},${(cy - 0.66) * G} ${(x + 0.2) * G},${(cy - 0.66) * G} ${x * G},${(cy - 0.38) * G}`;
-function cursorGira(g, pos) {                            // o cursor do potenciômetro na posição (%): do W ao corpo, com a seta
+// o nome de um pino para mostrar: um circuito salvo com o resistor variável de antes (22/12) tem os dois com os nomes 1 e 2
+const pinoDito = (e, t) => (e.ci === "RVAR" && { 1: "A", 2: "B" }[t.interno]) || t.interno || "";
+const CORPO_POT = 0.4;                                   // meia altura do corpo, em quadrados
+function cursorGira(g, pos, cursor) {                    // a seta na posição (%), o fio dela e o trecho do resistor que o circuito vê
   const f = g.querySelector(".gira-cursor"); if (!f) return;
-  const cx = +f.dataset.cx, cy = +f.dataset.cy, wy = +f.dataset.wy, x = cx + (Math.min(100, Math.max(0, pos)) - 50) / 50 * +f.dataset.curso, yv = Math.max(wy, cy - 1.2);
-  f.setAttribute("points", [[cx, wy], [cx, yv], [x, yv], [x, cy - 0.6]].map(([a, b]) => `${a * G},${b * G}`).join(" "));
-  g.querySelector(".gira-seta").setAttribute("points", setaGira(x, cy));
+  const [cx, cy, meio, curso, wx, wy, bx] = ["cx", "cy", "meio", "curso", "wx", "wy", "bx"].map((k) => +g.dataset[k]), p = Math.min(100, Math.max(0, pos)), x = cx + (p - 50) / 50 * curso, base = cy - 1.2;
+  const yv = g.dataset.wy ? Math.max(wy, cy - 1.55) : cy - 1.55, pts = g.dataset.wy ? [[wx, wy], [wx, yv], [x, yv], [x, base]] : [[bx - 0.25, cy], [bx - 0.25, yv], [x, yv], [x, base]];
+  f.setAttribute("points", pts.map(([a, b]) => `${a * G},${b * G}`).join(" "));
+  g.querySelector(".gira-seta").setAttribute("points", `${(x - 0.42) * G},${base * G} ${(x + 0.42) * G},${base * G} ${x * G},${(cy - CORPO_POT - 0.02) * G}`);
+  const xk = cx - meio + 2 * meio * p / 100, [x0, x1] = cursor === "solto" ? [cx - meio, cx + meio] : cursor === "A" ? [xk, cx + meio] : [cx - meio, xk], t = g.querySelector(".gira-trecho");
+  t.setAttribute("x", x0 * G); t.setAttribute("width", Math.max(0, x1 - x0) * G);
 }
 function desenhaGira(e, g, op) {
   const [bx, by] = e.tamanho, dt = (l) => e.terminais.find((t) => t.lado === l), a = dt("e"), b = dt("d"), w = dt("c"); if (!a || !b) return;
-  // com o W, o corpo fica embaixo dele e o botão à esquerda; num bloco estreito (2 ou 3 quadrados), o corpo, o curso da seta e o
-  // botão encolhem para caber no bloco
-  const cx = w ? w.x : (a.x + b.x) / 2, cy = a.y, esq = cx - e.x + 0.5, mc = w ? Math.min(1.25, cx - a.x - 0.3, b.x - cx - 0.3) : 1.25, kr = w ? Math.min(0.6, 0.28 * esq) : 0.66;
-  const curso = Math.max(0, Math.min(0.9, mc - 0.3, esq - 2 * kr - 0.35)), kx = w ? cx - curso - 0.2 - kr : cx, ky = cy - 1.35, L = { stroke: COR.lk, "stroke-width": 1.6, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
-  const linha = (x1, y1, x2, y2, pai = g, at = {}) => no("line", { x1: x1 * G, y1: y1 * G, x2: x2 * G, y2: y2 * G, ...L, ...at }, pai);
+  // o corpo ocupa quase tudo entre o A e o B: quanto mais comprido, mais curso para a mão
+  const cx = (a.x + b.x) / 2, cy = a.y, meio = Math.max(0.5, (b.x - a.x) / 2 - 0.5), L = { stroke: COR.lk, "stroke-width": 1.6, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  const linha = (x1, y1, x2, y2) => no("line", { x1: x1 * G, y1: y1 * G, x2: x2 * G, y2: y2 * G, ...L }, g), corpo = { y: (cy - CORPO_POT) * G, height: 2 * CORPO_POT * G };
   no("rect", { class: "caixa corpo caixa-peca", x: (e.x - 0.5) * G, y: (e.y - 0.5) * G, width: bx * G, height: by * G, fill: "transparent", stroke: "transparent", "stroke-width": 1.6, rx: 4 }, g);
-  g.classList.add("peca", `peca-${e.ci}`); g.dataset.peca = `${folhaAtual}|${e.nome}`;
-  linha(a.x, cy, cx - mc, cy); linha(cx + mc, cy, b.x, cy);
-  no("rect", { x: (cx - mc) * G, y: (cy - 0.36) * G, width: 2 * mc * G, height: 0.72 * G, ...L, fill: COR.corpo }, g);
-  if (w) no("polyline", { class: "gira-cursor", ...L, "data-cx": cx, "data-cy": cy, "data-wy": w.y, "data-curso": curso }, g);   // o fio do W (os pontos: cursorGira)
-  else linha(kx, ky + kr, kx, cy - 0.6);                  // do botão ao corpo
-  no("polygon", { class: "gira-seta", points: setaGira(cx, cy), fill: COR.lk, stroke: "none" }, g);
-  no("circle", { class: "gira-botao", cx: kx * G, cy: ky * G, r: kr * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.8 }, g);
-  linha(kx, ky - 0.12, kx, ky - kr + 0.16, g, { class: "gira-ponteiro", stroke: "#d64545", "stroke-width": 2.8, "data-cx": kx * G, "data-cy": ky * G });
+  g.classList.add("peca", `peca-${e.ci}`); Object.assign(g.dataset, { peca: `${folhaAtual}|${e.nome}`, cx, cy, meio, curso: meio - 0.1, wx: w ? w.x : "", wy: w ? w.y : "", bx: b.x });
+  linha(a.x, cy, cx - meio, cy); linha(cx + meio, cy, b.x, cy);
+  no("rect", { ...corpo, x: (cx - meio) * G, width: 2 * meio * G, fill: COR.corpo, stroke: "none" }, g);
+  no("rect", { class: "gira-trecho", ...corpo, x: (cx - meio) * G, width: 0, fill: COR.lk, "fill-opacity": 0.25, stroke: "none" }, g);
+  no("rect", { class: "gira-corpo", ...L, ...corpo, x: (cx - meio) * G, width: 2 * meio * G }, g);
+  no("polyline", { class: "gira-cursor", ...L }, g);     // o fio da seta (os pontos: cursorGira)
+  no("polygon", { class: "gira-seta", fill: "#d64545", stroke: "#d64545", "stroke-width": 1, "stroke-linejoin": "round" }, g);
   for (const t of e.terminais) {
     const s = t.lado === "d" ? 1 : -1;
-    if (e.ci === "POT") texto(g, t.lado === "c" ? t.x + 0.45 : t.x - (s > 0 ? 0.38 : -0.5), t.lado === "c" ? t.y + 0.45 : t.y + 0.5, t.interno, { "text-anchor": "middle", fill: COR.rot, "font-size": 0.5 * G });
+    texto(g, t.lado === "c" ? t.x + 0.45 : t.x - 0.4 * s, t.lado === "c" ? t.y + 0.45 : t.y + 0.9, pinoDito(e, t), { "text-anchor": "middle", fill: COR.rot, "font-size": 0.5 * G });
     op.rotulo(t, t.x + 0.3 * s, t.y - 0.45, { "text-anchor": s < 0 ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, s < 0 ? "e" : "d");
     if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
   }
   no("title", {}, g);
-  const tx = (a.x + b.x) / 2;                             // os textos no meio dos dois pinos: o valor cabe entre os fios que descem deles
-  texto(g, tx, cy + 0.85, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });
-  texto(g, tx, cy + 1.45, "", { class: "gira-valor", "text-anchor": "middle", fill: COR.nome, "font-size": (w ? 0.48 : 0.52) * G });
+  texto(g, cx, cy + 0.84, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });   // os textos no meio dos
+  texto(g, cx, cy + 1.27, "", { class: "gira-valor", "text-anchor": "middle", fill: COR.nome, "font-size": 0.45 * G, stroke: COR.cartao, "stroke-width": 0.16 * G, "paint-order": "stroke" });    // dois pinos (um valor comprido passa por cima do fio que desce de um deles)
 }
 function pintaGira(e, g) {
-  const v = vivoDaPeca(g.dataset.peca), mao = v && pecasMao[v.alvo], p = e.peca || {};
+  const v = vivoDaPeca(g.dataset.peca), mao = v && pecasMao[v.alvo], p = e.peca || {}, cursor = cursorDe(e, folhaAtual);
   const pos = v ? (mao && mao.pos !== undefined && Date.now() - mao.t < 1500 ? mao.pos : v.valor) : p.pos === undefined ? 50 : p.pos, R = v && v.r ? v.r : p.R || 0;
-  const pt = g.querySelector(".gira-ponteiro"); if (!pt) return;
-  pt.setAttribute("transform", `rotate(${giroAng(pos)} ${pt.dataset.cx} ${pt.dataset.cy})`); g.dataset.pos = pos; cursorGira(g, pos);
-  g.querySelector(".gira-valor").textContent = R ? giroTexto(e.ci, R, pos, cursorDe(folhaAtual, e.nome)) : "";
-  const viva = !!v && v.tipo === "botao"; g.classList.toggle("mao", viva); g.classList.toggle("gira", viva);
-  g.querySelector("title").textContent = tr(viva ? "simu.peca.dica_gira_viva" : "simu.peca.dica_gira", { nome: e.nome }) + (R && e.ci === "POT" ? `\nA–W: ${si(R * pos / 100, "Ω")} · W–B: ${si(R * (100 - pos) / 100, "Ω")}` : "");
+  if (!g.querySelector(".gira-seta")) return;
+  g.dataset.pos = pos; cursorGira(g, pos, cursor);
+  g.querySelector(".gira-valor").textContent = R ? giroTexto(R, pos, cursor) : "";
+  const viva = !!v && v.tipo === "botao", parada = !viva && ed.ligado && !simulando(); g.classList.toggle("mao", viva); g.classList.toggle("gira", viva); g.classList.toggle("giravel", parada);
+  g.querySelector("title").textContent = (viva || parada ? tr(viva ? "simu.peca.dica_gira_viva" : "simu.peca.dica_gira", { nome: e.nome }) : e.nome) + (R && e.ci === "POT" ? `\nA–W: ${si(R * pos / 100, "Ω")} · W–B: ${si(R * (100 - pos) / 100, "Ω")}` : "");
 }
-// girar pela mão no desenho: a posição nova (no degrau do controle), o cartão junto e o servidor pelo mandaVivo
+// mexer pela mão no desenho, com a rodada andando: a posição nova (no degrau do controle), o cartão junto e o servidor pelo mandaVivo
 const giroBruto = {};                                    // a posição sem o degrau: vários passos pequenos da roda somam
-function gira(v, delta) {
-  const m = pecasMao[v.alvo], base = giroBruto[v.alvo] !== undefined && m && Date.now() - m.t < 1500 ? giroBruto[v.alvo] : v.valor, passo = v.passo > 0 ? v.passo : 0.5;
-  const x = Math.min(v.max, Math.max(v.min, base + delta)), pos = Math.min(v.max, Math.max(v.min, Math.round(x / passo) * passo)), mudou = !m || m.pos !== pos;
+function poeGiro(v, pedida) {
+  const m = pecasMao[v.alvo], passo = v.passo > 0 ? v.passo : 0.5, noCurso = (x) => Math.min(v.max, Math.max(v.min, x)), x = noCurso(pedida), pos = noCurso(Math.round(x / passo) * passo);
+  const mudou = pos !== (m && m.pos !== undefined && Date.now() - m.t < 1500 ? m.pos : v.valor);   // (a posição da mão numa rodada anterior não conta)
   giroBruto[v.alvo] = x; pecasMao[v.alvo] = { pos, t: Date.now() }; if (!mudou) return;
   const lin = $("vivos").querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"]`), rg = lin && lin.querySelector("input[type=range]");
   if (rg) { rg.value = pos; mostraVivo(lin, v); }
   pintaPecas(); mandaVivo(v.alvo, pos);
 }
+function gira(v, delta) {
+  const m = pecasMao[v.alvo]; poeGiro(v, (giroBruto[v.alvo] !== undefined && m && Date.now() - m.t < 1500 ? giroBruto[v.alvo] : v.valor) + delta);
+}
+// quantos pixels da tela a seta anda de 0 a 100 % (com o zoom de agora): a mão e a seta andam juntas
+const cursoPx = (g) => Math.max(1, 2 * +g.dataset.curso * G * $("svg").getBoundingClientRect().width / ver.w);
 const COR_LED = { vermelho: "#ff3b30", amarelo: "#ffc400", verde: "#22d65b", azul: "#2f8bff", branco: "#f4f7ff" };
 const LED_CHEIO = 0.01, LED_DEMAIS = 0.05;               // A: brilho cheio e corrente que queimaria um LED comum
 const pecasMao = {};                                     // o que a mão pôs há pouco (até o servidor responder igual)
@@ -3684,14 +3704,14 @@ const aperta = (alvo) => { if (apertado) solta(); apertado = alvo; mandaAperta(a
 const solta = () => { if (!apertado) return; const a = apertado; apertado = null; mandaAperta(a, false); };
 for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, solta);
 document.addEventListener("visibilitychange", () => { if (document.hidden) solta(); });
-let girando = null;                                      // arrastar o botão de um potenciômetro: para a direita ou para cima aumenta
+let girando = null;                                      // a seta de um potenciômetro na mão, com a rodada andando: anda junto com o ponteiro
 addEventListener("pointermove", (ev) => {
   if (!girando || ev.pointerId !== girando.id) return;
   const v = ((sim.ultimaRodada || {}).vivos || []).find((q) => q.alvo === girando.alvo); if (!v || !["rodando", "pausada"].includes(sim.estado)) { girando = null; return; }
-  const d = (ev.clientX - girando.x) - (ev.clientY - girando.y); girando.x = ev.clientX; girando.y = ev.clientY; if (d) gira(v, d * 0.5);
+  if (ev.clientX !== girando.x || girando.moveu) { girando.moveu = true; poeGiro(v, girando.pos + (ev.clientX - girando.x) / girando.px * 100); }
 }, true);
-for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, () => { girando = null; }, true);
-// a roda do mouse sobre a peça gira o botão dela, em vez de dar zoom (Shift: de 0,5 em 0,5 %; o navegador manda o Shift no deltaX)
+for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, (ev) => { if (t !== "blur" || ev.target === window) girando = null; }, true);   // (o blur de um campo também passa aqui)
+// a roda do mouse sobre a peça move a seta dela, em vez de dar zoom (Shift: de 0,5 em 0,5 %; o navegador manda o Shift no deltaX)
 addEventListener("wheel", (ev) => {
   const g = ev.target.closest && ev.target.closest("#svg .el.peca.gira"), v = g && !ev.ctrlKey && !ev.metaKey && vivoDaPeca(g.dataset.peca); if (!v) return;
   ev.preventDefault(); ev.stopPropagation(); esconde();
@@ -3704,12 +3724,55 @@ addEventListener("wheel", (ev) => {
     const g = daMao(ev), v = g && vivoDaPeca(g.dataset.peca); if (!v) return;
     ev.stopPropagation(); esconde();
     if (v.tipo === "aperta") { aperta(v.alvo); return; }
-    if (v.pot) { girando = { alvo: v.alvo, x: ev.clientX, y: ev.clientY, id: ev.pointerId }; if (ev.cancelable) ev.preventDefault(); return; }
+    if (v.pot) { girando = { alvo: v.alvo, x: ev.clientX, pos: +g.dataset.pos, px: cursoPx(g), id: ev.pointerId }; if (ev.cancelable) ev.preventDefault(); return; }
     const liga = !g.classList.contains("ligada"), ch = $("vivos").querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"] .vv-chave`);
     pecasMao[v.alvo] = { ligada: liga, t: Date.now() }; pintaPecas(); mandaVivo(v.alvo, liga);
     if (ch) { ch.setAttribute("aria-pressed", String(liga)); mostraVivo(ch.closest(".vv"), v); }   // o cartão acompanha na hora
   }, true);
   for (const t of ["mousedown", "click", "dblclick", "touchstart", "contextmenu"]) addEventListener(t, (ev) => { if (daMao(ev)) { ev.stopPropagation(); if (ev.cancelable && t !== "touchstart") ev.preventDefault(); } }, { capture: true, passive: t === "touchstart" });
+}
+let setaMao = null;                                       // a seta de um potenciômetro na mão, com a simulação parada
+{ // arrastá-la muda a posição no circuito (ao soltar, um passo do desfazer); o resto da peça continua a selecionar e a mudar de lugar.
+  // No dedo, a seta vale com folga em volta; num desenho pequeno demais para acertar, o dedo arrasta a folha, como em tudo o mais
+  const livre = (ev) => ed.ligado && !simulando() && !ed.colocar && !ed.fio.modo && !ed.conector && !ev.button && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !($("mv-faixa") && !$("mv-faixa").hidden);
+  const naSeta = (ev) => {
+    const g = ev.target.closest && ev.target.closest("#svg .el.peca.giravel"), q = g && g.querySelector(".gira-seta").getBoundingClientRect(); if (!q || !livre(ev)) return null;
+    const dedo = ev.pointerType === "touch", raio = Math.max(0.75 * q.width, dedo ? Math.min(24, 1.7 * q.width) : 0);   // (a seta tem 0,84 quadrado)
+    return Math.hypot(ev.clientX - q.x - q.width / 2, ev.clientY - q.y - q.height / 2) <= raio && !(dedo && cursoPx(g) < 36) && !terminalSob(ev) ? g : null;
+  };
+  // (a peça é procurada a cada vez: a resposta de um pedido anterior pode trocar o estado no meio do arrasto)
+  const pinta = (s, pos) => {
+    const fl = dados.folhas[s.folha], e = fl && fl.elementos.find((q) => q.nome === s.nome); if (!e) return;
+    e.peca = { ...e.peca, pos }; pintaPecas(); const i = ed.sel === s.nome && folhaAtual === s.folha && $("p-pot-pos"); if (i) i.value = pos;
+  };
+  const larga = () => { const s = setaMao; setaMao = null; if (s) pinta(s, s.pos); };   // desistir: a seta volta
+  addEventListener("pointerdown", (ev) => {
+    if (setaMao) { larga(); return; }                    // o segundo dedo: é o zoom, e não a seta
+    const g = naSeta(ev); if (!g) return;
+    esconde(); realcaTerminal(null);
+    setaMao = { nome: g.dataset.peca.slice(g.dataset.peca.indexOf("|") + 1), folha: folhaAtual, x: ev.clientX, pos: +g.dataset.pos, px: cursoPx(g), id: ev.pointerId };
+    if (ev.pointerType === "touch") return;              // (os gestos da folha também precisam do primeiro dedo)
+    ev.stopPropagation(); try { $("svg").setPointerCapture(ev.pointerId); } catch (e) { /* o ponteiro já se foi */ }
+  }, true);
+  addEventListener("mousedown", (ev) => { if (setaMao) ev.stopPropagation(); }, true);
+  addEventListener("pointermove", (ev) => {
+    if (!setaMao || ev.pointerId !== setaMao.id) return;
+    const s = setaMao; if (!s.moveu && Math.abs(ev.clientX - s.x) < 3) return;
+    s.moveu = true; if (ev.pointerType !== "touch") ev.stopPropagation(); esconde(); s.nova = Math.round(Math.min(100, Math.max(0, s.pos + (ev.clientX - s.x) / s.px * 100)) * 2) / 2; pinta(s, s.nova);
+  }, true);
+  addEventListener("pointerup", async (ev) => {
+    if (!setaMao || ev.pointerId !== setaMao.id) return;
+    const s = setaMao; setaMao = null;
+    if (!s.moveu) {                                      // um clique na peça (o do dedo, o navegador manda em seguida)
+      const e = ev.pointerType !== "touch" && s.folha === folhaAtual && dados.folhas[s.folha].elementos.find((q) => q.nome === s.nome); if (!e) return;
+      const ja = ed.sel === e.nome && !ed.multi.size; seleciona(e); if (ja) mostraPainelProps(); return;
+    }
+    if (s.nova === s.pos) return;
+    try { await mudaPot(s.nome, s.folha, { pos: s.nova }, tr("simu.pot.d_pos", { nome: s.nome, v: `${s.nova} %` })); }
+    catch (er) { pinta(s, s.pos); msg(er.message, "erro"); }
+  }, true);
+  for (const t of ["pointercancel", "blur"]) addEventListener(t, (ev) => { if (t !== "blur" || ev.target === window) larga(); }, true);   // (o blur de um campo também passa aqui)
+  addEventListener("keydown", (ev) => { if (ev.key === "Escape" && setaMao) { ev.stopPropagation(); larga(); } }, true);
 }
 $("vivos").addEventListener("pointerdown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (b && ev.button === 0) aperta(b.closest(".vv").dataset.alvo); });
 $("vivos").addEventListener("keydown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (!b || (ev.key !== " " && ev.key !== "Enter")) return;
@@ -3907,8 +3970,7 @@ const IC = {
 const IC_PECA = {
   CHAVE: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M10.7 11.2l8.6-6"/>',
   BOTAO: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M8 7.5h14M15 7.5v-4M12 3h6"/>',
-  RVAR: '<path d="M1 13h7M22 13h7"/><rect x="8" y="10.5" width="14" height="5" rx="1"/><circle cx="15" cy="5" r="3.6"/><path d="M15 5l2-2.4M15 8.6v1.9"/>',
-  POT: '<path d="M1 13h7M22 13h7M16 0.8v9M14.2 7.6l1.8 2.4l1.8-2.4"/><rect x="8" y="10.5" width="14" height="5" rx="1"/><circle cx="7.6" cy="4.8" r="3.4"/><path d="M7.6 4.8l1.7-2"/>',
+  POT: '<path d="M1 13h5M24 13h5M15 1v4"/><path d="M12 5h6l-3 4.4z" fill="currentColor"/><rect x="6" y="10.4" width="18" height="5.2" rx="1"/>',
   LED: '<path d="M1 10h9M18 10h11"/><path d="M10 5v10l8-5z" fill="currentColor"/><path d="M18 5v10M19.5 5l3-3M22.5 7l3-3"/>',
 };
 function icone(it) {
@@ -4330,7 +4392,7 @@ if (MOVEL) (() => {
   svg.addEventListener("pointerdown", (ev) => { if (ev.pointerType !== "touch") return; toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     const r = svg.getBoundingClientRect(), p = [...toques.values()], cx = p.reduce((a, q) => a + q.x, 0) / p.length, cy = p.reduce((a, q) => a + q.y, 0) / p.length;
     ini = { v: Object.assign({}, ver), r, cx, cy, d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0, n: p.length, moveu: false }; });
-  svg.addEventListener("pointermove", (ev) => { if (!toques.has(ev.pointerId) || !ini) return; toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  svg.addEventListener("pointermove", (ev) => { if (!toques.has(ev.pointerId) || !ini) return; toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); if (setaMao) return;
     const p = [...toques.values()], cx = p.reduce((a, q) => a + q.x, 0) / p.length, cy = p.reduce((a, q) => a + q.y, 0) / p.length;
     if (p.length !== ini.n) return;
     if (!ini.moveu && Math.hypot(cx - ini.cx, cy - ini.cy) < 8 && p.length === 1) return; ini.moveu = true;
