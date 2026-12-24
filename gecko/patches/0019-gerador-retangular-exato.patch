@@ -1,0 +1,297 @@
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java
+index 4e6eb9d7..4cffb2d2 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangle.java
+@@ -15,7 +15,22 @@ package ch.technokrat.gecko.geckocircuits.control.calculators;
+ 
+ public final class SignalCalculatorRectangle extends AbstractSignalCalculatorPeriodic {
+ 
+-    private static final double FOUR = 4;
++    // MaiSim: the wave comes from the cycles counted from the simulation time, not from a triangle integrated step by
++    // step and clipped at +-1. The clipping threw away the part of the step past the peak, so every half period lasted a
++    // whole number of steps (at 60 Hz with a 1 us step, a period of 16 668 us instead of 16 666.7 us: 0.029 degrees late
++    // per cycle, 0.35 degrees after 12 cycles), and the start was found in steps of a thousandth of the period (up to
++    // 0.36 degrees late). A pulse generator firing a thyristor drifted by that much. Now the rising edge is at
++    // t = phase / (2 pi f) + k / f, to within one step, for the whole run.
++    // An edge that falls on a step (any PWM whose period is a whole number of steps) would land on that step or the next
++    // one depending on the rounding of the time, which the engine sums step by step: an edge less than a thousandth of a
++    // step after the step's time counts as on it, so every cycle has the same number of steps.
++    private static final double EDGE_TOLERANCE = 1e-3;   // of a step
++    private double _anchorCycles;     // the cycles at _anchorTime: f * t is counted from there, with the frequency of then
++    private double _anchorTime;
++    private double _anchorFrequency;
++    private double _previousCycles;
++    private double _previousTime;
++    private boolean _start = true;    // the first step of a run counts the cycles from t = 0
+ 
+     public SignalCalculatorRectangle(final int noInputs, final double amplitudeAC,
+             final double frequency, final double phase, final double anteilDC, final double duty) {
+@@ -24,60 +39,31 @@ public final class SignalCalculatorRectangle extends AbstractSignalCalculatorPer
+ 
+     @Override
+     public void berechneYOUT(final double deltaT) {
+-        //double dphi= Math.PI*(0.5-tastverhaeltnis);  // Korrekturwinkel, damit Rechteck-Signal immer im Ursprung beginnt
+-        //double fdr= 1/Math.PI*Math.asin(Math.sin(2*Math.PI*frequenz*t -phase +dphi)) +0.5;  // [0...1]
+-        _dyUP = FOUR * _frequency * deltaT;
+-        _dyDOWN = FOUR * _frequency * deltaT;
+-        if (_aufsteigend) {
+-            _triangle += _dyUP;
+-        } else {
+-            _triangle -= _dyDOWN;
+-        }
+-        if (_triangle >= 1) {
+-            _triangle = 1;
+-            _aufsteigend = false;
+-        } else if (_triangle <= -1) {
+-            _triangle = -1;
+-            _aufsteigend = true;
++        if (_start) {
++            _anchorCycles = 0;
++            _anchorTime = 0;
++            _anchorFrequency = _frequency;
++            _start = false;
++        } else if (_frequency != _anchorFrequency) {   // a frequency changed during the run (an external input) goes on from here
++            _anchorCycles = _previousCycles;
++            _anchorTime = _previousTime;
++            _anchorFrequency = _frequency;
+         }
+-        if (_triangle > 1 - 2 * _dutyRatio) {
++        final double cycles = _anchorCycles + _anchorFrequency * (_time - _anchorTime);
++        _previousCycles = cycles;
++        _previousTime = _time;
++        final double position = cycles - _phase / (2 * Math.PI) + EDGE_TOLERANCE * _frequency * deltaT;
++        final double inCycle = position - Math.floor(position);    // 0 at the rising edge, 1 at the next one
++        if (inCycle < _dutyRatio) {
+             _outputSignal[0][0] = _amplitudeAC + _anteilDC;
+         } else {
+             _outputSignal[0][0] = _anteilDC;
+         }
+     }
+ 
+-    /**
+-     * Todo: this function is duplicated @see SignalCalculatorTriangle     
+-     */
+     @Override
+     protected void calculateStartSignal(final double dtx, final double txEnd,
+             final double phaseX) {
+-        
+-        double txValue = 0;
+-        double txE = txEnd * phaseX / (2 * Math.PI) - (1 - 2 * _dutyRatio) / (4 * _frequency);
+-        if (txE < 0) {
+-            txE += txEnd;
+-        }
+-        while (txValue < txE) {
+-            final double dyUPx = 2 * _frequency * dtx / 0.5;
+-            final double dyDOWNx = 2 * _frequency * dtx / (1 - 0.5);
+-            if (_aufsteigend) {
+-                _triangle += dyUPx;
+-            } else {
+-                _triangle -= dyDOWNx;
+-            }
+-            if (_amplitudeAC != 0) {  // bei t==0 kann es hier Verwirrung geben!
+-                if (_triangle >= 1) {
+-                    _triangle = 1;
+-                    _aufsteigend = false;
+-                } else if (_triangle <= -1) {
+-                    _triangle = -1;
+-                    _aufsteigend = true;
+-                }
+-            }
+-            txValue += dtx;
+-        }
+-        _triangle = -_triangle;
++        _start = true;
+     }
+ }
+diff --git a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorExternalWrapperTest.java b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorExternalWrapperTest.java
+index 6d328573..7afd64f4 100644
+--- a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorExternalWrapperTest.java
++++ b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorExternalWrapperTest.java
+@@ -22,8 +22,13 @@ public final class SignalCalculatorExternalWrapperTest {
+     private SignalCalculatorRectangle _wrapped;       
+     private static final double END_TIME = 1;
+     private static final double DELTA_T = 0.001;
+-    private static final double SWITCHING_TIME1 = 0.03300000000000002;
+-    private static final double SWITCHING_TIME2 = 0.1330000000000001;
++    // MaiSim: the inputs give f = 3 Hz and a phase of -pi degrees (the wrapper takes degrees), so the wave rises where
++    // 3 t + pi / 360 is a whole number and stays high for duty / f. The switching times used to be read off a run that
++    // never set the simulation time (the generator started from an initialization with f = 0); now the time advances.
++    private static final double SHIFT = Math.PI / 360;
++    private static final double FALL1 = (0.3 - SHIFT) / 3;          // duty 0.3: 5 -> 3
++    private static final double RISE1 = (1 - SHIFT) / 3;            // 3 -> 5
++    private static final double RISE2 = (2 - SHIFT) / 3;            // after the change: 5 -> 8
+     private static final double TOLERANCE = 1e-6;
+     
+     @Before
+@@ -37,6 +42,14 @@ public final class SignalCalculatorExternalWrapperTest {
+         
+         _signalCalcWrapper.initializeAtSimulationStart(DELTA_T);
+     }        
++
++    private void assertSwitch(final double exact, final double time, final double oldValue, final double value,
++            final double expectedOld, final double expectedNew) {
++        if (time >= exact && time < exact + DELTA_T) {
++            assertEquals(expectedOld, oldValue, TOLERANCE);
++            assertEquals(expectedNew, value, TOLERANCE);
++        }
++    }
+     
+     @Test
+     public void testBerechneYOUT() {
+@@ -46,30 +59,33 @@ public final class SignalCalculatorExternalWrapperTest {
+         _signalCalcWrapper.setFrequency(3);
+         _signalCalcWrapper.setPhase(-Math.PI);
+         
+-        for(double time = 0; time < END_TIME/2; time+=DELTA_T) {
++        final int half = (int) Math.round(END_TIME / 2 / DELTA_T);
++        int switches = 0;
++        for (int k = 0; k < half; k++) {
++            final double time = k * DELTA_T;
++            AbstractControlCalculatable.setTime(time);
+             double oldValue = _wrapped._outputSignal[0][0];
+             _signalCalcWrapper.berechneYOUT(DELTA_T);
+             double value = _signalCalcWrapper._outputSignal[0][0];
+-            if(value != oldValue) {
+-                //System.out.println("swithcing time: " + time);                
++            if (k > 1 && value != oldValue) {
++                switches++;
+             }
+-            if(time == SWITCHING_TIME1) {
+-                assertEquals(3, oldValue, TOLERANCE);
+-                assertEquals(5, value, TOLERANCE);
+-            }            
++            assertSwitch(FALL1, time, oldValue, value, 5, 3);
++            assertSwitch(RISE1, time, oldValue, value, 3, 5);
+         }
++        assertEquals(3, switches);
+         
+         _signalCalcWrapper.setDuty(0.5);
+         _signalCalcWrapper.setAnteilDC(5);
+         _signalCalcWrapper.setAmplitudeAC(3);
+-        for(double time = END_TIME/2; time < END_TIME; time+=DELTA_T) {
++        for (int k = half; k < 2 * half; k++) {
++            final double time = k * DELTA_T;
++            AbstractControlCalculatable.setTime(time);
+             double oldValue = _signalCalcWrapper._outputSignal[0][0];
+             _signalCalcWrapper.berechneYOUT(DELTA_T);
+             double value = _signalCalcWrapper._outputSignal[0][0];
+-            
+-            if(time == SWITCHING_TIME2) {
+-                assertEquals(5, oldValue, TOLERANCE);
+-                assertEquals(8, value, TOLERANCE);
++            if (k > half) {
++                assertSwitch(RISE2, time, oldValue, value, 5, 8);
+             }
+         }
+         
+diff --git a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java
+index febcc4e3..22d483ab 100644
+--- a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java
++++ b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorRectangleTest.java
+@@ -32,7 +32,6 @@ public final class SignalCalculatorRectangleTest {
+     private static final double EXPECTED_MIN = 3;
+     private static final double EXPECTED_MAX = 5;
+     private static final double EXPECTED_END_VAL = 5;
+-    private static final double EXPECTED_CHANGE_TIME = 0.4504999999999667;
+     @Before
+     public void setUp() {
+         _signalCalc = new SignalCalculatorRectangle(NO_INPUTS, AMPL, FREQUENCY, PHASE, DC_OFFSET, DUTY);
+@@ -48,23 +47,90 @@ public final class SignalCalculatorRectangleTest {
+     public void testBerechneYOUT() {           
+         double maxValue = -Double.MAX_VALUE;
+         double minValue = Double.MAX_VALUE;
+-                                
+-        for(double time = 0; time < END_TIME; time+= DELTA_T) {
++        int falls = 0;
++        final int steps = (int) Math.round(END_TIME / DELTA_T);
++        for (int k = 0; k < steps; k++) {
++            final double time = k * DELTA_T;
+             AbstractSignalCalculator.setTime(time);
+             double oldResult = _signalCalc._outputSignal[0][0];
+             _signalCalc.berechneYOUT(DELTA_T);            
+             final double result = _signalCalc._outputSignal[0][0];
+-            
+-            if(time == EXPECTED_CHANGE_TIME) {                
+-                assertEquals(result, EXPECTED_MIN, TOLERANCE);
+-                assertEquals(oldResult, EXPECTED_MAX, TOLERANCE);
++            if (k > 0 && oldResult == EXPECTED_MAX && result == EXPECTED_MIN) {
++                // high while frac(f t - phase / 2 pi) < duty: it falls at 3 t + 0.25 = n + 0.6, t = (n + 0.35) / 3
++                final double exact = (falls + 0.35) / FREQUENCY;
++                assertTrue("fall at " + time + " instead of " + exact, time >= exact && time < exact + DELTA_T + 1e-12);
++                falls++;
+             }
+-            
+             maxValue = Math.max(result, maxValue);
+             minValue = Math.min(result, minValue);            
+         }
++        assertEquals(3, falls);
+         assertEquals(EXPECTED_END_VAL, _signalCalc._outputSignal[0][0], TOLERANCE);
+         assertEquals(EXPECTED_MIN, minValue, TOLERANCE);
+         assertEquals(EXPECTED_MAX, maxValue, TOLERANCE);        
+-    }    
++    }
++
++    @Test
++    public void noDriftOverManyPeriods() {
++        // MaiSim: a thyristor pulse at 60 Hz, 75 degrees, a quarter period long, with a 1 us step. The old generator rose
++        // 0.25 degrees late in the first cycle and 0.029 degrees later in each cycle after it.
++        final double f = 60, dt = 1e-6, phase = Math.toRadians(75);
++        _signalCalc = new SignalCalculatorRectangle(NO_INPUTS, 1, f, phase, 0, 0.25);
++        _signalCalc.initializeAtSimulationStart(dt);
++        int rises = 0;
++        double old = 0;
++        for (int k = 0; k <= 200000; k++) {
++            final double time = k * dt;
++            AbstractSignalCalculator.setTime(time);
++            _signalCalc.berechneYOUT(dt);
++            final double now = _signalCalc._outputSignal[0][0];
++            if (now == 1 && old == 0) {
++                final double exact = (75.0 / 360 + rises) / f;
++                assertTrue("rise " + rises + " at " + time + " instead of " + exact,
++                        time >= exact - 1e-12 && time < exact + dt + 1e-12);
++                rises++;
++            }
++            old = now;
++        }
++        assertEquals(12, rises);
++    }
++
++    /**
++     * MaiSim: a PWM whose period is a whole number of steps (20 kHz, 0.1 us: 500 steps, half of them high) keeps exactly
++     * that in every cycle, with the time summed step by step as the engine does.
++     */
++    @Test
++    public void wholeStepsPerPeriodEveryCycle() {
++        final double dt = 1e-7;
++        final SignalCalculatorRectangle pwm = new SignalCalculatorRectangle(0, 1, 20e3, 0, 0, 0.5);
++        pwm.initializeAtSimulationStart(dt);
++        double time = 0;
++        double previous = Double.NaN;
++        int lastRise = -1;
++        int lastFall = -1;
++        int rises = 0;
++        for (int k = 0; k <= 200000; k++) {
++            AbstractControlCalculatable.setTime(time);
++            pwm.berechneYOUT(dt);
++            final double value = pwm._outputSignal[0][0];
++            if (k == 0) {
++                assertEquals(1, value, 0);
++            } else if (value > previous) {
++                if (lastRise >= 0) {
++                    assertEquals(500, k - lastRise);
++                }
++                lastRise = k;
++                rises++;
++            } else if (value < previous) {
++                assertEquals(250, k - Math.max(lastRise, 0));
++                if (lastFall >= 0) {
++                    assertEquals(500, k - lastFall);
++                }
++                lastFall = k;
++            }
++            previous = value;
++            time += dt;
++        }
++        assertEquals(400, rises);
++    }
+ }
