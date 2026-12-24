@@ -3342,7 +3342,7 @@ function acompanha(j) {
   if (j.avisos && j.avisos.length) {
     let vistos = {}; try { vistos = JSON.parse(sessionStorage.getItem("maisim-simu-avisos") || "{}"); } catch (e) { /* ok */ }
     const chave = `${j.nome}|${j.inicio}`, ja = vistos[chave] || 0;
-    for (const a of j.avisos.slice(ja)) anota(a, "erro");
+    for (const a of j.avisos.slice(ja)) if (a !== j.nao_reabriu) anota(a, "erro");
     if (j.avisos.length > ja) { vistos = { [chave]: j.avisos.length }; try { sessionStorage.setItem("maisim-simu-avisos", JSON.stringify(vistos)); } catch (e) { /* ok */ } }
   }
   const vivo = j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando", estavaViva = sim.vivoAntes; sim.vivoAntes = vivo;
@@ -3376,6 +3376,7 @@ function acompanha(j) {
     $("msg").className = "ok"; anota(tr(j.estado === "fim" ? "simu.anota_fim" : "simu.anota_parada", p), "ok");
     if (j.arquivo) { sim.ultimo = j.arquivo; mostraScope(true, urlScope(j.arquivo)); }
   } else if (j.estado === "erro") { msg(tr("simu.sim_nao_rodou", { erro: j.erro }), "erro"); if (j.erro_controle && typeof mostraErroControle === "function") mostraErroControle(j); }
+  if (j.nao_reabriu) msg(j.nao_reabriu, "erro");          // a folha do Gecko ficou vazia: em vermelho no topo, no lugar do "terminou"
   if ((j.estado === "fim" || j.estado === "parada") && j.saida_controle !== undefined && typeof saidaControle === "function") saidaControle(j.saida_controle || "");
 }
 // guardar a rodada (Marcelo, 22/10: "caso queira comparar ou salvar um resultado"): a pasta dela ganha .guardada e a ⚙ abre

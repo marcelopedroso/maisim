@@ -152,56 +152,102 @@ def marca_base():
     Compara-se com ele, e não com o texto do arquivo: o Gecko normaliza campos ao carregar (ex.: a fonte U criada pela
     interface remota tem lowerLimit 4.9E-324, que vira −1.79E308 ao reabrir) e o arquivo recém-aberto parecia mudado."""
     editor["base"] = hash_assinatura(editor["assinatura"]); editor["iguais"] = set()
+    reabriu()
     try:
         BASE.write_text(editor["base"])
     except OSError:
         pass
 
 
-def so_nomes_dos_nos(antes, depois):
-    """As duas assinaturas diferem só em nomes de nós que faltavam (o borne ou o fio sem nome ganhou o do nó em que já
-    estava)? Um nome trocado ou apagado, uma peça ou um valor diferentes: não."""
-    vazio = ("", "NIX_NIX_NIX", None)
+def reabriu():
+    """Há de novo um circuito inteiro no Gecko (aberto, novo, desfeito): o Salvar volta a valer (base_depois_da_rodada)."""
+    if editor.pop("nao_reabriu", None):
+        rodada.pop("nao_reabriu", None)
 
-    def separa(bruto):
-        nomes = {x.split(" ", 1)[0]: x.split("/")[1:] for x in bruto if x.startswith(("labelAnfangsKnoten[]", "labelEndKnoten[]"))}
-        return nomes, [x for x in bruto if x.split(" ", 1)[0] not in nomes]
 
-    (els0, fios0, *resto0), (els1, fios1, *resto1) = antes, depois
-    if resto0 != resto1 or len(els0) != len(els1) or len(fios0) != len(fios1):
-        return False
-    for (f0, n0, b0), (f1, n1, b1) in zip(els0, els1):
-        if (f0, n0) != (f1, n1):
-            return False
-        if b0 == b1:
-            continue
-        if not all(isinstance(x, str) for x in (*b0, *b1)):
-            return False
-        (r0, o0), (r1, o1) = separa(b0), separa(b1)
-        if o0 != o1 or r0.keys() != r1.keys() or any(len(r0[k]) != len(r1[k]) or any(x != y and x not in vazio
-                                                     for x, y in zip(r0[k], r1[k])) for k in r0):
-            return False
-    por_lugar = {(f, d, pts): r for f, d, r, pts in fios1}
-    return len(por_lugar) == len(fios1) and all((f, d, pts) in por_lugar and (r in vazio or por_lugar[(f, d, pts)] == r) for f, d, r, pts in fios0)
+def confere_reabriu():
+    """Antes de gravar num arquivo de quem usa: depois de uma rodada que não reabriu o circuito, a folha do Gecko está vazia."""
+    if editor.get("nao_reabriu"):
+        raise ErroMotor(lingua.tr("rodada.nao_reabriu", copia=editor["nao_reabriu"]), codigo="nao_reabriu")
+
+
+def mesmo_circuito(antes, depois):
+    """As mesmas peças (ativas ou não), fios e nomes nos bornes (os outros campos o Gecko pode normalizar ao reabrir)?"""
+    def resumo(a):
+        els, fios, globais = a[:3]
+        return [(f, n, [x for x in b if isinstance(x, str) and x.startswith(("labelAnfangsKnoten[]", "labelEndKnoten[]", "enabledShorted "))]) for f, n, b in els], fios, globais
+    return resumo(antes) == resumo(depois)
+
+
+def tempos_da_rodada(copia, depois):
+    """O arquivo da cópia do começo com o Δt e o tempo final que a rodada deixou no Gecko: o arquivo salvo guarda os da última
+    rodada, e a página os usa ao abrir (usaSimulacaoDoArquivo). None: o circuito usa um arquivo de dados externo; o Gecko o
+    procura a partir da pasta do circuito aberto, e reaberto de outra pasta podia perdê-lo, ou achar outro."""
+    gz = Path(copia).read_bytes()[:2] == b"\x1f\x8b"     # comprimido, se estava: o Gecko não abre como texto o que ele grava assim
+    t, d = ((descomprime(b) if (b := Path(a).read_bytes())[:2] == b"\x1f\x8b" else b).decode("latin-1") for a in (copia, depois))   # (latin-1: byte a byte)
+    if "<GeckoFile>" in t and re.search(r"\nisExternal 1\b", t):
+        return None
+    for chave in ("tDURATION", "dt"):
+        linha = re.search(rf"\n{chave} [^\n]*", d)
+        if linha:
+            t = re.sub(rf"\n{chave} [^\n]*", lambda _, l=linha.group(0): l, t, count=1)
+    return gzip.compress(t.encode("latin-1")) if gz else t.encode("latin-1")
 
 
 def base_depois_da_rodada(copia, mexidas):
-    """Ao simular, o Gecko escreve em cada borne o nome do nó dele (o que só o fio tinha: o de um voltímetro posto num fio).
-    O circuito é o mesmo, mas diferia do salvo: toda simulação acendia o "não salvo", e abrir outro circuito perguntava à
-    toa. Se só isso mudou desde a cópia do começo da rodada, o estado de agora passa a ser a referência (do não salvo, se
-    estava salvo, e do que o editor já viu). copia: o .ipes que a rodada gravou antes do INIT; mexidas: o MOTOR.mexidas de
-    antes dela. Uma edição que passou pelo ocupado() um instante antes do ▶ e chegou ao Gecko depois da cópia (um nome posto
-    num borne vazio é igual ao que o Gecko escreve) deixa a referência como está: na dúvida, a pergunta."""
-    tmp = ESTADO.with_name("depois_da_rodada.ipes")
+    """O fim da rodada devolve o circuito como estava no começo dela. Ao simular, o Gecko escreve em cada borne e em cada fio o
+    nome do nó, e nomes iguais ligam: cortado o fio, as peças continuavam ligadas sem nada à vista, e um resistor posto no
+    lugar dele ficava em curto (corrente zero). E toda simulação acendia o "não salvo". copia: o .ipes que a rodada gravou
+    antes do INIT; mexidas: o MOTOR.mexidas de antes dela. Uma edição que passou pelo ocupado() um instante antes do ▶ e
+    chegou ao Gecko depois da cópia não se perde: o circuito e a referência ficam como estão, e na dúvida vem a pergunta.
+    Se o Gecko não reabre o de antes, volta o que ele tinha no fim da rodada; se nem esse, a folha dele está vazia: o Salvar
+    é recusado (confere_reabriu) até haver outro circuito aberto, e a página diz onde está a cópia."""
+    tmp, volta, voltou = (ESTADO.with_name(n) for n in ("depois_da_rodada.ipes", "antes_da_rodada.ipes", "reaberto_da_rodada.ipes"))
     with trava_base:
         try:
             arquivos.apaga(tmp)
             MOTOR.cmd(f"SAVEAS {tmp}")
             if MOTOR.mexidas != mexidas:
                 return
-            antes, depois = assinatura(monta(copia)), assinatura(monta(tmp))
-            if antes == depois or not so_nomes_dos_nos(antes, depois):
+            antes, no_fim = assinatura(monta(copia)), assinatura(monta(tmp))
+            arquivo = tempos_da_rodada(copia, tmp) if antes != no_fim else None
+            if arquivo is None:
                 return
+            with MOTOR.trava:                            # nenhuma edição entre a conferência e a reabertura
+                if MOTOR.mexidas != mexidas:
+                    return
+                volta.write_bytes(arquivo)               # (fora da pasta da rodada, como os outros passos do editor)
+                depois = None
+                for arq, certo in ((volta, antes), (volta, antes), (tmp, no_fim)):
+                    try:
+                        abre(arq)
+                        arquivos.apaga(voltou)
+                        MOTOR.cmd(f"SAVEAS {voltou}")
+                        depois = assinatura(monta(voltou))
+                        if mesmo_circuito(certo, depois):
+                            break
+                        erro = "outro circuito"  # i18n-ok (log)
+                    except Exception as e:               # também o arquivo que o Gecko gravou pela metade (EOFError)
+                        erro = e
+                        if getattr(e, "sem_resposta", False):    # cada pedido a mais levaria dois minutos
+                            depois = None
+                            break
+                    depois = None
+                    print(f"{time.strftime('%H:%M:%S')} depois da rodada, {arq.name} não reabriu: {erro}", flush=True)  # i18n-ok (log)
+                if depois is None:
+                    GECKO_COPIAS.mkdir(parents=True, exist_ok=True)
+                    guardada = GECKO_COPIAS / f"{Path(editor['aberto']).stem if editor.get('aberto') else 'novo'}_{_hora()}.ipes"
+                    shutil.copyfile(volta, guardada)
+                    editor["nao_reabriu"] = str(guardada)
+                    if rodada.get("estado") == "preparando":     # recusada no INIT: a página diz na próxima resposta do editor
+                        editor["gecko_novo"] = [("rodada.nao_reabriu", {"copia": str(guardada)})]
+                    else:
+                        rodada["nao_reabriu"] = lingua.tr("rodada.nao_reabriu", copia=guardada)
+                        rodada.setdefault("avisos", []).append(rodada["nao_reabriu"])
+                    return
+            if antes == depois:
+                return
+            # o Gecko normaliza campos ao reabrir (marca_base): o circuito reaberto é o mesmo, e passa a ser a referência.
             # a igualdade exata, e não o bate_com: ele aceita a assinatura sem o método de integração, e um método trocado no
             # ⚙ e ainda não salvo passava por salvo
             h0, h = hash_assinatura(antes), hash_assinatura(depois)
@@ -337,6 +383,7 @@ def salva_aberto():
     """Grava o que está no Gecko (e o controle e as cores) no arquivo aberto — só arquivo da pasta do MaiSim."""
     if not aberto_salvavel():
         raise ErroMotor(lingua.tr("editor.aberto_fora_da_pasta"))
+    confere_reabriu()
     dest = RAIZ / editor["aberto"]
     MOTOR.cmd(f"SAVEAS {dest}")
     salva_controle_junto(dest)
@@ -4555,7 +4602,10 @@ def _rodar(c, ctl_de_fora=None):
     mexidas = MOTOR.mexidas
     try:
         MOTOR.cmd(f"SAVEAS {pasta / (nome + '.ipes')}")      # o circuito exato desta rodada, ao lado do resultado
-        meta["solver"] = SOLVERS[aplica_solver(pasta / (nome + ".ipes"), solver)]   # e com o método de integração dela
+        with MOTOR.trava:
+            m0 = MOTOR.mexidas
+            meta["solver"] = SOLVERS[aplica_solver(pasta / (nome + ".ipes"), solver)]   # e com o método de integração dela
+            mexidas += MOTOR.mexidas - m0                # (a reabertura dele é da rodada, e não uma edição: base_depois_da_rodada)
         copia_da_rodada(pasta / (nome + ".ipes"))
         if valores_antes:                                # se o servidor cair no meio, a próxima partida devolve os CONST
             DEVOLVER.write_text(json.dumps(valores_antes))
@@ -8168,6 +8218,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     raise ErroMotor(lingua.tr("editor.nada_para_desfazer"))
                 arq, descr = pilha.pop()
                 abre(arq)
+                reabriu()
                 r = estado()
                 r["desfeito"] = descr
                 arq.unlink(missing_ok=True)
@@ -8365,6 +8416,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._resposta(409, {"erro": lingua.tr("editor.nenhum_aberto")})
         if rota == "/editor/salvar":
             def salvar():
+                confere_reabriu()
                 nome = str(corpo.get("nome", "")).strip()
                 if not re.match(r"^[A-Za-z0-9_\-]{1,60}\Z", nome):
                     raise ErroMotor(lingua.tr("editor.nome_arquivo"))

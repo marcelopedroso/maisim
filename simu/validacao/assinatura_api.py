@@ -51,7 +51,7 @@ r = api("editor/mede", {"nome": "VOLT.1", "tipo": "V", "no1": "n1", "no2": "gnd"
 FIO = api("editor/salvar", {"nome": "assin_fio", "pasta": "circuitos", "sobrescrever": True})["salvo"]
 nomes = lambda: [x for e in api("editor/estado")["folhas"]["0"]["elementos"] if e["nome"] in ("U.1", "R.1") for x in (*e["entradas"], *e["saidas"]) if x]
 abre_fio(); antes = nomes(); j = roda("fio"); depois = nomes()
-ok(j.get("estado") == "fim" and not antes and sorted(depois) == ["gnd", "gnd", "n1", "n1"], f"a rodada escreve o nome do nó nos bornes: {antes} → {depois} ({j.get('erro') or j.get('estado')})")
+ok(j.get("estado") == "fim" and not antes and not depois, f"a rodada não deixa o nome do nó nos bornes: {antes} → {depois} ({j.get('erro') or j.get('estado')})")
 ok(pend() is False, "e o circuito salvo continua salvo")
 abre_fio(); roda("fio_longa", "1"); ok(durante is False and pend() is False, f"nem no meio da rodada ({durante})")
 # do END ao "fim" o servidor ainda grava os sinais e o resumo (aqui, um .npz de 200 mil amostras): a pergunta feita aí
@@ -66,7 +66,7 @@ abre_fio(); r = c("INNODE", "R.1", 0, "outro"); roda("fio"); ok("ERRO" not in r 
 # a rodada que o Gecko recusa ao montar a rede (um voltímetro num nó que só toca uma peça desativada) já escreveu os nomes
 abre_fio(); c("CREATE", "VOLT.2", 24, 14, "VOLT"); c("OUTNODE", "VOLT.2", 0, "v_n2"); api("editor/mede", {"nome": "VOLT.2", "tipo": "V", "no1": "n2", "no2": "gnd"})
 api("editor/salvar", {"nome": "assin_fio", "pasta": "circuitos", "sobrescrever": True}); abre_fio(); antes = nomes(); j = roda("fio"); depois = nomes()
-ok("ERRO" in j and not antes and depois and pend() is False, f"a rodada recusada também não o deixa por salvar: {antes} → {depois} ({str(j.get('erro'))[:60]})")
+ok("ERRO" in j and not antes and not depois and pend() is False, f"a rodada recusada também não, e não o deixa por salvar: {antes} → {depois} ({str(j.get('erro'))[:60]})")
 Path(FIO).unlink()
 api("editor/abrir", {"arq": "exemplos/exemplo_controle_pwm.ipes", "modo": "descartar"})
 print("falhas:", falhas)
