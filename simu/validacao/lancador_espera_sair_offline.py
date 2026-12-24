@@ -23,15 +23,21 @@ def ok(c, t):
     falhas += (not c)
 
 
-def filho(ao_terminar):
+def filho(ao_terminar, marca=""):
     """Um processo numa sessão própria (como o lançador sobe os dele) que, no SIGTERM, faz `ao_terminar`."""
     cod = ("import signal, sys, time\n"
            f"signal.signal(signal.SIGTERM, {ao_terminar})\n"
            "print('pronto', flush=True)\n"
            "time.sleep(120)\n")
-    p = subprocess.Popen([sys.executable, "-c", cod], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    p = subprocess.Popen([sys.executable, "-c", cod, marca], stdout=subprocess.PIPE, text=True, start_new_session=True)   # marca: o que diz que é do MaiSim
     p.stdout.readline()                                  # o tratador do SIGTERM já está no lugar
     return p
+
+
+def recolhe(*ps):
+    """Recolhe cada um assim que sair, como o sistema faz com os de um lançador que já saiu (um zumbi pareceria vivo)."""
+    for p in ps:
+        threading.Thread(target=p.wait, daemon=True).start()
 
 
 DEMORA = "lambda *a: (time.sleep(2), sys.exit(0))"     # sai, mas 2 s depois do SIGTERM (o simu fechando as conexões)
@@ -80,9 +86,9 @@ time.sleep(60)
 """
 VIGIA = """
 import json, os, subprocess, sys, time
-est, gecko = sys.argv[1:]
+est, gecko = sys.argv[1:3]
 def sobe():
-    p = subprocess.Popen([sys.executable, "-c", gecko], stdout=subprocess.PIPE, start_new_session=True)
+    p = subprocess.Popen([sys.executable, "-c", gecko, "-Dmaisim.dialogos=x"], stdout=subprocess.PIPE, start_new_session=True)
     p.stdout.readline()
     with open(est + ".pids", "a") as f:
         print(p.pid, file=f)
@@ -107,7 +113,7 @@ def anda(pid):
         return False
 with tempfile.TemporaryDirectory() as base:
     est = Path(base) / "lancador.json"
-    v = subprocess.Popen([sys.executable, "-c", VIGIA, str(est), GECKO], stdout=subprocess.PIPE, text=True, start_new_session=True); v.stdout.readline()
+    v = subprocess.Popen([sys.executable, "-c", VIGIA, str(est), GECKO, "app/lancador.py"], stdout=subprocess.PIPE, text=True, start_new_session=True); v.stdout.readline()
     r = subprocess.run([sys.executable, str(R / "app" / "lancador.py"), "--parar", "--forcar"], env={**os.environ, "MAISIM_CACHE": base}, capture_output=True, text=True, timeout=60)
     time.sleep(0.5); pids = [int(x) for x in Path(f"{est}.pids").read_text().split()]; soltos = [x for x in pids if anda(x)]
     ok(r.returncode == 0 and v.poll() == -signal.SIGKILL and not soltos and len(pids) == 1, f"--parar --forcar: o lançador sai primeiro e nada é religado (subiu {len(pids)} vez(es), soltos: {len(soltos)})")
@@ -135,9 +141,9 @@ with open(est, "w") as f:
 time.sleep(60)
 """
 with tempfile.TemporaryDirectory() as base:
-    est = Path(base) / "lancador.json"; filhos = {n: filho(DEMORA) for n in ("pagina", "scope", "simu")}
-    v = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
-    est.write_text(json.dumps({"lancador": v.pid, "parando": True, "processos": {n: p.pid for n, p in filhos.items()}}))
+    est = Path(base) / "lancador.json"; filhos = {n: filho(DEMORA, lancador.MARCAS[n]) for n in ("pagina", "scope", "simu")}
+    v = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "app/lancador.py"], start_new_session=True)
+    est.write_text(json.dumps({"lancador": v.pid, "parando": True, "processos": {n: p.pid for n, p in filhos.items()}})); recolhe(*filhos.values())
     o = subprocess.Popen([sys.executable, "-c", OUTRO, str(est), str(v.pid)], stdout=subprocess.PIPE, text=True, start_new_session=True); o.stdout.readline()
     recolhe(v, *filhos.values())
     r = subprocess.run([sys.executable, str(R / "app" / "lancador.py"), "--parar", "--forcar"], env={**os.environ, "MAISIM_CACHE": base}, capture_output=True, text=True, timeout=60)
@@ -190,7 +196,7 @@ with tempfile.TemporaryDirectory() as base:
     for n, arq in (("pagina", "app/pagina.py"), ("scope", "scope/servidor.py"), ("simu", "simu/servidor.py")):
         (raiz / arq).parent.mkdir(exist_ok=True); (raiz / arq).write_text(ATENDE)
         filhos[n] = subprocess.Popen([sys.executable, str(raiz / arq), "--porta", str(PORTAS[n])], stdout=subprocess.PIPE, text=True, start_new_session=True); filhos[n].stdout.readline()
-    v = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)       # o travado
+    v = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "app/lancador.py"], start_new_session=True)   # o travado
     est.write_text(json.dumps({"lancador": v.pid, "parando": True, "processos": {n: p.pid for n, p in filhos.items()}}))
     L = [sys.executable, str(raiz / "app" / "lancador.py")]; saida = Path(base) / "b.txt"
     b = subprocess.Popen(L + ["--abrir", "--sem-gecko"], env=env, stdout=open(saida, "w"), stderr=subprocess.STDOUT, start_new_session=True)
@@ -255,7 +261,7 @@ with tempfile.TemporaryDirectory() as base:
     ok(subiu and r.returncode == 0 and anda(alheio.pid), f"um pid que hoje é de outro programa não segura a partida ({t1:.1f} s), e ele continua no ar"); os.killpg(alheio.pid, signal.SIGKILL)
 
     # o lançador que sai sozinho no instante em que o --parar --forcar ia derrubá-lo: os filhos saem do mesmo jeito
-    f_ = filho(DEMORA); v2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True); recolhe(v2, f_)
+    f_ = filho(DEMORA, "simu/servidor.py"); v2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "app/lancador.py"], start_new_session=True); recolhe(v2, f_)
     est.write_text(json.dumps({"lancador": v2.pid, "processos": {"simu": f_.pid}}))
     SAI = f"""
 import os, sys, time
@@ -276,6 +282,21 @@ lancador.vivo = vivo; sys.argv = ["lancador.py", "--parar", "--forcar"]; sys.exi
     for p in (v, b, *filhos.values(), *(type("P", (), {"pid": x}) for x in j["processos"].values())):
         if anda(p.pid):
             os.killpg(p.pid, signal.SIGKILL)
+
+# um lancador.json de antes de o computador reiniciar: os números de processo dele hoje são de outros programas, que ficam. O que
+# ainda é do MaiSim sai. Com e sem --forcar (sem, o lançador "vivo" que não era ele fazia esperar 60 s e desistir)
+for args in (["--parar", "--forcar"], ["--parar"]):
+    with tempfile.TemporaryDirectory() as base:
+        est = Path(base) / "lancador.json"; alheios = {n: filho(DEMORA) for n in ("lancador", "pagina", "gecko", "motor")}; simu = filho(DEMORA, r"C:\MaiSim\maisim\simu\servidor.py")
+        est.write_text(json.dumps({"lancador": alheios["lancador"].pid, "processos": {**{n: p.pid for n, p in alheios.items() if n != "lancador"}, "simu": simu.pid}})); recolhe(simu, *alheios.values())
+        t0 = time.monotonic()
+        r = subprocess.run([sys.executable, str(R / "app" / "lancador.py"), *args], env={**os.environ, "MAISIM_CACHE": base, "MAISIM_PORTA_SIMU": str(livre)}, capture_output=True, text=True, timeout=90)
+        t = time.monotonic() - t0; sumiram = [n for n, p in alheios.items() if not anda(p.pid)]
+        ok(r.returncode == 0 and not sumiram and not anda(simu.pid) and t < 30, f"{' '.join(args)} com números de processo que hoje são de outros programas: eles ficam, e o simu, que ainda é do MaiSim, sai ({t:.1f} s; derrubados: {sumiram or 'nenhum'})")
+        for p in (simu, *alheios.values()):
+            if p.poll() is None:
+                p.kill()
+            p.wait()
 
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)
