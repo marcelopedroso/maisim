@@ -96,7 +96,8 @@ const ate = async (estados, ms = 60000) => { const fim = Date.now() + ms; let j;
     const outra = await pg.context().newPage(); outra.on("pageerror", (e) => erros.push("outra janela: " + e.message)); await outra.goto(S + "?modelo=" + encodeURIComponent(caminho(arq)));
     await outra.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"].elementos.length === 3, null, { timeout: 60000 }); await outra.waitForTimeout(500);
     const dela = await outra.evaluate(async (nome) => { const j = await api("editor/rodar", { dt: "1e-8", tfim: "10", nome, amostras: "20000" }); acompanha(j); return j.arquivo; }, NOME); pastas.add(path.dirname(path.resolve(SM, dela)));
-    await pg.waitForFunction(() => sim.estado === "rodando" && !/[?&]a=/.test(document.getElementById("if-scope").src), null, { timeout: 15000 }).catch(() => {}); f = await noScope(pg, "#if-scope"); q2 = await comSinais(f);
+    // (o src muda antes da página do Scope: lida logo, ela ainda era a da gravação)
+    await pg.waitForFunction(() => { const s = document.getElementById("if-scope"), w = s.contentWindow; return sim.estado === "rodando" && !/[?&]a=/.test(s.src) && !/[?&]a=/.test(w.location.search) && w.document.readyState === "complete"; }, null, { timeout: 15000 }).catch(() => {}); f = await noScope(pg, "#if-scope"); q2 = await comSinais(f);
     ok(q.a && q2.modo === "vivo" && !q2.a && q2.desenhado, `outra janela começou uma rodada: o Scope desta passa para ela (${JSON.stringify(q2)})`);
     await outra.close();
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
