@@ -4,7 +4,7 @@
 // desliga, exclui o W, põe no domínio do ponto clicado, liga ao nó do mesmo nome, desfaz, o nome que o ponto já tem no
 // campo e o aviso antes de juntar dois nós, Esc)
 const { chromium } = require("playwright");
-const { entraNaEdicao, caminho } = require("./_edicao");
+const { entraNaEdicao, caminho, campoDoNome } = require("./_edicao");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -128,7 +128,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const n0 = await nFios();
   // Esc no campo do nome desiste do nome (nada muda; a ferramenta continua)
   let pt = await ponto(20, 8); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(100);
+  await campoDoNome(pg);
   await pg.keyboard.type("zz"); await pg.keyboard.press("Escape"); await pg.waitForTimeout(400);
   ok(!(await pg.$("#conector-nome")) && await nFios() === n0 && (await modo()).c, "Esc no campo: o campo some, nenhuma conexão nova, a ferramenta continua");
   // num ponto vazio: o aviso, nada muda
@@ -137,7 +137,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   ok(!(await pg.$("#conector-nome")) && await nFios() === n0 && /borne ou num ponto de conexão/.test(aviso), `num ponto sem borne nem conexão: não abre o campo, avisa (${aviso})`);
   // potência: no borne de cima do R.3, com o nome "a" (o domínio vem do ponto)
   pt = await ponto(20, 8); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(100);
+  await campoDoNome(pg);
   const lista = await pg.evaluate(() => [...document.querySelectorAll("#conector-nomes option")].map((o) => o.value));
   await pg.keyboard.type("a"); await pg.keyboard.press("Enter");
   await pg.waitForFunction((n) => dados.folhas["0"].fios.length === n + 1, n0, { timeout: 20000 }); await pg.waitForTimeout(300);
@@ -157,7 +157,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // controle: a mesma ferramenta, na entrada do GAIN.1 (28,22): a conexão de controle para a esquerda, a bandeirinha verde
   if (!(await modo()).c) await pg.keyboard.press("c");
   pt = await ponto(28, 22); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(100);
+  await campoDoNome(pg);
   const listaC = await pg.evaluate(() => [...document.querySelectorAll("#conector-nomes option")].map((o) => o.value));
   await pg.keyboard.type("c"); await pg.keyboard.press("Enter");
   await pg.waitForFunction((n) => dados.folhas["0"].fios.length === n + 1, n0, { timeout: 20000 }); await pg.waitForTimeout(300);
@@ -173,7 +173,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const p = w.pts[0], copia = JSON.parse(JSON.stringify(f)); copia.fios.find((u) => u.rotulo === "a" && u.dom === "LK" && u.pts[0].join() === p.join()).rotulo = "x";
     dados.folhas.__igual = copia; const r = { p, nomes: nomesNasFolhas(p, "LK", [folhaAtual, "__igual"]), so: nomesNasFolhas(p, "LK", [folhaAtual]) };
     window.__res = nomeNoLugar(200, 200, "LK", "a", r.nomes); return r; });
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.keyboard.press("Enter");
+  await campoDoNome(pg); await pg.keyboard.press("Enter");
   await pg.waitForSelector(".modal-fundo .modal", { timeout: 5000 }).catch(() => {});
   const avIg = await pg.evaluate(() => { const m = document.querySelector(".modal-fundo .modal"); return m ? m.textContent : ""; });
   if (avIg) { await pg.click(".modal .m-cancela"); await pg.waitForTimeout(200); }
@@ -185,7 +185,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // dois nós: o aviso do MaiSim antes (cancelar volta ao campo, sem criar; confirmar cria)
   const n1 = await nFios();
   pt = await ponto(14, 8); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(150);
+  await campoDoNome(pg);
   const pre = await pg.$eval("#conector-nome input", (i) => [i.value, i.selectionStart, i.selectionEnd]);
   await pg.keyboard.type("b"); await pg.keyboard.press("Enter");
   await pg.waitForSelector(".modal-fundo .modal", { timeout: 5000 });
