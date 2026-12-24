@@ -326,16 +326,25 @@ class Lancador:
     def grava(self):
         """O lancador.json, de uma vez (um arquivo ao lado + troca): quem lê no meio nunca o vê vazio. Escrito no lugar, ele ficava
         vazio por um instante, e quem o lia ali (o --parar do Atualizar e do desinstalador, a página "Abrindo o MaiSim…", a
-        atualização, outro clique no ícone) achava que não havia lançador no ar: o --parar dizia isso e não parava nada."""
+        atualização, outro clique no ícone) achava que não havia lançador no ar: o --parar dizia isso e não parava nada.
+        Se a troca não der nem com as novas tentativas (no Windows, o arquivo preso por mais de 2 s), grava no lugar, como antes:
+        o pior caso volta a ser um instante vazio, e não o registro velho, ou nenhum (a troca pode tê-lo apagado), até a próxima."""
         tmp = self.estado.with_name(f".lancador_{os.getpid()}.tmp")   # um por processo: um --parar --forcar também grava
+        dados = json.dumps({"lancador": os.getpid(), "abrir": self.abrir, "sem_gecko": self.sem_gecko, "parando": self.parando, "pronto": self.pronto, "processos": {n: p.pid for n, p in self.subiu.items()}})
         try:
-            tmp.write_text(json.dumps({"lancador": os.getpid(), "abrir": self.abrir, "sem_gecko": self.sem_gecko, "parando": self.parando, "pronto": self.pronto, "processos": {n: p.pid for n, p in self.subiu.items()}}))
+            tmp.write_text(dados)
             arquivos.troca(tmp, self.estado)             # no Windows, tenta de novo se alguém o lê naquele instante
+            return
         except OSError:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+            pass
+        try:
+            self.estado.write_text(dados)
+        except OSError:
+            pass
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def servidores(self):
         for nome, k, arq in (("pagina", "PAGINA", "app/pagina.py"), ("scope", "SCOPE", "scope/servidor.py"), ("simu", "SIMU", "simu/servidor.py")):
@@ -825,9 +834,10 @@ def apaga_pedido(pedido):
 
 
 def do_registro(est):
-    """O lancador.json de agora ({} se não der para ler)."""
+    """O lancador.json de agora ({} se não der para ler). No Windows, lido com novas tentativas: no instante em que o lançador o
+    troca (grava), abri-lo dá "Permission denied", e o MaiSim no ar parecia não existir."""
     try:
-        return json.loads(est.read_text())
+        return json.loads(arquivos.de_novo(est.read_text))
     except (OSError, ValueError):
         return {}
 
@@ -919,7 +929,7 @@ def main():
     if a.parar:
         est = Path(os.environ["MAISIM_CACHE"]) / "lancador.json"
         try:
-            e = json.loads(est.read_text())
+            e = json.loads(arquivos.de_novo(est.read_text))   # (no Windows, com novas tentativas: do_registro)
         except (OSError, ValueError):
             fala("nenhum lançador no ar", "no launcher running"); return 0
         pedido = est.with_name("lancador.parar")

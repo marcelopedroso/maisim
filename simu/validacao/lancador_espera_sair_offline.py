@@ -10,7 +10,9 @@ logo em seguida; o simu velho ainda estava na porta e foi adotado, a página nov
 - --parar --forcar com o lançador no ar (22/12): ele sai antes dos filhos; vivo, a vigia dele via o Gecko derrubado como caído
   e subia outro, que ficava solto, com a versão antiga, e o MaiSim seguinte o adotava;
 - o registro (lancador.json) gravado de uma vez (24/12): escrito no lugar, ficava vazio por um instante, e um --parar que o lesse
-  ali dizia "nenhum lançador no ar" e não parava nada (e este teste, lendo-o enquanto o lançador subia, caía com JSONDecodeError)."""
+  ali dizia "nenhum lançador no ar" e não parava nada (e este teste, lendo-o enquanto o lançador subia, caía com JSONDecodeError);
+- e se a troca não der nem com as novas tentativas (no Windows, o arquivo preso por mais de 2 s): gravado no lugar, com o conteúdo
+  novo (antes, ficava o registro velho, ou nenhum se a troca o tinha apagado, até a próxima gravação), sem sobrar o .tmp."""
 import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, types
 from pathlib import Path
 
@@ -322,6 +324,27 @@ with tempfile.TemporaryDirectory() as base:
     sobras = sorted(x.name for x in Path(base).iterdir() if x.name != "lancador.json")
     ok(gravou[0] > 20 and lidas > 100 and not ruins and not sobras,
        f"o registro gravado de uma vez: {gravou[0]} gravações, {lidas} leituras inteiras, {len(ruins)} vazias ou pela metade {sorted(set(ruins))[:3]}, sobras {sobras or 'nenhuma'}")
+
+# a troca que não dá nem com as novas tentativas: o registro gravado no lugar, com o conteúdo novo, também se ela o tinha apagado
+troca_ = lancador.arquivos.troca
+def nunca(tmp, arq):
+    raise PermissionError(13, "Access is denied")
+with tempfile.TemporaryDirectory() as base:
+    est = Path(base) / "lancador.json"
+    lc_ = types.SimpleNamespace(estado=est, abrir=True, sem_gecko=True, parando=False, pronto=False, subiu={"simu": types.SimpleNamespace(pid=os.getpid())})
+    lancador.Lancador.grava(lc_)                         # o de antes, trocado como sempre
+    lancador.arquivos.troca = nunca
+    try:
+        lc_.pronto = True; lancador.Lancador.grava(lc_)
+        j1 = json.loads(est.read_text())
+        est.unlink(); lc_.parando = True; lancador.Lancador.grava(lc_)   # a troca falhada já o tinha apagado
+        j2 = json.loads(est.read_text()) if est.exists() else None
+    finally:
+        lancador.arquivos.troca = troca_
+    sobras = sorted(x.name for x in Path(base).iterdir() if x.name != "lancador.json")
+    ok(j1.get("pronto") is True and j2 is not None and j2.get("parando") is True and not sobras,
+       f"a troca sempre falhando: o registro gravado no lugar, com o conteúdo novo (pronto {j1.get('pronto')}; depois de sumir: "
+       f"{'parando ' + str(j2.get('parando')) if j2 else 'não existe'}), sobras {sobras or 'nenhuma'}")
 
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)
