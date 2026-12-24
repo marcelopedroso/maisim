@@ -5,9 +5,10 @@
 // servidor continua recebendo o número) e o aviso da portadora (a amostra mais longa que meio período do SIGNAL mais rápido).
 // Circuitos: exemplos/exemplo_buck.ipes (portadora de 20 kHz, Δt 0,5 µs, 20 ms) e exemplo_controle_pwm (o Ts do controle).
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const SIMU = "http://localhost:7201/maisim/simu/";
+const SIMU = SIMU_URL + "/maisim/simu/";
 const post = (rota, corpo) => fetch(SIMU + rota, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then((r) => r.json());
 const BUCK = "exemplos/exemplo_buck.ipes";
 (async () => {
@@ -17,7 +18,7 @@ const BUCK = "exemplos/exemplo_buck.ipes";
     b = await chromium.launch(); pg = await (await b.newContext({ viewport: { width: 1600, height: 950 }, locale: "pt-BR" })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     await pg.addInitScript(() => { try { localStorage.removeItem("maisim-simu-sim"); } catch (e) { /* ok */ } });
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(BUCK));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(BUCK));
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor && ed.ligado)); k++) {
       if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     const espera = async (f, arg, ms = 30000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await pg.evaluate(f, arg)) return true; await pg.waitForTimeout(300); } return false; };

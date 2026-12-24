@@ -12,9 +12,10 @@ A figura vai para dados/solver_buck_trapezio.png. Uso: python3 buck_solvers.py (
 import gzip, json, subprocess, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 V, L, RT, DT, T_ABRE, TFIM = 100.0, 1e-3, 2.0 + 0.01, 1e-6, 2e-4, 3e-3   # RT: a carga e o rON da chave
 NOMES = {0: "backward-euler", 1: "trapezoidal", 2: "gear-shichman"}
 

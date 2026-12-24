@@ -17,20 +17,13 @@ GETM → getOutput(bloco, saída)), com o rótulo dela ou <bloco>_<saída>. Conf
 import gzip, json, math, os, re, shutil, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import PASTA_SALVOS, SIMU_URL  # noqa: E402
 
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])   # a raiz do projeto (validacao → simu → raiz)
-SALVO = Path.home() / ".cache/maisim_teste/circuitos/varias_saidas_api_t.ipes"   # o circuito salvo e remendado (sai no fim)
+SALVO = PASTA_SALVOS / "varias_saidas_api_t.ipes"   # o circuito salvo e remendado (sai no fim)
 
 
-def porta():                                             # a do simu no perfil de teste (config/teste.env)
-    try:
-        m = re.search(r"^MAISIM_PORTA_SIMU=(\d+)", (Path(RAIZ_PROJ) / "config/teste.env").read_text(), re.M)
-        return int(m.group(1)) if m else 7201
-    except OSError:
-        return 7201
-
-
-B = f"http://127.0.0.1:{porta()}/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None):

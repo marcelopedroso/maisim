@@ -5,6 +5,7 @@
 // a do painel); a tabela à vista fica ao recarregar. E a etiqueta do atuador fica em cima do bloco CONST (Marcelo: na
 // saída ela cobria o que se liga ali)
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const S = process.argv[2];
@@ -17,7 +18,7 @@ const COD = 'import leitura\nimport escrita\n\n\ndef iniciar(p, e):\n    e["leit
     b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1900, height: 950 } });
     await ctx.addInitScript(() => { try { if (!sessionStorage.getItem("ja")) { localStorage.removeItem("maisim-simu-ctl-tabelas"); localStorage.setItem("maisim-simu-ctl-vista", "var"); sessionStorage.setItem("ja", "1"); } } catch (e) { /* ok */ } });
     const pg = await ctx.newPage(); const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    const entra = async () => { await pg.goto("http://localhost:7200/maisim/simu/");
+    const entra = async () => { await pg.goto(PAGINA_URL + "/maisim/simu/");
       for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); } };
     await entra();
     await pg.evaluate(async (cod) => {                  // RL com fonte controlada pelo CONST u_ctrl, i_L medida; o controle em módulos

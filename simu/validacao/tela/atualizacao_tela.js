@@ -5,6 +5,7 @@
 // Na versão de programador, com os commits depois da tag e o commit ("0.3.5 +2 (a7dffe1)"; o "+2" também sob a marca)
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const V = fs.readFileSync(path.join(__dirname, "../../../VERSION"), "utf8").trim();
@@ -14,7 +15,7 @@ const post = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(`/maisim/simu/at
   try {
     b = await chromium.launch(); pg = await (await b.newContext({ viewport: { width: 1300, height: 800 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#maisim-nav");
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#maisim-nav");
     const E = await post(pg, "verificar", {}).then(() => post(pg, "canal", { canal: "estavel" }));
     const VX = `${V}${E.depois ? ` +${E.depois}` : ""}${E.commit ? ` (${E.commit})` : ""}`;   // a versão por extenso
     // o commit só existe rodando de um clone do git (no Windows a suíte roda no MaiSim instalado pelo .exe: sem o .git, sem commit)
@@ -95,7 +96,7 @@ const post = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(`/maisim/simu/at
     await pg.click("#sobre-versao a"); ok(!!(await pg.waitForSelector("#maisim-atu", { timeout: 5000 }).catch(() => null)), "o link de lá abre a janela da atualização");
     await pg.keyboard.press("Escape");
     // em inglês (o trilho numa página do simu)
-    await pg.goto("http://localhost:7200/maisim/scope/"); await pg.waitForSelector("#maisim-nav .versao:not([hidden])", { timeout: 15000 });
+    await pg.goto(PAGINA_URL + "/maisim/scope/"); await pg.waitForSelector("#maisim-nav .versao:not([hidden])", { timeout: 15000 });
     await pg.evaluate(() => window.maisimI18n.muda("en")); await pg.waitForTimeout(500);
     const tEn = await pg.getAttribute("#maisim-nav .versao", "aria-label");
     await pg.click("#maisim-nav .versao"); await pg.waitForSelector("#maisim-atu h2");

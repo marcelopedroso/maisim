@@ -3,11 +3,12 @@
 // "código" no trilho; a janela do código (?vista=codigo) mostra só o controle, ligado ao circuito aberto, sem o ▶; as duas
 // janelas acompanham uma à outra (código guardado, circuito mudado, rodada) e a do circuito avisa que o código está fora.
 const { chromium } = require("playwright");
+const { PAGINA_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 // com "/" como o servidor lista (no Windows o os.homedir() vem com "\\": o ?modelo= não batia e a página abria outro circuito)
-const PI = require("path").join(require("os").homedir(), ".cache/maisim_teste/circuitos/exemplo_controle_pi.ipes").split(require("path").sep).join("/");
-const S = "http://localhost:7200/maisim/simu/";
+const PI = require("path").join(PASTA_SALVOS, "exemplo_controle_pi.ipes").split(require("path").sep).join("/");
+const S = PAGINA_URL + "/maisim/simu/";
 (async () => {
   let b;
   try {

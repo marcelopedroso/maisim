@@ -8,9 +8,10 @@ subcircuito na cascata do exemplo com os nomes sem o prefixo."""
 import json, os, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL, PASTA_DADOS, PASTA_SALVOS  # noqa: E402
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])   # a raiz do projeto (validacao → simu → raiz)
-B = "http://127.0.0.1:7201/maisim/simu/"
-T = os.path.expanduser("~/.cache/maisim_teste")
+B = SIMU_URL + "/maisim/simu/"
+T = str(PASTA_DADOS)
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())
@@ -145,7 +146,7 @@ for x in ("teste_controladores.ipes", "teste_controladores.controle.json"):
     except OSError: pass
 
 # um controlador por subcircuito na cascata (exemplo, só lendo): cada instância vê vCSm (sem o prefixo) e o p["subcircuito"]
-api("editor/abrir", {"arq": str(Path.home() / ".cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes"), "modo": "descartar"})
+api("editor/abrir", {"arq": str(PASTA_SALVOS / "exemplo_cascata_hb.ipes"), "modo": "descartar"})
 pn = api("editor/controle")
 subs = sorted({f["nome"] for k, f in api("editor/estado")["folhas"].items() if k != "0"})
 SM = 'def passo(t, m, p, e):\n    scope("v", m["vCSm"])\n    scope("eu", float(p["subcircuito"].split(".")[-1]))\n'

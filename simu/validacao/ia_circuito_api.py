@@ -6,9 +6,9 @@ não é número, parâmetro ligado a uma variável $ e variável que não existe
 aplicar (como a página: um lote do editor) muda os valores, vai para o histórico da conversa, e o desfazer do editor volta."""
 import json, subprocess, time, urllib.parse, urllib.request
 from pathlib import Path
+from _servidor import ambiente, SIMU_URL  # noqa: E402
 
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com o claude de mentira (reinicia_servidor_teste.sh)"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])

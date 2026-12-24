@@ -12,12 +12,14 @@ No Windows não há X11 (nem a tela :72): a janela de erro o Gecko fecha sozinho
 que anota em dialogos.txt); "nenhuma janela" lá é a vigia do Gecko não ter anotado nenhum erro."""
 import gzip, json, os, pathlib, re, subprocess, sys, time, urllib.request
 from pathlib import Path
+from _servidor import SIMU_URL, PASTA_DADOS, PORTA_SIMU, PORTA_MOTOR, PERFIL  # noqa: E402
 AQUI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
 sys.path.insert(0, str(AQUI))
 X11 = os.name != "nt"
-B = "http://127.0.0.1:7201/maisim/simu/"
-CACHE = pathlib.Path.home() / ".cache/maisim_teste"
+B = SIMU_URL + "/maisim/simu/"
+TELA = PERFIL["MAISIM_TELA_X"]                      # a tela virtual do Gecko de teste (:72 no perfil de teste)
+CACHE = PASTA_DADOS
 def api(rota, corpo=None):
     q = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     t0 = time.time()
@@ -42,7 +44,7 @@ def sem_janela():
     """Nenhuma janela de erro no Gecko de teste: no Linux, nenhuma aberta na tela :72; no Windows (sem X11), nenhuma que a vigia
     do Gecko tenha anotado e o servidor ainda não tenha lido (o que ele lê volta como aviso_gecko na resposta)."""
     if X11:
-        return not janelas_gecko.janelas(":72")
+        return not janelas_gecko.janelas(TELA)
     return "Error" not in (dlg.read_text(errors="replace") if dlg.exists() else "")
 ok(sem_janela(), "antes: nenhuma janela de erro aberta no Gecko de teste")
 # ---- parte A: pelo servidor
@@ -69,24 +71,24 @@ fora = CACHE / "fora_da_folha.ipes"
 fora.write_bytes(gzip.compress((modelo[:m.start()] + "\nworksheetSizeX 20\nworksheetSizeY 20" + modelo[m.end():]).encode()))   # o SUBCIRCUIT em x = 30 fica fora
 import reinicia  # noqa: E402                    (no_ar, pid_na_porta: os dois sistemas)
 if X11:
-    pid = subprocess.run("ss -ltnp | grep ':7201 ' | grep -o 'pid=[0-9]*' | cut -d= -f2 | head -1", shell=True, capture_output=True, text=True).stdout.strip()
+    pid = subprocess.run(f"ss -ltnp | grep ':{PORTA_SIMU} ' | grep -o 'pid=[0-9]*' | cut -d= -f2 | head -1", shell=True, capture_output=True, text=True).stdout.strip()
     if pid:
         subprocess.run(["kill", pid])
 else:
-    pid = reinicia.pid_na_porta(7201)
+    pid = reinicia.pid_na_porta(PORTA_SIMU)
     if pid:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
 if pid:
     for _ in range(40):
-        if not reinicia.no_ar(7201): break
+        if not reinicia.no_ar(PORTA_SIMU): break
         time.sleep(0.25)
     time.sleep(1)
 dlg.unlink(missing_ok=True)
 from motor import Motor
 pasta = CACHE / "janelas_gecko"
 antes = set(pasta.glob("*.png")) if pasta.exists() else set()
-mo = Motor(7204)
-mo.vigia = (lambda: [t for t, _ in janelas_gecko.fecha(":72", pasta)]) if X11 else None   # no Windows, só a do Gecko
+mo = Motor(PORTA_MOTOR)
+mo.vigia = (lambda: [t for t, _ in janelas_gecko.fecha(TELA, pasta)]) if X11 else None   # no Windows, só a do Gecko
 t0 = time.time()
 try:
     mo.cmd(f"OPEN {fora}"); erro = ""
@@ -97,7 +99,7 @@ fotos = set(pasta.glob("*.png")) - antes if pasta.exists() else set()
 anotado = dlg.read_text(errors="replace") if dlg.exists() else ""
 pelo_gecko = "Error" in anotado
 # no Windows, a janela fechada é o próprio pedido ter voltado com a anotação da vigia do Gecko (não há tela para olhar)
-ok(dt < 30 and (pelo_gecko or ("Error!" in mo.janelas and fotos)) and (not X11 or not janelas_gecko.janelas(":72")),
+ok(dt < 30 and (pelo_gecko or ("Error!" in mo.janelas and fotos)) and (not X11 or not janelas_gecko.janelas(TELA)),
    f"sem a camada 1, o Gecko abre a janela; a vigia {'do Gecko' if pelo_gecko else 'do motor'} fecha com OK e o pedido volta em {dt:.1f} s "
    f"({anotado.strip()[:90] if pelo_gecko else f'janelas {mo.janelas}, {len(fotos)} foto(s)'}) {erro}")
 dlg.unlink(missing_ok=True)

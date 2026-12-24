@@ -10,11 +10,10 @@ Na instância de teste (7201): monta cada um, roda uma vez (o .ipes guarda Δt e
     python3 exemplos_monta.py [buck boost buck_boost retificador inversor] [--exemplos]"""
 import json, math, re, shutil, sys, time, urllib.request
 from pathlib import Path
+from _servidor import PASTA_SALVOS, SIMU_URL  # noqa: E402
 
-_CONF = Path(__file__).resolve().parents[2] / "config/teste.env"     # a porta do simulador de teste (o perfil config/teste.env)
-_PORTA = re.search(r"(?m)^MAISIM_PORTA_SIMU=(\d+)", _CONF.read_text()) if _CONF.exists() else None
-B = f"http://127.0.0.1:{_PORTA.group(1) if _PORTA else 7201}/maisim/simu/"
-CIRC = Path.home() / ".cache/maisim_teste/circuitos"
+B = SIMU_URL + "/maisim/simu/"
+CIRC = PASTA_SALVOS
 EXEMPLOS = Path(__file__).resolve().parents[2] / "exemplos"
 
 

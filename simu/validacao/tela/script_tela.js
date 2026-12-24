@@ -7,9 +7,10 @@
 //  - Apagar: a janela de perigo (botão vermelho, foco no Cancelar); Cancelar não apaga; Apagar apaga;
 //  - descartar mudanças ao abrir outro: a janela; Cancelar fica; apagar a pasta: a janela com quantos scripts.
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0, nativasG = [];
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200/maisim/simu/script";
+const B = PAGINA_URL + "/maisim/simu/script";
 const PASTA = "tela_janelas";
 // abrir um exemplo pela árvore: a seção Exemplos (a barra do pé) e a pasta dele abertas, e o clique no arquivo
 async function abreExemplo(pg, nome, dois = false) {

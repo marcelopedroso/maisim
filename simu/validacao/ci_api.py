@@ -11,12 +11,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _servidor import ambiente  # noqa: E402
+from _servidor import ambiente, PASTA_DADOS, SIMU_URL  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 ENV = ambiente()
-B = f"http://127.0.0.1:{ENV.get('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
-DADOS = Path(ENV.get("MAISIM_DADOS", str(Path.home() / ".cache/maisim_teste")))
+B = SIMU_URL + "/maisim/simu/"
+DADOS = Path(ENV.get("MAISIM_DADOS", str(PASTA_DADOS)))
 CONF = Path(ENV.get("MAISIM_CLAUDE_DIR", str(DADOS / "claude-maisim")))   # onde a IA de mentira lê o cenário
 
 

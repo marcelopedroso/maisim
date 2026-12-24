@@ -13,11 +13,11 @@ máquina (VIEWMOT, tipo M: a máquina e a grandeza do getParameterStringIntern),
 import gzip, json, math, os, re, shutil, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import PASTA_SALVOS, SIMU_URL  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
-_P = re.search(r"(?m)^MAISIM_PORTA_SIMU=(\d+)", (RAIZ / "config/teste.env").read_text())
-B = f"http://127.0.0.1:{_P.group(1) if _P else 7201}/maisim/simu/"
-SALVOS = Path.home() / ".cache/maisim_teste/circuitos"
+B = SIMU_URL + "/maisim/simu/"
+SALVOS = PASTA_SALVOS
 
 
 def api(rota, corpo=None):

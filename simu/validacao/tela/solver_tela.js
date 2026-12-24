@@ -6,9 +6,10 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
+const { PAGINA_URL, SIMU_URL, PASTA_RODADAS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const ARQ = "exemplos/exemplo_buck.ipes", S = "http://localhost:7201/maisim/simu/";
+const ARQ = "exemplos/exemplo_buck.ipes", S = SIMU_URL + "/maisim/simu/";
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_solver");
 const abre = () => fetch(S + "editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ arq: ARQ, modo: "descartar" }) }).then((r) => r.text());
@@ -25,7 +26,7 @@ np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, Va=np.sin
     await abre();
     b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } }); const pg = await ctx.newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(ARQ));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(ARQ));
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor && ed.ligado)); k++) {
       if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     const campo = () => pg.evaluate(() => { const s = document.querySelector(".modal .m-solver");
@@ -78,7 +79,7 @@ np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, Va=np.sin
     fs.mkdirSync(PASTA, { recursive: true });
     const be = grava("be", "backward-euler"), trz = grava("trz", "trapezoidal"), be2 = grava("be2", "backward-euler"), velha = grava("velha", null);
     const sc = await ctx.newPage(); sc.on("pageerror", (e) => erros.push("scope: " + e.message));
-    const compara = async (a, bb) => { await sc.goto(`http://localhost:7200/maisim/scope/?so=rodada&a=${encodeURIComponent(a)}&b=${encodeURIComponent(bb)}`);
+    const compara = async (a, bb) => { await sc.goto(`${PAGINA_URL}/maisim/scope/?so=rodada&a=${encodeURIComponent(a)}&b=${encodeURIComponent(bb)}`);
       await sc.waitForFunction(() => [...document.querySelectorAll(".cartao")].some((c) => c._painel && c._painel.u), null, { timeout: 30000 }); await sc.waitForTimeout(500);
       return sc.textContent("#status"); };
     let st = await compara(be, trz);
@@ -95,8 +96,8 @@ np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, Va=np.sin
   finally {
     try { await abre(); } catch (e) { console.log("(limpeza: " + e.message + ")"); }   // o exemplo de novo: o Gecko volta ao solverType 0
     fs.rmSync(PASTA, { recursive: true, force: true });
-    try { for (const d of fs.readdirSync(path.join(require("os").homedir(), ".cache/maisim_teste/rodadas")).filter((d) => d.endsWith("_solver_tela")))
-      fs.rmSync(path.join(require("os").homedir(), ".cache/maisim_teste/rodadas", d), { recursive: true, force: true }); } catch (e) { /* ok */ }
+    try { for (const d of fs.readdirSync(PASTA_RODADAS).filter((d) => d.endsWith("_solver_tela")))
+      fs.rmSync(path.join(PASTA_RODADAS, d), { recursive: true, force: true }); } catch (e) { /* ok */ }
     if (b) await b.close();
   }
   process.exit(falhas ? 1 : 0);

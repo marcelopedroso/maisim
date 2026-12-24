@@ -7,6 +7,7 @@
 const { chromium } = require("playwright");
 const { entraNaEdicao } = require("./_edicao");
 const fs = require("fs"), path = require("path"), os = require("os");
+const { PAGINA_URL, PASTA_DADOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -25,7 +26,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       ok(true, `${nome}: heap JS ${r.heap_usado_mb} MB usado (${r.heap_total_mb} MB reservado) · ${r.nos_dom} nós do DOM · ${r.documentos} documentos · ${r.ouvintes} ouvintes`);
       return r;
     };
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent("exemplos/exemplo_controle_pi.ipes"));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent("exemplos/exemplo_controle_pi.ipes"));
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 60000 });
     await entraNaEdicao(pg);
     await pg.waitForTimeout(1500); await medida("circuito aberto (o exemplo com controle em Python)");
@@ -41,7 +42,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, "o teste caiu: " + e.message); }
   try {
-    const pasta = path.join(os.homedir(), ".cache", "maisim_teste", "bateria"); fs.mkdirSync(pasta, { recursive: true });
+    const pasta = path.join(PASTA_DADOS, "bateria"); fs.mkdirSync(pasta, { recursive: true });
     fs.writeFileSync(path.join(pasta, "memoria_tela.json"), JSON.stringify(res, null, 1));
   } catch (e) { /* o registro já tem os números */ }
   if (b) await b.close();

@@ -5,14 +5,15 @@
 // ainda seleciona; Alt + clique no borne põe um conector (C) ali; o cadeado fechado não puxa nada; o W continua igual
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
+const { SIMU_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
   const b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-  const ARQ = caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/fio_terminal_teste.ipes");
+  const ARQ = caminho(PASTA_SALVOS + "/fio_terminal_teste.ipes");
   // R.1, R.2, R.3 e R.4 em pé (os bornes 2 quadrados acima e abaixo); CONST.1 → GAIN.1 e o GAIN.2 (controle), sem conexões
-  const S = "http://localhost:7201/maisim/simu/", post = (r, c) => fetch(S + r, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((x) => x.json());
+  const S = SIMU_URL + "/maisim/simu/", post = (r, c) => fetch(S + r, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((x) => x.json());
   await post("editor/novo", { modo: "descartar" });
   for (const a of [["R.1", 10, 10, "R"], ["R.2", 20, 10, "R"], ["R.3", 30, 10, "R"], ["R.4", 40, 10, "R"], ["CONST.1", 10, 22, "CONST"], ["GAIN.1", 30, 22, "GAIN"], ["GAIN.2", 30, 30, "GAIN"]])
     await post("editor/cmd", { op: "CREATE", args: a });

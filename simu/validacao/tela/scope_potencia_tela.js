@@ -6,8 +6,9 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
+const { PAGINA_URL } = require("./_servidor.js");
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_potencia");
-const B = "http://localhost:7200";
+const B = PAGINA_URL;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const perto = (a, b, tol) => Math.abs(a - b) <= tol;

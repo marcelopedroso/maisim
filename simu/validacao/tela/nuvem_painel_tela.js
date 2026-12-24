@@ -6,6 +6,7 @@
 // nuvem num conflito), o resumo do Sincronizar tudo, os erros e o inglês; e sair e entrar com outra conta com a janela
 // aberta: as duas abas são lidas de novo, e uma resposta da conta de antes não vale.
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const C = (nome, estado, acoes, extra = {}) => ({ nome, estado, acoes, aberto: false, versao: 3, data: "2026-12-09T15:00:00Z", data_local: "2026-12-08T10:00:00Z", tamanho: 4200, erro: null, ...extra });
@@ -62,7 +63,7 @@ const contasPedidas = [];                               // a conta que cada aç�
       }
       return json(r, res);
     });
-    await pg.goto("http://localhost:7201/maisim/simu/");
+    await pg.goto(SIMU_URL + "/maisim/simu/");
     await pg.waitForFunction(() => typeof conta !== "undefined" && conta.estado && conta.estado.conectada, null, { timeout: 30000 });
     await pg.click("#bt-conta"); await pg.waitForSelector(".nuvem-item", { timeout: 15000 });
     const linhas = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll(".nuvem-item")].map((x) => [x.querySelector("b").textContent,
@@ -344,7 +345,7 @@ const contasPedidas = [];                               // a conta que cada aç�
     await H.route("**/conta/nuvem/tem*", (r) => json(r, /buck/.test(decodeURIComponent(r.request().url())) ? { tem: true, id: "c-buck" } : { tem: false, id: null }));
     await H.route("**/editor/apagar_arquivo", (r) => { const c = JSON.parse(r.request().postData()); apagou.push(c);
       json(r, { apagado: c.arq, lixeira: null, biblioteca: [], ...(c.da_nuvem ? { nuvem: "apagado" } : {}) }); });
-    await H.goto("http://localhost:7200/"); await H.waitForSelector('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]', { timeout: 20000 });
+    await H.goto(PAGINA_URL + "/"); await H.waitForSelector('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]', { timeout: 20000 });
     await H.click('#lista-circ button.apagar[data-arq="circuitos/boost.ipes"]'); await H.waitForSelector(".modal-fundo .m-ok");
     ok(!(await H.$(".modal-fundo #ap-nuvem")), "Apagar um circuito que nunca foi para a nuvem: sem a pergunta da nuvem");
     await H.click(".modal-fundo .m-ok"); await H.waitForTimeout(300);
@@ -365,7 +366,7 @@ const contasPedidas = [];                               // a conta que cada aç�
     const R = await ctx.newPage();
     R.on("pageerror", (e) => erros.push(e.message)); R.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     await R.route("**/conta/estado*", (r) => { estadoPedidos++; return json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: pendEstado }); });
-    await R.goto("http://localhost:7200/maisim/simu/");
+    await R.goto(PAGINA_URL + "/maisim/simu/");
     await R.waitForSelector("#maisim-nav .item.conta.conectada", { timeout: 30000 });
     await R.waitForFunction(() => typeof contaSalvou === "function" && typeof conta !== "undefined" && conta.estado, null, { timeout: 30000 });
     const aviso = () => R.evaluate(() => { const t = document.getElementById("bt-conta"), n = document.querySelector("#maisim-nav .item.conta");
@@ -396,7 +397,7 @@ const contasPedidas = [];                               // a conta que cada aç�
     P.on("pageerror", (e) => erros.push(e.message)); P.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     await P.route("**/conta/estado*", (r) => json(r, { disponivel: true, conectada: true, email: "ana@exemplo.com", plano: "free", usado: sit.usado, limite: sit.limite, aparelho: "celular (Android)", erro: "", endereco: "https://maisim.io" }));
     await P.route("**/conta/nuvem", (r) => json(r, sit));
-    await P.goto("http://localhost:7201/maisim/simu/?movel=1");
+    await P.goto(SIMU_URL + "/maisim/simu/?movel=1");
     await P.waitForFunction(() => typeof abreJanelaConta === "function" && typeof conta !== "undefined" && conta.estado, null, { timeout: 30000 });
     for (let i = 0; i < 30 && !(await P.$(".modal.conta .nuvem-item")); i++) {   // (o editor do celular liga o ouvido depois de abrir)
       await P.evaluate(() => postMessage({ cmd: "conta" }, location.origin)); await P.waitForTimeout(500); }
@@ -412,7 +413,7 @@ const contasPedidas = [];                               // a conta que cada aç�
       aparelho: "lab-03 (Windows)", erro: "", endereco: "https://maisim.io", pendentes: 1, ...pn }));
     await G.route("**/conta/nuvem", (r) => json(r, { usado: 1600000, limite: 2 ** 30, ultima: null, circuitos: [
       { nome: "decimo_primeiro", estado: "so_aqui", acoes: ["enviar"], aberto: false, versao: null, data: null, data_local: "2026-12-10T20:00:00Z", tamanho: 900, erro: "limite" }] }));
-    await G.goto("http://localhost:7201/maisim/simu/");
+    await G.goto(SIMU_URL + "/maisim/simu/");
     await G.waitForFunction(() => typeof conta !== "undefined" && conta.estado && conta.estado.conectada, null, { timeout: 30000 });
     await G.click("#bt-conta"); await G.waitForSelector(".nuvem-item", { timeout: 15000 });
     const alt = await G.locator(".modal.conta .cla-alt").first().textContent(), assinar = G.locator("#conta-assinar");

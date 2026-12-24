@@ -15,6 +15,12 @@ rodam numa **instância de teste** isolada, que não mexe no Gecko nem no scope 
 | servidor do simu | porta 7201 |
 | arquivos | `~/.cache/maisim_teste/` |
 
+Essas são as do perfil de teste (`config/teste.env`). Os testes leem as portas, os endereços e as pastas dele em
+`_servidor.py` (`PORTA_*`, `*_URL`, `PASTA_*`, `PERFIL`; nos de tela, `tela/_servidor.js`), nunca escritos no código.
+Com outra sessão usando a 7200–7206, um `config/teste.env` local com outras portas (todas as `MAISIM_PORTA_*`, a
+`MAISIM_TELA_X`, a do `MAISIM_CONTA_URL`) e outras pastas sobe outra instância, e o `./ci.sh` roda nela. Devolva o
+`config/teste.env` antes do commit.
+
 ```bash
 cd simu/validacao && ./sobe_teste.sh
 ```

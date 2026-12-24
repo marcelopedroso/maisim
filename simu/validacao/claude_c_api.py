@@ -6,10 +6,10 @@ roda e dá as mesmas formas de onda que o controle.py (exemplos/exemplo_controle
 do painel (Python ou C), e com o painel em C o controle.c escrito do zero vira proposta."""
 import json, subprocess, time, urllib.request
 from pathlib import Path
+from _servidor import ambiente, SIMU_URL  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com o claude de mentira (reinicia_servidor_teste.sh)"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])

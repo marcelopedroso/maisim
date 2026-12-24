@@ -4,6 +4,7 @@
 // os cursores ficam no layout (recarregada, voltam) e o PNG sai com Δt
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const PASTA = path.join(__dirname, "..", "tmp_scope_cursores"), RAIZ = path.resolve(__dirname, "../../..");
@@ -13,7 +14,7 @@ require("child_process").execFileSync(process.env.MAISIM_PYTHON || "python3", ["
 t = np.arange(0, 0.01, 1e-6)
 meta = {"planta": "gecko-maisim", "rotulo": "cursores", "modelo": "x/circuito_cursores.ipes", "dt": 1e-6, "Ts": 1e-6, "tfim": 0.01, "sinais": [], "acionamentos": []}
 np.savez(${JSON.stringify(NPZ)}, meta=np.array(json.dumps(meta)), t=t, v_o=2 * np.sin(2 * np.pi * 1000 * t))`]);
-const URL = "http://localhost:7200/maisim/scope/?a=" + encodeURIComponent(path.relative(RAIZ, NPZ));
+const URL = PAGINA_URL + "/maisim/scope/?a=" + encodeURIComponent(path.relative(RAIZ, NPZ));
 (async () => {
   let b;
   try {
