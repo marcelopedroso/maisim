@@ -12,8 +12,11 @@ _servidor.py: a guarda reprova as que eles tiveram fixas (7300–7306 e :73, 740
 num perfil de outra base (7600, :76): cada teste no seu bloco e na sua tela, longe da instância de teste dos dois perfis.
 A instância isolada do scope ao vivo (sobe_fila.sh) guarda os registros na pasta que o pasta_fila do _servidor.py dá
 (fila/ na pasta do perfil): a guarda confere que o sobe_fila.sh a pede e que os dois perfis não caem na mesma pasta.
+O desce_teste.sh derruba também a instância isolada (só o pagina.py e o scope/servidor.py desta raiz) e só apaga a
+pasta do perfil se o pasta_de_teste do _servidor.py deixar (~/.cache/maisim_teste ou ~/.cache/maisim_teste_<letras e
+números>, escritas assim): a guarda apaga de verdade, numa pasta pessoal de mentira, e confere que só essas duas somem.
     python3 portas_perfil_offline.py [pasta]   (padrão: esta)"""
-import io, re, sys, tokenize
+import io, os, re, sys, tempfile, tokenize
 from pathlib import Path
 
 PASTA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
@@ -165,4 +168,62 @@ ok(len(set(filas.values())) == len(filas) and antiga not in filas.values()
 fila = PASTA / "sobe_fila.sh"
 ok(fila.is_file() and re.search(r"_servidor\.py\"?\s+--pasta-fila", fila.read_text(encoding="utf-8")),
    "o sobe_fila.sh pede ao _servidor.py (pasta_fila) a pasta dos registros da instância isolada")
+
+# o que o desce_teste.sh apaga (apaga_pasta_de_teste), de verdade, numa pasta pessoal de mentira (a HOME e a pasta de
+# trabalho temporárias: nada fora dela): as duas pastas aceitas somem; cada caso recusado continua no disco com o arquivo
+# dele (o vazio, a própria ~/.cache e a pasta pessoal, a barra no fim, um "..", um ".", caminhos relativos, uma subpasta,
+# os nomes fora da regra, a ~/.cache/maisim_fila_teste de antes, as pastas do MaiSim de uso e um atalho de nome aceito)
+def tenta(caminho):
+    try:
+        return _servidor.apaga_pasta_de_teste(caminho)
+    except OSError:                 # tentou apagar (num atalho, o rmtree recusa): conta como aceito
+        return True
+
+
+erros, atalho, recusados, tem_atalho = [], "sem o caso do atalho: o sistema não deixou criá-lo", [], False
+antes, aqui = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE")}, os.getcwd()
+with tempfile.TemporaryDirectory() as t:
+    os.environ.update(HOME=t, USERPROFILE=t)
+    os.chdir(t)
+    try:
+        c = os.path.join(t, ".cache")
+        aceitas = [os.path.join(c, "maisim_teste"), os.path.join(c, "maisim_teste_76")]
+        ficam = [os.path.join(c, n) for n in ("maisim", "maisim-run", "maisim_fila_teste", "maisim_teste-b", "maisim_teste_7.6",
+                                              "maisim_teste_", "maisim_testes", "Maisim_teste", "maisim_teste_76.bak")]
+        ficam += [os.path.join(t, ".local", "share", "maisim"), os.path.join(t, "MaiSim")]
+        sub = os.path.join(aceitas[0], "bateria")
+        for d in aceitas + ficam + [sub]:
+            os.makedirs(d, exist_ok=True)
+            Path(d, "fica.txt").write_text("x", encoding="utf-8")
+        recusados = ["", c, t, aceitas[0] + os.sep, os.path.join(c, "maisim_teste_76", "..", "maisim_teste"),
+                     os.path.join(c, ".", "maisim_teste_76"), "maisim_teste", os.path.join(".cache", "maisim_teste"), sub, *ficam]
+        try:
+            os.symlink(os.path.join(t, "MaiSim"), os.path.join(c, "maisim_teste_atalho"), target_is_directory=True)
+            recusados.append(os.path.join(c, "maisim_teste_atalho"))
+            atalho, tem_atalho = "com um atalho de nome aceito para fora", True
+        except OSError:
+            pass
+        erros += [f"aceitou {r!r}" for r in recusados if tenta(r)]
+        erros += [f"sumiu {d}" for d in aceitas + ficam + [sub] if not Path(d, "fica.txt").is_file()]
+        if tem_atalho and not os.path.islink(os.path.join(c, "maisim_teste_atalho")):
+            erros.append("sumiu o atalho")
+        erros += [f"recusou {a}" for a in aceitas if not tenta(a)]
+        erros += [f"ficou {a}" for a in aceitas if os.path.lexists(a)]
+        erros += [f"sumiu {d}" for d in ficam if not Path(d, "fica.txt").is_file()]
+    finally:
+        os.chdir(aqui)
+        for k, v in antes.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+ok(not erros, f"o desce_teste.sh, numa pasta pessoal de mentira, apaga só ~/.cache/maisim_teste e "
+   f"~/.cache/maisim_teste_<letras e números> e deixa no disco os {len(recusados)} casos recusados, {atalho}"
+   + (f"; erradas: {erros}" if erros else ""))
+desce = PASTA / "desce_teste.sh"
+txt = desce.read_text(encoding="utf-8") if desce.is_file() else ""
+ok(re.search(r"_servidor\.py\"?\s+--apaga-pasta-de-teste", txt)
+   and all(x in txt for x in ("MAISIM_PORTA_PAGINA_ISOLADA", "MAISIM_PORTA_SCOPE_ISOLADO", "pagina.py", "scope/servidor.py")),
+   "o desce_teste.sh apaga a pasta pelo _servidor.py (apaga_pasta_de_teste) e derruba a instância isolada só se for o "
+   "pagina.py ou o scope/servidor.py desta raiz")
 sys.exit(1 if falhas else 0)

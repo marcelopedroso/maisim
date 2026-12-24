@@ -6,7 +6,7 @@ ele (MAISIM_PERFIL=teste).
 As portas, os endereços e as pastas da instância de teste, para os testes, saem daqui (PERFIL, PORTA_*, *_URL, PASTA_*):
 do perfil de teste, lido como o sobe_teste.sh e o ci.sh o leem. Com um config/teste.env trocado (outras portas, outra
 pasta), os testes vão à instância daquele perfil, e não à 7200–7206 de outra sessão."""
-import os, subprocess, sys
+import os, re, shutil, subprocess, sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -67,6 +67,30 @@ def pasta_fila(perfil=None):
     return Path((perfil or PERFIL)["MAISIM_DADOS"]) / "fila"
 
 
+# O desce_teste.sh apaga a pasta do perfil em uso (MAISIM_DADOS, com o bateria/ e a fila/) só se ela for, escrita assim,
+# ~/.cache/maisim_teste ou ~/.cache/maisim_teste_<letras e números> (a de outro perfil: ~/.cache/maisim_teste_76), logo
+# abaixo da $HOME/.cache, e não for um atalho. O caminho não é resolvido, é comparado como está: o vazio, um "..", a barra
+# no fim, uma subpasta, um caminho relativo e qualquer outro nome são recusados, e as pastas do MaiSim de uso
+# (~/.cache/maisim, ~/.cache/maisim-run, ~/.local/share/maisim, ~/MaiSim) nunca são apagadas. O portas_perfil_offline
+# confere os casos numa pasta pessoal de mentira.
+def pasta_de_teste(caminho):
+    """A pasta, se o desce_teste.sh pode apagá-la; senão, None."""
+    pai, nome = os.path.split(caminho or "")
+    ok = (pai == str(Path.home() / ".cache") and re.fullmatch(r"maisim_teste(?:_[A-Za-z0-9]+)?", nome)
+          and not os.path.islink(caminho))
+    return Path(caminho) if ok else None
+
+
+def apaga_pasta_de_teste(caminho):
+    """Apaga a pasta (o desce_teste.sh, com --apaga-pasta-de-teste), se o pasta_de_teste deixar. True se deixou."""
+    p = pasta_de_teste(caminho)
+    if p is None:
+        return False
+    if p.exists():
+        shutil.rmtree(p)            # (num atalho, o rmtree se recusa: um atalho posto ali depois da conferência não passa)
+    return True
+
+
 def ambiente(porta=None):
     porta = porta or PORTA_SIMU
     if Path("/proc").is_dir():
@@ -101,7 +125,13 @@ def processos_com(trecho):
 
 if __name__ == "__main__":     # para os testes de tela (node): o ambiente (ou, com --perfil, o perfil; com --a-parte <teste>,
     import json                 # a porta e a tela da instância à parte dele) em JSON; para o sobe_fila.sh, com --pasta-fila,
-    a = sys.argv[1:]            # a pasta dos registros da instância isolada, em texto
+    a = sys.argv[1:]            # a pasta dos registros da instância isolada, em texto; para o desce_teste.sh, com
+    if a[:1] == ["--apaga-pasta-de-teste"]:   # --apaga-pasta-de-teste <pasta>, apaga a pasta se ela é de teste
+        c = a[1] if len(a) == 2 else ""
+        try:
+            sys.exit(0 if apaga_pasta_de_teste(c) else f"não apago {c} (não é uma pasta de teste)")
+        except OSError as e:
+            sys.exit(f"não consegui apagar {c}: {e}")
     print(pasta_fila() if a == ["--pasta-fila"] else
           json.dumps(PERFIL if a == ["--perfil"] else a_parte(a[1]) if a[:1] == ["--a-parte"] and len(a) == 2
                      else ambiente(int(a[0]) if a else None)))
