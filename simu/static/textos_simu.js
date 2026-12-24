@@ -21,7 +21,7 @@ maisimI18n.add({
   "simu.t_ia_col": { pt: "IA do MaiSim: ela lê o circuito e o código e propõe o controle (na coluna da direita)", en: "MaiSim's AI: it reads the circuit and the code and proposes the control (in the right column)" },
   "simu.a_guardar": { pt: "guardar esta rodada", en: "keep this run" },
   "simu.t_progresso": { pt: "simulação", en: "simulation" },
-  "simu.t_fio": { pt: "conexão: clique num terminal, ponha os cantos e termine noutro terminal ou conexão (W liga e desliga)", en: "wire: click a terminal, place the corners and end on another terminal or wire (W turns it on and off)" },
+  "simu.t_fio": { pt: "conexão: clique num terminal, ponha os cantos e termine noutro terminal ou conexão (W liga e desliga). Passada por cima de uma peça, ela é cortada ali, e a peça fica em série", en: "wire: click a terminal, place the corners and end on another terminal or wire (W turns it on and off). Drawn over a part, it is cut there, and the part ends up in series" },
   "simu.fio": { pt: "conexão", en: "wire" },
   "simu.bt_fio": { pt: "Fio", en: "Wire" },   // o rótulo do botão da ferramenta (a dica e as mensagens seguem chamando de conexão)
   "simu.ph_busca": { pt: "procurar componente…", en: "search component…" },
@@ -106,6 +106,18 @@ maisimI18n.add({
   "simu.t_marca": { pt: "{medidor} — clique: abre o medidor", en: "{medidor} — click: opens the meter" },
   // o desenho
   "simu.sem_sinal": { pt: "(sem sinal)", en: "(no signal)" },
+  // a peça em curto (os dois terminais no mesmo nó): a etiqueta no desenho, o porquê no painel e o botão que separa
+  "simu.em_curto": { pt: "em curto", en: "shorted" },
+  "simu.curto_fio": { pt: "um fio passa por baixo da peça e liga os dois terminais. A corrente vai pelo fio, e não por ela.", en: "a wire runs under the part and joins its two terminals. The current flows through the wire, not through the part." },
+  "simu.curto_volta": { pt: "as conexões ligam um terminal ao outro. A corrente vai por elas, e não pela peça.", en: "the wires join one terminal to the other. The current flows through them, not through the part." },
+  "simu.curto_nome": { pt: "os dois terminais estão no nó {no}, e nomes iguais ligam. A corrente não passa pela peça.", en: "both terminals are on node {no}, and equal names connect. The current does not flow through the part." },
+  "simu.bt_corta": { pt: "Cortar o fio embaixo dela", en: "Cut the wire under it" },
+  "simu.bt_separa": { pt: "Separar os terminais", en: "Separate the terminals" },
+  "simu.d_separado": { pt: "{nome} fora do curto", en: "{nome} no longer shorted" },
+  "simu.cortou": { pt: { one: "fio cortado embaixo de {lista}: a peça ficou em série · Ctrl+Z desfaz", other: "fios cortados embaixo de {lista}: as peças ficaram em série · Ctrl+Z desfaz" }, en: { one: "wire cut under {lista}: the part is now in series · Ctrl+Z undoes it", other: "wires cut under {lista}: the parts are now in series · Ctrl+Z undoes it" } },
+  "simu.cortou_no": { pt: { one: "fio cortado embaixo de {lista}: a peça ficou em série, e o nome {no} ficou de um lado só · Ctrl+Z desfaz", other: "fios cortados embaixo de {lista}: as peças ficaram em série, e cada nome ({no}) ficou de um lado só · Ctrl+Z desfaz" }, en: { one: "wire cut under {lista}: the part is now in series, and the name {no} stayed on one side only · Ctrl+Z undoes it", other: "wires cut under {lista}: the parts are now in series, and each name ({no}) stayed on one side only · Ctrl+Z undoes it" } },
+  "simu.refez": { pt: { one: "o fio onde {lista} estava voltou a ficar inteiro", other: "os fios onde {lista} estavam voltaram a ficar inteiros" }, en: { one: "the wire where {lista} was is whole again", other: "the wires where {lista} were are whole again" } },
+  "simu.separou": { pt: "{lista}: terminais separados, e o nome {no} ficou de um lado só · Ctrl+Z desfaz", en: "{lista}: terminals separated, and the name {no} stayed on one side only · Ctrl+Z undoes it" },
   "simu.el_curto": { pt: "{nome}: em curto (o Gecko simula um curto-circuito no lugar)", en: "{nome}: shorted (Gecko simulates a short circuit in its place)" },
   "simu.el_desativado": { pt: "{nome}: desativado (o Gecko simula como se não existisse)", en: "{nome}: disabled (Gecko simulates it as if it did not exist)" },
   "simu.sem_chave": { pt: "(sem chave)", en: "(no switch)" },

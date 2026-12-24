@@ -118,6 +118,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #hist ol { list-style:none; margin:0; padding:0; font-size:12px; } #hist li { overflow-wrap:anywhere; padding:3px 0 3px 8px; border-left:3px solid var(--ok-borda); margin:3px 0; line-height:1.35; }
   #hist li.erro { border-left-color:var(--erro-borda); color:var(--erro); } #hist time { color:var(--fraco); font-size:11px; margin-right:6px; font-variant-numeric:tabular-nums; }
   #props .botoes { display:flex; gap:6px; margin:8px 0; } #props .aviso { color:var(--aviso2); font-size:11px; margin:4px 0; }
+  #props .em-curto { border-left:3px solid var(--erro); padding:4px 0 4px 8px; margin:8px 0; font-size:12px; } #props .em-curto > b { color:var(--erro); } #props .em-curto .botoes { margin:6px 0 2px; }
   /* a folha de dados de um CI (simu.js, folhaDeDados) */
   #props details.folha-ci { margin:8px 0; border:1px solid var(--borda); border-radius:6px; padding:4px 8px; }
   #props details.folha-ci summary { cursor:pointer; font-weight:600; font-size:12px; padding:2px 0; }

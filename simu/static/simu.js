@@ -640,6 +640,29 @@ function setaCorrente(g, e) {
   no("line", Object.assign({ x1: a[0] * G, y1: a[1] * G, x2: b[0] * G, y2: b[1] * G }, at), g);
   no("polygon", { class: "seta-i", points: [b, p1, p2].map(P).join(" "), fill: COR.seta }, g);
 }
+// uma peça em curto (os dois terminais no mesmo nó: folhas[f].curtos, do servidor): um contorno tracejado em volta dela, no grupo
+// da peça, para andar com ela no arrasto, e sem receber o clique, que é do fio ou da peça debaixo. Devolve onde vai a etiqueta
+// "em curto" (escreveCurto): embaixo (deitada, máquina ou bloco) ou em cima (de pé: ao lado ficam o nome, o valor e a corrente)
+function marcaCurto(g, e, c) {
+  const [a, b] = c.bornes, pe = a[0] === b[0] && !e.tamanho, meia = e.grandezas ? 1.25 : 0.75, gg = no("g", { class: "em-curto", "data-nome": e.nome, "pointer-events": "none" }, g);
+  let x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  if (e.tamanho) { x0 = Math.min(x0, e.x - 0.5); x1 = Math.max(x1, e.x + e.tamanho[0] - 0.5); y0 = Math.min(y0, e.y - 0.5); y1 = Math.max(y1, e.y + e.tamanho[1] - 0.5); }
+  const dx = pe ? meia : 0.25, dy = pe || e.tamanho ? 0.25 : meia;
+  no("rect", { x: (x0 - dx) * G, y: (y0 - dy) * G, width: (x1 - x0 + 2 * dx) * G, height: (y1 - y0 + 2 * dy) * G, rx: 0.3 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.8, "stroke-dasharray": "5 3" }, gg);
+  return { gg, x: (x0 + x1) / 2, y: pe ? y0 - 0.65 : (e.grandezas ? Math.max(y1 + dy, e.y + 2.5) : y1 + dy) + 0.7, sobe: pe };
+}
+// a etiqueta, depois das bandeirinhas e das marcas dos voltímetros (caixas: [x0, x1, y0, y1] de cada uma): afasta-se até ficar livre
+function escreveCurto({ gg, x, y, sobe }, caixas) {
+  const txt = tr("simu.em_curto"), m = txt.length * 0.18;
+  for (let n = 0; n < 20; n++) {
+    const bate = caixas.find(([a0, a1, b0, b1]) => x - m < a1 && a0 < x + m && y - 0.3 < b1 && b0 < y + 0.3);
+    if (!bate) break;
+    y = sobe ? bate[2] - 0.35 : bate[3] + 0.35;
+  }
+  texto(gg, x, y, txt, { fill: COR.erro, "font-size": 0.55 * G, "font-weight": 700, "text-anchor": "middle", stroke: "var(--cartao)", "stroke-width": 3, "paint-order": "stroke" });
+}
+const curtoDe = (e) => (dados.folhas[folhaAtual].curtos || {})[e.nome];
+const textoCurto = (c) => tr(c.causa === "nome" ? "simu.curto_nome" : c.corta ? "simu.curto_fio" : "simu.curto_volta", { no: c.no });
 function doisPinos(g, e) {
   const [t1, t2] = e.terminais.map((t) => [t.x, t.y]);
   const u = [(t2[0] - t1[0]) / 4, (t2[1] - t1[1]) / 4], n = [-u[1], u[0]], c = [(t1[0] + t2[0]) / 2, (t1[1] + t2[1]) / 2];
@@ -949,12 +972,14 @@ function desenha() {
   for (const e of f.elementos) for (const t of e.terminais || [])           // nó medido só por rótulo de terminal (sem conexão com o rótulo)
     if (mostrar.medicoes && t.rotulo && (t.dom || e.dom) === "LK" && medidos.V.has(t.rotulo) && !nosMarcados.has(t.rotulo)) { nosMarcados.add(t.rotulo); marcas.push([t.x, t.y - 0.5, medidos.V.get(t.rotulo)]); }
   let n = 0;
+  const curtos = f.curtos || {}, etiquetas = [];
   f.elementos.forEach((e, i) => {
     if (e.tipo === "SCOPE") return;                                    // o /maisim/scope faz esse papel
     if (e.dom === "CONTROL" && e.tipo !== "TERM" && !mostrar.controle) return;
     n++;
     const g = no("g", { class: (e.tipo === "SUBCIRCUIT" ? "el sub" : "el") + (ed.sel === e.nome || ed.multi.has(e.nome) ? " sel" : "") + (e.ativo === false ? " desativado" : ""), "data-i": i }, camEl);
     if (e.ativo === false) no("title", {}, g).textContent = tr(e.curto ? "simu.el_curto" : "simu.el_desativado", { nome: e.nome });
+    if (curtos[e.nome]) etiquetas.push(marcaCurto(g, e, curtos[e.nome]));
     if (e.dom === "LK" && (e.grandezas || ehTrafo(e))) {
       if (e.grandezas) desenhaMaquina(g, e); else desenhaTrafo(g, e);
       // o rótulo do borne só quando nenhuma conexão chega nele (a da conexão já o mostra; ligado só pelo nome, como no Gecko)
@@ -1133,6 +1158,7 @@ function desenha() {
     }
     postas.push(mk); marcaNo(camRot, mk[0], mk[1], mk[2]);
   }
+  for (const q of etiquetas) escreveCurto(q, postas.map(caixa));
   $("info").textContent = [ed.ligado && tr("simu.info_editando"), tr("simu.info_elementos", { n }), tr("simu.info_conexoes", { n: f.fios.length }),
     folhaAtual === "0" && tr("simu.info_encaixe", { a: dados.encaixe.pontas - dados.encaixe.soltas.length, b: dados.encaixe.pontas })].filter(Boolean).join(" · ");
   ed.fantasma = no("g", { "pointer-events": "none", style: "display:none" }, svg);
@@ -1595,8 +1621,16 @@ async function desfazer() {
   catch (e) { msg(e.message, "erro"); }
 }
 document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#bt-desfazer")) desfazer(); });
-function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true); desenha(); if (semNada()) aplicaVer(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
+function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true);
+  // um fio da seleção que foi cortado: os pedaços continuam nela (o próximo arrasto do grupo leva todos)
+  for (const [antes, fica] of (j.fios_trocados || {})[folhaAtual] || []) if (ed.multiFios.delete(JSON.stringify(antes))) fica.forEach((p) => ed.multiFios.add(JSON.stringify(p)));
+  desenha(); if (semNada()) aplicaVer(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
   if (typeof ligacoesMudaram === "function") ligacoesMudaram();
+  // a peça que acabou de cortar um fio e saiu dali: ele voltou a ficar inteiro
+  if (j.refeitos && j.refeitos.length) setTimeout(() => msg(tr("simu.refez", { n: j.refeitos.length, lista: j.refeitos.join(", ") }), "ok"), 0);
+  // o servidor cortou o fio debaixo de uma peça posta em cima dele (ou de um fio passado por cima dela): diz qual, depois do "ok"
+  if (j.cortados && j.cortados.length) setTimeout(() => msg(tr(!j.cortados.some((c) => c.fio) ? "simu.separou" : j.cortados.some((c) => c.no) ? "simu.cortou_no" : "simu.cortou",
+    { n: j.cortados.length, lista: [...new Set(j.cortados.map((c) => c.nome))].join(", "), no: [...new Set(j.cortados.map((c) => c.no).filter(Boolean))].join(", ") }), "ok"), 0);
   if (j.renomeados && j.renomeados.length) setTimeout(() => perguntaRenomes(j.renomeados), 120); }   // depois do "ok" de quem pediu
 // um sinal que o controle usa mudou de nome (Marcelo, 19/10: "quando a gente muda uma variável de nome e ela está sendo usada
 // em algum código, tem como mudar todos os lugares? ou pelo menos alertar num modal e confirmar"): o servidor diz quais e
@@ -2111,6 +2145,7 @@ async function montaProps() {
   if (!e) { P.innerHTML = `<div class="t">${tr("simu.props_vazio_html")}</div>${caixaHist()}`; return; }
   const vars = Object.keys(e.par).filter((k) => k.endsWith("_var")).map((k) => e.par[k]);
   P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : e.ci ? escT(tr("simu.ci_tipo", { id: e.ci, descr: tr(`simu.ci.${e.ci}.descr`) })) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
+    ${curtoDe(e) ? `<div class="em-curto"><b>${escT(tr("simu.em_curto"))}</b>: ${escT(textoCurto(curtoDe(e)))}${curtoDe(e).corta ? `<div class="botoes"><button id="p-separa">${escT(tr(curtoDe(e).causa === "nome" ? "simu.bt_separa" : "simu.bt_corta"))}</button></div>` : ""}</div>` : ""}
     <label><span>${escT(tr("simu.p_nome"))}</span><input id="p-nome" value="${escT(e.nome)}"></label>
     <label><span>${escT(tr("simu.p_pos"))}</span><input id="p-pos" value="${e.x}, ${e.y}"></label>
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
@@ -2188,6 +2223,10 @@ async function montaProps() {
   const v = (id) => P.querySelector(id);
   if (v("#p-nome")) v("#p-nome").onchange = (ev) => pede("RENAME", [qualificado(e), ev.target.value.trim()], tr("simu.d_renomeado", { nome: e.nome, novo: ev.target.value.trim() }));
   if (v("#p-pos")) v("#p-pos").onchange = (ev) => { const [x, y] = ev.target.value.split(/[ ,;]+/).map(Number); if (isFinite(x) && isFinite(y)) pede("MOVE", [qualificado(e), x, y], tr("simu.d_movido", { nome: e.nome })); };
+  if (v("#p-separa")) v("#p-separa").onclick = async () => {              // corta o fio debaixo dela (e tira o nome repetido de um lado)
+    msg(tr("simu.aplicando")); const fs = alvos().filter((f) => ((dados.folhas[f].curtos || {})[e.nome] || {}).corta), ok = tr("simu.d_separado", { nome: e.nome }) + nosSMs(fs);
+    try { novoEstado(await api("editor/separar", { nome: e.nome, folhas: fs, descr: ok })); msg(ok, "ok"); } catch (er) { msg(er.message, "erro"); }
+  };
   if (v("#p-gira")) v("#p-gira").onclick = () => pede("ROTATE", [qualificado(e)], tr("simu.d_girado", { nome: e.nome }));
   if (v("#p-nao-gira")) v("#p-nao-gira").onclick = () => msg(tr(motivoNaoGira(e)));
   // desativar (Marcelo, 19/10: "um check: preparado no circuito, mas desabilitado, na cor cinza"): o enabled do Gecko
@@ -3870,7 +3909,7 @@ if (MOVEL) (() => {
     casca({ tipo: "painel", on: ha });
     if (!ha) { document.body.classList.remove("mv-cheia"); return; }
     document.body.classList.remove("mv-paleta"); alca($("props"), fechaProps); $("props").scrollTop = 0; mostraSelecionado();
-    const e = selecionado && selecionado(), bts = $("props").querySelector(".botoes");   // o Mover, ao lado do Girar
+    const e = selecionado && selecionado(), bts = [...$("props").querySelectorAll(".botoes")].find((q) => !q.closest(".em-curto"));   // o Mover, ao lado do Girar
     if (e && bts && !bts.querySelector("#mv-mover") && ed.ligado && !simulando()) {
       const b = document.createElement("button"); b.id = "mv-mover"; b.type = "button"; b.textContent = tr("simu.mv_mover");
       b.onclick = () => comecaAMover(e); bts.prepend(b); }
