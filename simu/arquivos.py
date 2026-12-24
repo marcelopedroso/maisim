@@ -2,8 +2,9 @@
 servidor lendo, a página perguntando a cada segundo, o Gecko, o antivírus, a indexação) faz os.replace e unlink falharem
 com "Access is denied" (PermissionError): o pedido quebrava, ou a tarefa em segundo plano morria (nos testes do Windows,
 o resumo pela IA de um contexto ficou "gerando" para sempre, e abrir um circuito quebrou ao apagar o conferencia.ipes).
-Tenta de novo por até 2 s; no Linux e no macOS isso não acontece, e o primeiro erro sobe como antes. Um lugar só: o
-servidor, os contextos, a conta, a nuvem, as IAs e a atualização usam estas."""
+Tenta de novo por até 2 s; no Linux e no macOS isso não acontece, e o primeiro erro sobe como antes. Quem lê também: o
+arquivo no meio da troca dá o mesmo erro a quem o abre (de_novo). Um lugar só: o servidor, os contextos, a conta, a nuvem,
+as IAs e a atualização usam estas."""
 import os
 import time
 from pathlib import Path
@@ -20,6 +21,12 @@ def _de_novo(f):
             if not WIN or i == VEZES - 1:
                 raise
             time.sleep(ESPERA)
+
+
+def de_novo(f):
+    """f(), com as mesmas novas tentativas no Windows: para ler um arquivo que outro está trocando naquele instante (lá, abrir o
+    meta.json no meio do os.replace de outra thread dá "Permission denied", e o contexto parecia não existir)."""
+    return _de_novo(f)
 
 
 def troca(tmp, arq):
