@@ -1,0 +1,333 @@
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java
+index 8d35b9d8..3e22b9a1 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangle.java
+@@ -14,63 +14,65 @@
+ package ch.technokrat.gecko.geckocircuits.control.calculators;
+ 
+ public final class SignalCalculatorTriangle extends AbstractSignalCalculatorPeriodic {    
++
++    // MaiSim: the wave comes from the cycles counted from the simulation time, not from a triangle added up step by step
++    // and clipped at +-amplitude. The clipping threw away the part of the step past the peak, and the sum of the steps
++    // seldom lands on the peak exactly, so a half period lasted a whole number of steps, often one more than it should:
++    // a 20 kHz PWM carrier with a 1 us step had 52 steps per period instead of 50 (19.2 kHz, 14.4 degrees of the carrier
++    // lost per cycle), 60 Hz with a 1 us step 16 668 us instead of 16 666.7 us (0.029 degrees per cycle), and the start
++    // was found in steps of a thousandth of the period (up to 0.36 degrees late). Now the wave is exact, for the whole run.
++    // The old code moved the triangle one step before writing it, so the value of a step was the wave at the step's end
++    // (the time plus the step): kept, so a carrier that did not drift (most of them: 20 kHz with 0.5 us, 5 kHz with 1 us)
++    // is where it was, and in the recording, which shows at t the value computed one step before, it is on time.
++    // A crossing that falls on a step (a PWM whose period is a whole number of steps, compared with a reference equal to
++    // the carrier there) would land on that step or the next one depending on the rounding of the time, which the engine
++    // sums step by step: a point less than a thousandth of a step after the step's end counts as on it (the wave is
++    // taken that much later), so every cycle has the same number of steps, as in the rectangle source.
++    private static final double EDGE_TOLERANCE = 1e-3;   // of a step
++    private double _anchorCycles;     // the cycles at _anchorTime: f * t is counted from there, with the frequency of then
++    private double _anchorTime;
++    private double _anchorFrequency;
++    private double _previousCycles;
++    private double _previousTime;
++    private boolean _start = true;    // the first step of a run counts the cycles from t = 0
++
+     public SignalCalculatorTriangle(final int noInputs, final double amplitudeAC, final double frequency,
+             final double phase, final double anteilDC, final double duty) {
+         super(noInputs, amplitudeAC, frequency, phase, anteilDC, duty);        
+     }    
+     
+-    /**
+-     * Todo: this function is duplicated @see SignalCalculatorRectangle     
+-     */
+     @Override
+     protected void calculateStartSignal(final double dtx, final double txEnd, final double phaseX) {
+-        double txValue = 0;
+-        while (txValue < (txEnd * phaseX / (2 * Math.PI))) {
+-            final double dyUPx = (_amplitudeAC * 2 * _frequency * dtx) / _dutyRatio;
+-            final double dyDOWNx = (_amplitudeAC * 2 * _frequency * dtx) / (1 - _dutyRatio);
+-                        
+-            if (_aufsteigend) {
+-                _triangle += dyUPx;
+-            } else {
+-                _triangle -= dyDOWNx;
+-            }
+-            if (_amplitudeAC != 0) {  // bei t==0 kann es hier Verwirrung geben!
+-                if (_triangle >= _amplitudeAC) {
+-                    _triangle = _amplitudeAC;
+-                    _aufsteigend = false;
+-                } else if (_triangle <= -_amplitudeAC) {
+-                    _triangle = -_amplitudeAC;
+-                    _aufsteigend = true;
+-                }
+-            }
+-            txValue += dtx;
+-        }
+-        _triangle = -_triangle;
++        _start = true;
+     }
+ 
+ 
+     @Override
+     public void berechneYOUT(final double deltaT) {
+-        //signal= amplitudeAC*(2/Math.PI*Math.asin(Math.sin(2*Math.PI*frequenz*t -phase))) +anteilDC; 
+-        _dyUP = (_amplitudeAC * 2 * _frequency * deltaT) / _dutyRatio;
+-        _dyDOWN = (_amplitudeAC * 2 * _frequency * deltaT) / (1 - _dutyRatio);
+-                        
+-        
+-        if (_aufsteigend) {
+-            _triangle += _dyUP;
+-        } else {
+-            _triangle -= _dyDOWN;
++        // signal = amplitudeAC * (2 / pi * asin(sin(2 pi f t - phase))) + anteilDC for duty 0.5: it rises through the
++        // middle at t = phase / (2 pi f) + k / f, for duty / f from the bottom to the top, and falls for the rest
++        final double time = _time + deltaT;
++        if (_start) {
++            _anchorCycles = 0;
++            _anchorTime = 0;
++            _anchorFrequency = _frequency;
++            _start = false;
++        } else if (_frequency != _anchorFrequency) {   // a frequency changed during the run (an external input) goes on from here
++            _anchorCycles = _previousCycles;
++            _anchorTime = _previousTime;
++            _anchorFrequency = _frequency;
+         }
+-        
+-        if (_amplitudeAC != 0) {  // bei t==0 kann es hier Verwirrung geben!
+-            if (_triangle >= +_amplitudeAC) {
+-                _triangle = +_amplitudeAC;
+-                _aufsteigend = false;
+-            } else if (_triangle <= -_amplitudeAC) {
+-                _triangle = -_amplitudeAC;
+-                _aufsteigend = true;
+-            }
++        final double cycles = _anchorCycles + _anchorFrequency * (time - _anchorTime);
++        _previousCycles = cycles;
++        _previousTime = time;
++        final double position = cycles - _phase / (2 * Math.PI) + _dutyRatio / 2 + EDGE_TOLERANCE * _frequency * deltaT;
++        final double inCycle = position - Math.floor(position);    // 0 at the bottom, then up for duty, then down to 1
++        final double value;
++        if (inCycle < _dutyRatio) {
++            value = -_amplitudeAC + 2 * _amplitudeAC * inCycle / _dutyRatio;
++        } else {
++            value = _amplitudeAC - 2 * _amplitudeAC * (inCycle - _dutyRatio) / (1 - _dutyRatio);
+         }
+-        _outputSignal[0][0] = _triangle + _anteilDC;
++        _outputSignal[0][0] = value + _anteilDC;
+     }
+ }
+diff --git a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java
+index ea14145f..6552b65f 100644
+--- a/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java
++++ b/src/test/java/ch/technokrat/gecko/geckocircuits/control/calculators/SignalCalculatorTriangleTest.java
+@@ -4,7 +4,7 @@
+  *  the terms of the GNU General Public License as published by the Free Software 
+  *  Foundation, either version 3 of the License, or (at your option) any later version.
+  *
+- *  Foobar is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
++ *  GeckoCIRCUITS is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+  *  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+  *  PURPOSE.  See the GNU General Public License for more details.
+  *
+@@ -33,16 +33,28 @@ public final class SignalCalculatorTriangleTest {
+     private SignalCalculatorTriangle _signalCalc;
+     private static final double DELTA_T = 1e-4;
+     private static final double END_TIME = 1; // sec
+-    private static final double TOLERANCE = 1e-6;
++    // MaiSim: the wave is taken a thousandth of a step later (SignalCalculatorTriangle.EDGE_TOLERANCE), so it can be off
++    // the exact one by a thousandth of what it moves in a step: 2 * 2 * 3 * 1e-4 / 0.4 * 1e-3 = 6e-6 here
++    private static final double TOLERANCE = 1e-5;
+     private static final double EXPECTED_MIN = 1;
+     private static final double EXPECTED_MAX = 5;
+-    private static final double EXPECTED_END_VAL = 4.664;
++    // MaiSim: the value at the end of the last step (t = 1): 3 t - phase / 2 pi = 2.25 cycles, 0.55 of the period after the
++    // bottom (the bottom is duty / 2 = 0.3 before the middle of the rise), so 0.55 / 0.6 of the way up from 1 to 5. The
++    // 4.664 of before was the triangle added step by step, 0.0026 of the period late after three periods.
++    private static final double EXPECTED_END_VAL = 1 + 4 * 0.55 / 0.6;
+     
+     @Before
+     public void setUp() {
+         _signalCalc = new SignalCalculatorTriangle(NO_INPUTS, AMPL, FREQUENCY, PHASE, DC_OFFSET, DUTY);
+         _signalCalc.initializeAtSimulationStart(DELTA_T);
+     }
++
++    /** MaiSim: the exact triangle, in cycles: rises through the middle at s = 0, from the bottom to the top in duty. */
++    static double exact(final double cycles, final double amplitude, final double duty) {
++        double u = cycles + duty / 2;
++        u -= Math.floor(u);
++        return u < duty ? -amplitude + 2 * amplitude * u / duty : amplitude - 2 * amplitude * (u - duty) / (1 - duty);
++    }
+     
+     @Test(expected=IllegalArgumentException.class)
+     public void negativeAmpltudeError() {
+@@ -53,11 +65,15 @@ public final class SignalCalculatorTriangleTest {
+     public void testBerechneYOUT() {           
+         double maxValue = -Double.MAX_VALUE;
+         double minValue = Double.MAX_VALUE;
+-                                
+-        for(double time = 0; time < END_TIME; time+= DELTA_T) {
++        final int steps = (int) Math.round(END_TIME / DELTA_T);
++        for (int k = 0; k < steps; k++) {
++            final double time = k * DELTA_T;
+             AbstractSignalCalculator.setTime(time);
+             _signalCalc.berechneYOUT(DELTA_T);
+             final double result = _signalCalc._outputSignal[0][0];
++            // MaiSim: every step is the exact wave at the end of the step
++            assertEquals("t = " + time, DC_OFFSET + exact(FREQUENCY * (time + DELTA_T) - PHASE / (2 * Math.PI), AMPL, DUTY),
++                    result, TOLERANCE);
+             maxValue = Math.max(result, maxValue);
+             minValue = Math.min(result, minValue);            
+         }
+@@ -65,4 +81,156 @@ public final class SignalCalculatorTriangleTest {
+         assertEquals(EXPECTED_MIN, minValue, TOLERANCE);
+         assertEquals(EXPECTED_MAX, maxValue, TOLERANCE);        
+     }    
++
++    /**
++     * MaiSim: a 20 kHz PWM carrier from 0 to 1 with a 1 us step (the pwm of the examples: g = d >= carrier). The old
++     * triangle never landed on the top or the bottom exactly and lost a step at each: 52 steps per period instead of 50
++     * (19.2 kHz), and d = 0.3 high for 16 steps of 52 (0.31). Now every period has 50 steps, 15 of them high, with the time
++     * summed step by step as the engine does.
++     */
++    @Test
++    public void pwmCarrierKeepsItsFrequency() {
++        final double dt = 1e-6;
++        final SignalCalculatorTriangle carrier = new SignalCalculatorTriangle(0, 0.5, 20e3, 0, 0.5, 0.5);
++        carrier.initializeAtSimulationStart(dt);
++        double time = 0;
++        boolean previous = false;
++        int lastRise = -1;
++        int high = 0;
++        int rises = 0;
++        for (int k = 0; k <= 50000; k++) {
++            AbstractControlCalculatable.setTime(time);
++            carrier.berechneYOUT(dt);
++            final double value = carrier._outputSignal[0][0];
++            // within a thousandth of what it moves in a step (0.04)
++            assertEquals("t = " + time, 0.5 + exact(20e3 * (k + 1) * dt, 0.5, 0.5), value, 5e-5);
++            final boolean gate = 0.3 >= value;
++            if (gate && !previous) {
++                if (lastRise >= 0) {
++                    assertEquals("period before step " + k, 50, k - lastRise);
++                    assertEquals("high steps before step " + k, 15, high);
++                }
++                lastRise = k;
++                high = 0;
++                rises++;
++            }
++            if (gate) {
++                high++;
++            }
++            previous = gate;
++            time += dt;
++        }
++        assertEquals(1000, rises);
++    }
++
++    /**
++     * MaiSim: 60 Hz with a 1 us step, 30 degrees, rising for 0.3 of the period, over 12 periods. The old triangle found its
++     * start in steps of a thousandth of the period and lost part of a step at each top and bottom: it crossed the middle
++     * 10 us late in the first period and 25 us late in the last (0.22 and 0.54 degrees). Now each crossing is within one
++     * step of t = phase / (2 pi f) + k / f - dt (the value of a step is the one at its end).
++     */
++    @Test
++    public void noDriftOverManyPeriods() {
++        final double f = 60, dt = 1e-6, phase = Math.toRadians(30);
++        final SignalCalculatorTriangle tri = new SignalCalculatorTriangle(0, 1, f, phase, 0, 0.3);
++        tri.initializeAtSimulationStart(dt);
++        int crossings = 0;
++        double old = Double.NaN;
++        for (int k = 0; k <= 200000; k++) {
++            final double time = k * dt;
++            AbstractControlCalculatable.setTime(time);
++            tri.berechneYOUT(dt);
++            final double now = tri._outputSignal[0][0];
++            if (old < 0 && now >= 0) {
++                final double exact = (30.0 / 360 + crossings) / f - dt;
++                assertTrue("crossing " + crossings + " at " + time + " instead of " + exact,
++                        time >= exact - 1e-12 && time < exact + dt + 1e-12);
++                crossings++;
++            }
++            old = now;
++        }
++        assertEquals(12, crossings);
++    }
++
++    /**
++     * MaiSim: a crossing that falls on a step (20 kHz with 0.1 us, 500 steps per period, compared with 0.5 where the
++     * carrier passes the middle) counts on the same step in every period, whatever the rounding of the summed time: 250 of
++     * the 500 steps high in each of 400 periods (taken at the exact time, a few periods had 249 or 251).
++     */
++    @Test
++    public void crossingOnAStepEveryPeriod() {
++        final double dt = 1e-7;
++        final SignalCalculatorTriangle carrier = new SignalCalculatorTriangle(0, 0.5, 20e3, 0, 0.5, 0.5);
++        carrier.initializeAtSimulationStart(dt);
++        double time = 0;
++        boolean previous = false;
++        int lastRise = -1;
++        int high = 0;
++        int rises = 0;
++        for (int k = 0; k <= 200000; k++) {
++            AbstractControlCalculatable.setTime(time);
++            carrier.berechneYOUT(dt);
++            final boolean gate = 0.5 >= carrier._outputSignal[0][0];
++            if (gate && !previous) {
++                if (lastRise >= 0) {
++                    assertEquals(500, k - lastRise);
++                    assertEquals(250, high);
++                }
++                lastRise = k;
++                high = 0;
++                rises++;
++            }
++            if (gate) {
++                high++;
++            }
++            previous = gate;
++            time += dt;
++        }
++        assertEquals(400, rises);
++    }
++
++    /**
++     * MaiSim: a frequency changed during the run (an external input) goes on from where the wave was, as when the triangle
++     * was added step by step: no jump, and the cycles after the change are counted with the new frequency.
++     */
++    @Test
++    public void frequencyChangeGoesOnFromThere() {
++        final double dt = 1e-5;
++        final SignalCalculatorTriangle tri = new SignalCalculatorTriangle(0, 1, 50, 0, 0, 0.5);
++        tri.initializeAtSimulationStart(dt);
++        double old = Double.NaN;
++        int crossings = 0;
++        double lastCrossing = Double.NaN;
++        for (int k = 0; k < 6000; k++) {
++            final double time = k * dt;
++            if (k == 1000) {           // t = 10 ms: half a period of 50 Hz, falling through the middle
++                tri.setFrequency(100);
++            }
++            AbstractControlCalculatable.setTime(time);
++            tri.berechneYOUT(dt);
++            final double now = tri._outputSignal[0][0];
++            if (k > 0) {
++                // at most what it moves in a step at 100 Hz (and the thousandth of a step it is taken later, which
++                // follows the frequency)
++                assertTrue("jump at " + time, Math.abs(now - old) <= 4 * 100 * dt * 1.002);
++            }
++            if (old < 0 && now >= 0) {
++                lastCrossing = time;
++                crossings++;
++            }
++            old = now;
++        }
++        // from 10 ms (the middle, falling), half a period of 100 Hz to the next rise through the middle (15 ms), then every
++        // 10 ms: 15, 25, 35, 45, 55 ms (each a step early: the value of a step is the one at its end)
++        assertEquals(5, crossings);
++        assertEquals(0.055 - dt, lastCrossing, dt + 1e-12);
++    }
++
++    /** MaiSim: the initial state (a step of zero, MaiSim's evaluateInitialState) is the wave at t = 0. */
++    @Test
++    public void zeroStepGivesTheValueAtTheStart() {
++        AbstractControlCalculatable.setTime(0);
++        _signalCalc.berechneYOUT(0);
++        assertEquals(DC_OFFSET + exact(-PHASE / (2 * Math.PI), AMPL, DUTY), _signalCalc._outputSignal[0][0], 1e-12);
++    }
+ }
