@@ -223,6 +223,33 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     `desfeita a única peça, a folha vazia volta a começar no zero (de ${com1.toFixed(1)} a ${vz.map((v) => v.toFixed(1))}), a peça cai no clique (${o2 && o2.map((v) => v.toFixed(2))}) e a roda não passa dele (${rd.map((v) => v.toFixed(1))})`);
   await pn.evaluate(() => { window.onbeforeunload = null; }); await pn.close({ runBeforeUnload: false });
 
+  // a bandeirinha do nome de um borne sem conexão é desenhada ao lado dele: o clique do W em cima dela vale no borne, e não no
+  // quadrado da grade embaixo do mouse (Marcelo, 24/12: o fio começou um quadrado ao lado do LED e não ligou em nada). No começo,
+  // no fim, na prévia e soltando ali a conexão puxada de outro borne; um fio que passa por baixo da bandeirinha continua valendo
+  await post("editor/novo", { modo: "descartar" });
+  for (const a of [["R.1", 10, 10, "R"], ["R.2", 24, 16, "R"], ["R.3", 10, 24, "R"], ["R.4", 24, 30, "R"]]) { await post("editor/cmd", { op: "CREATE", args: a }); await post("editor/cmd", { op: "ROTATE", args: [a[0]] }); }
+  for (const a of [["INNODE", "R.1", 0, "saida"], ["OUTNODE", "R.2", 0, "volta"], ["OUTNODE", "R.4", 0, "outro"]]) await post("editor/cmd", { op: a[0], args: a.slice(1) });
+  const ondeNome = Object.fromEntries((await fetch(S + "editor/estado").then((x) => x.json())).folhas["0"].elementos.flatMap((e) => e.terminais.filter((q) => q.rotulo).map((q) => [q.rotulo, [q.x, q.y].join()])));
+  const pe = await (await b.newContext({ viewport: { width: 1500, height: 900 }, locale: "pt-BR" })).newPage(); pe.on("pageerror", (e) => erros.push(e.message)); pe.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
+  await pe.goto(`${S}?continua=1`); await pe.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"].elementos.length === 4, null, { timeout: 30000 });
+  await entraNaEdicao(pe); await pe.evaluate(() => ajusta()); await pe.waitForTimeout(300);
+  const flag = (nome) => pe.evaluate((nome) => { const r = document.querySelector(`.conector-rot[data-rot="${nome}"] polygon`).getBoundingClientRect(), ev = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }; return { m: [ev.clientX, ev.clientY], grade: grade(ev).join() }; }, nome);
+  const lista = () => pe.evaluate(() => dados.folhas["0"].fios.map((w) => [w.pts[0].join(), w.pts[w.pts.length - 1].join()].sort().join(" ")).sort());
+  const mais = async (n) => { await pe.waitForFunction((n) => dados.folhas["0"].fios.length === n, n, { timeout: 15000 }).catch(() => {}); await pe.waitForTimeout(200); return lista(); };
+  const f1_ = await flag("saida"), f2_ = await flag("volta"), f3_ = await flag("outro");
+  await pe.keyboard.press("w"); await pe.mouse.move(f1_.m[0] - 60, f1_.m[1] - 30); await pe.mouse.move(f1_.m[0], f1_.m[1], { steps: 3 }); await pe.waitForTimeout(100);
+  const pre = await pe.evaluate(() => { const c = [...document.querySelectorAll("#previa-fio circle")].pop(); return c && [c.getAttribute("cx") / G, c.getAttribute("cy") / G].join(); });
+  await pe.mouse.click(...f1_.m); await pe.waitForTimeout(500); await pe.mouse.move(...f2_.m, { steps: 4 }); await pe.mouse.click(...f2_.m); const l1 = await mais(1); await pe.keyboard.press("Escape");
+  ok(ondeNome.saida === "12,10" && ondeNome.volta === "22,16" && f1_.grade !== "12,10" && f2_.grade !== "22,16" && pre === "12,10" && l1.join() === "12,10 22,16", `o W na bandeirinha de um nome (no quadrado ${f1_.grade}) liga no borne dela: prévia em ${pre}, fio ${l1}`);
+  const b3 = await pe.evaluate(() => { const s = $("svg"), p = s.createSVGPoint(); p.x = 12 * G; p.y = 24 * G; const r = p.matrixTransform(s.getScreenCTM()); return [r.x, r.y]; });
+  await pe.mouse.move(b3[0] - 30, b3[1] + 40); await pe.mouse.move(...b3, { steps: 3 }); await pe.mouse.down(); await pe.mouse.move(...f3_.m, { steps: 8 }); await pe.mouse.up(); const l2_ = await mais(2);
+  ok(ondeNome.outro === "22,30" && f3_.grade !== "22,30" && l2_.includes("12,24 22,30"), `a conexão puxada de um borne e solta na bandeirinha do outro também (${l2_})`);
+  await post("editor/desfazer", {}); const [gx, gy] = f3_.grade.split(",").map(Number); await post("editor/fio", { acao: "novo", cantos: [[gx, gy - 3], [gx, gy + 3]], dom: "LK", rotulo: "", folhas: ["0"] });
+  await pe.reload(); await pe.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"].fios.length === 2, null, { timeout: 30000 }); await entraNaEdicao(pe);
+  await pe.evaluate(() => ajusta()); await pe.waitForTimeout(300); const f4 = await flag("outro"); await pe.keyboard.press("w"); await pe.mouse.move(...f4.m, { steps: 3 }); await pe.mouse.click(...f4.m); await pe.waitForTimeout(200);
+  const cp = await pe.evaluate(() => (ed.fio.cantos[0] || []).join()); await pe.keyboard.press("Escape"); ok(cp === f4.grade, `com um fio passando embaixo da bandeirinha, vale o ponto do fio (${cp})`);
+  await pe.evaluate(() => { window.onbeforeunload = null; }); await pe.close({ runBeforeUnload: false });
+
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   await b.close(); process.exit(falhas ? 1 : 0);
 })();

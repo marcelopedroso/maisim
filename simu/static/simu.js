@@ -577,7 +577,7 @@ function tagScope(g, x, y, canal, cor, destino = "ambos", { larg = Infinity, fim
 // componente). Devolve a caixa ocupada [x0, x1, y0, y1], em quadrados da grade
 function conector(g, x, y, nome, lado, dom, dica, at = {}) {
   const cor = corFio(dom), H = 0.3, A = 0.28, PAD = 0.2;   // 0,6 de altura: abaixo da etiqueta do scope de uma saída (y − 0,62)
-  const gg = no("g", Object.assign({ class: "conector-rot", "data-rot": nome, "data-dom": dom, tabindex: 0, "aria-label": dica,
+  const gg = no("g", Object.assign({ class: "conector-rot", "data-rot": nome, "data-dom": dom, "data-p": `${x},${y}`, tabindex: 0, "aria-label": dica,
     style: `color:${cor}`, transform: `translate(${x * G},${y * G})` }, at), g);
   // a dica no atributo title: a caixinha do MaiSim (maisim-dica.js) a mostra; um <title> dentro do SVG daria a do navegador
   gg.setAttribute("title", dica);
@@ -1290,13 +1290,13 @@ function dica(ev, e) {
     if (!arrasto.el && !arrasto.shift) svg.classList.add("arrastando");
   });
   addEventListener("mousemove", (ev) => {
-    if (ed.fio.modo && !(arrasto && arrasto.moveu) && ev.target.closest && ev.target.closest("#svg")) { ed.fio.mouse = grade(ev); previaFio(); }
+    if (ed.fio.modo && !(arrasto && arrasto.moveu) && ev.target.closest && ev.target.closest("#svg")) { ed.fio.mouse = pontoFio(ev); previaFio(); }
     if (ed.colocar && ed.fantasma) {                                     // fantasma do componente a pôr, na grade
       const [gx, gy] = grade(ev); ed.fantasma.style.display = ""; ed.fantasma.setAttribute("transform", `translate(${gx * G},${gy * G})`);
     }
     if (arrasto && arrasto.fioTerm) {                                    // puxando a conexão de um terminal: a prévia segue o mouse
       if (Math.abs(ev.clientX - arrasto.x) + Math.abs(ev.clientY - arrasto.y) > 3) arrasto.moveu = true;
-      if (ed.fio.modo) { ed.fio.mouse = grade(ev); previaFio(); } esconde(); return;
+      if (ed.fio.modo) { ed.fio.mouse = pontoFio(ev); previaFio(); } esconde(); return;
     }
     if (arrasto) {
       const r = svg.getBoundingClientRect(), dx = (ev.clientX - arrasto.x) / r.width * ver.w, dy = (ev.clientY - arrasto.y) / r.height * ver.h;
@@ -2996,8 +2996,14 @@ function emL(a, b, ant) {                          // a → b: o canto do L (hor
   if (a[0] === b[0] || a[1] === b[1]) return [b];
   return [ant && ant[1] === a[1] && ant[0] !== a[0] ? [a[0], b[1]] : [b[0], a[1]], b];
 }
+// o ponto da grade de um clique do fio. Em cima da bandeirinha de um nome vale a ponta dela: ela é desenhada ao lado do terminal, e
+// o fio começado ali ficava um quadrado fora dele, sem ligar em nada (Marcelo, 24/12). Um ponto de ligação embaixo do mouse vale antes
+function pontoFio(ev) {
+  const p = grade(ev), b = ev.target.closest && ev.target.closest(".conector-rot");
+  return b && !pontosDeLigacao().has(p.join(",")) ? b.dataset.p.split(",").map(Number) : p;
+}
 async function cliqueFio(ev) {
-  const F = ed.fio, p = grade(ev), d = pontosDeLigacao().get(p.join(","));
+  const F = ed.fio, p = pontoFio(ev), d = pontosDeLigacao().get(p.join(","));
   if (!F.cantos.length) {
     F.cantos = [p]; F.dom = d || null; previaFio();
     msg(tr("simu.fio_comeca")); return;
