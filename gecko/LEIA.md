@@ -64,7 +64,17 @@ outra (numa peça virada ele passava além dela e encostava no pino vizinho). `0
 e não mais de uma triangular somada passo a passo e cortada em ±1, que fazia cada meio período durar um número inteiro de
 passos (60 Hz com passo de 1 µs: 0,029° de atraso por ciclo) e achava a partida em passos de 1/1000 do período (até 0,36°);
 uma borda a menos de um milésimo de passo depois do tempo de um passo conta nele, e um PWM com período de um número inteiro de
-passos tem o mesmo número de passos em todo ciclo.
+passos tem o mesmo número de passos em todo ciclo. `0020`: a fonte triangular (`TRIANGLE`, a portadora do PWM) sem deriva: a
+onda sai dos ciclos contados a partir do tempo da simulação, como no `0019`, e não mais de uma soma passo a passo cortada em
+±amplitude, que quase nunca caía em cima do pico e fazia cada meio período durar um número inteiro de passos, muitas vezes um a
+mais (a portadora de 20 kHz com passo de 1 µs: 52 passos por período em vez de 50, 19,2 kHz; 60 Hz com 1 µs: 0,029° por ciclo)
+e achava a partida em passos de 1/1000 do período (até 0,36°); o valor de um passo continua sendo o do fim dele (o código
+antigo andava um passo antes de escrever: a portadora que não derivava, como a de 20 kHz com 0,5 µs, fica onde estava), e um
+cruzamento a menos de um milésimo de passo depois dele conta nele (o PWM que cruza a portadora em cima de um passo tem o mesmo
+número de passos em todo ciclo). O `0020` também faz as duas fontes (a retangular do `0019` e a triangular) contarem o tempo em
+passos inteiros (`StepTime`): o Gecko soma o tempo passo a passo, e a soma se afasta de n·Δt; depois de uns 7 milhões de passos
+(0,7 s com passo de 0,1 µs) passa de um milésimo de passo, e daí em diante uma borda em cima de um passo pulava, em alguns
+ciclos, para o passo seguinte.
 
 **Tudo de uma vez (recomendado):** em `app/`, `npm run maisim` sobe o scope, o simulador, este Gecko e a página, e o
 Ctrl+C derruba o que ele subiu (o Gecko só se não houver circuito sem salvar; ver `app/scripts/maisim.sh`).
