@@ -83,7 +83,7 @@ t0 = time.time()
 r = subprocess.run([str(instalador), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=en", f"/LOG={log_inst.resolve()}"], timeout=900)
 if r.returncode != 0:
     falhou(f"o instalador saiu com o código {r.returncode}", log_inst)
-falta = [p for p in ("python/python.exe", "python/pythonw.exe", "jre/bin/java.exe", "maisim/app/lancador.py", "maisim/tcc/tcc.exe",
+falta = [p for p in ("python/python.exe", "python/pythonw.exe", "jre/bin/java.exe", "jre/legal/java.base/LICENSE", "maisim/app/lancador.py", "maisim/tcc/tcc.exe",
                      "maisim/gecko/build/gecko-lote.jar", "maisim.ico") if not (programa / p).exists()]
 if falta:
     falhou(f"instalou, mas falta em {programa}: {falta}", log_inst)

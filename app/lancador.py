@@ -33,6 +33,7 @@ WIN = os.name == "nt"
 sys.path.insert(0, str(RAIZ / "config"))
 sys.path.insert(1, str(RAIZ / "simu"))
 import processos  # noqa: E402,F401   no Windows: o tasklist/taskkill e o javac sem janela de prompt piscando
+import arquivos  # noqa: E402         o lancador.json trocado de uma vez, com as novas tentativas do Windows
 # no Windows, o padrão dos arquivos e do texto é o cp1252 (um "≈" no resumo da rodada derrubava a gravação): os servidores
 # Python em UTF-8 (PYTHONUTF8) e os Java também (-Dfile.encoding), como no Linux
 UTF8_JAVA = ["-Dfile.encoding=UTF-8"] if WIN else []
@@ -323,10 +324,18 @@ class Lancador:
         return p
 
     def grava(self):
+        """O lancador.json, de uma vez (um arquivo ao lado + troca): quem lê no meio nunca o vê vazio. Escrito no lugar, ele ficava
+        vazio por um instante, e quem o lia ali (o --parar do Atualizar e do desinstalador, a página "Abrindo o MaiSim…", a
+        atualização, outro clique no ícone) achava que não havia lançador no ar: o --parar dizia isso e não parava nada."""
+        tmp = self.estado.with_name(f".lancador_{os.getpid()}.tmp")   # um por processo: um --parar --forcar também grava
         try:
-            self.estado.write_text(json.dumps({"lancador": os.getpid(), "abrir": self.abrir, "sem_gecko": self.sem_gecko, "parando": self.parando, "pronto": self.pronto, "processos": {n: p.pid for n, p in self.subiu.items()}}))
+            tmp.write_text(json.dumps({"lancador": os.getpid(), "abrir": self.abrir, "sem_gecko": self.sem_gecko, "parando": self.parando, "pronto": self.pronto, "processos": {n: p.pid for n, p in self.subiu.items()}}))
+            arquivos.troca(tmp, self.estado)             # no Windows, tenta de novo se alguém o lê naquele instante
         except OSError:
-            pass
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def servidores(self):
         for nome, k, arq in (("pagina", "PAGINA", "app/pagina.py"), ("scope", "SCOPE", "scope/servidor.py"), ("simu", "SIMU", "simu/servidor.py")):
