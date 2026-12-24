@@ -3591,7 +3591,7 @@ function desenhaGira(e, g, op) {
   no("polygon", { class: "gira-seta", fill: "#d64545", stroke: "#d64545", "stroke-width": 1, "stroke-linejoin": "round" }, g);
   for (const t of e.terminais) {
     const s = t.lado === "d" ? 1 : -1;
-    texto(g, t.lado === "c" ? t.x + 0.45 : t.x - 0.4 * s, t.lado === "c" ? t.y + 0.45 : t.y + 0.9, pinoDito(e, t), { "text-anchor": "middle", fill: COR.rot, "font-size": 0.5 * G });
+    texto(g, t.lado === "c" ? t.x + 0.45 : t.x - 0.4 * s, t.lado === "c" ? t.y + 0.45 : t.y + 0.78, pinoDito(e, t), { "text-anchor": "middle", fill: COR.rot, "font-size": 0.5 * G });
     op.rotulo(t, t.x + 0.3 * s, t.y - 0.45, { "text-anchor": s < 0 ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, s < 0 ? "e" : "d");
     if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
   }
