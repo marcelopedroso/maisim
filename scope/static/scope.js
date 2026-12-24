@@ -593,14 +593,21 @@ function amostras(F, canal, t0, t1, fino) {         // t0, t1 em s; fino: no pas
     if (w0 >= t.length) return { x: new Float64Array(0), dt, faltam };
     let w1 = w0; while (w1 + 1 < t.length && t[w1 + 1] < b) w1++;
     const y = fina(F, canal, w0, w1, true);
-    for (let w = w0, k = 0; w <= w1; w++) for (let i = 0; i < nf; i++, k++) {
-      const tt = t[w] + i * dt; if (tt >= a && tt < b) { const v = y[k]; if (v !== v) faltam++; xs.push(v); }
+    for (let w = w0, k = 0; w <= w1; w++) {
+      if (w && t[w] <= t[w - 1]) { k += nf; continue; }   // um instante repetido (ver abaixo)
+      for (let i = 0; i < nf; i++, k++) {
+        const tt = t[w] + i * dt; if (tt >= a && tt < b) { const v = y[k]; if (v !== v) faltam++; xs.push(v); }
+      }
     }
   } else {
     const g = grossa(F, canal); if (!g) return null;
     dt = intervalo(F);                                  // o intervalo DESTA rodada (a B pode ter outro: antes usava o da A)
+    // um instante repetido fica de fora: as rodadas do simu até a 0.8.1 gravavam a última amostra duas vezes (o Gecko recusava
+    // o último passo e o instante anterior voltava, com o mesmo valor), e a janela que ia até o fim tinha uma amostra a mais
+    // ("janela incompleta: 16668 de 16667 amostras" com 60 Hz, 1 período, t₀ = 83,333 ms numa rodada de 100 ms a 1 µs)
     for (let w = 0, W = Math.min(t.length, g.length); w < W; w++) {
-      const tt = t[w]; if (tt >= a && tt < b) { const v = g[w] == null ? NaN : +g[w]; if (v !== v) faltam++; xs.push(v); }
+      const tt = t[w]; if (w && tt <= t[w - 1]) continue;
+      if (tt >= a && tt < b) { const v = g[w] == null ? NaN : +g[w]; if (v !== v) faltam++; xs.push(v); }
     }
   }
   return { x: Float64Array.from(xs), dt, faltam };
