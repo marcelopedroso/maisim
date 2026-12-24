@@ -5,13 +5,19 @@ instância de outra sessão (23/12/2026: descartou o circuito do editor dela e c
 Confere os .py e os .js de simu/validacao (com tela/ e site_video/), fora os comentários e as docstrings: as portas
 7200–7211, a tela ":72" e a pasta .cache/maisim_teste. Uma linha que precisa mesmo do número (um dado que não é a porta da
 instância de teste) leva, num comentário, "fixo de propósito".
+Os testes que sobem um MaiSim à parte pelo lançador também tiram as portas e a tela do perfil, pelo a_parte do
+_servidor.py: a guarda reprova as que eles tiveram fixas (7300–7306 e :73, 7400–7406 e :74, 7480–7486 e :84; a 7400 com a
+:74 é a do MaiSim de teste do mantenedor) e os blocos de agora escritos no código (7220–7246, :722–:724), e confere a regra
+num perfil de outra base (7600, :76): cada teste no seu bloco e na sua tela, longe da instância de teste dos dois perfis.
     python3 portas_perfil_offline.py [pasta]   (padrão: esta)"""
 import io, re, sys, tokenize
 from pathlib import Path
 
 PASTA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
-PORTA = re.compile(r"(?<![\w.])72(?:0\d|1[01])(?![\d])")             # 7200–7211 (o perfil de teste e a instância isolada)
-TELA = re.compile(r"(?<![\w.]):72(?!\d)")                             # a tela virtual :72
+# 7200–7211 (o perfil de teste e a instância isolada); as instâncias à parte: 7220–7246 (os blocos do a_parte) e as fixas
+# de antes, 7300–7306, 7400–7406 e 7480–7486
+PORTA = re.compile(r"(?<![\w.])(?:72(?:0\d|1[01]|[2-4][0-6])|730[0-6]|74(?:0[0-6]|8[0-6]))(?![\d])")
+TELA = re.compile(r"(?<![\w.]):(?:72[2-4]?|7[34]|84)(?!\d)")            # a tela virtual :72; as das instâncias à parte
 CACHE = re.compile(r"\.cache\W{0,6}maisim_teste")                     # ~/.cache/maisim_teste, ".cache" / "maisim_teste"…
 MARCA = "fixo de propósito"
 falhas = 0
@@ -90,6 +96,28 @@ for arq in arqs:
     for n, textos in sorted(por_linha.items()):
         a = achados(" ".join(textos))
         if a and MARCA not in linhas[n - 1]:
-            ok(False, f"{arq.relative_to(PASTA)}:{n}: {' e '.join(a)} da instância de teste no código; use o _servidor (PORTA_*, *_URL, PASTA_*, PERFIL) — {linhas[n - 1].strip()[:160]}")
+            ok(False, f"{arq.relative_to(PASTA)}:{n}: {' e '.join(a)} da instância de teste (ou de uma à parte) no código; use o _servidor (PORTA_*, *_URL, PASTA_*, PERFIL, a_parte) — {linhas[n - 1].strip()[:160]}")
 ok(vistos > 100 and not falhas, f"nenhuma porta, tela ou pasta da instância de teste escrita no código ({vistos} arquivos)")
+
+# a regra das instâncias à parte, no perfil de teste (7200, :72) e num de outra base (7600, :76): cada teste no seu bloco
+# de sete portas e na sua tela, longe da instância de teste e da isolada dos dois perfis (base…base+11), do MaiSim de uso
+# (7100–7106, :71), das instâncias que ficam no ar na máquina (7400–7406 e :74, 7900–7906 e :79) e dos blocos de antes
+# (7300–7306 e :73, 7480–7486 e :84: o mesmo teste, numa worktree de antes)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _servidor  # noqa: E402
+fora = {*range(7100, 7107), *range(7300, 7307), *range(7400, 7407), *range(7480, 7487), *range(7900, 7907)}
+telas_fora = {":71", ":73", ":74", ":79", ":84"}
+blocos = {}
+for base in (7200, 7600):
+    perfil = {"MAISIM_PORTA_PAGINA": str(base), "MAISIM_TELA_X": f":{base // 100}"}
+    fora |= set(range(base, base + 12)); telas_fora.add(perfil["MAISIM_TELA_X"])
+    blocos.update({(base, t): _servidor.a_parte(t, perfil) for t in _servidor.A_PARTE})
+portas = [p for b, _ in blocos.values() for p in range(b, b + 7)]
+telas = [t for _, t in blocos.values()]
+ok(not fora & set(portas) and len(set(portas)) == len(portas) and not telas_fora & set(telas) and len(set(telas)) == len(telas),
+   "cada instância à parte no seu bloco e na sua tela, nos dois perfis: " + ", ".join(f"{t} {b}–{b + 6} {tl}" for (_, t), (b, tl) in blocos.items()))
+for t in _servidor.A_PARTE:
+    arq = next(iter(sorted(PASTA.glob(f"{t}.*")) + sorted(PASTA.glob(f"*/{t}.*"))), None)
+    ok(arq and re.search(rf"(?:a_parte|aParte)\(\"{t}\"\)", arq.read_text(encoding="utf-8")),
+       f"o {t} pede ao a_parte as portas e a tela dele ({arq.relative_to(PASTA) if arq else 'arquivo não achado'})")
 sys.exit(1 if falhas else 0)

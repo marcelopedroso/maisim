@@ -34,6 +34,29 @@ PAGINA_URL, SIMU_URL, SCOPE_URL = (f"http://127.0.0.1:{p}" for p in (PORTA_PAGIN
 PASTA_DADOS, PASTA_SALVOS, PASTA_BIBLIOTECA, PASTA_RODADAS, PASTA_SIMU_CACHE = (
     Path(PERFIL[f"MAISIM_{n}"]) for n in ("DADOS", "SALVOS", "BIBLIOTECA", "RODADAS", "SIMU_CACHE"))
 
+# As instâncias à parte: os testes que sobem um MaiSim inteiro pelo lançador (app/lancador.py --abrir), fora da instância
+# de teste, cada um com as suas sete portas (página, simu, scope, Gecko, motor, tela, VNC) e a sua tela virtual. O bloco k
+# começa 10·k portas depois da página do perfil, e a tela é a do perfil com o k no fim: no perfil de teste (7200, :72), o
+# fecha_pagina_tela na 7220–7226 e na :722, o atualizacao_git_api na 7230–7236 e na :723, o religa_gecko_api na
+# 7240–7246 e na :724. O k começa em 2: o bloco 1 cairia na 7210/7211 da instância isolada. Num perfil de outra base
+# (7600, :76) os blocos vão junto (7620…, :762…). Antes, as portas eram fixas (7300, 7400 e 7480), e a 7400 com a :74 é a
+# do MaiSim de teste do mantenedor: com ele no ar o teste não rodava, e fora do ar o teste tomava as portas e a tela dele.
+# O portas_perfil_offline confere a regra.
+A_PARTE = {"fecha_pagina_tela": 2, "atualizacao_git_api": 3, "religa_gecko_api": 4}
+
+
+def a_parte(teste, perfil=None):
+    """(porta, tela) da instância à parte do teste (um nome de A_PARTE): a primeira das sete portas e a tela virtual
+    (":723"), a partir da página e da tela do perfil de teste (ou do perfil dado)."""
+    perfil = perfil or PERFIL
+    k = A_PARTE[teste]
+    base = int(perfil["MAISIM_PORTA_PAGINA"]) + 10 * k
+    tela = f":{int(perfil['MAISIM_TELA_X'].lstrip(':')) * 10 + k}"
+    bate = sorted(n for n, v in perfil.items() if n.startswith("MAISIM_PORTA_") and v.isdigit() and base <= int(v) < base + 7)
+    if bate:
+        raise ValueError(f"a instância à parte do {teste} ({base}–{base + 6}) bate na porta do perfil: {', '.join(bate)}")
+    return base, tela
+
 
 def ambiente(porta=None):
     porta = porta or PORTA_SIMU
@@ -67,6 +90,8 @@ def processos_com(trecho):
     return [l.split("\t", 1)[0] for l in r.splitlines() if "\t" in l and trecho in l.split("\t", 1)[1] and "powershell" not in l.lower()]
 
 
-if __name__ == "__main__":                      # para os testes de tela (node): o ambiente (ou, com --perfil, o perfil) em JSON
-    import json
-    print(json.dumps(PERFIL if sys.argv[1:] == ["--perfil"] else ambiente(int(sys.argv[1]) if len(sys.argv) > 1 else None)))
+if __name__ == "__main__":     # para os testes de tela (node): o ambiente (ou, com --perfil, o perfil; com --a-parte <teste>,
+    import json                 # a porta e a tela da instância à parte dele) em JSON
+    a = sys.argv[1:]
+    print(json.dumps(PERFIL if a == ["--perfil"] else a_parte(a[1]) if a[:1] == ["--a-parte"] and len(a) == 2
+                     else ambiente(int(a[0]) if a else None)))

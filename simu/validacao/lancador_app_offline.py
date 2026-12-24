@@ -62,9 +62,9 @@ lc.cfg = {"MAISIM_PORTA_PAGINA": "7390", "MAISIM_PORTA_TELA": "7395", "MAISIM_PO
 subidos = []
 lc.sobe = lambda nome, args, log, env=None: subidos.append((nome, args, env))
 senha = T / "gecko" / "vnc.senha"; senha.write_text("antiga\n")
-os.environ.pop("MAISIM_TELA_GECKO", None); lc.tela_gecko(T / "gecko", ":73")
+os.environ.pop("MAISIM_TELA_GECKO", None); lc.tela_gecko(T / "gecko", ":73")   # fixo de propósito: a tela :73 só é anotada, nada sobe
 ok(not subidos and not senha.exists(), f"sem MAISIM_TELA_GECKO=1: nada sobe e a senha antiga sai ({subidos})")
-os.environ["MAISIM_TELA_GECKO"] = "1"; lc.tela_gecko(T / "gecko", ":73")
+os.environ["MAISIM_TELA_GECKO"] = "1"; lc.tela_gecko(T / "gecko", ":73")   # fixo de propósito: a tela :73 só é anotada, nada sobe
 x11 = next((s for s in subidos if s[0] == "x11vnc"), None); ws = next((s for s in subidos if s[0] == "websockify"), None)
 ok(x11 and "-viewonly" in x11[1] and "-nopw" not in x11[1] and "-localhost" in x11[1] and x11[1][x11[1].index("-passwdfile") + 1] == str(senha)
    and x11[2] == {"WAYLAND_DISPLAY": None, "XDG_SESSION_TYPE": None}, f"o x11vnc: com senha, só para ver, sem as variáveis do Wayland ({x11})")

@@ -16,3 +16,6 @@ Object.assign(exports, {
   PASTA_RODADAS: PERFIL.MAISIM_RODADAS, PASTA_SIMU_CACHE: PERFIL.MAISIM_SIMU_CACHE,
 });
 exports.ambiente = (p = exports.PORTA_SIMU) => py([String(p)]);
+// [porta, tela] da instância à parte de um teste que sobe o próprio MaiSim pelo lançador: a regra fica só no a_parte do
+// ../_servidor.py (no perfil de teste, o fecha_pagina_tela na 7220–7226 e na :722)
+exports.aParte = (teste) => py(["--a-parte", teste]);
