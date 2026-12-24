@@ -500,21 +500,63 @@ function dadosPainel(p) {
 }
 
 // ---------------------------------------------------------------- escalas
+// um trecho parado (o sinal não muda à vista): a faixa vai do zero ao valor. Era o valor ± 1, e 0,47 mA (a corrente de um LED,
+// Marcelo, 24/12) caíam em cima do zero, num eixo de −1 a 1. Os limites são do valor real: o ganho do painel (×100) não muda de caso
+const ehTensao = (se) => /^[uv]|^(?!i).*_v/i.test(String((se.soma || [se.canal])[0]));   // v_o, VDC, u_c, Sub_1_v_o, fino_VDC
+const ganhoDe = (se) => Math.abs((se && se.ganho) || 1), maiorDe = (q) => Math.max(Math.abs(q.min), Math.abs(q.max));
+// parado: até 1e-9 do valor, o ruído numérico da simulação (abaixo de 1 µ, até 1/1000: o ruído pesa mais)
+const PARADO = 1e-9, parada = (q) => q.max - q.min <= maiorDe(q) * (maiorDe(q) < 1e-6 * ganhoDe(q.se) ? 1e-3 : PARADO);
+// a menor escala de um valor parado: 1 mV, 1 mW ou 10 µ (a corrente e o resto). A chave aberta deixa passar um pouco (5 nA, ou os
+// 50 µV do nível baixo de um botão): encosta no zero, e não no alto do gráfico, como se estivesse ligada
+const pisoDe = (se) => (se && (se.pot || ehTensao(se)) ? 1e-3 : 1e-5) * ganhoDe(se);
+// a faixa do sinal na gravação inteira, no desenho e com o zero dele, pelas médias das janelas; pico: o maior valor, em módulo
+function faixaToda(se) {
+  const cs = se.pot || se.soma || [se.canal], C = (se.F.cache = se.F.cache || {}), ch = `toda|${se.pot ? "p" : "s"}|${cs.join("|")}`;
+  if (!C[ch]) { const gs = se.pot ? [grossaPot(se.F, ...se.pot)] : cs.map((c) => grossa(se.F, c)); let lo = 0, hi = 0;
+    if (gs.every(Boolean)) for (let w = 0; w < gs[0].length; w++) { let v = 0; for (const g of gs) v += g[w]; if (!isFinite(v)) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
+    C[ch] = [lo, hi]; }
+  let [lo, hi] = C[ch];
+  const k = se.ganho / (se.div || 1), a = lo * k, b = hi * k;
+  return { pico: Math.max(Math.abs(a), Math.abs(b)), min: Math.min(a, b) + se.desloc, max: Math.max(a, b) + se.desloc };
+}
+// o resíduo: a chave abriu, e à vista só há nA (ou µV) depois dos mA (ou dos volts). A escala continua a do sinal, com ele no zero;
+// o cursor mostra o valor. Só o que é pequeno (até 10 vezes o piso) e bem menor que o maior valor do eixo na gravação, volts com
+// volts e ampères com ampères: 1/1000, parado (menos de um pixel); 1/50 000, variando. 5 mA depois de um pico de 50 A têm a sua
+// escala. null: não é o caso
+function faixaDoResiduo(vistos) {
+  const r = (q) => Math.max(Math.abs(q.min - q.se.desloc), Math.abs(q.max - q.se.desloc)), g = (q) => (ehTensao(q.se) ? 1 : 0);
+  if (!vistos.every((q) => q.se && r(q) < 10 * pisoDe(q.se))) return null;
+  const Ts = vistos.map((q) => faixaToda(q.se)), pico = [0, 0];
+  vistos.forEach((q, i) => { pico[g(q)] = Math.max(pico[g(q)], Ts[i].pico); });
+  if (!vistos.some((q, i) => Ts[i].pico >= pisoDe(q.se)) || !vistos.every((q) => r(q) <= pico[g(q)] * (parada(q) ? 1e-3 : 2e-5))) return null;
+  return { min: Math.min(...Ts.map((T) => T.min)), max: Math.max(...Ts.map((T) => T.max)) };
+}
+// a faixa automática do que está à vista, com 5 % de folga: vistos = [{ se, min, max }], uma por sinal (null: nada)
+function faixaAuto(vistos) {
+  let lo = Math.min(...vistos.map((q) => q.min)), hi = Math.max(...vistos.map((q) => q.max));
+  if (!isFinite(lo)) return null;
+  const res = faixaDoResiduo(vistos), v = Math.max(Math.abs(lo), Math.abs(hi));
+  if (res) { lo = res.min; hi = res.max; }
+  else if (v && vistos.every((q) => parada(q) && maiorDe(q) < pisoDe(q.se))) {   // o piso é o dos que não são zero
+    const piso = Math.max(...vistos.filter(maiorDe).map((q) => pisoDe(q.se))); lo = lo < 0 ? -piso : 0; hi = hi > 0 ? piso : 0; }
+  else if (hi - lo <= PARADO * v) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (lo === hi) { lo -= 1; hi += 1; }               // sempre zero
+  const m = 0.05 * (hi - lo);
+  return { min: lo - m, max: hi + m };
+}
 // quais(s): as séries que entram (a 1ª é o tempo); sem ele, todas. O eixo da esquerda (v, i, Σ…) e o da potência (à direita)
-// têm cada um a sua faixa
-function faixaY(dados, x0, x1, vis, quais) {
-  let lo = Infinity, hi = -Infinity; const x = dados[0];
+// têm cada um a sua faixa. series: as do painel, na ordem dos dados
+function faixaY(dados, x0, x1, vis, quais, series) {
+  const x = dados[0], vistos = [];
   let k0 = 0; while (k0 < x.length && x[k0] < x0) k0++;
   for (let s = 1; s < dados.length; s++) {
     if (vis && vis[s] === false) continue;           // escondida na legenda
     if (quais && !quais(s)) continue;
-    const y = dados[s];
-    for (let k = k0; k < x.length && x[k] <= x1; k++) { const v = y[k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const y = dados[s]; let min = Infinity, max = -Infinity;
+    for (let k = k0; k < x.length && x[k] <= x1; k++) { const v = y[k]; if (v < min) min = v; if (v > max) max = v; }
+    if (!(min > max)) vistos.push({ se: series && series[s - 1], min, max });   // (min > max: nada dela à vista)
   }
-  if (!isFinite(lo)) return null;
-  if (lo === hi) { lo -= 1; hi += 1; }
-  const m = 0.05 * (hi - lo);
-  return { min: lo - m, max: hi + m };
+  return faixaAuto(vistos);
 }
 function atualiza(p) {
   if (p.xy) return atualizaXY(p);
@@ -529,10 +571,10 @@ function atualiza(p) {
   const vis = p.u.series.map((q) => q.show), eP = (s) => !!(p.series[s - 1] && p.series[s - 1].pot);
   const fy = p.yZoom ? { min: p.yZoom[0], max: p.yZoom[1] } : p.yFixo ? { min: p.yFixo[0], max: p.yFixo[1] }
     : (fixar && p.u.scales.y.min != null ? { min: p.u.scales.y.min, max: p.u.scales.y.max }
-      : faixaY(dados, fx.min, fx.max, vis, (s) => !eP(s)) || faixaY(dados, fx.min, fx.max, vis, eP));   // só p(t) à vista: a esquerda segue a p (zoom e cursores têm escala)
+      : faixaY(dados, fx.min, fx.max, vis, (s) => !eP(s), p.series) || faixaY(dados, fx.min, fx.max, vis, eP, p.series));   // só p(t) à vista: a esquerda segue a p (zoom e cursores têm escala)
   const sp = temPot(p) && p.u.scales.p;
   const fp = !sp ? null : p.pZoom ? { min: p.pZoom[0], max: p.pZoom[1] } : p.pFixo ? { min: p.pFixo[0], max: p.pFixo[1] }
-    : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP));
+    : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP, p.series));
   sincronizando = true;
   p.u.setData(dados, false);
   p.u.setScale("x", fx);
