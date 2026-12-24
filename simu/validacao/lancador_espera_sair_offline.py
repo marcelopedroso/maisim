@@ -8,8 +8,10 @@ logo em seguida; o simu velho ainda estava na porta e foi adotado, a página nov
 - outro lançador que sobe no meio de um --parar --forcar espera ele terminar, e o registro dele não é apagado;
 - um lançador por vez: o ícone clicado duas vezes (sem nada no ar, ou no meio de um --parar, comum ou --forcar) sobe um só;
 - --parar --forcar com o lançador no ar (22/12): ele sai antes dos filhos; vivo, a vigia dele via o Gecko derrubado como caído
-  e subia outro, que ficava solto, com a versão antiga, e o MaiSim seguinte o adotava."""
-import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+  e subia outro, que ficava solto, com a versão antiga, e o MaiSim seguinte o adotava;
+- o registro (lancador.json) gravado de uma vez (24/12): escrito no lugar, ficava vazio por um instante, e um --parar que o lesse
+  ali dizia "nenhum lançador no ar" e não parava nada (e este teste, lendo-o enquanto o lançador subia, caía com JSONDecodeError)."""
+import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, types
 from pathlib import Path
 
 R = Path(__file__).resolve().parents[2]
@@ -185,7 +187,7 @@ def porta_livre():
 with tempfile.TemporaryDirectory() as base:
     raiz, cache, P = Path(base) / "maisim", Path(base) / "cache", porta_livre(); est = cache / "lancador.json"
     cache.mkdir(); (raiz / "app").mkdir(parents=True); shutil.copy(R / "app" / "lancador.py", raiz / "app"); shutil.copytree(R / "config", raiz / "config")
-    (raiz / "simu").mkdir(); shutil.copy(R / "simu" / "processos.py", raiz / "simu")
+    (raiz / "simu").mkdir(); shutil.copy(R / "simu" / "processos.py", raiz / "simu"); shutil.copy(R / "simu" / "arquivos.py", raiz / "simu")
     env = {k: x for k, x in os.environ.items() if not k.startswith("MAISIM_")}
     env.update(MAISIM_PORTA=str(P), MAISIM_CACHE=str(cache), MAISIM_DADOS=str(Path(base) / "dados"), MAISIM_NAVEGADOR="nenhum", PYTHONDONTWRITEBYTECODE="1")
     sys.path.insert(0, str(R / "config")); antes = dict(os.environ); os.environ.clear(); os.environ.update(env)
@@ -297,6 +299,29 @@ for args in (["--parar", "--forcar"], ["--parar"]):
             if p.poll() is None:
                 p.kill()
             p.wait()
+
+# o registro gravado de uma vez: lido sem parar enquanto o lançador o regrava, nunca vem vazio nem pela metade
+with tempfile.TemporaryDirectory() as base:
+    est = Path(base) / "lancador.json"
+    lc_ = types.SimpleNamespace(estado=est, abrir=True, sem_gecko=True, parando=False, pronto=False, subiu={"simu": types.SimpleNamespace(pid=os.getpid())})
+    lancador.Lancador.grava(lc_)
+    fim_, gravou, lidas, ruins = threading.Event(), [0], 0, []
+    def regrava():
+        while not fim_.is_set():
+            lc_.pronto = not lc_.pronto; lancador.Lancador.grava(lc_); gravou[0] += 1
+    th = threading.Thread(target=regrava, daemon=True); th.start()
+    ate_ = time.monotonic() + 2
+    while time.monotonic() < ate_:
+        try:
+            j_ = json.loads(est.read_text()); lidas += 1
+            if j_.get("processos") != {"simu": os.getpid()}:
+                ruins.append("sem os processos")
+        except (OSError, ValueError) as e:
+            ruins.append(type(e).__name__)
+    fim_.set(); th.join(5)
+    sobras = sorted(x.name for x in Path(base).iterdir() if x.name != "lancador.json")
+    ok(gravou[0] > 20 and lidas > 100 and not ruins and not sobras,
+       f"o registro gravado de uma vez: {gravou[0]} gravações, {lidas} leituras inteiras, {len(ruins)} vazias ou pela metade {sorted(set(ruins))[:3]}, sobras {sobras or 'nenhuma'}")
 
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

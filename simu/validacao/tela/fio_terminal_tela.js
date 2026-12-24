@@ -4,7 +4,7 @@
 // vazio vira canto e a conexão continua; Esc desiste e sai da ferramenta; arrastar o corpo ainda move a peça e clicar nele
 // ainda seleciona; Alt + clique no borne põe um conector (C) ali; o cadeado fechado não puxa nada; o W continua igual
 const { chromium } = require("playwright");
-const { entraNaEdicao, caminho } = require("./_edicao");
+const { entraNaEdicao, caminho, campoDoNome } = require("./_edicao");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -141,7 +141,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const n5 = await nFios();
   pt = await ponto(31, 30); await pg.mouse.move(pt[0], pt[1]);
   await pg.keyboard.down("Alt"); await pg.mouse.down(); await pg.mouse.up(); await pg.keyboard.up("Alt");
-  const campo = await pg.waitForSelector("#conector-nome input", { timeout: 5000 }).then(() => true).catch(() => false);
+  const campo = await campoDoNome(pg).then(() => true).catch(() => false);
   const al = await estado();
   if (campo) { await pg.keyboard.type("kk"); await pg.keyboard.press("Enter"); await espera(n5 + 1); }
   const wc = await pg.evaluate(() => { const w = dados.folhas["0"].fios.find((u) => u.rotulo === "kk"); return w && [w.dom, w.pts[0]]; });
@@ -152,7 +152,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const n6 = await nFios();
   pt = await ponto(31, 22); await pg.mouse.move(pt[0], pt[1]);
   await pg.keyboard.down("Alt"); await pg.mouse.down(); await pg.mouse.up(); await pg.keyboard.up("Alt");
-  const campo2 = await pg.waitForSelector("#conector-nome input", { timeout: 5000 }).then(() => true).catch(() => false);
+  const campo2 = await campoDoNome(pg).then(() => true).catch(() => false);
   await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
   ok(campo2 && await nFios() === n6 && !(await estado()).c, "Alt + clique e Esc no nome: nada criado, sem ferramenta");
 
