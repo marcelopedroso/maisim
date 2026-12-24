@@ -186,6 +186,59 @@ np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, v_a=100*n
     const tr = await ev((p) => p.series.filter((se) => se.pot).map((se) => [se.rot, !!se.dash]));
     ok(ca && cb && perto(num(ca[1]), 433.0, 0.05) && perto(num(cb[1]), 866.0, 0.05) && JSON.stringify(tr) === JSON.stringify([["p_a · A", false], ["p_a · B", true]]),
        `Comparar: ${ca && ca.slice(0, 2).join(" ")} e ${cb && cb.slice(0, 2).join(" ")}; curvas ${JSON.stringify(tr)}`);
+    // a fundamental desprezível ao lado do sinal (Marcelo, 23/12: numa ponte de tiristores de 6 pulsos, 100 V de pico, 60 Hz,
+    // α = 45°, passo de 1 µs, medida em 166,667 … 200 ms com f₀ = 60 Hz e 2 períodos, o v_o tinha média 116,87 V e h1 de
+    // 0,0063935 V, o resíduo dos disparos no passo de 1 µs, e a tabela dizia THD 776 746,60 %; o i_o, 126 085,65 %; a Potência,
+    // P₁ 2,501 µW e Q₁ 9,113 µVAr). A ponte é sintetizada aqui (fonte ideal, carga RL de 10 Ω e 50 mH, as comutações no passo
+    // de 1 µs): v_o com média 116,95 V e h1 ≈ 5 mV. v_d/i_d: um CC com o resíduo de um passo mais grosso (h1 de 20 mV em 300 V
+    // e de 10 mA em 20 A), em que P₁ e Q₁ passavam do zero numérico. Neles, THD –, P₁ = Q₁ = 0 e φ₁ –. Com THD, os sinais de
+    // fundamental de verdade, mesmo pequena: v_h (100, 20 na 5ª, 14 na 7ª: 24,41 %), v_m (1 de fundamental sob 50 de 3ª, 2 %
+    // do sinal: 5000 %) e v_s/i_s (2,5 V e 0,5 A de offset com 20 mV e 1 mA na fundamental, como a saída de um sensor: THD 20 %,
+    // P₁ 8,660 µW, Q₁ 5,000 µVAr, φ₁ 30°)
+    const rr = path.join(PASTA, "scope_pot_R.npz");
+    execFileSync(process.env.MAISIM_PYTHON || "python3", ["-c", `import numpy as np, json
+dt = 1e-6; t = np.arange(0, 0.2, dt); w = 2 * np.pi * 60; r = np.pi / 180; ang = np.degrees(w * t) % 360
+va, vb, vc = 100 * np.sin(w * t), 100 * np.sin(w * t - 120 * r), 100 * np.sin(w * t + 120 * r)
+th, tl = (ang - 75) % 360, (ang - 15) % 360
+v_o = np.where(th < 120, va, np.where(th < 240, vb, vc)) - np.where(tl < 120, vb, np.where(tl < 240, vc, va))
+a = float(np.exp(-10 * dt / 0.05)); x = float(v_o.mean()) / 10; io = []
+for v in v_o.tolist(): io.append(x); x = a * x + (1 - a) * v / 10
+meta = {"planta": "gecko-maisim", "rotulo": "pot_R", "dt": dt, "Ts": dt, "n_fino": 1, "dt_gecko": dt, "tfim": 0.2, "sinais": [], "acionamentos": []}
+np.savez(${JSON.stringify(rr)}, meta=np.array(json.dumps(meta)), t=t, v_a=100*np.sin(w*t), i_a=10*np.sin(w*t - 30*r), v_o=v_o, i_o=np.array(io),
+         v_d=300 + 10*np.cos(6*w*t) + 0.02*np.cos(w*t + 40*r), i_d=20 + 2*np.cos(6*w*t - 60*r) + 0.01*np.cos(w*t - 20*r),
+         v_h=100*np.cos(w*t) + 20*np.cos(5*w*t) + 14*np.cos(7*w*t), v_m=np.cos(w*t) + 50*np.cos(3*w*t),
+         v_s=2.5 + 0.02*np.cos(w*t) + 0.004*np.cos(3*w*t), i_s=0.5 + 0.001*np.cos(w*t - 30*r))`]);
+    await abre(`${B}/maisim/scope/?a=${encodeURIComponent(path.relative(SM, rr))}`, ["v_o", "i_o", "v_d", "i_d"]);
+    const M0 = await ev((p) => ({ t0: p.med.t0, n: p.med.n, f0: p.med.f0, hs: p.med.hs }));
+    await ev((p) => { Object.assign(p.med, { t0: 166.667, n: 2, f0: 60, hs: "1, 2, 3" }); mudaMed(p); });
+    // as duas tabelas com a janela nova (N ≈ 33333, ou 33334 com a amostra de 200 ms) e os sinais pedidos: [texto, dica] de cada célula
+    const celulas = async (nomes) => {
+      await pg.waitForFunction((nomes) => { const p = window.__painel, sel = (q) => [...p.el.querySelectorAll(`${q} tbody tr`)];
+        const ls = sel(".med-tab").concat(sel(".med-pot")).map((tr) => `${tr.children[0].textContent.trim()}|${tr.lastElementChild.textContent}`);
+        return nomes.every((n) => ls.some((l) => l.startsWith(`${n}|`) && /3333[34]/.test(l))); }, nomes, { timeout: 30000 });
+      return ev((p) => { const tab = (q) => Object.fromEntries([...p.el.querySelectorAll(`${q} tbody tr`)].map((tr) => {
+        const tds = [...tr.children]; return [tds[0].textContent.trim(), tds.map((td) => [td.textContent.trim(), td.title || ""])]; }));
+        return { f: tab(".med-tab"), p: tab(".med-pot") }; });
+    };
+    let c = await celulas(["vo", "io", "vd", "id", "po", "pd"]);
+    const semThd = (l) => l && l[5][0] === "–" && /desprezível/.test(l[5][1]);
+    const semP1 = (l) => l && l[6][0] === "0 W" && l[7][0] === "0 VAr" && l[8][0] === "–" && /desprezível/.test(l[8][1]);
+    const fv = c.f.vo, fi = c.f.io, fd = c.f.vd, fid = c.f.id;
+    ok(fv && perto(num(fv[1][0]), 116.95, 0.05) && num(fv[2][0]) > 0 && num(fv[2][0]) < 0.02 && /∠/.test(fv[2][0]) && semThd(fv) && fi && perto(num(fi[1][0]), 11.695, 0.005) && semThd(fi)
+       && fd && semThd(fd) && fid && semThd(fid) && /^≈ 3333[34]/.test(fv[6][0]),
+       `ponte de 6 pulsos (166,667 … 200 ms, 60 Hz, 2 períodos): v_o ${fv && fv.map((x) => x[0]).join(" | ")}; i_o ${fi && fi.map((x) => x[0]).join(" | ")}; ` +
+       `v_d THD ${fd && fd[5][0]}, i_d THD ${fid && fid[5][0]} (esperado: o h1 de resíduo à vista, THD – com a dica)`);
+    ok(semP1(c.p.po) && semP1(c.p.pd) && perto(num(c.p.pd[1][0]), 6.005, 0.0005) && /kW$/.test(c.p.pd[1][0]),
+       `a Potência: p_o ${c.p.po && c.p.po.map((x) => x[0]).join(" | ")}; p_d ${c.p.pd && c.p.pd.map((x) => x[0]).join(" | ")} (esperado P₁ 0 W, Q₁ 0 VAr, φ₁ –; P de p_d 6,005 kW)`);
+    await ev((p) => { p.sinais = ["v_h", "v_m", "v_s", "i_s"]; criaGrafico(p); mudaMed(p); });
+    c = await celulas(["vh", "vm", "vs", "is", "ps"]);
+    const ps = c.p.ps;
+    ok(c.f.vh && c.f.vh[5][0] === "24.41 %" && c.f.vm && c.f.vm[5][0] === "5000.00 %" && c.f.vs && c.f.vs[5][0] === "20.00 %" && !c.f.vh[5][1] && !c.f.vm[5][1],
+       `fundamental de verdade, mesmo pequena: THD de v_h ${c.f.vh && c.f.vh[5][0]} (24,41 %), v_m ${c.f.vm && c.f.vm[5][0]} (5000 %), v_s ${c.f.vs && c.f.vs[5][0]} (20 %)`);
+    ok(ps && ps[6][0] === "8.660 µW" && ps[7][0] === "5.000 µVAr" && ps[8][0] === "30.0°" && !ps[8][1],
+       `o par do sensor (offset com 20 mV e 1 mA na fundamental): ${ps && ps.map((x) => x[0]).join(" | ")} (esperado P₁ 8,660 µW, Q₁ 5,000 µVAr, φ₁ 30,0°)`);
+    await ev((p, M0) => { p.sinais = ["v_a", "i_a"]; Object.assign(p.med, M0); criaGrafico(p); mudaMed(p); }, M0);
+    await pg.waitForTimeout(500);
     // canais do passo fino com ondulação correlacionada (o Codex, no #68): v = 10 ± 2 e i = 1 ± 0,5 em fase, trocando a cada
     // passo fino (50 kHz, acima da janela de controle de 100 µs): P = média de v·i = 10 + 2·0,5 = 11 W, não 10 · 1 = 10. A tabela
     // mede no passo fino; a curva, sem o zoom fino, é a média do produto em cada janela (11), e com o zoom fino o produto (18 e 4)
