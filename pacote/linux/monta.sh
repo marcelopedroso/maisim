@@ -31,7 +31,7 @@ MPL="matplotlib==3.10.8 contourpy==1.3.2 cycler==0.12.1 fonttools==4.62.0 kiwiso
 baixa() {   # baixa uma vez (fica no cache) e confere o SHA-256 guardado em pacote/linux/sha256.txt
   local url=$1 arq=$C/$(basename "${1//%2B/+}")
   if [ ! -f "$arq" ]; then   # um servidor de fora às vezes tropeça (um 504 do TinyCC derrubou os pacotes da 0.7.8-rc1): tenta de novo
-    curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$arq.parcial" "$url" \
+    curl -fsSL --connect-timeout 20 --retry 5 --retry-delay 10 --retry-all-errors -o "$arq.parcial" "$url" \
       || { rm -f "$arq.parcial"; fala "pacote: não deu para baixar $(basename "$arq") ($url)" "package: could not download $(basename "$arq") ($url)" >&2; exit 1; }
     mv "$arq.parcial" "$arq"   # só um arquivo inteiro fica no cache
   fi

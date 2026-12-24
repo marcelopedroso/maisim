@@ -43,9 +43,9 @@ baixa() {   # baixa uma vez (fica no cache) e confere o SHA-256 guardado
     if [[ $url == https://download.savannah.gnu.org/releases/* ]]; then
       for e in "${ESPELHOS_SAVANNAH[@]}"; do urls+=("$e/${url#https://download.savannah.gnu.org/releases/}"); done
     fi
-    local u ok=""
+    local u ok="" vezes=5; [ ${#urls[@]} -gt 1 ] && vezes=2   # com espelhos, passa logo ao próximo (24/12: o Savannah sem responder gastou uma hora)
     for u in "${urls[@]}"; do
-      if curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$arq.parcial" "$u"; then ok=1; break; fi
+      if curl -fsSL --connect-timeout 20 --retry "$vezes" --retry-delay 10 --retry-all-errors -o "$arq.parcial" "$u"; then ok=1; break; fi
       fala "pacote: $u falhou, tentando o próximo" "package: $u failed, trying the next one" >&2
     done
     [ -n "$ok" ] || { rm -f "$arq.parcial"; fala "pacote: não deu para baixar $(basename "$arq") ($url)" "package: could not download $(basename "$arq") ($url)" >&2; exit 1; }
