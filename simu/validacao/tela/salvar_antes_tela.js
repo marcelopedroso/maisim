@@ -1,6 +1,7 @@
 // o ▶ com mudanças não salvas pergunta se quer salvar antes (Marcelo, 16/12; instância de teste 7200 → 7201): Salvar e
 // rodar, Rodar sem salvar ou Cancelar; "Não perguntar de novo" fica no navegador e volta no ⚙. Sem mudanças, nada pergunta
 const { chromium } = require("playwright");
+const { ate } = require("./_edicao");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astavel.ipes", NOME = "salvar_antes_tela";
@@ -12,7 +13,10 @@ const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astav
     await ctx.addInitScript(() => { try { if (!sessionStorage.getItem("t-sa")) { localStorage.setItem("maisim-simu-salvar-antes", "1"); localStorage.setItem("maisim-simu-travado", "0"); sessionStorage.setItem("t-sa", "1"); } } catch (e) { /* ok */ } });
     pg = await ctx.newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto(S); await pg.waitForFunction(() => typeof api === "function" && typeof maisimI18n !== "undefined");
+    // a página termina de abrir o circuito dela antes de o teste abrir o seu: num navegador limpo ela abre sozinha o
+    // exemplo_controle_pwm, e isso podia cair entre o abrir e o salvar daqui (o arquivo ficava com outro circuito, sem o 555)
+    await pg.goto(S);
+    await ate(pg, () => typeof ed !== "undefined" && ed.ligado && dados && dados.editor, { oque: "a edição" });
     // uma cópia do exemplo nos circuitos (o Salvar grava no lugar, sem pedir nome), aberta na edição
     arq = await pg.evaluate(async ([ex, nome]) => { maisimI18n.lingua() !== "pt" && maisimI18n.muda("pt");
       await api("editor/abrir", { arq: ex, modo: "descartar" }); return (await api("editor/salvar", { nome, sobrescrever: true })).salvo; }, [EX, NOME]);
