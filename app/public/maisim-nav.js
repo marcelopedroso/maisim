@@ -89,12 +89,15 @@
     "nav.versao_dica": { pt: "MaiSim {versao} · {tipo}", en: "MaiSim {versao} · {tipo}" },
     "nav.versao_nova": { pt: "MaiSim {versao} · {tipo}\nHá a {nova} (clique)", en: "MaiSim {versao} · {tipo}\n{nova} is available (click)" },
     "nav.tipo_windows": { pt: "Windows (instalado)", en: "Windows (installed)" },
+    "nav.tipo_loja": { pt: "Windows (Microsoft Store)", en: "Windows (Microsoft Store)" },
     "nav.tipo_appimage": { pt: "Linux (AppImage)", en: "Linux (AppImage)" },
     "nav.tipo_fonte": { pt: "código-fonte", en: "source code" },
     "nav.tipo_pasta": { pt: "Linux ARM (pasta)", en: "Linux ARM (folder)" },
     "nav.tipo_online": { pt: "MaiSim online", en: "MaiSim online" },
     "atu.online": { pt: "No MaiSim online, a versão é a da plataforma: todo mundo usa a mesma, e ela é trocada lá.",
       en: "On MaiSim online, the version is the platform's: everyone uses the same one, and it is changed there." },
+    "atu.loja": { pt: "Este MaiSim veio da Microsoft Store: é ela que baixa e instala as versões novas.",
+      en: "This MaiSim came from the Microsoft Store: the Store downloads and installs new versions." },
     // a versão de programador (pelo git): "0.3.5 +2" = dois commits depois da v0.3.5 (o número só muda na release)
     "nav.versao_depois": { pt: "+{n}", en: "+{n}" },
     "nav.versao_commit": { pt: "{versao} ({commit})", en: "{versao} ({commit})" },
@@ -490,7 +493,7 @@
   const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const postAtu = (rota, corpo) => fetch(`/maisim/simu/atualizacao/${rota}`, { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" },
     body: JSON.stringify(corpo || {}) }).then((r) => r.json());
-  const tipoAtu = (e) => tr(`nav.tipo_${e && ["windows", "appimage", "pasta", "fonte", "online"].includes(e.tipo) ? e.tipo : "fonte"}`);
+  const tipoAtu = (e) => tr(`nav.tipo_${e && ["windows", "loja", "appimage", "pasta", "fonte", "online"].includes(e.tipo) ? e.tipo : "fonte"}`);
   // a versão por extenso: na de programador, os commits depois da tag e o commit ("0.3.5 +2 (a7dffe1)")
   const versaoAtu = (e) => { const v = e.depois ? `${e.versao} ${tr("nav.versao_depois", { n: e.depois })}` : e.versao;
     return e.commit ? tr("nav.versao_commit", { versao: v, commit: e.commit }) : v; };
@@ -527,7 +530,7 @@
   function pintaAtualizacao() {
     const j = document.getElementById("maisim-atu"); if (!j || !ATU) return;
     const n = ATU.nova, ap = ATU.aplicando, fonte = ATU.tipo === "fonte", git = fonte && ATU.git;   // git: o Atualizar da versão de programador
-    const online = ATU.tipo === "online";              // o MaiSim online: a versão é a da plataforma (nem procurar, nem canal)
+    const deFora = ["online", "loja"].includes(ATU.tipo);   // quem troca a versão é a plataforma ou a Microsoft Store (nem procurar, nem canal)
     j.querySelector("h2").textContent = !n ? tr("atu.titulo_em_dia") : git ? tr("atu.titulo_git", { n: n.commits || 1, versao: n.versao }) : tr("atu.titulo", { versao: n.versao });
     j.querySelector(".sub").textContent = tr("atu.de", { versao: versaoAtu(ATU), tipo: tipoAtu(ATU) });
     const notas = j.querySelector(".notas");
@@ -536,7 +539,7 @@
     if (ap && ap.fase === "erro") { msg = tr("atu.erro", { erro: ap.erro || "" }); erro = true; }
     else if (ap && ap.fase === "baixando") msg = tr("atu.baixando", { versao: ap.versao, pct: ap.total ? `${Math.min(100, Math.round(100 * ap.feito / ap.total))}%` : "" });
     else if (ap) msg = tr({ instalando: "atu.instalando", atualizando: "atu.atualizando", construindo: "atu.construindo" }[ap.fase] || "atu.reiniciando", { versao: ap.versao });
-    else if (online) msg = tr("atu.online");
+    else if (deFora) msg = tr(ATU.tipo === "loja" ? "atu.loja" : "atu.online");
     else if (!n) msg = ATU.sem_rede ? tr("atu.sem_rede") : ATU.verificado ? tr("atu.em_dia", { versao: ATU.versao })
       : ATU.sozinho === false ? tr("atu.desligada") : tr("atu.nunca");
     const m = j.querySelector(".situacao"); m.textContent = msg; m.classList.toggle("falha", erro);   // (não o 1º .msg: o do git pull, escondido)
@@ -548,9 +551,9 @@
     j.querySelector(".atualizar").hidden = !n || (fonte && !git); j.querySelector(".atualizar").disabled = !!em;
     j.querySelector("option[value=teste]").textContent = tr(git ? "atu.canal_teste_git" : "atu.canal_teste");
     j.querySelector(".depois").textContent = tr(n ? "atu.depois" : "atu.fechar");
-    j.querySelector(".procurar").hidden = !!n || online; j.querySelector(".pe label").style.display = online ? "none" : "";
+    j.querySelector(".procurar").hidden = !!n || deFora; j.querySelector(".pe label").style.display = deFora ? "none" : "";
     j.querySelector(".depois").style.marginLeft = n ? "auto" : ""; j.querySelector("select").value = ATU.canal; j.querySelector("select").disabled = !!em;
-    const so = j.querySelector(".sozinho"); so.hidden = online; so.querySelector("input").checked = ATU.sozinho !== false; so.querySelector("input").disabled = !!em;
+    const so = j.querySelector(".sozinho"); so.hidden = deFora; so.querySelector("input").checked = ATU.sozinho !== false; so.querySelector("input").disabled = !!em;
   }
   // o Atualizar visto pelas outras janelas do MaiSim (Codex, #417): a janela que acompanha a atualização marca no
   // localStorage (a mesma origem) a hora do último passo; as outras, vendo a marca recente, sabem que o MaiSim cai e volta de

@@ -52,3 +52,21 @@ python pacote\windows\fumaca.py <instalador>   # o teste de fumaça, num Windows
   atalhos (abrir, desligar, a pasta dos circuitos), créditos. Grava a porta e a pasta em `%APPDATA%\MaiSim\maisim.env`.
 - Atualizar: o instalador novo por cima (o programa é trocado inteiro; os dados ficam). Desinstalar pergunta se apaga os
   dados (padrão: não).
+
+## Windows (MSIX, o formato da Microsoft Store: só um teste por enquanto)
+
+```bash
+python3 pacote/windows/msix.py monta pacote/.build/win pacote/.build/msix      # depois do monta.sh: a mesma pasta do programa, o manifesto e os ícones
+python pacote\windows\msix.py empacota pacote\.build\msix MaiSim-teste.msix     # num Windows com o SDK; sai sem assinatura (na loja, a Microsoft assina)
+python pacote\windows\fumaca_msix.py pacote\.build\msix MaiSim-teste.msix       # num Windows descartável (o CI, no "test only"): assina com um certificado de teste, instala, abre pelo menu Iniciar, o roteiro do instalador, atualiza, desinstala
+```
+
+- Os mesmos arquivos do instalador, como um programa de confiança total (`runFullTrust`). O que muda (só dentro do pacote:
+  `familia_loja`, em `config/ler_config.py`): a pasta do programa é só de leitura; a config (`maisim.env`) e o cache ficam em
+  `%LOCALAPPDATA%\Packages\<família>` (`LocalState\MaiSim` e `LocalCache\MaiSim`), que o Windows apaga ao desinstalar; os
+  circuitos continuam em `Documentos\MaiSim`, e ficam.
+- Sem assistente: na primeira vez, o lançador escolhe a porta (a 7100 ou a primeira livre, de 100 em 100) e usa a pasta dos
+  circuitos do MaiSim instalado pelo `.exe`, se houver.
+- Quem atualiza é a loja: a janela de atualização diz isso, sem procurar no GitHub.
+- A versão do pacote é a do MaiSim com 1 a mais no primeiro número (a loja recusa 0.x): 0.8.1 → 1.8.1.0.
+- A identidade vem do Partner Center: `MAISIM_MSIX_NOME`, `MAISIM_MSIX_EDITOR`, `MAISIM_MSIX_EDITOR_NOME` (sem elas, uma de teste).

@@ -10,7 +10,8 @@ crescia (60 a 90 s com 1870 rodadas, 20/12). Confere:
 - pedidos juntos em português e em inglês recebem os rótulos cada um no seu idioma;
 - uma varredura que falha não trava as seguintes;
 - uma rodada apagada no meio da varredura só sai da lista (a pasta que sumia derrubava o pedido, sem resposta);
-- a lista é a mesma de antes: os mesmos campos, as mais novas primeiro, a rodada do simu com a pasta e o tamanho dela."""
+- a lista é a mesma de antes: os mesmos campos, as mais novas primeiro, a rodada do simu com a pasta e o tamanho dela;
+- a página dos eventos ao vivo que fecha, com o erro que o Windows dá (ConnectionAbortedError), não vira erro do servidor."""
 import json, os, shutil, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -214,8 +215,30 @@ arqs = [Path(x["arq"]).name for x in lst or []]
 ok(st == 200 and not some.exists() and "scope_some.npz" not in arqs and "scope_quebrada.npz" in arqs,
    f"uma rodada apagada logo antes de ser lida não entra na lista (entrou: {'scope_some.npz' in arqs}); a que não se lê, sim")
 
+# 6. a página dos eventos ao vivo fechou: no Windows, a escrita seguinte dá ConnectionAbortedError (aqui, forçado na fila dela)
+forcado = ConnectionAbortedError(10053, "a conexão caiu (teste)")
+
+
+def fechou(*a, **k):
+    raise forcado
+
+
+eventos = urllib.request.urlopen(urllib.request.Request(URL.replace("/rodadas", "/eventos"), headers={"Host": "localhost"}), timeout=10)
+eventos.read(6)                                    # o ": ok" do começo: a página já está na lista do servidor
+fila = srv.clientes[-1]
+fila.get = fechou
+fila.put(b": ping\n\n")                            # acorda a espera; a volta seguinte cai no erro
+ate = time.monotonic() + 10
+while time.monotonic() < ate and (fila in srv.clientes):
+    time.sleep(0.05)
+time.sleep(0.2)
+eventos.close()
+# (só o erro forçado conta: outra conexão que fecha na mesma hora também deixa o dela, e esse é esperado)
+ok(fila not in srv.clientes and not any(e is forcado for e in Servidor.erros),
+   "a página dos eventos que fecha no Windows sai da lista, sem erro no servidor")
+
 servidor.shutdown()
-esperados = (BrokenPipeError, ConnectionResetError)
+esperados = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)   # quem desistiu (Aborted: o 10053 do Windows)
 outros = [repr(e) for e in Servidor.erros if not isinstance(e, esperados) and str(e) != "disco saiu"]
 ok(not outros, f"nenhum erro inesperado nos pedidos ({len(Servidor.erros)} esperados: clientes que desistiram e a falha forçada"
    f"{'; outros: ' + ', '.join(outros) if outros else ''})")

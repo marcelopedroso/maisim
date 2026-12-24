@@ -81,6 +81,23 @@ const pede = (pg, rota, corpo) => pg.evaluate(async ([r, c]) => (await fetch(r, 
       return { dest: !!(e && e.querySelector(".katex-display .katex")), linha: e ? e.querySelectorAll(".katex").length : 0,
         cru: e ? [...e.childNodes].some((n) => n.nodeType === 1 && !n.querySelector(".katex") && /\$/.test(n.textContent)) : true }; });
     ok(eq.dest && eq.linha >= 2 && !eq.cru, `a resposta com equações formatadas pelo KaTeX (${JSON.stringify(eq)})`);
+    // relatar uma resposta (ia_relato.js, a mesma janela da conversa do simu): a resposta e a IA no texto; nada sai ao abrir
+    await pg.evaluate(() => { window.__mailto = []; copiaTexto = async () => true;
+      HTMLAnchorElement.prototype.click = function () { if (this.href.startsWith("mailto:")) window.__mailto.push(this.href); }; });
+    await pg.click("#ia-msgs .cc-relata", { timeout: 5000 }).catch(() => {}); await pg.waitForSelector(".cc-relato textarea", { timeout: 8000 }).catch(() => {});
+    const rel = await pg.evaluate(() => { const t = document.querySelector(".cc-relato textarea"), r = t && t.closest(".modal").getBoundingClientRect();
+      return { txt: t ? t.value : "", cabe: !!r && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, larg: r ? Math.round(r.width) : 0, mail: window.__mailto.length }; });
+    ok(/G_\{vd\}\(s\)/.test(rel.txt) && /IA: Claude/.test(rel.txt) && /MaiSim \d+\.\d+/.test(rel.txt) && rel.cabe && rel.larg > 600 && !rel.mail,
+      `Relatar resposta no modo script: a janela com a resposta, a IA e a versão; nada sai ao abrir (${rel.larg} px)`);
+    await pg.setViewportSize({ width: 390, height: 780 }); await pg.waitForTimeout(200);
+    const cel = await pg.evaluate(() => { const r = document.querySelector(".cc-relato").getBoundingClientRect(), n = document.getElementById("maisim-nav");
+      return { esq: Math.round(r.left), dir: Math.round(r.right), trilho: n ? Math.round(n.getBoundingClientRect().right) : 0 }; });
+    ok(cel.trilho > 0 && cel.esq >= cel.trilho && cel.dir <= 390, `na largura de um celular, a janela cabe ao lado do trilho (${JSON.stringify(cel)})`);
+    await pg.setViewportSize({ width: 1400, height: 850 });
+    await pg.click(".cc-relato .m-email", { timeout: 5000 }).catch(() => {}); await pg.waitForTimeout(200);
+    const env = await pg.evaluate(() => window.__mailto);
+    await pg.keyboard.press("Escape");
+    ok(env.length === 1 && env[0].startsWith("mailto:suporte@maisim.io?subject=") && !(await pg.$(".cc-relato")), "Abrir o e-mail abre um só, para o suporte, e Esc fecha a janela");
     // o Revisar: a janela grande com as abas dos arquivos; recusar um muda o botão para "Aplicar 1 de 2"; fechar não aplica
     await pg.click('.cc-bts [data-ia="revisar"]'); await pg.waitForSelector(".modal.cc-dif");
     const rev = await pg.evaluate(() => ({ abas: [...document.querySelectorAll(".cc-dif-arqs button")].map((b) => b.textContent), ed: !!document.querySelector(".cc-dif-ed .monaco-diff-editor, .cc-dif-ed .cc-diff") }));
