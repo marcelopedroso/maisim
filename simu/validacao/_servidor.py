@@ -58,6 +58,15 @@ def a_parte(teste, perfil=None):
     return base, tela
 
 
+# A instância isolada do scope ao vivo (sobe_fila.sh: a página e o scope nas MAISIM_PORTA_*_ISOLAD* do perfil) guarda os
+# registros dela em fila/, dentro da pasta da instância de teste (MAISIM_DADOS), ao lado do bateria/ do ci.sh: dois perfis
+# (7200 em ~/.cache/maisim_teste, 7600 em ~/.cache/maisim_teste_76) nunca caem na mesma pasta, e o desce_teste.sh a apaga
+# com o resto. Antes era ~/.cache/maisim_fila_teste, a mesma em todo perfil. O portas_perfil_offline confere a regra.
+def pasta_fila(perfil=None):
+    """A pasta dos registros da instância isolada (sobe_fila.sh), no perfil de teste (ou no perfil dado)."""
+    return Path((perfil or PERFIL)["MAISIM_DADOS"]) / "fila"
+
+
 def ambiente(porta=None):
     porta = porta or PORTA_SIMU
     if Path("/proc").is_dir():
@@ -91,7 +100,8 @@ def processos_com(trecho):
 
 
 if __name__ == "__main__":     # para os testes de tela (node): o ambiente (ou, com --perfil, o perfil; com --a-parte <teste>,
-    import json                 # a porta e a tela da instância à parte dele) em JSON
-    a = sys.argv[1:]
-    print(json.dumps(PERFIL if a == ["--perfil"] else a_parte(a[1]) if a[:1] == ["--a-parte"] and len(a) == 2
+    import json                 # a porta e a tela da instância à parte dele) em JSON; para o sobe_fila.sh, com --pasta-fila,
+    a = sys.argv[1:]            # a pasta dos registros da instância isolada, em texto
+    print(pasta_fila() if a == ["--pasta-fila"] else
+          json.dumps(PERFIL if a == ["--perfil"] else a_parte(a[1]) if a[:1] == ["--a-parte"] and len(a) == 2
                      else ambiente(int(a[0]) if a else None)))

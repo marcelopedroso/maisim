@@ -2,13 +2,16 @@
 de teste (config/teste.env), pelo _servidor.py (PORTA_*, *_URL, PASTA_*, PERFIL) ou pelo tela/_servidor.js: escritas no
 código, um config/teste.env trocado (uma 2ª instância, ao lado da 7200 de outra sessão) não as muda, e o teste vai à
 instância de outra sessão (23/12/2026: descartou o circuito do editor dela e criou conversas de mentira).
-Confere os .py e os .js de simu/validacao (com tela/ e site_video/), fora os comentários e as docstrings: as portas
-7200–7211, a tela ":72" e a pasta .cache/maisim_teste. Uma linha que precisa mesmo do número (um dado que não é a porta da
-instância de teste) leva, num comentário, "fixo de propósito".
+Confere os .py, os .js e os .sh de simu/validacao (com tela/ e site_video/), fora os comentários e as docstrings: as
+portas 7200–7211, a tela ":72" e as pastas .cache/maisim_*teste (a da instância de teste e a ~/.cache/maisim_fila_teste
+que o sobe_fila.sh teve fixa). Uma linha que precisa mesmo do número (um dado que não é a porta da instância de teste)
+leva, num comentário, "fixo de propósito".
 Os testes que sobem um MaiSim à parte pelo lançador também tiram as portas e a tela do perfil, pelo a_parte do
 _servidor.py: a guarda reprova as que eles tiveram fixas (7300–7306 e :73, 7400–7406 e :74, 7480–7486 e :84; a 7400 com a
 :74 é a do MaiSim de teste do mantenedor) e os blocos de agora escritos no código (7220–7246, :722–:724), e confere a regra
 num perfil de outra base (7600, :76): cada teste no seu bloco e na sua tela, longe da instância de teste dos dois perfis.
+A instância isolada do scope ao vivo (sobe_fila.sh) guarda os registros na pasta que o pasta_fila do _servidor.py dá
+(fila/ na pasta do perfil): a guarda confere que o sobe_fila.sh a pede e que os dois perfis não caem na mesma pasta.
     python3 portas_perfil_offline.py [pasta]   (padrão: esta)"""
 import io, re, sys, tokenize
 from pathlib import Path
@@ -18,7 +21,7 @@ PASTA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().par
 # de antes, 7300–7306, 7400–7406 e 7480–7486
 PORTA = re.compile(r"(?<![\w.])(?:72(?:0\d|1[01]|[2-4][0-6])|730[0-6]|74(?:0[0-6]|8[0-6]))(?![\d])")
 TELA = re.compile(r"(?<![\w.]):(?:72[2-4]?|7[34]|84)(?!\d)")            # a tela virtual :72; as das instâncias à parte
-CACHE = re.compile(r"\.cache\W{0,6}maisim_teste")                     # ~/.cache/maisim_teste, ".cache" / "maisim_teste"…
+CACHE = re.compile(r"\.cache\W{0,6}maisim_\w*teste")       # ~/.cache/maisim_teste, ".cache" / "maisim_teste", maisim_fila_teste…
 MARCA = "fixo de propósito"
 falhas = 0
 def ok(c, t):
@@ -46,6 +49,35 @@ def py(fonte):
         for k, parte in enumerate(t.string.split("\n")):
             out.append((t.start[0] + k, parte))
         antes = t.type
+    return out
+
+
+def sh(fonte):
+    """(linha, texto do código) sem os comentários # (o # que começa uma palavra, fora das aspas; o $# e o ${#…} ficam)."""
+    out, buf, n, i, q = [], [], 1, 0, None
+    while i < len(fonte):
+        c = fonte[i]
+        if q:
+            buf.append(c)
+            if c == "\\" and q == '"' and fonte[i + 1:i + 2] not in ("", "\n"):
+                buf.append(fonte[i + 1]); i += 1
+            elif c == q:
+                q = None
+        elif c == "\\" and fonte[i + 1:i + 2] not in ("", "\n"):
+            buf += [c, fonte[i + 1]]; i += 2
+            continue
+        elif c in "\"'":
+            q = c; buf.append(c)
+        elif c == "#" and (not buf or buf[-1] in " \t;|&()"):
+            while i < len(fonte) and fonte[i] != "\n":
+                i += 1
+            continue
+        else:
+            buf.append(c)
+        if c == "\n":
+            out.append((n, "".join(buf))); buf = []; n += 1
+        i += 1
+    out.append((n, "".join(buf)))
     return out
 
 
@@ -79,14 +111,14 @@ def js(fonte):
     return out
 
 
-arqs = sorted(p for p in [*PASTA.glob("*.py"), *PASTA.glob("*/*.py"), *PASTA.glob("*/*.js")]
+arqs = sorted(p for g in ("*.py", "*/*.py", "*/*.js", "*.sh", "*/*.sh") for p in PASTA.glob(g)
               if p.name != Path(__file__).name and "node_modules" not in p.parts)
 vistos = 0
 for arq in arqs:
     fonte = arq.read_text(encoding="utf-8")
     linhas = fonte.split("\n")
     try:
-        partes = py(fonte) if arq.suffix == ".py" else js(fonte)
+        partes = {".py": py, ".sh": sh}.get(arq.suffix, js)(fonte)
     except (tokenize.TokenError, SyntaxError, IndentationError) as e:
         ok(False, f"{arq.relative_to(PASTA)}: não consegui ler ({e})"); continue
     vistos += 1
@@ -96,7 +128,7 @@ for arq in arqs:
     for n, textos in sorted(por_linha.items()):
         a = achados(" ".join(textos))
         if a and MARCA not in linhas[n - 1]:
-            ok(False, f"{arq.relative_to(PASTA)}:{n}: {' e '.join(a)} da instância de teste (ou de uma à parte) no código; use o _servidor (PORTA_*, *_URL, PASTA_*, PERFIL, a_parte) — {linhas[n - 1].strip()[:160]}")
+            ok(False, f"{arq.relative_to(PASTA)}:{n}: {' e '.join(a)} da instância de teste (ou de uma à parte) no código; use o _servidor (PORTA_*, *_URL, PASTA_*, PERFIL, a_parte, pasta_fila) — {linhas[n - 1].strip()[:160]}")
 ok(vistos > 100 and not falhas, f"nenhuma porta, tela ou pasta da instância de teste escrita no código ({vistos} arquivos)")
 
 # a regra das instâncias à parte, no perfil de teste (7200, :72) e num de outra base (7600, :76): cada teste no seu bloco
@@ -120,4 +152,17 @@ for t in _servidor.A_PARTE:
     arq = next(iter(sorted(PASTA.glob(f"{t}.*")) + sorted(PASTA.glob(f"*/{t}.*"))), None)
     ok(arq and re.search(rf"(?:a_parte|aParte)\(\"{t}\"\)", arq.read_text(encoding="utf-8")),
        f"o {t} pede ao a_parte as portas e a tela dele ({arq.relative_to(PASTA) if arq else 'arquivo não achado'})")
+
+# a pasta da instância isolada (sobe_fila.sh), no perfil de teste e num de outra base (7600, com a pasta dele): cada perfil
+# na sua, dentro da pasta da instância de teste dele (o desce_teste.sh a apaga com o resto), nenhum na fixa de antes
+antiga = Path.home() / ".cache" / "maisim_fila_teste"
+perfis = {7200: _servidor.PERFIL,
+          7600: {**_servidor.PERFIL, "MAISIM_PORTA_PAGINA": "7600", "MAISIM_DADOS": _servidor.PERFIL["MAISIM_DADOS"] + "_76"}}
+filas = {base: _servidor.pasta_fila(pf) for base, pf in perfis.items()}
+ok(len(set(filas.values())) == len(filas) and antiga not in filas.values()
+   and all(f.parent == Path(perfis[b]["MAISIM_DADOS"]) for b, f in filas.items()),
+   "a instância isolada, nos dois perfis, na pasta de cada um: " + ", ".join(f"{b} {f}" for b, f in filas.items()))
+fila = PASTA / "sobe_fila.sh"
+ok(fila.is_file() and re.search(r"_servidor\.py\"?\s+--pasta-fila", fila.read_text(encoding="utf-8")),
+   "o sobe_fila.sh pede ao _servidor.py (pasta_fila) a pasta dos registros da instância isolada")
 sys.exit(1 if falhas else 0)
