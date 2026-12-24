@@ -5,19 +5,25 @@
 // no meio da rodada, o circuito reaberto e outro circuito; e outra janela, com o Scope numa gravação, quando uma rodada começa.
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
+const { execFileSync } = require("child_process");
 const { caminho } = require("./_edicao");
+const { ambiente } = require("./_servidor");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const B = "http://localhost:7200", S = B + "/maisim/simu/", NOME = "scope_recarregar_tela", SM = path.resolve(__dirname, "../../..");
 const pede = async (rota, corpo) => { const r = await fetch(S + rota, corpo === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) }), j = await r.json();
   if (!r.ok) throw new Error(`${rota}: ${j.erro}`); return j; };
+// o simulador de teste não publica as rodadas em Scope nenhum (config/teste.env), e aqui é o Scope ao vivo que se confere: ele
+// sobe de novo publicando no da instância, e volta ao de sempre no fim. Numa instância que já publica, fica como está
+const reinicia = (extra) => execFileSync(process.env.MAISIM_PYTHON || "python3", [path.resolve(__dirname, "../reinicia.py")], { stdio: "ignore", env: { ...process.env, MAISIM_TESTE_EXTRA: extra } });
 const RODADA = /\/editor\/rodada(\?|$)/;                // a pergunta da página, com ou sem ?vista=
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const ate = async (estados, ms = 60000) => { const fim = Date.now() + ms; let j; do { j = await pede("editor/rodada"); if (estados.includes(j.estado)) return j; await espera(100); } while (Date.now() < fim); throw new Error(`a rodada ficou em ${j.estado} ${j.erro || ""}`); };
 (async () => {
-  let b, arq = null; const pastas = new Set();
+  let b, arq = null, volta = false; const pastas = new Set();
   const roda = async (dt, tfim, amostras) => { const j = await pede("editor/rodar", { dt, tfim, nome: NOME, amostras }); pastas.add(path.dirname(path.resolve(SM, j.arquivo))); return j; };
   try {
+    const amb = ambiente(); if (amb.MAISIM_PUBLICA_SCOPE === "nenhum") { volta = true; reinicia(`MAISIM_PUBLICA_SCOPE=http://127.0.0.1:${amb.MAISIM_PORTA_SCOPE}`); }
     await pede("editor/novo", { modo: "descartar" });
     const cmd = (op, ...args) => pede("editor/cmd", { op, args }), fio = (...cantos) => pede("editor/fio", { acao: "novo", cantos, dom: "LK", folhas: ["0"] });
     await cmd("CREATE", "U.1", 4, 11, "U"); await cmd("CREATE", "R.1", 24, 11, "R"); await fio([4, 9], [4, 6], [24, 6], [24, 9]); await fio([4, 13], [4, 16], [24, 16], [24, 13]);
@@ -97,6 +103,7 @@ const ate = async (estados, ms = 60000) => { const fim = Date.now() + ms; let j;
   try { if (arq) { await pede("editor/fechar", { modo: "descartar" }); await pede("editor/apagar_arquivo", { arq, de_vez: true }); } } catch (e) { /* ok */ }
   for (const d of pastas) if (path.basename(d).endsWith("_" + NOME)) fs.rmSync(d, { recursive: true, force: true });   // as rodadas feitas aqui
   if (b) await b.close();
+  if (volta) try { reinicia(""); } catch (e) { ok(false, "o simulador de teste não voltou: " + e.message); }
   console.log(falhas ? `${falhas} falha(s)` : "OK: tudo certo");
   process.exit(falhas ? 1 : 0);
 })();
