@@ -202,7 +202,7 @@ try:
     api("editor/vivo", {"alvo": "SW1", "valor": True, "rodada": j.get("inicio"), "seq": 1})
     j = ate(lambda j: abs((i_led(j, "LED1") or 0) - I1) < 1e-5)
     ok(abs((i_led(j, "LED1") or 0) - I1) < 1e-5 and j.get("bancada"), f"no Run, o LED acende com a chave ({i_led(j, 'LED1')} A, t = {j.get('t')} s)")
-    j = ate(lambda j: j["t"] > 60, 20); a = i_led(j, "LED2")
+    j = ate(lambda j: j["t"] > 60, 60); a = i_led(j, "LED2")
     ok(j["t"] > 60 and abs(a - ip) < 0.02 * ip, f"e depois de {j['t']:.0f} s simulados a média do PWM continua certa ({1e3 * a:.2f} mA)")
     r = api("editor/virar_rodada", {}); espera(api("editor/rodada")); pasta_de(api("editor/rodada"))
     ok(peca_de(api("editor/estado"), sw) == {"ligada": True}, f"Virar rodada: a chave fica fechada no circuito {r.get('erro', '')}")
@@ -386,8 +386,14 @@ try:
     r = caso([((22, 13), (22, 8), (36, 8))], antes=(lambda: peca("R.1", 36, 10, "R", "", "gnd", R=1e4),)); ok(r[0] == "" and r[3] and r[1] == r[2], f"num divisor, o fio fica: {r[2]}")
     # o nome dado ao pino W não se perde: com o W no B por um fio sem nome, o LED ligado só pelo nome do W continua ligado; num divisor,
     # o nome passa ao fio que fica
-    api("editor/novo", {"modo": "descartar"}); peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=5.0); poe("LED", 40, 15, {"A": "vout", "K": "gnd"}); poe("POT", 20, 14, {"A": "vcc", "W": "vout"}); fio((22, 13), (22, 10), (28, 10), (28, 16), (24, 16))
-    n3, _ = corrente(); p = pot(r=pinos(2)); n2, _ = corrente(); ok(abs(n3 - 3.2 / 5010) < 1e-6 and abs(n2 - n3) < 1e-9 and p["pinos"][1][3] == "vout", f"o nome do W passa ao B, e o LED continua ligado: {1e3 * n3:.4f} e {1e3 * n2:.4f} mA {p['pinos']}")
+    n2 = None
+    for troca in (False, True):                          # (sem rodar antes da troca: a rodada faz o Gecko copiar o nome para o resto do nó)
+        api("editor/novo", {"modo": "descartar"}); peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=5.0); poe("LED", 40, 15, {"A": "vout", "K": "gnd"}); poe("POT", 20, 14, {"A": "vcc"}); fio((22, 13), (22, 10), (28, 10), (28, 16), (24, 16))
+        cmd("OUTNODE", "POT1#W", 0, "vout"); so_no_w = [t[3] for t in pot()["pinos"]] == ["vcc", "vout", ""] and not nomes()
+        if troca:
+            p = pot(r=pinos(2))
+        n3, n2 = n2, corrente()[0]
+    ok(so_no_w and abs(n3 - 3.2 / 5010) < 1e-6 and abs(n2 - n3) < 1e-9 and p["pinos"][1][3] == "vout", f"o nome que só o W tinha passa ao B, e o LED continua ligado: {1e3 * n3:.4f} e {1e3 * n2:.4f} mA {p['pinos']}")
     r = caso([((22, 13), (22, 8), (36, 8))], primeiro=(lambda: peca("R.1", 36, 10, "R", "", "gnd", R=1e4), lambda: poe("LED", 44, 20, {"A": "meio", "K": "gnd"}), lambda: cmd("INNODE", "POT1", 1, "meio"))); ok(r[3] and r[1] == r[2] and "meio" in nomes(), f"num divisor, o nome do W fica no fio: {nomes()}")
     # com o A por ligar, o W no B já é o resistor variável (o que o desenho diz); desativada, a peça e o fio são tratados igual
     r = caso([volta], antes=(lambda: peca("R.1", 34, 18, "R", "", "gnd", R=1e4),), a=""); ok(r[0] == "B" and r[3] and do_w(r[1]) and not do_w(r[2]), f"com o A por ligar, o W no B conta como B: {r[0]!r} {r[2]}")

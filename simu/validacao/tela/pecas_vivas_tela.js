@@ -23,6 +23,9 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     Object.assign(sim.par, { dt: "1e-05", tfim: "1.2", nome: "pecas_tela", amostras: "2000", amostra: "", velocidade: "0.1" });
   }, chave);
 
+  // a posição de uma peça no servidor, com a rodada andando (perguntada daqui: o waitForFunction não espera a resposta de uma função async)
+  const noSrv = async (p, nome, pos) => { for (let k = 0; k < 40; k++) { if (await p.evaluate(async ([m, x]) => (((await api("editor/rodada")).vivos || []).find((v) => v.alvo === m) || {}).valor === x, [nome, pos])) return true; await p.waitForTimeout(200); } return false; };
+
   try {
     const cx = await b.newContext({ viewport: { width: 1600, height: 950 }, hasTouch: true });
     const pg = await cx.newPage();
@@ -161,6 +164,11 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     const campo = () => pg.evaluate(() => $("p-pot-pos").value), selPot = async () => { await pg.evaluate(() => { seleciona(null); seleciona(dados.folhas["0"].elementos.find((q) => q.nome === "POT1")); }); await ate(pg, () => $("p-pot-pos") && !$("p-pot-pos").disabled && $("p-pot-pos").value !== "", { oque: "o painel", prazo: 10000 }); };
     await selPot(); await pg.focus("#p-pot-pos"); ar = await agarra("POT1", 20); await pg.waitForTimeout(600); g1 = await giro("POT1");
     ok(ar.durante.pos > ar.antes.pos && g1.pos === ar.durante.pos && +(await campo()) === g1.pos && g1.ultimo !== ar.antes.ultimo, `com um campo em foco, a seta também anda: ${ar.antes.pos} → ${g1.pos} % (campo: ${await campo()})`);
+    // num PC com tela de toque, com o painel recolhido: um toque na seta seleciona a peça e não abre o painel (um clique só, não dois)
+    await pg.evaluate(() => { seleciona(null); paineis.props = true; aplicaPaineis(); }); await pg.waitForTimeout(200);
+    await pg.evaluate(() => { const e = dados.folhas["0"].elementos.find((q) => q.nome === "POT1"), w = ver.w * 0.4, h = ver.h * 0.4; ver = { x: (e.x + 1.5) * G - w / 2, y: (e.y + 1.5) * G - h / 2, w, h }; aplicaVer(); }); await pg.waitForTimeout(150); g0 = await giro("POT1"); await pg.touchscreen.tap(...g0.seta); await pg.waitForTimeout(400);
+    const tq = await pg.evaluate(() => [ed.sel, paineis.props]); await pg.evaluate(() => { mostraPainelProps(); ajusta(); }); await pg.waitForTimeout(200); g1 = await giro("POT1");
+    ok(tq[0] === "POT1" && tq[1] === true && g1.pos === g0.pos, `um toque na seta seleciona, sem abrir o painel recolhido: ${JSON.stringify(tq)}`);
     // o servidor recusa: a seta e o campo voltam
     await selPot(); await pg.route(/editor\/pot$/, (r) => r.fulfill({ status: 409, contentType: "application/json", body: '{"erro":"recusado"}' })); g0 = await giro("POT1"); await agarra("POT1", -20); await pg.waitForTimeout(500); g1 = await giro("POT1");
     ok(g1.pos === g0.pos && +(await campo()) === g0.pos, `recusada, a seta e o campo voltam: ${g1.pos} % (campo: ${await campo()})`); await pg.unroute(/editor\/pot$/);
@@ -195,7 +203,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     const b0 = (await peca("LED1")).brilho; for (let k = 0; k < 10; k++) { await pg.mouse.wheel(0, 100); await pg.waitForTimeout(40); }
     g1 = await giro("RV1");
     ok(g1.pos === 10 && g1.txt === "1 kΩ [10 kΩ] · 10 %" && g1.cartao === "1 kΩ · 10 %" && g1.rg === 10 && g1.ver === g0.ver && g1.seta[0] < g0.seta[0] - 10, `a roda move a seta, sem zoom, e o cartão acompanha: ${JSON.stringify(g1)}`);
-    const chegou = await pg.waitForFunction(async () => ((await api("editor/rodada")).vivos || []).find((v) => v.alvo === "RV1").valor === 10, null, { timeout: 8000, polling: 200 }).then(() => true, () => false);
+    const chegou = await noSrv(pg, "RV1", 10);
     ok(b0 > 0.2 && await viva("LED1", `+g.dataset.brilho > ${b0 + 0.2}`) && chegou, `o LED fica mais forte (${b0} → ${(await peca("LED1")).brilho}) e o servidor recebe 10 %`);
     await pg.keyboard.down("Shift"); await pg.mouse.wheel(0, -100); await pg.waitForTimeout(100); await pg.keyboard.up("Shift"); g1 = await giro("RV1");
     ok(g1.pos === 10.5, `com Shift, um degrau de 0,5 %: ${g1.pos}`);
@@ -208,7 +216,6 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     await pg.mouse.move(corpo.x + 3 * corpo.w, corpo.y, { steps: 4 }); const gf = await giro("POT1"); await pg.mouse.move(corpo.x + passo, corpo.y, { steps: 4 }); const gb = await giro("POT1"); await pg.mouse.up();
     ok(gf.pos === 100 && gb.pos === g1.pos, `passar do fim para em 100 % e, na volta, a seta reencontra o mouse: ${gf.pos} → ${gb.pos} %`);
     // o servidor recebeu a posição do arrasto, e a seta fica nela depois que o desenho deixa de segurar a da mão (1,5 s)
-    const noSrv = (p, nome, pos) => p.waitForFunction(async ([m, x]) => ((await api("editor/rodada")).vivos || []).find((v) => v.alvo === m).valor === x, [nome, pos], { timeout: 8000, polling: 200 }).then(() => true, () => false);
     const recebeu = await noSrv(pg, "POT1", gb.pos); await pg.waitForTimeout(1800); ok(recebeu && (await giro("POT1")).pos === gb.pos, `o servidor recebe a posição do arrasto, e a seta fica: ${(await giro("POT1")).pos} %`);
     // o último valor que a mão pôs numa rodada anterior não conta: o mesmo valor, nesta, vai para o servidor
     await pg.evaluate(() => { pecasMao.POT1 = { pos: 90, t: Date.now() - 60000 }; poeGiro(sim.ultimaRodada.vivos.find((x) => x.alvo === "POT1"), 90); }); ok(await noSrv(pg, "POT1", 90), "a posição da mão numa rodada anterior não segura a de agora");
