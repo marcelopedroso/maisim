@@ -8,6 +8,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ### Changed
 - **MaiSim introduces itself as a circuit simulator** (#463; `simu/ia/regras*.md`, `app/public/manifest.webmanifest`, `app/public/movel/manifest.webmanifest`, `app/public/marca/maisim-logo.svg`): the AI's instructions, the installed app and the logo said "power electronics", but MaiSim simulates power, analog and digital circuits, with analog and digital control. The AI is now told so from its first line, in both languages.
+- **Fuzzing: the ClusterFuzzLite base image at its current digest** (#495; `.clusterfuzzlite/Dockerfile`): the update Dependabot proposed in #447 (`base-builder-python` `082662b…` → `62215c0…`, still pinned by digest). The image only builds the fuzzers.
 - **Vite 8.4.4 for the optional developer page server** (#494; `app/package.json`, `app/package-lock.json`): the update Dependabot proposed in #448 (8.4.2 → 8.4.4, with rolldown 1.5.1, `@oxc-project/types` 0.163.0 and postcss 8.5.35; nothing is added to or removed from the lockfile).
 - **CI: codeql-action v4.39.7 and gradle/actions v6.5.0** (#493; `.github/workflows/codeql.yml`, `scorecard.yml`, `verify.yml`, `pacotes.yml`, `prova-chave-android.yml`): the updates Dependabot proposed in #449. Both stay pinned to the commit of their tag.
 
