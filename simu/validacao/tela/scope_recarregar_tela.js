@@ -71,13 +71,15 @@ const ate = async (estados, ms = 60000) => { const fim = Date.now() + ms; let j;
     f = await noScope(cel, "#f-scope"); q = await comSinais(f); await espera(1200); q2 = await le(f);
     ok(q.modo === "vivo" && !q.a && q2.t > q.t, `no celular, o circuito aberto de novo: também (${JSON.stringify(q)} → ${q2.t} s)`);
     // com outro circuito aberto, a rodada que anda não é dele: a aba Scope não a mostra (a resposta do servidor, com outro nome)
-    await cel.route(RODADA, async (r) => { const x = await r.fetch(); r.fulfill({ response: x, body: JSON.stringify({ ...(await x.json()), circuito: "/outro/lugar/outro.ipes" }) }); });
+    // (a página ainda aberta já tem de estar recebendo o outro nome: uma resposta pedida antes, com o nome deste, chegava depois do toque e deixava a aba ao vivo)
+    let comOutro = 0; await cel.route(RODADA, async (r) => { const x = await r.fetch(); await r.fulfill({ response: x, body: JSON.stringify({ ...(await x.json()), circuito: "/outro/lugar/outro.ipes" }) }); comOutro++; });
+    for (const fim = Date.now() + 15000; comOutro < 2 && Date.now() < fim;) await espera(50);
     await cel.tap('.aba[data-tab="inicio"]'); await cel.evaluate(() => { document.getElementById("prog").hidden = true; document.getElementById("aberto-bt").onclick(); });
     await cel.waitForFunction(() => !document.getElementById("prog").hidden, null, { timeout: 60000 }).catch(() => {}); await cel.tap('.aba[data-tab="scope"]');
     const t0 = Date.now(); await cel.waitForFunction(() => /[?&]a=/.test(document.getElementById("f-scope").getAttribute("src") || ""), null, { timeout: 20000 }).catch(() => {}); await cel.waitForTimeout(1500);   // (e segue nela: as respostas seguintes não a trocam)
     const deOutro = await cel.evaluate(() => ({ src: document.getElementById("f-scope").getAttribute("src"), prog: !document.getElementById("prog").hidden }));
     ok(deOutro.prog && /[?&]a=/.test(deOutro.src || ""), `no celular, com a rodada de outro circuito: a última gravada deste, e não a dela (${JSON.stringify(deOutro)}, em ${Date.now() - t0} ms)`);
-    await cel.close();
+    await cel.unrouteAll({ behavior: "ignoreErrors" }); await cel.close();   // (uma resposta ainda no meio, com a página fechada, derrubava o teste no fim)
     // 5. logo depois do fim: o arquivo dela
     await pede("editor/parar", {}); await ate(["parada", "fim"]); await abre(false); f = await noScope(pg, "#if-scope"); q = await comSinais(f);
     ok(q.a && path.basename(path.dirname(q.a)) === path.basename(path.dirname(longa.arquivo)) && q.desenhado, `recarregada depois do fim: a gravação dela (${JSON.stringify(q)})`);
