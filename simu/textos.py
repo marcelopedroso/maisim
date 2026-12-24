@@ -929,6 +929,18 @@ T = {
                                     "en": "  - in the panel (circuito.json: \"peca\": \"{nome}\"): {lista}"},
     "ia_contexto.params_cortado": {"pt": "- (os parâmetros do painel vêm só nos primeiros {n} componentes: o circuito é grande)",
                                    "en": "- (the panel parameters are listed only for the first {n} components: the circuit is large)"},
+    # uma vez, quando algum componente mostra `uK` no painel: a IA leu o uK = 400 V do diodo como a tensão que ele aguenta
+    "ia_contexto.perdas_uk": {"pt": "- `uK`, `k_on` e `k_off` (semicondutores) são o modo simples de perdas do Gecko e só entram na conta da perda: a cada "
+                                    "ligar e desligar, a peça perde k_on·|i| ou k_off·|i| (Ws/A) vezes |v|/uK, com v a tensão sobre ela no chaveamento. "
+                                    "O `uK` é a tensão a que k_on e k_off se referem, não a tensão nominal, de bloqueio ou de ruptura: os semicondutores "
+                                    "do Gecko não têm limite de tensão (nenhuma tensão os rompe). Para saber se a peça real aguenta, compare a tensão "
+                                    "simulada sobre ela com o datasheet. No modo detalhado (curvas do .scl), os três não valem.",
+                              "en": "- `uK`, `k_on` and `k_off` (semiconductors) are Gecko's simple loss mode and only enter the loss calculation: at "
+                                    "each turn-on and turn-off, the part loses k_on·|i| or k_off·|i| (Ws/A) times |v|/uK, with v the voltage across it "
+                                    "at the switching instant. `uK` is the voltage k_on and k_off refer to, not a voltage rating, blocking or breakdown "
+                                    "voltage: Gecko's semiconductors have no voltage limit (no voltage breaks them down). To know whether the real part "
+                                    "can take it, compare the simulated voltage across it with the datasheet. In the detailed mode (.scl curves), the "
+                                    "three do not apply."},
     "ia_contexto.globais": {"pt": "## Variáveis globais ($) do circuito", "en": "## Circuit global variables ($)"},
     "ia_contexto.parametros": {"pt": "## Parâmetros atuais (parametros.json)", "en": "## Current parameters (parametros.json)"},
     "ia_contexto.nenhum": {"pt": "- nenhum", "en": "- none"},

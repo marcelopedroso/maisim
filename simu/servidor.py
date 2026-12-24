@@ -6168,6 +6168,7 @@ def claude_contexto(c, dt, tfim, visto=None):
             L.append(tr("ia_contexto.sem_atuacao"))
         L += ["", tr("ia_contexto.circuito_titulo"), ""]
         n_pars = 0                                      # os componentes com os parâmetros do painel (cada um pergunta ao Gecko)
+        tem_uk = False                                  # algum mostra `uK`: a nota do que ele é (uma vez, depois do circuito)
         for fid, fl in ult["folhas"].items():
             if fl.get("ci"):                            # um CI do MaiSim: o bloco dele (na folha de fora) basta; o de dentro é o modelo
                 continue
@@ -6211,6 +6212,7 @@ def claude_contexto(c, dt, tfim, visto=None):
                         linha = params_contexto(e, nome_painel, visto["pecas"] if visto is not None else None)
                         if linha:
                             L.append(linha)
+                            tem_uk = tem_uk or "`uK` =" in linha
                     elif e["tipo"] != "SUBCIRCUIT" and n_pars == CONTEXTO_PARAMS_MAX:
                         n_pars += 1
                         L.append(tr("ia_contexto.params_cortado", n=CONTEXTO_PARAMS_MAX))
@@ -6219,6 +6221,8 @@ def claude_contexto(c, dt, tfim, visto=None):
                 tipo = e.get('nome_tipo') or e['tipo']
                 L.append(tr("ia_contexto.bloco_gate", nome=e['nome'], tipo=tipo, alvo=e['mede'][0])
                          if e["tipo"] == "GATE" and e["mede"] and e["mede"][0] else tr("ia_contexto.bloco", nome=e['nome'], tipo=tipo))
+        if tem_uk:
+            L += ["", tr("ia_contexto.perdas_uk")]
         if ult.get("globais"):                          # as variáveis $ (Parameters do Gecko): a IA pode propor o valor delas
             L += ["", tr("ia_contexto.globais"), ""]
             L += [f"- `{n}` = {num_txt(v)}" for n, v in ult["globais"].items()]
