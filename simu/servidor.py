@@ -6063,6 +6063,26 @@ def num_txt(x):
     return f"{x:.6g}" if isinstance(x, (int, float)) else str(x)
 
 
+# A fase das fontes senoidais e do SIGNAL no Gecko é um ATRASO: a fonte U/I faz uMAX·sin(2πft − φ) + offset (LKMatrices) e
+# o SIGNAL senoidal amplMAX·sin(2πft − φ) + offset (SignalCalculatorSinus); a triangular e a retangular vêm φ/360 de período
+# mais tarde. O CONTEXTO.md diz isso: sem a convenção, a IA supôs sin(ωt + φ) e leu a-b-c como a-c-b (o vídeo C6, 12/2026).
+FONTE_SENO = (402, 1)                               # QUELLE_SIN e QUELLE_SIN_NEW (SourceType do Gecko: os dois são a senoidal)
+SIGNAL_COM_FASE = (402, 403, 404)                   # a senoidal, a triangular e a retangular (a aleatória e o arquivo não têm fase)
+
+
+def codigo_par(e, k):
+    """Um parâmetro de código do arquivo (o sourceType da fonte, o typQuelle do SIGNAL) como inteiro; 0 se não houver."""
+    try:
+        return int(float((e.get("par") or {}).get(k) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def fonte_senoidal(e):
+    """A fonte U ou I é senoidal (o sourceType do arquivo)?"""
+    return codigo_par(e, "sourceType") in FONTE_SENO
+
+
 def params_contexto(e, nome, visto=None):
     """A linha do CONTEXTO.md com os parâmetros do painel de um componente (o nome do Gecko, o valor e a unidade: o que o
     circuito.json usa), ou None. O que vem de uma variável $ diz qual; o Gecko fora do ar não impede o pedido. Em visto
@@ -6168,6 +6188,8 @@ def claude_contexto(c, dt, tfim, visto=None):
             L.append(tr("ia_contexto.sem_atuacao"))
         L += ["", tr("ia_contexto.circuito_titulo"), ""]
         n_pars = 0                                      # os componentes com os parâmetros do painel (cada um pergunta ao Gecko)
+        tem_uk = False                                  # algum mostra `uK`: a nota do que ele é (uma vez, depois do circuito)
+        nota_signal = False                             # a convenção da fase do SIGNAL, junto do primeiro (em qualquer folha)
         for fid, fl in ult["folhas"].items():
             if fl.get("ci"):                            # um CI do MaiSim: o bloco dele (na folha de fora) basta; o de dentro é o modelo
                 continue
@@ -6203,6 +6225,9 @@ def claude_contexto(c, dt, tfim, visto=None):
                         L.append(tr("ia_contexto.trafo", p1=ns_[0], p2=ns_[1], s1=ns_[2], s2=ns_[3], n1=num_txt(pr.get("windings1", 1)),
                                     n2=num_txt(pr.get("windings2", 1)),
                                     pol=tr("ia_contexto.trafo_inv" if pr.get("reversed") == 1 else "ia_contexto.trafo_fase")))
+                    if e["tipo"] in ("U", "I") and fonte_senoidal(e):   # a fase do Gecko é um atraso: sin(2πft − φ)
+                        L.append(tr("ia_contexto.fonte_seno_i") if e["tipo"] == "I" else
+                                 tr("ia_contexto.fonte_seno_u", a=ns_[0] if len(ns_) == 2 else "?", b=ns_[1] if len(ns_) == 2 else "?"))
                     nome_painel = e["nome"] if fid == "0" else f"{fl.get('nome')}#{e['nome']}"
                     if visto is not None:
                         visto["ativo"][nome_painel] = 2.0 if e.get("curto") else 1.0 if e.get("ativo", True) else 0.0
@@ -6211,6 +6236,7 @@ def claude_contexto(c, dt, tfim, visto=None):
                         linha = params_contexto(e, nome_painel, visto["pecas"] if visto is not None else None)
                         if linha:
                             L.append(linha)
+                            tem_uk = tem_uk or "`uK` =" in linha
                     elif e["tipo"] != "SUBCIRCUIT" and n_pars == CONTEXTO_PARAMS_MAX:
                         n_pars += 1
                         L.append(tr("ia_contexto.params_cortado", n=CONTEXTO_PARAMS_MAX))
@@ -6219,6 +6245,11 @@ def claude_contexto(c, dt, tfim, visto=None):
                 tipo = e.get('nome_tipo') or e['tipo']
                 L.append(tr("ia_contexto.bloco_gate", nome=e['nome'], tipo=tipo, alvo=e['mede'][0])
                          if e["tipo"] == "GATE" and e["mede"] and e["mede"][0] else tr("ia_contexto.bloco", nome=e['nome'], tipo=tipo))
+                if not nota_signal and e["tipo"] == "SIGNAL" and codigo_par(e, "typQuelle") in SIGNAL_COM_FASE:
+                    nota_signal = True                  # uma vez só (uma ponte de tiristores tem seis geradores de pulso)
+                    L.append(tr("ia_contexto.signal_fase"))
+        if tem_uk:
+            L += ["", tr("ia_contexto.perdas_uk")]
         if ult.get("globais"):                          # as variáveis $ (Parameters do Gecko): a IA pode propor o valor delas
             L += ["", tr("ia_contexto.globais"), ""]
             L += [f"- `{n}` = {num_txt(v)}" for n, v in ult["globais"].items()]
