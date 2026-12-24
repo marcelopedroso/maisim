@@ -4706,7 +4706,7 @@ def _rodar(c, ctl_de_fora=None):
     arq = pasta / f"scope_{nome}.npz"
     # sem o clear() (só há o "preparando" do rodar()): entre ele e o update a rodada ficava sem estado, como se não houvesse uma
     rodada.update(estado="rodando", nome=nome, t=0.0, tfim=tfim, dt=dt, passos=n, amostras=0, sinais=list(canais_scope),
-                  arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), inicio=time.time(), avisos=avisos_rodada,
+                  arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), circuito=circuito_aberto(), inicio=time.time(), avisos=avisos_rodada,
                   laco=laco, controle_py=bool(trab))
 
     def anda(k0, npassos, escritas):

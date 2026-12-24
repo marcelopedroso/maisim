@@ -2469,8 +2469,17 @@ $("bt-editar").onclick = async () => {
   await liga(!ed.ligado);
   try { localStorage.setItem("maisim-simu-travado", ed.ligado ? "0" : "1"); } catch (e) { /* vale até recarregar */ }
 };
-if (!VISTA_JANELA) (async () => { try { const j = await api("editor/rodada"); sim.ultimo = j.arquivo || j.ultimo || null;
-  if (j.estado === "rodando" || j.estado === "pausada") acompanha(j); } catch (e) { /* sem rodada */ } })();
+// a página aberta (ou recarregada) no meio de uma rodada a acompanha; o arquivo dela, que o servidor já diz, só é gravado no fim.
+// No preparo a resposta ainda não tem o nome dela, e se ela for recusada volta a de antes: espera calada até ela começar
+if (!VISTA_JANELA) (async () => { try {
+  let j = await api("editor/rodada");
+  while (j.estado === "preparando") { sim.ultimo = null; sim.estado = j.estado; estadoBotoesSim(); await new Promise((r) => setTimeout(r, 300));
+    if (sim.estado !== "preparando") return;               // outra janela avisou da rodada, e esta já a acompanha
+    j = await api("editor/rodada"); }
+  const viva = j.estado === "rodando" || j.estado === "pausada", esperou = sim.estado === "preparando";
+  sim.ultimo = viva ? null : j.arquivo || j.ultimo || null;
+  if (viva) acompanha(j); else if (esperou) { sim.estado = j.estado; estadoBotoesSim(); }
+} catch (e) { /* sem rodada */ } })();
 // enquanto o nome é pedido (e a pergunta das mudanças não salvas do de antes), a folha em branco atrás, não o circuito de
 // antes (Marcelo, 13/12); cancelado, ele volta como estava
 // (quem pede a folha em branco conta: o ?novo=1 do começo e cada Novo aberto; ela volta quando o último termina)
@@ -2508,6 +2517,7 @@ const tela = { ws: null, wc: null, wi: null };          // as larguras arrastada
 try { Object.assign(tela, JSON.parse(localStorage.getItem("maisim-simu-tela") || "{}")); } catch (e) { /* ok */ }
 try { const w = parseFloat(localStorage.getItem("maisim-simu-ia-w")); if (w > 0 && !tela.wi) tela.wi = w; } catch (e) { /* a de antes */ }
 const urlScope = (arq, so = true) => `/maisim/scope/?${so ? "so=rodada" : ""}${arq ? `${so ? "&" : ""}a=${encodeURIComponent(arq)}` : ""}`.replace(/\?$/, "");
+const scopeDeAgora = () => urlScope(simulando() ? null : sim.ultimo);   // com uma rodada andando, ela ao vivo; senão, a última gravada
 function guardaTela() { try { localStorage.setItem("maisim-simu-tela", JSON.stringify(tela)); } catch (e) { /* ok */ } }
 const col = { circuito: true, scope: false, controle: false };   // a IA: body.com-ia (ccAbre, claude_chat.js)
 const IA_ESTREITA = 440;                                 // a IA estreita; a larga é metade da janela (o ⇔)
@@ -2585,7 +2595,7 @@ function mostraDoca(aba) {                               // liga a coluna (não 
   if (VISTA_CODIGO) aba = "controle";
   if (!col[aba]) ultimaCol = aba;
   abaDoca = aba; col[aba] = true;
-  if (aba === "scope" && !$("if-scope").getAttribute("src")) $("if-scope").src = urlScope(sim.ultimo);
+  if (aba === "scope" && !$("if-scope").getAttribute("src")) $("if-scope").src = scopeDeAgora();
   if (aba === "controle" && typeof abreControle === "function") abreControle();
   distribui(); reajusta();
 }
@@ -2593,7 +2603,7 @@ function escondeDoca(aba) { col[aba] = false; if (abaDoca === aba) abaDoca = col
 function mostraScope(on, url) {                          // liga ou desliga só o Scope (o fim da rodada o abre ao lado do Controle)
   if (VISTA_CODIGO) { mostraDoca("controle"); return; }
   const f = $("if-scope");
-  if (on) { abaDoca = "scope"; col.scope = true; if (url) f.src = url; else if (!f.getAttribute("src")) f.src = urlScope(sim.ultimo); }
+  if (on) { abaDoca = "scope"; col.scope = true; if (url) f.src = url; else if (!f.getAttribute("src")) f.src = scopeDeAgora(); }
   else { col.scope = false; if (abaDoca === "scope") abaDoca = "controle"; }
   distribui(); reajusta();
 }
@@ -3347,6 +3357,8 @@ function acompanha(j) {
   }
   const vivo = j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando", estavaViva = sim.vivoAntes; sim.vivoAntes = vivo;
   if (vivo && !estavaViva) { $("bt-guardar").hidden = true; $("bt-guardar").classList.remove("ativo"); sim.guardarDe = null; tituloGuardar(); }   // uma rodada nova: o "guardar" é da próxima (o título volta: não é mais a “x” guardada)
+  // a rodada que outra janela começou: um Scope parado numa gravação passa para ela (como o ▶ desta faz)
+  if (vivo && !estavaViva && !VISTA_JANELA && !MOVEL && document.body.classList.contains("com-scope") && /[?&]a=/.test($("if-scope").src)) mostraScope(true, urlScope(null));
   if (vivo && !sim.avisou) { sim.avisou = true; avisa("rodada"); } else if (!vivo) sim.avisou = false;   // a outra janela acompanha
   pg.classList.toggle("ativo", vivo); pg.classList.toggle("pausada", j.estado === "pausada");
   const dd = pg.querySelector(".sim-diodo");              // o diodo animado (claude.js), o "carregando" do MaiSim
@@ -3924,11 +3936,11 @@ if (MOVEL) (() => {
   const ajustaOriginal = ajusta;
   ajusta = function () { if ($("svg").getBoundingClientRect().height < 20) return; return ajustaOriginal.apply(this, arguments); };
   // o scope é a aba Scope da casca (não o da doca daqui): a rodada ao vivo e a terminada vão para lá
-  mostraScope = function (on, url) { if (on) casca({ tipo: "scope", url: url || urlScope(sim.ultimo) }); };
+  mostraScope = function (on, url) { if (on) casca({ tipo: "scope", url: url || scopeDeAgora() }); };
   // o andamento da rodada, para a barra de cima da casca
   const acompanhaOriginal = acompanha;
   acompanha = function (j) { const r = acompanhaOriginal.apply(this, arguments);
-    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0 }); return r; };
+    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0, circuito: j.circuito || "" }); return r; };
   // dentro de um subcircuito: o "‹ principal" (no PC, a trilha do cabeçalho, que aqui não aparece)
   const volta = document.createElement("button"); volta.id = "mv-volta"; volta.type = "button"; volta.hidden = true; volta.onclick = () => abre("0");
   document.body.append(volta);
@@ -3976,7 +3988,7 @@ if (MOVEL) (() => {
     else if (ed.ligando) { try { await ed.ligando; } catch (e) { /* só ver */ } }   // a página já está abrindo a edição: o "aberto" vai quando o servidor abriu
     if (typeof ccAbre === "function") { const ccAbreOriginal = ccAbre;   // (o claude_chat.js carrega depois deste arquivo: aqui ele já está)
       ccAbre = function (on) { const r = ccAbreOriginal.apply(this, arguments); if (typeof cc !== "undefined" && cc.aberto && document.body.classList.contains("vm-controle")) casca({ tipo: "aba", aba: "ia" }); return r; }; }
-    casca({ tipo: "aberto", arq: $("sel-modelo").value || "", nome: $("sel-modelo").value === NOVO ? ed.novo : "", scope: urlScope(sim.ultimo), elementos: dados.folhas[folhaAtual].elementos.length, camadas: ["bt-controle", "bt-rotulos", "bt-medicoes", "bt-corrente"].map((id) => ({ id, on: $(id).classList.contains("ativo") })) });
+    casca({ tipo: "aberto", arq: $("sel-modelo").value || "", nome: $("sel-modelo").value === NOVO ? ed.novo : "", scope: scopeDeAgora(), elementos: dados.folhas[folhaAtual].elementos.length, camadas: ["bt-controle", "bt-rotulos", "bt-medicoes", "bt-corrente"].map((id) => ({ id, on: $(id).classList.contains("ativo") })) });
     setTimeout(ajusta, 80);
     // o arquivo do circuito muda sem a casca pedir (Salvar como…, Novo, abrir outro aqui dentro): ela fica sabendo (o título,
     // o Exportar .msd e o Início usam o arquivo de agora)
