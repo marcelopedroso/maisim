@@ -6,6 +6,8 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-24
+
 ### Changed
 - **MaiSim introduces itself as a circuit simulator** (#463; `simu/ia/regras*.md`, `app/public/manifest.webmanifest`, `app/public/movel/manifest.webmanifest`, `app/public/marca/maisim-logo.svg`): the AI's instructions, the installed app and the logo said "power electronics", but MaiSim simulates power, analog and digital circuits, with analog and digital control. The AI is now told so from its first line, in both languages.
 - **Fuzzing: the ClusterFuzzLite base image at its current digest** (#495; `.clusterfuzzlite/Dockerfile`): the update Dependabot proposed in #447 (`base-builder-python` `082662b…` → `62215c0…`, still pinned by digest). The image only builds the fuzzers.
