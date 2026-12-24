@@ -183,7 +183,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const p1 = await prop();
   await pn.evaluate(() => escolhe(ed.catalogo.abas.flatMap((a) => a.itens).find((i) => i.id === "R")));
   const cen = await pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return [r.x + r.width * 0.6, r.y + r.height * 0.8]; });
-  await pn.mouse.move(cen[0], cen[1]); await pn.mouse.click(cen[0], cen[1]); await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }); await pn.waitForTimeout(300);
+  await pn.mouse.move(cen[0], cen[1]); await pn.mouse.click(cen[0], cen[1]);
+  await pn.waitForFunction(() => dados.folhas["0"].elementos.length === 1, null, { timeout: 20000 }).catch(async () => { throw new Error("a peça não apareceu na folha nova: " + JSON.stringify(await pn.evaluate(() => ({ msg: $("msg").textContent, colocar: ed.colocar && ed.colocar.id, ligado: ed.ligado, n: dados.folhas["0"].elementos.length })))); }); await pn.waitForTimeout(300);
   const nv = await pn.evaluate(() => { const s = $("svg"), e = dados.folhas["0"].elementos[0], na = (x, y) => { const p = s.createSVGPoint(); p.x = x * G; p.y = y * G; const r = p.matrixTransform(s.getScreenCTM()); return [r.x, r.y]; };
     return { peca: na(e.x, e.y), borne: na(e.terminais[0].x, e.terminais[0].y), g: s.getScreenCTM().a * G }; });
   await pn.mouse.move(5, 500); await pn.mouse.move(nv.borne[0] - 20, nv.borne[1] - 25); await pn.mouse.move(nv.borne[0], nv.borne[1], { steps: 3 }); await pn.waitForTimeout(150);
