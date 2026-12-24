@@ -672,6 +672,18 @@ function ajusteLS(x, dt, f0, hh) {
   for (let i = K - 1; i >= 0; i--) { let v = y[i]; for (let j = i + 1; j < K; j++) v -= G[i * K + j] * th[j]; const d = G[i * K + i]; th[i] = Math.abs(d) > 0 ? v / d : 0; }
   return th;
 }
+// A fundamental desprezível ao lado do sinal: a THD divide pela fundamental, e um sinal que não tem fundamental de verdade (a
+// saída de um retificador, uma sequência zero) tem em f₀ só o resíduo dos chaveamentos que caem no passo (simulação ou scope)
+// e não no instante exato: numa ponte de tiristores de 6 pulsos (100 V, 60 Hz, α = 45°, 1 µs), v_o com média 116,87 V e h1 de
+// 6,4 mV dava THD 776 746 %, e P₁/Q₁ de µW na Potência (Marcelo, 23/12). Sem THD quando o valor eficaz da fundamental fica
+// abaixo de 1 % do valor eficaz do sinal (com a média) E abaixo de 10 % do valor eficaz de x − média: medido numa ponte
+// sintetizada, o resíduo é de 4·10⁻⁶ a 5·10⁻³ do sinal e de 1·10⁻⁴ a 3·10⁻² de x − média (passo de 1 a 50 µs, o scope a
+// cada 1 a 100 µs). Um critério só não basta: contra x − média, o i_o de uma carga RL (ondulação filtrada, o resíduo não)
+// chega a 3 % dela; contra o sinal, a saída de um sensor (2,5 V com 20 mV de fundamental: 0,6 %) perderia a THD. Uma
+// fundamental de verdade, mesmo pequena, fica: 2 % de um sinal CA (THD 5000 %), 20 mV sobre 2,5 V, a ondulação de 0,1 V em
+// 60 Hz sobre 400 V (com 0,05 V na 3ª: THD 50 %).
+// Os textos t_thd_sem_fund e t_pot_sem_fund dizem esses números
+const FUND_SINAL = 0.01, FUND_CA = 0.1;
 // média, harmônicos (pico ∠ fase), THD e espectro de x (N amostras de passo dt, cobrindo n períodos de f₀)
 function analisa(x, dt, M, hs, escalaRef = 0) {
   const N = x.length, n = M.n;
@@ -700,13 +712,17 @@ function analisa(x, dt, M, hs, escalaRef = 0) {
   const fund = c[1] ? Math.hypot(c[1][0], c[1][1]) : 0;
   let s2 = 0; for (let h = 2; h <= 50; h++) if (c[h]) s2 += c[h][0] ** 2 + c[h][1] ** 2;
   // zero numérico (ex.: a fundamental de va + vb + vc): sem fase e sem THD (antes, 4·10¹⁶ % e um ângulo de ruído)
-  let escala = escalaRef; for (let m = 0; m < N; m++) escala = Math.max(escala, Math.abs(x[m]));
+  let escala = escalaRef, sx = 0, sca = 0;
+  for (let m = 0; m < N; m++) { const v = x[m]; escala = Math.max(escala, Math.abs(v)); sx += v * v; sca += (v - media) ** 2; }
   if (Math.abs(media) <= 1e-9 * escala) media = 0;
   const zero = (h) => Math.hypot(c[h][0], c[h][1]) * 2 / N <= 1e-9 * escala;
-  const thd = fund > 0 && !zero(1) ? 100 * Math.sqrt(s2) / fund : NaN;
+  // sem fundamental (semFund): zero, ou desprezível ao lado do sinal (FUND_SINAL, FUND_CA): sem THD (e, na Potência, sem P₁/Q₁/φ₁)
+  const f1 = c[1] ? pico(1) / Math.SQRT2 : 0;
+  const semFund = !!c[1] && (zero(1) || (f1 <= FUND_SINAL * Math.sqrt(sx / N) && f1 <= FUND_CA * Math.sqrt(sca / N)));
+  const thd = c[1] && !semFund ? 100 * Math.sqrt(s2) / fund : NaN;
   const harm = hs.map((h) => c[h] ? (zero(h) ? [0, NaN] : [pico(h), fase(h)]) : null);
   const espec = hE ? [[Math.abs(media), media < 0 ? 180 : 0]].concat(Array.from({ length: hE }, (_, i) => c[i + 1] ? [pico(i + 1), fase(i + 1)] : null)) : null;
-  return { media, harm, thd, espec, N, dt, x, aprox: !inteiro };
+  return { media, harm, thd, semFund, espec, N, dt, x, aprox: !inteiro };
 }
 // Σ: a soma, ponto a ponto, dos sinais de uma rodada que estão na tabela (sem os tirados com um clique no nome), com os
 // valores reais (sem o ×k nem o empilhamento do desenho), medida como um sinal (Marcelo, 20/10: "podia ter um somatório";
@@ -730,7 +746,7 @@ function celulasMed(r, hs) {                         // as colunas de uma linha 
   const n = `<td${r.aprox ? ` title="${escH(tr("scope.med.t_aprox"))}"` : ""}>${r.aprox ? "≈ " : ""}${r.N || "–"}${r.dt ? ` <span>· ${fmtDt(r.dt)}</span>` : ""}</td></tr>`;
   if (r.erro) return `<td colspan="${hs.length + 2}" class="erro">${escH(r.erro)}</td>` + n;
   return `<td>${fmtM(r.media)}</td>` + r.harm.map((c) => c ? `<td>${fmtM(c[0])}${isFinite(c[1]) ? ` ∠ ${c[1].toFixed(1)}°` : ""}</td>` : `<td title="${escH(tr("scope.med.t_acima"))}">–</td>`).join("") +
-         `<td>${isFinite(r.thd) ? r.thd.toFixed(2) + " %" : "–"}</td>` + n;
+         `<td${r.semFund ? ` title="${escH(tr("scope.med.t_thd_sem_fund"))}"` : ""}>${isFinite(r.thd) ? r.thd.toFixed(2) + " %" : "–"}</td>` + n;
 }
 const fmtDt = (dt) => dt >= 1e-3 ? `${+(dt * 1e3).toPrecision(4)} ms` : `${+(dt * 1e6).toPrecision(4)} µs`;
 function mede(p) {
@@ -798,16 +814,16 @@ function medePot1(F, par, M) {
   for (let m = 0; m < N; m++) { sp += v[m] * i[m]; sv += v[m] * v[m]; si += i[m] * i[m]; }
   const Vr = Math.sqrt(sv / N), Ir = Math.sqrt(si / N), S = Vr * Ir, M1 = Object.assign({}, M, { esp: { aberto: false } });
   const zero = (x) => (Math.abs(x) <= 1e-9 * S ? 0 : x);   // o resíduo numérico (ex.: v e i em quadratura) vira 0
-  const P = zero(sp / N), hv = analisa(v, jv.dt, M1, [1]).harm[0], hi = analisa(i, ji.dt, M1, [1]).harm[0];
-  let P1 = NaN, Q1 = NaN, fi = NaN;
+  const P = zero(sp / N), av = analisa(v, jv.dt, M1, [1]), ai = analisa(i, ji.dt, M1, [1]), hv = av.harm[0], hi = ai.harm[0];
+  let P1 = NaN, Q1 = NaN, fi = NaN, semFund = false;
   if (hv && hi) {
-    if (hv[0] > 0 && hi[0] > 0 && isFinite(hv[1]) && isFinite(hi[1])) {
+    if (!av.semFund && !ai.semFund && hv[0] > 0 && hi[0] > 0 && isFinite(hv[1]) && isFinite(hi[1])) {
       fi = hv[1] - hi[1]; fi -= 360 * Math.round(fi / 360);
       const a = hv[0] * hi[0] / 2, r = fi * Math.PI / 180;
       P1 = zero(a * Math.cos(r)); Q1 = zero(a * Math.sin(r));
-    } else { P1 = 0; Q1 = 0; }                           // sem fundamental (CC): nada na fundamental
+    } else { P1 = 0; Q1 = 0; semFund = true; }          // sem fundamental (CC, ou só o resíduo do passo: |P₁|, |Q₁| < 1 % de S)
   }
-  return { P, Vr, Ir, S, fp: S > 0 ? P / S : NaN, P1, Q1, fi, N, dt: jv.dt, aprox: jv.aprox };
+  return { P, Vr, Ir, S, fp: S > 0 ? P / S : NaN, P1, Q1, fi, semFund, N, dt: jv.dt, aprox: jv.aprox };
 }
 // com os prefixos do SI: 433.0 W, 1.250 kVA, 12.00 mA (4 algarismos)
 function fmtSI(v, un) {
@@ -887,9 +903,10 @@ function medePot(p) {
       p.potRes.push({ nome: nomes[k] + suf, par, F, r });
       const n = `<td${r.aprox ? ` title="${escH(tr("scope.med.t_aprox"))}"` : ""}>${r.aprox ? "≈ " : ""}${r.N || "–"}${r.dt ? ` <span>· ${fmtDt(r.dt)}</span>` : ""}</td>`;
       html += `<tr data-par="${k}" data-f="${F === A ? "A" : "B"}"><td class="nome-pot" title="${escH(`${rotulo(par.v)} · ${rotulo(par.i)}`)}"><i style="background:${corPot(k)}"></i>${htmlMat(nomes[k] + suf)}</td>`;
+      const d1 = r.semFund ? ` title="${escH(tr("scope.med.t_pot_sem_fund"))}"` : "";   // P₁ = Q₁ = 0 e φ₁ –: sem fundamental
       html += r.erro ? `<td colspan="8" class="erro">${escH(r.erro)}</td>${n}</tr>`
         : `<td>${fmtSI(r.P, "W")}</td><td>${fmtSI(r.Vr, "V")}</td><td>${fmtSI(r.Ir, "A")}</td><td>${fmtSI(r.S, "VA")}</td><td>${isFinite(r.fp) ? r.fp.toPrecision(4) : "–"}</td>` +
-          `<td>${fmtSI(r.P1, "W")}</td><td>${fmtSI(r.Q1, "VAr")}</td><td>${isFinite(r.fi) ? r.fi.toFixed(1) + "°" : "–"}</td>${n}</tr>`;
+          `<td${d1}>${fmtSI(r.P1, "W")}</td><td${d1}>${fmtSI(r.Q1, "VAr")}</td><td${d1}>${isFinite(r.fi) ? r.fi.toFixed(1) + "°" : "–"}</td>${n}</tr>`;
     } });
     html += "</tbody></table></div>";
   }

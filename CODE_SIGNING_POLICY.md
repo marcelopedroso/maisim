@@ -2,30 +2,29 @@
 
 **English** | [Português](#política-de-assinatura-de-código)
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+> **Status:** the Windows installer is **not code-signed yet**, and no certificate has been chosen (Windows SmartScreen
+> may warn: **More info → Run anyway**). To check a download, every release has its `.sha256` and the provenance
+> attestation signed by GitHub (see [SECURITY.md](SECURITY.md)). The signing rules below apply from the first signed
+> release on; the privacy section applies today.
 
-> **Status:** MaiSim is applying to the SignPath Foundation program. Until the first signed release, the Windows
-> installer is not code-signed (Windows SmartScreen may warn: **More info → Run anyway**). Every release keeps its
-> `.sha256` and the provenance attestation signed by GitHub (see [SECURITY.md](SECURITY.md)).
-
-## What is signed
+## What will be signed
 
 - **Only the Windows installer**, `MaiSim-Setup-<version>.exe`, of the
   [releases](https://github.com/marcelopedroso/maisim/releases) of this repository.
 - It is built by the [`packages`](.github/workflows/pacotes.yml) workflow, on GitHub-hosted runners, from the release
-  tag of this repository. Nothing built on a personal machine is signed.
+  tag of this repository. Nothing built on a personal machine will be signed.
 - The build scripts are part of this repository: [`pacote/windows/monta.sh`](pacote/windows/monta.sh) and
   [`pacote/windows/MaiSim.iss`](pacote/windows/MaiSim.iss).
 - The installer carries third-party open-source runtimes. They are downloaded from their official sources, checked
-  against a pinned SHA-256 ([`pacote/windows/sha256.txt`](pacote/windows/sha256.txt)), and are **not** signed with this
-  certificate:
+  against a pinned SHA-256 ([`pacote/windows/sha256.txt`](pacote/windows/sha256.txt)), and will **not** be signed with
+  the project's certificate:
   - Python ([python.org](https://www.python.org));
   - Eclipse Temurin Java ([adoptium.net](https://adoptium.net));
   - Tiny C Compiler ([savannah.gnu.org](https://savannah.gnu.org/projects/tinycc));
   - the Python packages listed in the build script.
 - GeckoCIRCUITS, the simulation engine (GPL), is built in the same workflow from the source and patches in
   [`gecko/`](gecko/).
-- **Not signed:**
+- **Will not be signed with it:**
   - the Linux AppImages and the ARM folder (they have the `.sha256` and the provenance attestation);
   - the Android APK (signed with the project's own Android key, registered with Google).
 
@@ -38,8 +37,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 - **Reviewers:** a pull request from anyone who is not a committer is reviewed by the maintainer before it is merged
   ([CONTRIBUTING.md](CONTRIBUTING.md)).
-- **Approvers:** every signing request is approved by hand, one release at a time.
-- **Accounts:** all team members use multi-factor authentication on GitHub and on SignPath.
+- **Approvers:** every signing request will be approved by hand, one release at a time.
+- **Accounts:** all team members use multi-factor authentication on GitHub, and will use it on the signing service.
 
 ## Privacy
 
@@ -70,23 +69,22 @@ The website [maisim.org](https://maisim.org) has its own [privacy page](https://
 
 # Política de assinatura de código
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+> **Situação:** o instalador do Windows **ainda não tem assinatura**, e o certificado ainda não foi escolhido (o
+> SmartScreen pode avisar: **Mais informações → Executar assim mesmo**). Para conferir o que você baixou, toda versão tem
+> o `.sha256` e o atestado de procedência assinado pelo GitHub ([SECURITY.md](SECURITY.md)). As regras de assinatura
+> abaixo valem a partir da primeira versão assinada; a parte de privacidade já vale hoje.
 
-> **Situação:** o MaiSim está pedindo para entrar no programa da SignPath Foundation. Até a primeira versão assinada, o
-> instalador do Windows não tem assinatura (o SmartScreen pode avisar: **Mais informações → Executar assim mesmo**).
-> Toda versão mantém o `.sha256` e o atestado de procedência assinado pelo GitHub ([SECURITY.md](SECURITY.md)).
-
-**O que é assinado:** só o instalador do Windows, `MaiSim-Setup-<versão>.exe`.
+**O que será assinado:** só o instalador do Windows, `MaiSim-Setup-<versão>.exe`.
 - Ele é montado pelo workflow [`packages`](.github/workflows/pacotes.yml), nas máquinas do GitHub, a partir da tag da
   versão.
-- Os componentes de terceiros que ele leva vão sem esta assinatura: Python, Java Temurin, TinyCC e os pacotes Python.
-  Todos são de código aberto, baixados das fontes oficiais e conferidos pelo SHA-256.
-- Os AppImages e o APK do Android também não usam este certificado. O APK tem a chave Android do próprio projeto.
+- Os componentes de terceiros que ele leva não receberão esta assinatura: Python, Java Temurin, TinyCC e os pacotes
+  Python. Todos são de código aberto, baixados das fontes oficiais e conferidos pelo SHA-256.
+- Os AppImages e o APK do Android também não usarão este certificado. O APK tem a chave Android do próprio projeto.
 
 **Papéis:**
 - **Quem altera e revisa:** Marcelo Dias Pedroso. Um PR de quem não é do time é revisado por ele antes do merge.
 - **Quem aprova a assinatura:** Marcelo Dias Pedroso, versão por versão.
-- **Contas:** todos usam autenticação em dois fatores no GitHub e na SignPath.
+- **Contas:** todos usam autenticação em dois fatores no GitHub, e usarão também no serviço de assinatura.
 
 **Privacidade:** o programa não manda informação para outros sistemas, a não ser quando a pessoa que o usa pede. A
 exceção é a **procura de versão nova**:
