@@ -89,6 +89,11 @@ const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astav
     ok(selEn === "Asks whether to save|Runs without asking", `inglês, o ⚙: ${selEn}`);
     await pg.click(".modal .m-cancela");
     await pg.evaluate(() => maisimI18n.muda("pt"));
+    // 8. o Gecko não reabriu o circuito no fim da rodada (nao_reabriu, do servidor): em vermelho no topo, no lugar do "terminou", e
+    // uma vez só no histórico
+    const aviso = "TESTE: a cópia inteira está em /tmp/x.ipes", linha = await pg.evaluate(async (t) => { const r = await api("editor/rodada");
+      acompanha({ ...r, inicio: "teste", avisos: [t], nao_reabriu: t }); return { t: $("msg").textContent, c: $("msg").className, n: historico.filter((h) => h.t === t).length, fim: r.estado }; }, aviso);
+    ok(linha.fim === "fim" && linha.t === aviso && linha.c === "erro" && linha.n === 1, `o circuito que não reabriu: ${JSON.stringify(linha)}`);
     ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   } catch (e) { ok(false, "o teste caiu: " + e.message); if (pg) try { await diag("caiu"); } catch (e2) { /* ok */ } }
   try { if (pg && arq) await pg.evaluate(async (a) => { await api("editor/fechar", { modo: "descartar" }); await api("editor/apagar_arquivo", { arq: a, de_vez: true }); }, arq); } catch (e) { /* ok */ }

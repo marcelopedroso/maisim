@@ -328,6 +328,8 @@ T = {
                                 "en": "scope(\"{x}\") only appeared at t = {t} s, after the 1st sample: it does not go to the scope — call scope() with the same names from the 1st sample (keep the value in e and always send it)"},
     "rodada.nao_devolveu_const": {"pt": "não consegui devolver os CONST ao valor de antes: {erro}",
                                   "en": "could not set the CONSTs back to their previous values: {erro}"},
+    "rodada.nao_reabriu": {"pt": "o simulador não reabriu o circuito depois da simulação. Ele está inteiro nesta cópia: {copia}. Abra a cópia, ou o seu arquivo, antes de continuar",
+                           "en": "the simulator did not reopen the circuit after the simulation. It is complete in this copy: {copia}. Open the copy, or your own file, before you go on"},
     "rodada.sem_estado": {"pt": "a rodada terminou sem estado", "en": "the run ended without a state"},
     "rodada.nao_tirou_anterior": {"pt": "não consegui tirar a rodada anterior de mesmo nome: {erro}",
                                   "en": "could not remove the previous run with the same name: {erro}"},
