@@ -922,6 +922,20 @@ T = {
                           "en": "  (ideal transformer: primary {p1}–{p2}, secondary {s1}–{s2}, n1:n2 = {n1}:{n2}, v({s1},{s2}) = v({p1},{p2})·n2/n1, {pol})"},
     "ia_contexto.trafo_fase": {"pt": "em fase", "en": "in phase"},
     "ia_contexto.trafo_inv": {"pt": "com o sinal invertido", "en": "with the sign inverted"},
+    "ia_contexto.fonte_seno_u": {"pt": "  (fonte senoidal: v({a},{b}) = uMAX·sin(2π·f·t − φ) + offset, φ = `phase` em graus: a fase é um ATRASO, "
+                                       "φ > 0 atrasa e φ < 0 adianta; numa trifásica a-b-c, a com φ = 0, b com φ = 120 e c com φ = −120 (= 240))",
+                                 "en": "  (sine source: v({a},{b}) = uMAX·sin(2π·f·t − φ) + offset, φ = `phase` in degrees: the phase is a DELAY, "
+                                       "φ > 0 lags and φ < 0 leads; in an a-b-c three-phase set, a has φ = 0, b has φ = 120 and c has φ = −120 (= 240))"},
+    "ia_contexto.fonte_seno_i": {"pt": "  (fonte senoidal: i = ampl·sin(2π·f·t − φ) + offset, φ = `phase` em graus: a fase é um ATRASO, "
+                                       "φ > 0 atrasa e φ < 0 adianta)",
+                                 "en": "  (sine source: i = ampl·sin(2π·f·t − φ) + offset, φ = `phase` in degrees: the phase is a DELAY, "
+                                       "φ > 0 lags and φ < 0 leads)"},
+    "ia_contexto.signal_fase": {"pt": "  (nos blocos SIGNAL, φ = `phase` em graus é um ATRASO: a senoidal é amplMAX·sin(2π·f·t − φ) + offset; "
+                                      "a triangular e a retangular vêm φ/360 de período mais tarde — com φ = 0 a triangular sai do offset "
+                                      "subindo e a retangular sobe em t = 0; com φ = 90 a retangular sobe a um quarto do período)",
+                                "en": "  (in the SIGNAL blocks, φ = `phase` in degrees is a DELAY: the sine is amplMAX·sin(2π·f·t − φ) + offset; "
+                                      "the triangle and the rectangle come φ/360 of a period later — with φ = 0 the triangle leaves the offset "
+                                      "going up and the rectangle rises at t = 0; with φ = 90 the rectangle rises a quarter period later)"},
     "ia_contexto.elemento_desativado": {"pt": "- {nome} ({tipo}) [desativado]: nós {nos}", "en": "- {nome} ({tipo}) [disabled]: nodes {nos}"},
     "ia_contexto.bloco": {"pt": "- bloco {nome} ({tipo})", "en": "- block {nome} ({tipo})"},
     "ia_contexto.bloco_gate": {"pt": "- bloco {nome} ({tipo}): comanda {alvo}", "en": "- block {nome} ({tipo}): drives {alvo}"},

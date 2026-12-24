@@ -1965,6 +1965,11 @@ maisimI18n.add({
   "simu.descr.TEXT": { pt: "Uma anotação do Gecko, fora da simulação. O MaiSim mostra o título; o título e o texto só se editam no Gecko.",
     en: "A Gecko note, outside the simulation. MaiSim shows the title; the title and the text can only be edited in Gecko." },
   // os parâmetros (o nome que o Gecko dá fica na dica, entre parênteses)
+  // a fase das fontes senoidais U e I (o rótulo fica o nome do Gecko; a dica diz o sentido: é um atraso, como no SIGNAL)
+  "simu.par.U.phase": { pt: "phase", en: "phase" },
+  "simu.par.U.phase.d": { pt: "o atraso da senoide, em graus: v = uMAX·sin(2πft − φ) + offset (φ > 0 atrasa, φ < 0 adianta)", en: "the sine delay, in degrees: v = uMAX·sin(2πft − φ) + offset (φ > 0 lags, φ < 0 leads)" },
+  "simu.par.I.phase": { pt: "phase", en: "phase" },
+  "simu.par.I.phase.d": { pt: "o atraso da senoide, em graus: i = ampl·sin(2πft − φ) + offset (φ > 0 atrasa, φ < 0 adianta)", en: "the sine delay, in degrees: i = ampl·sin(2πft − φ) + offset (φ > 0 lags, φ < 0 leads)" },
   "simu.par.Trans.n1": { pt: "n1 (espiras do primário)", en: "n1 (primary turns)" },
   "simu.par.Trans.n1.d": { pt: "o primário são os dois bornes da esquerda; só a razão n1/n2 conta", en: "the primary is the two terminals on the left; only the ratio n1/n2 matters" },
   "simu.par.Trans.n2": { pt: "n2 (espiras do secundário)", en: "n2 (secondary turns)" },
