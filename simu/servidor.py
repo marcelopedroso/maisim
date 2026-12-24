@@ -142,17 +142,88 @@ def assinatura(r):
 
 VISTO = ESTADO.with_name("visto.txt")
 BASE = ESTADO.with_name("base.txt")       # o circuito como o Gecko o tem logo depois de abrir/salvar/novo (a referência do "não salvo")
+trava_base = threading.RLock()            # o circuito lido e a referência com que ele é comparado são do mesmo instante, também quando
+                                          # uma rodada começa ou termina no meio da pergunta. Só pede a do motor por dentro, nunca o
+                                          # contrário: o que roda dentro de um MOTOR.cmd (confere_gecko) não a pede
 
 
 def marca_base():
     """Depois de abrir, salvar ou começar um novo: o estado atual do Gecko (o último estado()) é a referência do "não salvo".
     Compara-se com ele, e não com o texto do arquivo: o Gecko normaliza campos ao carregar (ex.: a fonte U criada pela
     interface remota tem lowerLimit 4.9E-324, que vira −1.79E308 ao reabrir) e o arquivo recém-aberto parecia mudado."""
-    editor["base"] = hash_assinatura(editor["assinatura"])
+    editor["base"] = hash_assinatura(editor["assinatura"]); editor["iguais"] = set()
     try:
         BASE.write_text(editor["base"])
     except OSError:
         pass
+
+
+def so_nomes_dos_nos(antes, depois):
+    """As duas assinaturas diferem só em nomes de nós que faltavam (o borne ou o fio sem nome ganhou o do nó em que já
+    estava)? Um nome trocado ou apagado, uma peça ou um valor diferentes: não."""
+    vazio = ("", "NIX_NIX_NIX", None)
+
+    def separa(bruto):
+        nomes = {x.split(" ", 1)[0]: x.split("/")[1:] for x in bruto if x.startswith(("labelAnfangsKnoten[]", "labelEndKnoten[]"))}
+        return nomes, [x for x in bruto if x.split(" ", 1)[0] not in nomes]
+
+    (els0, fios0, *resto0), (els1, fios1, *resto1) = antes, depois
+    if resto0 != resto1 or len(els0) != len(els1) or len(fios0) != len(fios1):
+        return False
+    for (f0, n0, b0), (f1, n1, b1) in zip(els0, els1):
+        if (f0, n0) != (f1, n1):
+            return False
+        if b0 == b1:
+            continue
+        if not all(isinstance(x, str) for x in (*b0, *b1)):
+            return False
+        (r0, o0), (r1, o1) = separa(b0), separa(b1)
+        if o0 != o1 or r0.keys() != r1.keys() or any(len(r0[k]) != len(r1[k]) or any(x != y and x not in vazio
+                                                     for x, y in zip(r0[k], r1[k])) for k in r0):
+            return False
+    por_lugar = {(f, d, pts): r for f, d, r, pts in fios1}
+    return len(por_lugar) == len(fios1) and all((f, d, pts) in por_lugar and (r in vazio or por_lugar[(f, d, pts)] == r) for f, d, r, pts in fios0)
+
+
+def base_depois_da_rodada(copia, mexidas):
+    """Ao simular, o Gecko escreve em cada borne o nome do nó dele (o que só o fio tinha: o de um voltímetro posto num fio).
+    O circuito é o mesmo, mas diferia do salvo: toda simulação acendia o "não salvo", e abrir outro circuito perguntava à
+    toa. Se só isso mudou desde a cópia do começo da rodada, o estado de agora passa a ser a referência (do não salvo, se
+    estava salvo, e do que o editor já viu). copia: o .ipes que a rodada gravou antes do INIT; mexidas: o MOTOR.mexidas de
+    antes dela. Uma edição que passou pelo ocupado() um instante antes do ▶ e chegou ao Gecko depois da cópia (um nome posto
+    num borne vazio é igual ao que o Gecko escreve) deixa a referência como está: na dúvida, a pergunta."""
+    tmp = ESTADO.with_name("depois_da_rodada.ipes")
+    with trava_base:
+        try:
+            arquivos.apaga(tmp)
+            MOTOR.cmd(f"SAVEAS {tmp}")
+            if MOTOR.mexidas != mexidas:
+                return
+            antes, depois = assinatura(monta(copia)), assinatura(monta(tmp))
+            if antes == depois or not so_nomes_dos_nos(antes, depois):
+                return
+            # a igualdade exata, e não o bate_com: ele aceita a assinatura sem o método de integração, e um método trocado no
+            # ⚙ e ainda não salvo passava por salvo
+            h0, h = hash_assinatura(antes), hash_assinatura(depois)
+            iguais = editor.get("iguais") or set()       # os estados iguais à referência a menos dos nomes: o desfazer volta a um deles
+            if base_conhecida() == h0 or h0 in iguais:
+                editor["base"], editor["iguais"] = h, iguais | {h0}
+                BASE.write_text(h)
+            visto = editor["assinatura"] == antes if editor.get("assinatura") is not None else VISTO.exists() and VISTO.read_text().strip() == h0
+            if visto:
+                editor["assinatura"] = depois
+                VISTO.write_text(h)
+        except Exception as e:                           # nunca derruba o fim da rodada: no pior caso, a pergunta de antes
+            print(f"{time.strftime('%H:%M:%S')} base depois da rodada: {e}", flush=True)  # i18n-ok (log)
+        finally:                                         # daqui ao "fim" (o .npz e o resumo ainda sendo gravados) vale o Gecko, já com
+            controle_rodada["copia"] = None              # os valores de volta: a cópia, sem os nomes, diferia da referência nova
+
+
+def copia_da_rodada(copia):
+    """A cópia do começo da rodada passa a responder pelo circuito (situacao_gecko). Antes do INIT, que escreve os nomes: uma
+    pergunta que já estava lendo o Gecko termina primeiro. None: volta a responder o Gecko (ele é outro, ou não responde)."""
+    with trava_base:
+        controle_rodada["copia"] = copia
 
 
 def base_conhecida():
@@ -234,13 +305,17 @@ def com_codigo(avisos, codigo):
 def situacao_gecko():
     """O que não está salvo, em relação ao arquivo aberto: o circuito (o Gecko difere do arquivo no disco; sem arquivo, tem
     algum elemento), o controle de trabalho (difere do <nome>.controle.json; sem arquivo, está em uso) e as cores dos canais
-    (diferem do <nome>.cores.json; sem arquivo, alguma escolhida). E se o editor já viu o circuito como está (visto)."""
-    r = monta(salva_conferencia())
-    agora = assinatura(r)
+    (diferem do <nome>.cores.json; sem arquivo, alguma escolhida). E se o editor já viu o circuito como está (visto).
+    Com uma rodada andando, o Gecko tem os valores dela (os CONST que ela escreve, os nomes dos nós): vale a cópia do começo
+    (o circuito não muda durante a rodada)."""
+    with trava_base:
+        copia = controle_rodada["copia"] if rodada.get("estado") in RODANDO else None
+        r = monta(copia if copia and copia.is_file() else salva_conferencia())
+        agora = assinatura(r)
+        base, visto, iguais = base_conhecida(), ja_visto(agora), editor.get("iguais") or ()
     arq = (RAIZ / editor["aberto"]) if editor.get("aberto") else None
     if arq is not None and arq.is_file():
-        base = base_conhecida()
-        circuito = (not bate_com(agora, base, solver_do_texto(_texto(arq)[0]) or 0)) if base else (agora != assinatura(monta(arq)))
+        circuito = (hash_assinatura(agora) not in iguais and not bate_com(agora, base, solver_do_texto(_texto(arq)[0]) or 0)) if base else (agora != assinatura(monta(arq)))
         # o mesmo que a abertura carrega, em qualquer idioma (aberto em pt e conferido em en, ou o contrário, não é mudança)
         atual = canon_controle(le_controle())
         controle = True
@@ -255,7 +330,7 @@ def situacao_gecko():
         controle, cores = controle_em_uso(le_controle()), bool(a["cores"] or a["pontas"] or a["fora_scope"] or a["fora_controle"])
     itens = [lingua.tr(n) for n, v in (("editor.item_circuito", circuito), ("editor.item_controle", controle),
                                          ("editor.item_aparencia", cores)) if v]
-    return {"pendente": bool(itens), "circuito": circuito, "controle": controle, "cores": cores, "itens": itens, "visto": ja_visto(agora)}
+    return {"pendente": bool(itens), "circuito": circuito, "controle": controle, "cores": cores, "itens": itens, "visto": visto}
 
 
 def salva_aberto():
@@ -640,6 +715,7 @@ def refaz_gecko():
         return None                                  # o editor nunca abriu nem começou um circuito: o Gecko fica com o dele
     gecko["vez"] += 1
     DEVOLVER.unlink(missing_ok=True)                 # os CONST de uma rodada eram do Gecko de antes (não vão para o arquivo reaberto)
+    DEVOLVER_ANTES.unlink(missing_ok=True)
     copia = None
     if visto and base and visto != base and ESTADO.is_file():   # havia o que não estava salvo: a última cópia vista fica
         GECKO_COPIAS.mkdir(parents=True, exist_ok=True)
@@ -698,7 +774,8 @@ def espera_gecko():
     finally:
         gecko["partida"] = False
     pedido_leitura.sim = False
-    recupera_rodada_interrompida()
+    with trava_rodada:                               # nunca no meio de uma rodada que começou enquanto o Gecko subia
+        recupera_rodada_interrompida()
 
 
 def _texto(arq):
@@ -4181,7 +4258,7 @@ SCOPE = os.environ.get("MAISIM_PUBLICA_SCOPE") or f"http://127.0.0.1:{os.environ
 
 
 rodada = {"estado": "parada"}                 # parada | rodando | pausada | fim | erro; t, tfim, progresso, arquivo …
-controle_rodada = {"pausa": threading.Event(), "parar": threading.Event()}
+controle_rodada = {"pausa": threading.Event(), "parar": threading.Event(), "copia": None}   # copia: o .ipes de antes do INIT
 
 
 CHAVES = {"S", "IGBT", "MOSFET", "THYR"}            # o que um GATE pode comandar
@@ -4195,26 +4272,50 @@ LACOS = ("novo", "antigo")                          # o laço da rodada: sem con
                                                     # SETM e GETM por vez, fica para a comparação (desempenho_api.py)
 trava_rodada = threading.Lock()
 DEVOLVER = ESTADO.with_name("devolver.json")           # CONST de uma rodada em andamento (servidor caiu no meio: devolve na partida)
+DEVOLVER_ANTES = ESTADO.with_name("devolver_antes.json")   # o que o servidor de antes deixou (separa_devolver, na partida)
+RODANDO = ("preparando", "rodando", "pausada")
 
 
-def recupera_rodada_interrompida():
-    """Partida do servidor: se uma rodada foi interrompida (servidor derrubado no meio), termina a simulação no Gecko e
-    devolve os CONST que ela escrevia ao valor de antes."""
-    if not DEVOLVER.exists():
+def separa_devolver():
+    """Na partida, antes de o servidor atender: o devolver.json que existe é de uma rodada interrompida, e vai para outro nome.
+    A conferência espera o Gecko (segundos), e lia o mesmo arquivo que uma rodada nova escreve: o ▶ apertado logo depois de
+    abrir o MaiSim era tomado por rodada interrompida, e o END no meio dele fazia a simulação recomeçar do zero, sem aviso."""
+    try:
+        if DEVOLVER.exists():
+            arquivos.troca(DEVOLVER, DEVOLVER_ANTES)
+    except OSError as e:
+        print(f"rodada interrompida: não consegui separar o {DEVOLVER.name} ({e})", flush=True)  # i18n-ok (log)
+
+
+def recupera_rodada_interrompida(no_comeco=False):
+    """Depois da partida (ou logo antes da 1ª rodada, o que vier primeiro; com a trava_rodada): se uma rodada foi interrompida
+    (servidor derrubado no meio), termina a simulação no Gecko e devolve os CONST que ela escrevia ao valor de antes.
+    no_comeco: a chamada é a do ▶. Sem a resposta do Gecko a rodada é recusada, com o aviso dele: se ele ainda sobe, ela
+    poderia pegá-lo pronto um instante depois, com os CONST da interrompida; se é outro, o circuito foi reaberto do arquivo, e
+    ela sairia de um desenho que não é o da página, sem dizer onde ficou o que não foi salvo."""
+    if gecko.get("devolveu") or not DEVOLVER_ANTES.exists() or rodada.get("estado") in RODANDO:
         return
     try:
-        valores = json.loads(DEVOLVER.read_text())
+        MOTOR.cmd("PING")
+    except ErroMotor:                                # o Gecko ainda subindo: fica para a conferência da partida (ou o próximo ▶)
+        if no_comeco:
+            raise
+        return
+    if not DEVOLVER_ANTES.exists():                  # o PING conferiu o Gecko, e ele é outro: os valores eram do de antes
+        return
+    gecko["devolveu"] = True                         # uma vez por partida: o circuito aberto depois já pode ser outro
+    try:
+        valores = json.loads(DEVOLVER_ANTES.read_text())
         try:
             MOTOR.cmd("END")
         except ErroMotor:
             pass
         if valores:
             MOTOR.cmd("SETM " + " ".join(f"{b}:const:{v}" for b, v in valores.items()))
-        DEVOLVER.unlink(missing_ok=True)
+        DEVOLVER_ANTES.unlink(missing_ok=True)
         print(f"rodada interrompida: devolvi {len(valores)} CONST ao valor de antes", flush=True)  # i18n-ok (log)
     except (ErroMotor, ValueError, OSError) as e:
         print(f"rodada interrompida: não consegui devolver os CONST ({e}); fica para a próxima partida", flush=True)  # i18n-ok (log)
-RODANDO = ("preparando", "rodando", "pausada")
 
 
 def ocupado():
@@ -4235,8 +4336,10 @@ def rodar(c, ctl_de_fora=None):
     ctl_de_fora: um controle que não é o guardado (a proposta do Claude, no modo autônomo) — só por chamada interna."""
     with trava_rodada:
         ocupado()
+        recupera_rodada_interrompida(no_comeco=True)   # o ▶ antes da conferência da partida: primeiro os valores de antes voltam
         anterior = dict(rodada)
         rodada.clear()
+        controle_rodada["copia"] = None
         rodada.update(estado="preparando")
     try:
         return _rodar(c, ctl_de_fora)
@@ -4251,9 +4354,9 @@ MEDIDA_SEM_PECA = re.compile(r'Error in measurement component (\S+)\s+The label 
 
 
 def inicia_gecko(dt, tfim):
-    """O INIT da rodada. Um medidor de um nó que só toca pinos de CI ou de subcircuito o Gecko recusa ("references to a
-    disabled component"); antes do patch 0015 ele só imprimia o erro e a rodada andava num núcleo sem preparo, toda em zero
-    e sem aviso. Agora o erro volta pelo motor: com a mensagem do MaiSim, que diz o que fazer."""
+    """O INIT da rodada. Um medidor de um nó sem nenhuma peça ativa ligada o Gecko recusa ("references to a disabled
+    component"; um nó só com pinos de CI ou de subcircuito ele mede, com o patch 0017); antes do patch 0015 ele só imprimia o
+    erro e a rodada andava num núcleo sem preparo, toda em zero e sem aviso. Agora o erro volta com a mensagem do MaiSim."""
     try:
         MOTOR.cmd(f"INIT {dt!r} {tfim!r}")
     except ErroMotor as e:
@@ -4449,9 +4552,11 @@ def _rodar(c, ctl_de_fora=None):
                     escrita_passos=desl, destinos={a["nome"]: a["destinos"] for a in todos_atu if a["nome"] in ctl["atuacoes"]},
                     **({"controladores": [{k: i[k] for k in ("nome", "arquivo", "medidas", "atuacoes")} for i in insts],
                         "rede": ctl["rede"]} if ctl["controladores"] else {})))
+    mexidas = MOTOR.mexidas
     try:
         MOTOR.cmd(f"SAVEAS {pasta / (nome + '.ipes')}")      # o circuito exato desta rodada, ao lado do resultado
         meta["solver"] = SOLVERS[aplica_solver(pasta / (nome + ".ipes"), solver)]   # e com o método de integração dela
+        copia_da_rodada(pasta / (nome + ".ipes"))
         if valores_antes:                                # se o servidor cair no meio, a próxima partida devolve os CONST
             DEVOLVER.write_text(json.dumps(valores_antes))
         inicia_gecko(dt, tfim)
@@ -4498,11 +4603,15 @@ def _rodar(c, ctl_de_fora=None):
                 meta["sinais"] = [x for x in meta["sinais"] if x["canal"] not in sem]
                 iniciais = valores_gecko(le_t0(sinais))
             inicia_gecko(dt, tfim)
-    except BaseException:
+    except BaseException as e:
         if trab:
             trab.fecha()
             log.close()
         DEVOLVER.unlink(missing_ok=True)
+        if not getattr(e, "sem_resposta", False) and gecko["vez"] == vez_gecko and (pasta / (nome + ".ipes")).is_file():
+            base_depois_da_rodada(pasta / (nome + ".ipes"), mexidas)     # recusada no INIT: os nomes já foram escritos
+        else:
+            copia_da_rodada(None)
         raise
     # as perdas (sinais_de_media): cada amostra gravada é a média dos passos desde a anterior (somas em anda, por STEPA);
     # o m[...] do controle também recebe a média, a do último Ts (o valor do passo só pegaria a perda de chaveamento, E/Δt
@@ -4545,7 +4654,7 @@ def _rodar(c, ctl_de_fora=None):
 
     controle_rodada["pausa"].clear(); controle_rodada["parar"].clear()
     arq = pasta / f"scope_{nome}.npz"
-    rodada.clear()
+    # sem o clear() (só há o "preparando" do rodar()): entre ele e o update a rodada ficava sem estado, como se não houvesse uma
     rodada.update(estado="rodando", nome=nome, t=0.0, tfim=tfim, dt=dt, passos=n, amostras=0, sinais=list(canais_scope),
                   arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), inicio=time.time(), avisos=avisos_rodada,
                   laco=laco, controle_py=bool(trab))
@@ -4815,16 +4924,21 @@ def _rodar(c, ctl_de_fora=None):
                     rodada["saida_controle"] = (pasta / "controle.log").read_text()[-4000:]
                 except OSError:
                     pass
+            responde = True
             try:
                 MOTOR.cmd("END")
-            except ErroMotor:
-                pass
+            except ErroMotor as e:
+                responde = not e.sem_resposta
             try:                                         # os CONST escritos pela rodada voltam ao valor de antes
                 if valores_antes and gecko["vez"] == vez_gecko:
                     MOTOR.cmd("SETM " + " ".join(f"{b}:const:{v}" for b, v in valores_antes.items()))
                 DEVOLVER.unlink(missing_ok=True)
             except ErroMotor as e:
                 rodada.setdefault("avisos", []).append(lingua.tr("rodada.nao_devolveu_const", erro=e))
+            if responde and gecko["vez"] == vez_gecko:   # (um Gecko travado levaria mais dois minutos para dizer que não responde)
+                base_depois_da_rodada(pasta / (nome + ".ipes"), mexidas)
+            else:
+                copia_da_rodada(None)
             pub.fecha(arq)                                       # grava o .npz antes de dizer "fim" (a tela abre o arquivo)
             rodada.update(segundos=round(time.time() - rodada["inicio"], 2), amostras=len(pub.tudo.get("t", [])))
             fim_ = locals().get("final") or dict(estado="erro", erro=lingua.tr("rodada.sem_estado"))
@@ -5519,6 +5633,13 @@ def regras_texto(l=None):
     return arq.read_text(encoding="utf-8").removesuffix("\n"), l
 
 
+def limites_texto(l):
+    """Os limites do conteúdo (ia/limites.<idioma>.md): o assunto e o que a IA nunca escreve. Vão no fim das regras de toda IA, as
+    do controle e as do script (a Microsoft Store pede: Store Policies, 11.16). São instruções, não um filtro do que ela responde."""
+    arq = REGRAS / f"limites.{l}.md"
+    return "\n\n" + (arq if arq.is_file() else REGRAS / "limites.pt.md").read_text(encoding="utf-8").removesuffix("\n")
+
+
 def uso_texto(texto):
     """As linhas do /usage ("Current session: 39% used · resets Oct 18, 1:50pm (…)") em {rotulo, pct, renova}."""
     meses = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
@@ -5942,6 +6063,26 @@ def num_txt(x):
     return f"{x:.6g}" if isinstance(x, (int, float)) else str(x)
 
 
+# A fase das fontes senoidais e do SIGNAL no Gecko é um ATRASO: a fonte U/I faz uMAX·sin(2πft − φ) + offset (LKMatrices) e
+# o SIGNAL senoidal amplMAX·sin(2πft − φ) + offset (SignalCalculatorSinus); a triangular e a retangular vêm φ/360 de período
+# mais tarde. O CONTEXTO.md diz isso: sem a convenção, a IA supôs sin(ωt + φ) e leu a-b-c como a-c-b (o vídeo C6, 12/2026).
+FONTE_SENO = (402, 1)                               # QUELLE_SIN e QUELLE_SIN_NEW (SourceType do Gecko: os dois são a senoidal)
+SIGNAL_COM_FASE = (402, 403, 404)                   # a senoidal, a triangular e a retangular (a aleatória e o arquivo não têm fase)
+
+
+def codigo_par(e, k):
+    """Um parâmetro de código do arquivo (o sourceType da fonte, o typQuelle do SIGNAL) como inteiro; 0 se não houver."""
+    try:
+        return int(float((e.get("par") or {}).get(k) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def fonte_senoidal(e):
+    """A fonte U ou I é senoidal (o sourceType do arquivo)?"""
+    return codigo_par(e, "sourceType") in FONTE_SENO
+
+
 def params_contexto(e, nome, visto=None):
     """A linha do CONTEXTO.md com os parâmetros do painel de um componente (o nome do Gecko, o valor e a unidade: o que o
     circuito.json usa), ou None. O que vem de uma variável $ diz qual; o Gecko fora do ar não impede o pedido. Em visto
@@ -6047,6 +6188,8 @@ def claude_contexto(c, dt, tfim, visto=None):
             L.append(tr("ia_contexto.sem_atuacao"))
         L += ["", tr("ia_contexto.circuito_titulo"), ""]
         n_pars = 0                                      # os componentes com os parâmetros do painel (cada um pergunta ao Gecko)
+        tem_uk = False                                  # algum mostra `uK`: a nota do que ele é (uma vez, depois do circuito)
+        nota_signal = False                             # a convenção da fase do SIGNAL, junto do primeiro (em qualquer folha)
         for fid, fl in ult["folhas"].items():
             if fl.get("ci"):                            # um CI do MaiSim: o bloco dele (na folha de fora) basta; o de dentro é o modelo
                 continue
@@ -6082,6 +6225,9 @@ def claude_contexto(c, dt, tfim, visto=None):
                         L.append(tr("ia_contexto.trafo", p1=ns_[0], p2=ns_[1], s1=ns_[2], s2=ns_[3], n1=num_txt(pr.get("windings1", 1)),
                                     n2=num_txt(pr.get("windings2", 1)),
                                     pol=tr("ia_contexto.trafo_inv" if pr.get("reversed") == 1 else "ia_contexto.trafo_fase")))
+                    if e["tipo"] in ("U", "I") and fonte_senoidal(e):   # a fase do Gecko é um atraso: sin(2πft − φ)
+                        L.append(tr("ia_contexto.fonte_seno_i") if e["tipo"] == "I" else
+                                 tr("ia_contexto.fonte_seno_u", a=ns_[0] if len(ns_) == 2 else "?", b=ns_[1] if len(ns_) == 2 else "?"))
                     nome_painel = e["nome"] if fid == "0" else f"{fl.get('nome')}#{e['nome']}"
                     if visto is not None:
                         visto["ativo"][nome_painel] = 2.0 if e.get("curto") else 1.0 if e.get("ativo", True) else 0.0
@@ -6090,6 +6236,7 @@ def claude_contexto(c, dt, tfim, visto=None):
                         linha = params_contexto(e, nome_painel, visto["pecas"] if visto is not None else None)
                         if linha:
                             L.append(linha)
+                            tem_uk = tem_uk or "`uK` =" in linha
                     elif e["tipo"] != "SUBCIRCUIT" and n_pars == CONTEXTO_PARAMS_MAX:
                         n_pars += 1
                         L.append(tr("ia_contexto.params_cortado", n=CONTEXTO_PARAMS_MAX))
@@ -6098,6 +6245,11 @@ def claude_contexto(c, dt, tfim, visto=None):
                 tipo = e.get('nome_tipo') or e['tipo']
                 L.append(tr("ia_contexto.bloco_gate", nome=e['nome'], tipo=tipo, alvo=e['mede'][0])
                          if e["tipo"] == "GATE" and e["mede"] and e["mede"][0] else tr("ia_contexto.bloco", nome=e['nome'], tipo=tipo))
+                if not nota_signal and e["tipo"] == "SIGNAL" and codigo_par(e, "typQuelle") in SIGNAL_COM_FASE:
+                    nota_signal = True                  # uma vez só (uma ponte de tiristores tem seis geradores de pulso)
+                    L.append(tr("ia_contexto.signal_fase"))
+        if tem_uk:
+            L += ["", tr("ia_contexto.perdas_uk")]
         if ult.get("globais"):                          # as variáveis $ (Parameters do Gecko): a IA pode propor o valor delas
             L += ["", tr("ia_contexto.globais"), ""]
             L += [f"- `{n}` = {num_txt(v)}" for n, v in ult["globais"].items()]
@@ -6160,8 +6312,8 @@ def regras_script(a):
     l = lingua.atual()
     arq = REGRAS / f"regras_script.{l}.md"
     if not arq.is_file():
-        arq = REGRAS / "regras_script.pt.md"
-    return arq.read_text(encoding="utf-8").removesuffix("\n")   # "a IA do MaiSim": serve para qualquer IA (sem o nome dela)
+        l, arq = "pt", REGRAS / "regras_script.pt.md"
+    return arq.read_text(encoding="utf-8").removesuffix("\n") + limites_texto(l)   # "a IA do MaiSim": serve para qualquer IA (sem o nome dela)
 
 
 def script_ia_pede(nome, texto, modelo="", esforco="", ia="claude"):
@@ -6447,7 +6599,8 @@ def regras_da(a):
     """As regras do MaiSim para a IA, no idioma do pedido (as mesmas para todas; só o nome dela no começo)."""
     r, l = regras_texto()
     with lingua.com(l):                                 # a frase do nome no idioma das regras que vieram (sem o .en.md, as pt)
-        return r if a.id == "claude" else r.replace(lingua.tr("ia.voce_claude"), lingua.tr("ia.voce_ia", nome=a.nome), 1)
+        r = r if a.id == "claude" else r.replace(lingua.tr("ia.voce_claude"), lingua.tr("ia.voce_ia", nome=a.nome), 1)
+    return r + limites_texto(l)
 
 
 def _claude_lanca(prompt, c, dt, vez, chave, conv, pasta, anexos, memoria, modelo="", esforco="", ia="claude", regras=None, editaveis=None):
@@ -8279,6 +8432,7 @@ def main():
     atexit.register(claude_instala_para)
     srv = ThreadingHTTPServer(("127.0.0.1", a.porta), Manipulador)   # a porta ocupada sai aqui, antes de mexer no cache
     srv.daemon_threads = True
+    separa_devolver()                                # antes de atender: daqui em diante o devolver.json é das rodadas novas
     for arq in (ESTADO.parent / "desfazer").glob("*.ipes"):        # a pilha é da memória: o que ficou de antes é órfão
         arq.unlink(missing_ok=True)
     print(f"maisim-simu em http://localhost:{a.porta}{PREFIXO}/", flush=True)

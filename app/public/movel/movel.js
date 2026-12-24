@@ -101,7 +101,7 @@
   // ── a versão e o Atualizar (o mesmo do trilho do PC: /maisim/simu/atualizacao; no Android, a pasta do ARM): baixa, troca o
   //    programa e o MaiSim reinicia sozinho; quando a versão nova responde, a página recarrega ──
   let ATU = null, acomp = 0;
-  const tipoNome = (t) => tr("mv.tipo_" + (["windows", "appimage", "pasta", "fonte", "online"].includes(t) ? t : "fonte"));
+  const tipoNome = (t) => tr("mv.tipo_" + (["windows", "loja", "appimage", "pasta", "fonte", "online"].includes(t) ? t : "fonte"));
   async function carregaVersao() {
     try { ATU = await (await fetch("/maisim/simu/atualizacao", { cache: "no-store" })).json(); } catch (e) { return; }
     pintaVersao(); if (ATU.aplicando && ATU.aplicando.fase !== "erro") acompanhaAtu();
@@ -110,7 +110,7 @@
   // 1 min, para a linha mudar sozinha quando ela terminar (sem isso, ficava o "conferindo…" até a próxima volta ao Início)
   let releAtu = 0, releVezes = 0;
   function releDepois() {
-    if (releAtu || ATU.tipo === "online" || releVezes >= 30) return;
+    if (releAtu || ["online", "loja"].includes(ATU.tipo) || releVezes >= 30) return;
     releVezes++; releAtu = setTimeout(() => { releAtu = 0; carregaVersao(); }, 2000);
   }
   function pintaVersao() {
@@ -124,15 +124,17 @@
     else if (!ATU.verificado && !ATU.sem_rede) { s = tr("mv.atu_conferindo"); releDepois(); }   // o MaiSim acabou de abrir: ainda não conferiu
     else s = ATU.sem_rede ? tr("mv.atu_sem_rede") : tr("mv.atu_em_dia");
     const online = ATU.tipo === "online";              // o MaiSim online: a versão é a da plataforma (sem Atualizar nem canal)
-    if (online) s = tr("mv.atu_online");
+    const deFora = online || ATU.tipo === "loja";      // (a da loja, a Microsoft Store atualiza)
+    if (deFora) s = tr(online ? "mv.atu_online" : "mv.atu_loja");
     $("atu-v").textContent = `MaiSim ${ATU.versao}`; $("atu-s").textContent = `${tipoNome(ATU.tipo)} · ${s}`;
     const b = $("atu-bt"); b.hidden = false; b.disabled = !!(ap && ap.fase !== "erro");
     b.textContent = bt || tr("mv.verificar"); b.dataset.acao = bt ? "aplicar" : "verificar"; b.classList.toggle("pri", !!bt);
-    if (online) { b.hidden = true; document.title = "MaiSim online"; topo(); }   // (o nome no topo: "MaiSim · Online")
+    if (deFora) b.hidden = true;
+    if (online) { document.title = "MaiSim online"; topo(); }   // (o nome no topo: "MaiSim · Online")
     $("conta-bt").hidden = online;                      // no online a conta é a do maisim.io
     const cd = $("contas-d"); cd.dataset.tr = online ? "mv.d_contas_online" : "mv.d_contas"; cd.textContent = tr(cd.dataset.tr);   // (o Cursor não existe no online)
-    $("atu-canal").hidden = soGit || online; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
-    $("atu-sozinho").hidden = online; $("atu-sozinho-bt").setAttribute("aria-checked", String(ATU.sozinho !== false));
+    $("atu-canal").hidden = soGit || deFora; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
+    $("atu-sozinho").hidden = deFora; $("atu-sozinho-bt").setAttribute("aria-checked", String(ATU.sozinho !== false));
   }
   // a procura sozinha (a mesma caixa da janela do PC e do instalador): desligada, só o Conferir pergunta ao GitHub
   $("atu-sozinho-bt").onclick = async () => {

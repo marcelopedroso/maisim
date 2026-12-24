@@ -6,7 +6,7 @@ CI continua reconhecido depois de salvar e reabrir e depois de salvar na bibliot
 da IA diz o CI e os pinos, sem as peças de dentro. O SG3525 contra a teoria: o oscilador (f ≈ 1/(CT·(0,7·RT + 3·RD)), o CT
 entre 0,9 e 3,3 V), o VREF de 5,1 V, as saídas A e B alternadas na metade da frequência e a largura do pulso pelo COMP, a
 subida do SS (50 µA/C), o SYNC puxando o oscilador, o SD e a subtensão desligando as saídas."""
-import json, os, sys, time, urllib.request
+import gzip, json, os, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
 
@@ -1733,18 +1733,161 @@ try:
         ok(0.29 < ipk < 0.35, f"MC34063 com 1 Ω no IPK: a corrente de pico fica em {ipk:.3f} A (0,3 V / 1 Ω = 0,3)")
     else:
         ok(False, f"MC34063, limite: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
-    # 35. um medidor num nó que só toca pinos de CI (a 2ª saída do LM393, sem pull-up): o Gecko recusa ("references to a
-    # disabled component"). Sem o patch 0015 a rodada terminava em "fim", toda em zero e sem aviso; agora ela para com a
-    # mensagem do MaiSim, que diz o medidor, o nó e o que fazer
+    # 35. um voltímetro num nó que só toca pinos de CI (as duas saídas de um LM393 sem mais nada nelas). O Gecko procurava o nó
+    # só nas peças soltas da folha e recusava ("references to a disabled component"); com o patch 0017 ele acha também os pinos
+    # dos subcircuitos. A saída 2 está em 0 (o transistor dela conduz); a 1, com 10 kΩ ao VCC, em 5 V
     api("editor/novo", {"modo": "descartar"})
     u = poe_ci(id_="LM393")
     liga(u, {"1IN+": "vcc", "1IN-": "gnd", "1OUT": "o1", "2IN+": "gnd", "2IN-": "vcc", "2OUT": "o2", "VCC": "vcc", "GND": "gnd"})
     peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("R.1", "R", "vcc", "o1", 8, R=10e3)
     volt("VOLT.1", "v_o1", "o1", "gnd", 50); volt("VOLT.2", "v_o2", "o2", "gnd", 54)
-    z, seg, r = roda("ci_medida_sem_peca", 1e-6, 1e-4)
-    erro = str(r.get("erro") or "")
-    ok(z is None and r.get("estado") != "fim" and "VOLT.2" in erro and '"o2"' in erro and "1 MΩ" in erro,
-       f"um medidor num nó que só toca pinos de CI: a rodada para com o aviso ({r.get('estado')}: {erro[:90]}…), não termina em zero")
+    z, seg, r = roda("ci_medida_so_pinos", 1e-6, 1e-4)
+    if z is not None:
+        ok(abs(float(z["v_o1"][-1]) - 5.0) < 0.01 and abs(float(z["v_o2"][-1])) < 0.01,
+           f"um voltímetro num nó que só toca pinos de CI mede: a saída 1 em {float(z['v_o1'][-1]):.3f} V (5) e a 2 em {float(z['v_o2'][-1]):.4f} V (0)")
+    else:
+        ok(False, f"um voltímetro num nó que só toca pinos de CI: a rodada não terminou ({r.get('estado')}: {r.get('erro')})")
+    # 36. um pino encostado no fundo de um fio em U: o Gecko comparava só a caixa das duas pontas do fio e deixava o pino de fora,
+    # com a bolinha de ligação no desenho (patch 0018). A U.1 e o R.3 nas pontas do U, o R.2 no fundo, o R.4 do R.2 ao U.1
+    api("editor/novo", {"modo": "descartar"})
+    for n, t, x, y in (("U.1", "U", 30, 30), ("R.3", "R", 40, 30), ("R.2", "R", 35, 40)):
+        cmd("CREATE", n, x, y, t)
+    cmd("SETP", "U.1", "type", 401); cmd("SETP", "U.1", "uDC", 5.0); cmd("SETP", "R.3", "R", 1e3); cmd("SETP", "R.2", "R", 1e3)
+    cmd("INNODE", "U.1", 0, "p"); cmd("INNODE", "R.3", 0, "p"); cmd("OUTNODE", "R.2", 0, "q"); peca("R.4", "R", "q", "p", 50, R=1e3)
+    api("editor/fio", {"cantos": [[30, 32], [30, 38], [40, 38], [40, 32]], "dom": "LK"})
+    volt("VOLT.1", "v_pq", "p", "q", 60)
+    z, seg, r = roda("ci_fio_em_u", 1e-5, 1e-3)
+    v = float(z["v_pq"][-1]) if z is not None else float("nan")
+    ok(abs(v - 2.5) < 1e-6, f"o pino no fundo de um fio em U está ligado: {v:.4f} V no R.4 (2,5; sem a ligação, 0) {r.get('erro') or ''}")
+    # 37. um voltímetro num pino em que nada está ligado, nem dentro nem fora (o terminal de um subcircuito vazio), ou numa peça com
+    # as duas pontas no mesmo nó solto: o Gecko tira esse nó da rede, e o índice dele seria o 0, que é o de outro nó (a rodada
+    # terminava com a tensão do vcc no medidor). Agora a rodada é recusada, dizendo o medidor e o nó
+    for caso in ("pino", "peca"):
+        api("editor/novo", {"modo": "descartar"})
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("R.1", "R", "vcc", "gnd", 8, R=1e3)
+        if caso == "pino":
+            cmd("CREATE", "SUBCIRCUIT.1", 30, 20, "SUBCIRCUIT"); cmd("CREATE", "SUBCIRCUIT.1#CIRCUIT_TERMINAL.1", 5, 9, "CIRCUIT_TERMINAL")
+            liga("SUBCIRCUIT.1", {"CIRCUIT_TERMINAL.1": "solto"})
+        else:
+            peca("R.2", "R", "solto", "solto", 12, R=1e3)
+        volt("VOLT.1", "v_x", "solto", "gnd", 50)
+        z, seg, r = roda(f"ci_medida_solta_{caso}", 1e-6, 1e-4); erro = str(r.get("erro") or "")
+        ok(z is None and "VOLT.1" in erro and '"solto"' in erro,
+           f"um voltímetro num nó em que nada está ligado ({caso}): recusado com o aviso, e não a tensão de outro nó ({erro[:80] or [float(z['v_x'][-1]) if z is not None else r]})")
+    # e dois pinos sem nada dentro, um ligado no outro: o nó ficava na rede sem nenhuma peça (a matriz sem solução, "singular", ou
+    # o nó como a referência de todos, e o medidor nele com a tensão de outro). Com o medidor, recusado; sem ele, a rodada anda
+    def dois_vazios(antes):
+        def vazios():
+            for k_, x_ in ((1, 30), (2, 45)):
+                cmd("CREATE", f"SUBCIRCUIT.{k_}", x_, 20, "SUBCIRCUIT"); cmd("CREATE", f"SUBCIRCUIT.{k_}#CIRCUIT_TERMINAL.1", 5, 9, "CIRCUIT_TERMINAL")
+                liga(f"SUBCIRCUIT.{k_}", {"CIRCUIT_TERMINAL.1": "solto"})
+        api("editor/novo", {"modo": "descartar"})
+        if antes:
+            vazios()
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("R.1", "R", "vcc", "gnd", 8, R=1e3)
+        if not antes:
+            vazios()
+    for antes in (True, False):
+        dois_vazios(antes); volt("VOLT.1", "v_x", "vcc", "gnd", 50)
+        z, seg, r = roda("ci_dois_vazios", 1e-6, 1e-4)
+        ok(z is not None and abs(float(z["v_x"][-1]) - 5.0) < 1e-6, f"dois pinos vazios ligados um no outro ({'antes' if antes else 'depois'} do resto) não param a rodada ({float(z['v_x'][-1]) if z is not None else r.get('erro')} V)")
+        volt("VOLT.2", "v_y", "solto", "gnd", 54)
+        z, seg, r = roda("ci_dois_vazios_medido", 1e-6, 1e-4); erro = str(r.get("erro") or "")
+        ok(z is None and "VOLT.2" in erro and '"solto"' in erro, f"e um voltímetro nesse nó é recusado com o aviso ({erro[:80] or [float(z['v_y'][-1]) if z is not None else r]})")
+    # o mesmo com uma peça de duas pontas no nó, as duas nele (ela não o liga a nada)
+    dois_vazios(True); peca("R.2", "R", "solto", "solto", 20, R=1e3); volt("VOLT.1", "v_x", "vcc", "gnd", 50)
+    z, seg, r = roda("ci_vazio_e_peca", 1e-6, 1e-4)
+    ok(z is not None and abs(float(z["v_x"][-1]) - 5.0) < 1e-6, f"nem com uma peça que tem as duas pontas nesse nó ({float(z['v_x'][-1]) if z is not None else r.get('erro')} V)")
+    # 38. o nome de um nó de fora igual ao de um de dentro do CI: o medidor de dentro achava primeiro o de fora, escrito no pino.
+    # O HCPL-3120 no alto de uma meia-ponte: o K no gnd do controle, e o VEE (que por dentro se chama gnd) a 40 V. Com 5 V entre VCC
+    # e VEE, a subtensão segura a saída; medida contra o gnd de fora, a alimentação parecia ter 45 V, e a saída ligava
+    for vcc_ in (5.0, 15.0):
+        api("editor/novo", {"modo": "descartar"})
+        u = poe_ci(id_="HCPL-3120")
+        liga(u, {"A": "a", "K": "gnd", "VCC": "vb", "VO": "vo", "VEE": "sw"})
+        peca("U.1", "U", "sw", "gnd", 40, type=401, uDC=40.0); peca("U.2", "U", "vb", "sw", 44, type=401, uDC=vcc_)
+        peca("U.3", "U", "p", "gnd", 48, type=401, uDC=5.0); peca("R.1", "R", "p", "a", 52, R=330.0); peca("R.2", "R", "vo", "sw", 56, R=1e3)
+        volt("VOLT.1", "v_vo", "vo", "sw", 60)
+        z, seg, r = roda("ci_hcpl3120_alto", 1e-8, 2e-5)
+        v = float(z["v_vo"][-1]) if z is not None else float("nan")
+        ok(v < 0.5 if vcc_ < 10 else v > 12, f"HCPL-3120 no alto (VEE a 40 V, K no gnd), {vcc_:g} V de alimentação: a saída a {v:.2f} V do VEE ({'segura pela subtensão' if vcc_ < 10 else 'ligada'}) {r.get('erro') or ''}")
+    # e o medidor de dentro num nó de dentro que está vazio é recusado: ele lia o nó de fora de mesmo nome, noutro pino (aqui, o
+    # OUT, que fora se chama "in" como a entrada da etapa seguinte)
+    for ligado in (False, True):
+        api("editor/novo", {"modo": "descartar"})
+        cmd("CREATE", "SUBCIRCUIT.1", 30, 20, "SUBCIRCUIT")
+        for k_, dentro in enumerate(("in", "out", "g")):
+            cmd("CREATE", f"SUBCIRCUIT.1#CIRCUIT_TERMINAL.{k_ + 1}", 5, 9 + 8 * k_, "CIRCUIT_TERMINAL"); cmd("INNODE", f"SUBCIRCUIT.1#CIRCUIT_TERMINAL.{k_ + 1}", 0, dentro)
+        cmd("CREATE", "SUBCIRCUIT.1#U.9", 14, 12, "U"); cmd("SETP", "SUBCIRCUIT.1#U.9", "type", 401); cmd("SETP", "SUBCIRCUIT.1#U.9", "uDC", 10.0)
+        cmd("INNODE", "SUBCIRCUIT.1#U.9", 0, "out"); cmd("OUTNODE", "SUBCIRCUIT.1#U.9", 0, "g")
+        cmd("CREATE", "SUBCIRCUIT.1#VOLT.9", 20, 12, "VOLT"); cmd("OUTNODE", "SUBCIRCUIT.1#VOLT.9", 0, "v_dentro")
+        dentro = [k_ for k_ in api("editor/estado")["folhas"] if k_ != "0"]
+        r = api("editor/mede", {"nome": "VOLT.9", "tipo": "V", "no1": "in", "no2": "g", "folhas": dentro}); assert not r.get("ERRO") and not r.get("erro"), r
+        liga("SUBCIRCUIT.1", {"CIRCUIT_TERMINAL.1": "sinal" if ligado else "NIX_NIX_NIX", "CIRCUIT_TERMINAL.2": "in", "CIRCUIT_TERMINAL.3": "gnd"})
+        peca("U.1", "U", "sinal", "gnd", 4, type=401, uDC=3.0); peca("R.1", "R", "sinal", "gnd", 8, R=1e3); peca("R.2", "R", "in", "gnd", 12, R=1e3)
+        volt("VOLT.1", "v_in", "in", "gnd", 60)
+        z, seg, r = roda("ci_nome_de_fora", 1e-6, 1e-4); erro = str(r.get("erro") or "")
+        v = {k_: float(z[k_][-1]) for k_ in ("v_in", "Sub_1_v_dentro") if k_ in z.files} if z is not None else {}
+        if ligado:
+            ok(abs(v.get("v_in", 0) - 10.0) < 1e-6 and abs(v.get("Sub_1_v_dentro", 0) - 3.0) < 1e-6, f"com o pino ligado, o medidor de dentro lê o nó dele ({v}) {erro}")
+        else:
+            ok(z is None and "VOLT.9" in erro and '"in"' in erro, f"o medidor de dentro num nó vazio é recusado, e não lê o de fora de mesmo nome ({erro[:90] or v})")
+    # 39. uma peça em curto (o Gecko: enabledShorted 2) virada para cima: o fio do curto corria para o lado contrário e encostava
+    # num pino até 3 quadrados abaixo dela. O R.1 em curto, dos 12 V à carga; o y, no meio de um divisor de 10 V, logo abaixo
+    def encosta(n, x, y, giros, nomes):                    # um resistor com os nomes nos pinos pela posição: {(x, y) do pino: nome}
+        cmd("CREATE", n, x, y, "R")
+        for _ in range(giros):
+            cmd("ROTATE", n)
+        for op, t in zip(("INNODE", "OUTNODE"), els()[n]["terminais"]):
+            if (t["x"], t["y"]) in nomes:
+                cmd(op, n, 0, nomes.pop((t["x"], t["y"])))
+        assert not nomes, (n, nomes, els()[n]["terminais"])
+    for giros in (0, 2):
+        api("editor/novo", {"modo": "descartar"})
+        encosta("R.1", 30, 30, giros, {}); encosta("R.5", 30, 26, 0, {(30, 24): "gnd", (30, 28): "v12"})
+        encosta("R.4", 32, 32, 1, {(30, 32): "carga", (34, 32): "gnd"}); encosta("R.3", 30, 36, 0, {(30, 34): "y", (30, 38): "gnd"})
+        for n in ("R.3", "R.4", "R.5"):
+            cmd("SETP", n, "R", 1e3)
+        peca("U.1", "U", "v12", "gnd", 60, type=401, uDC=12.0); peca("U.2", "U", "v10", "gnd", 68, type=401, uDC=10.0); peca("R.2", "R", "v10", "y", 72, R=1e3)
+        volt("VOLT.1", "v_y", "y", "gnd", 60); volt("VOLT.2", "v_carga", "carga", "gnd", 64)
+        arq = Path(api("editor/salvar", {"nome": "ci_teste", "pasta": "circuitos", "sobrescrever": True})["salvo"])
+        arq = arq if arq.is_absolute() else RAIZ / arq
+        bruto = arq.read_bytes(); gz = bruto[:2] == b"\x1f\x8b"; txt = (gzip.decompress(bruto) if gz else bruto).decode()
+        i = txt.index("idStringDialog R.1\n"); ini, fim = txt.rfind("<ElementLK>", 0, i), txt.index("<\\ElementLK>", i)
+        bloco = txt[ini:fim]; assert bloco.count("enabledShorted 1") == 1, bloco
+        txt = txt[:ini] + bloco.replace("enabledShorted 1", "enabledShorted 2") + txt[fim:]
+        arq.write_bytes(gzip.compress(txt.encode()) if gz else txt.encode())
+        r = api("editor/abrir", {"arq": str(arq), "modo": "descartar"}); assert not r.get("ERRO"), r
+        curto = els()["R.1"].get("curto")
+        z, seg, r = roda("ci_curto_virado", 1e-6, 1e-4)
+        vy, vc = (float(z["v_y"][-1]), float(z["v_carga"][-1])) if z is not None else (float("nan"),) * 2
+        ok(curto and abs(vy - 5.0) < 1e-6 and abs(vc - 12.0) < 1e-6,
+           f"uma peça em curto ({'virada' if giros else 'como nasce'}) liga só as duas pontas dela: a carga em {vc:.3f} V (12) e o nó de baixo em {vy:.3f} V (5) {r.get('erro') or ''}")
+    # 40. o mesmo nome num nó do circuito e num do domínio magnético (dois pinos, de subcircuitos diferentes): o voltímetro mede o
+    # do circuito, e não a força magnetomotriz do outro, em qualquer ordem
+    def magnetico():
+        cmd("CREATE", "SUBCIRCUIT.1", 30, 20, "SUBCIRCUIT"); cmd("CREATE", "SUBCIRCUIT.1#RELUCTANCE_TERMINAL.1", 5, 9, "RELUCTANCE_TERMINAL")
+        cmd("INNODE", "SUBCIRCUIT.1#RELUCTANCE_TERMINAL.1", 0, "m")
+        for n, x_ in (("Rel.1", 12), ("MMF.1", 18)):
+            cmd("CREATE", f"SUBCIRCUIT.1#{n}", x_, 12, n.split(".")[0]); cmd("INNODE", f"SUBCIRCUIT.1#{n}", 0, "m"); cmd("OUTNODE", f"SUBCIRCUIT.1#{n}", 0, "m0")
+        cmd("INNODE", "SUBCIRCUIT.1", 0, "n")            # direto: o servidor não lista os pinos das peças magnéticas
+    def divisor():
+        peca("U.1", "U", "vcc", "gnd", 4, type=401, uDC=5.0); peca("R.1", "R", "vcc", "gnd", 8, R=1e3)
+        cmd("CREATE", "SUBCIRCUIT.2", 50, 20, "SUBCIRCUIT")
+        for k_, (n, dentro) in enumerate((("CIRCUIT_TERMINAL.1", "a"), ("CIRCUIT_TERMINAL.2", "v"), ("CIRCUIT_TERMINAL.3", "g"))):
+            cmd("CREATE", f"SUBCIRCUIT.2#{n}", 5, 9 + 8 * k_, "CIRCUIT_TERMINAL"); cmd("INNODE", f"SUBCIRCUIT.2#{n}", 0, dentro)
+        for n, a_, b_, x_ in (("R.2", "v", "a", 12), ("R.3", "a", "g", 16)):
+            cmd("CREATE", f"SUBCIRCUIT.2#{n}", x_, 12, "R"); cmd("SETP", f"SUBCIRCUIT.2#{n}", "R", 1e3)
+            cmd("INNODE", f"SUBCIRCUIT.2#{n}", 0, a_); cmd("OUTNODE", f"SUBCIRCUIT.2#{n}", 0, b_)
+        liga("SUBCIRCUIT.2", {"CIRCUIT_TERMINAL.1": "n", "CIRCUIT_TERMINAL.2": "vcc", "CIRCUIT_TERMINAL.3": "gnd"})
+    for ordem, partes in (("o magnético antes", (magnetico, divisor)), ("o circuito antes", (divisor, magnetico))):
+        api("editor/novo", {"modo": "descartar"})
+        for parte in partes:
+            parte()
+        volt("VOLT.1", "v_n", "n", "gnd", 60)
+        z, seg, r = roda("ci_dois_dominios", 1e-6, 1e-4)
+        v = float(z["v_n"][-1]) if z is not None else float("nan")
+        ok(abs(v - 2.5) < 1e-6, f"o mesmo nome num nó do circuito e num do magnético ({ordem}): o voltímetro mede o do circuito ({v:.3f} V; 2,5) {r.get('erro') or ''}")
     z, seg, r = ir2110("ci_ir2110_uvlo", uvlo=True)
     if z is not None:
         on = (z["v_lo"] > 7) | (z["v_ho"] > 7); vcc = z["v_cc"]

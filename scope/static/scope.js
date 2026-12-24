@@ -672,6 +672,18 @@ function ajusteLS(x, dt, f0, hh) {
   for (let i = K - 1; i >= 0; i--) { let v = y[i]; for (let j = i + 1; j < K; j++) v -= G[i * K + j] * th[j]; const d = G[i * K + i]; th[i] = Math.abs(d) > 0 ? v / d : 0; }
   return th;
 }
+// A fundamental desprezível ao lado do sinal: a THD divide pela fundamental, e um sinal que não tem fundamental de verdade (a
+// saída de um retificador, uma sequência zero) tem em f₀ só o resíduo dos chaveamentos que caem no passo (simulação ou scope)
+// e não no instante exato: numa ponte de tiristores de 6 pulsos (100 V, 60 Hz, α = 45°, 1 µs), v_o com média 116,87 V e h1 de
+// 6,4 mV dava THD 776 746 %, e P₁/Q₁ de µW na Potência (Marcelo, 23/12). Sem THD quando o valor eficaz da fundamental fica
+// abaixo de 1 % do valor eficaz do sinal (com a média) E abaixo de 10 % do valor eficaz de x − média: medido numa ponte
+// sintetizada, o resíduo é de 4·10⁻⁶ a 5·10⁻³ do sinal e de 1·10⁻⁴ a 3·10⁻² de x − média (passo de 1 a 50 µs, o scope a
+// cada 1 a 100 µs). Um critério só não basta: contra x − média, o i_o de uma carga RL (ondulação filtrada, o resíduo não)
+// chega a 3 % dela; contra o sinal, a saída de um sensor (2,5 V com 20 mV de fundamental: 0,6 %) perderia a THD. Uma
+// fundamental de verdade, mesmo pequena, fica: 2 % de um sinal CA (THD 5000 %), 20 mV sobre 2,5 V, a ondulação de 0,1 V em
+// 60 Hz sobre 400 V (com 0,05 V na 3ª: THD 50 %).
+// Os textos t_thd_sem_fund e t_pot_sem_fund dizem esses números
+const FUND_SINAL = 0.01, FUND_CA = 0.1;
 // média, harmônicos (pico ∠ fase), THD e espectro de x (N amostras de passo dt, cobrindo n períodos de f₀)
 function analisa(x, dt, M, hs, escalaRef = 0) {
   const N = x.length, n = M.n;
@@ -700,13 +712,17 @@ function analisa(x, dt, M, hs, escalaRef = 0) {
   const fund = c[1] ? Math.hypot(c[1][0], c[1][1]) : 0;
   let s2 = 0; for (let h = 2; h <= 50; h++) if (c[h]) s2 += c[h][0] ** 2 + c[h][1] ** 2;
   // zero numérico (ex.: a fundamental de va + vb + vc): sem fase e sem THD (antes, 4·10¹⁶ % e um ângulo de ruído)
-  let escala = escalaRef; for (let m = 0; m < N; m++) escala = Math.max(escala, Math.abs(x[m]));
+  let escala = escalaRef, sx = 0, sca = 0;
+  for (let m = 0; m < N; m++) { const v = x[m]; escala = Math.max(escala, Math.abs(v)); sx += v * v; sca += (v - media) ** 2; }
   if (Math.abs(media) <= 1e-9 * escala) media = 0;
   const zero = (h) => Math.hypot(c[h][0], c[h][1]) * 2 / N <= 1e-9 * escala;
-  const thd = fund > 0 && !zero(1) ? 100 * Math.sqrt(s2) / fund : NaN;
+  // sem fundamental (semFund): zero, ou desprezível ao lado do sinal (FUND_SINAL, FUND_CA): sem THD (e, na Potência, sem P₁/Q₁/φ₁)
+  const f1 = c[1] ? pico(1) / Math.SQRT2 : 0;
+  const semFund = !!c[1] && (zero(1) || (f1 <= FUND_SINAL * Math.sqrt(sx / N) && f1 <= FUND_CA * Math.sqrt(sca / N)));
+  const thd = c[1] && !semFund ? 100 * Math.sqrt(s2) / fund : NaN;
   const harm = hs.map((h) => c[h] ? (zero(h) ? [0, NaN] : [pico(h), fase(h)]) : null);
   const espec = hE ? [[Math.abs(media), media < 0 ? 180 : 0]].concat(Array.from({ length: hE }, (_, i) => c[i + 1] ? [pico(i + 1), fase(i + 1)] : null)) : null;
-  return { media, harm, thd, espec, N, dt, x, aprox: !inteiro };
+  return { media, harm, thd, semFund, espec, N, dt, x, aprox: !inteiro };
 }
 // Σ: a soma, ponto a ponto, dos sinais de uma rodada que estão na tabela (sem os tirados com um clique no nome), com os
 // valores reais (sem o ×k nem o empilhamento do desenho), medida como um sinal (Marcelo, 20/10: "podia ter um somatório";
@@ -730,7 +746,7 @@ function celulasMed(r, hs) {                         // as colunas de uma linha 
   const n = `<td${r.aprox ? ` title="${escH(tr("scope.med.t_aprox"))}"` : ""}>${r.aprox ? "≈ " : ""}${r.N || "–"}${r.dt ? ` <span>· ${fmtDt(r.dt)}</span>` : ""}</td></tr>`;
   if (r.erro) return `<td colspan="${hs.length + 2}" class="erro">${escH(r.erro)}</td>` + n;
   return `<td>${fmtM(r.media)}</td>` + r.harm.map((c) => c ? `<td>${fmtM(c[0])}${isFinite(c[1]) ? ` ∠ ${c[1].toFixed(1)}°` : ""}</td>` : `<td title="${escH(tr("scope.med.t_acima"))}">–</td>`).join("") +
-         `<td>${isFinite(r.thd) ? r.thd.toFixed(2) + " %" : "–"}</td>` + n;
+         `<td${r.semFund ? ` title="${escH(tr("scope.med.t_thd_sem_fund"))}"` : ""}>${isFinite(r.thd) ? r.thd.toFixed(2) + " %" : "–"}</td>` + n;
 }
 const fmtDt = (dt) => dt >= 1e-3 ? `${+(dt * 1e3).toPrecision(4)} ms` : `${+(dt * 1e6).toPrecision(4)} µs`;
 function mede(p) {
@@ -798,16 +814,16 @@ function medePot1(F, par, M) {
   for (let m = 0; m < N; m++) { sp += v[m] * i[m]; sv += v[m] * v[m]; si += i[m] * i[m]; }
   const Vr = Math.sqrt(sv / N), Ir = Math.sqrt(si / N), S = Vr * Ir, M1 = Object.assign({}, M, { esp: { aberto: false } });
   const zero = (x) => (Math.abs(x) <= 1e-9 * S ? 0 : x);   // o resíduo numérico (ex.: v e i em quadratura) vira 0
-  const P = zero(sp / N), hv = analisa(v, jv.dt, M1, [1]).harm[0], hi = analisa(i, ji.dt, M1, [1]).harm[0];
-  let P1 = NaN, Q1 = NaN, fi = NaN;
+  const P = zero(sp / N), av = analisa(v, jv.dt, M1, [1]), ai = analisa(i, ji.dt, M1, [1]), hv = av.harm[0], hi = ai.harm[0];
+  let P1 = NaN, Q1 = NaN, fi = NaN, semFund = false;
   if (hv && hi) {
-    if (hv[0] > 0 && hi[0] > 0 && isFinite(hv[1]) && isFinite(hi[1])) {
+    if (!av.semFund && !ai.semFund && hv[0] > 0 && hi[0] > 0 && isFinite(hv[1]) && isFinite(hi[1])) {
       fi = hv[1] - hi[1]; fi -= 360 * Math.round(fi / 360);
       const a = hv[0] * hi[0] / 2, r = fi * Math.PI / 180;
       P1 = zero(a * Math.cos(r)); Q1 = zero(a * Math.sin(r));
-    } else { P1 = 0; Q1 = 0; }                           // sem fundamental (CC): nada na fundamental
+    } else { P1 = 0; Q1 = 0; semFund = true; }          // sem fundamental (CC, ou só o resíduo do passo: |P₁|, |Q₁| < 1 % de S)
   }
-  return { P, Vr, Ir, S, fp: S > 0 ? P / S : NaN, P1, Q1, fi, N, dt: jv.dt, aprox: jv.aprox };
+  return { P, Vr, Ir, S, fp: S > 0 ? P / S : NaN, P1, Q1, fi, semFund, N, dt: jv.dt, aprox: jv.aprox };
 }
 // com os prefixos do SI: 433.0 W, 1.250 kVA, 12.00 mA (4 algarismos)
 function fmtSI(v, un) {
@@ -818,6 +834,38 @@ function fmtSI(v, un) {
   return `${(v / f).toPrecision(4)} ${s}${un}`;
 }
 // as marcas do eixo da potência: todas com o mesmo prefixo (o do maior valor à vista) e o W: 0 W, 500 W, 1 kW, 1.5 kW
+// os números de um eixo (o Y e os dois do XY), com as casas que o passo das marcas pede. Eram sempre 3: a corrente de um LED
+// (0,2 mA, 0,4 mA…) virava "0", "0", "0.001", e 1000, 1020, 1040 viravam três "1.0k". Abaixo de 1 mili, com prefixo (200µ)
+function marcasNum(vals) {
+  const n = vals.filter((v) => v != null), M = Math.max(0, ...n.map(Math.abs)), passo = n.length > 1 ? Math.abs(n[1] - n[0]) : 0;
+  const casas = (q) => { let d = 0; for (let x = q; d < 12 && (Math.round(x) < 1 || Math.abs(x - Math.round(x)) > 1e-3); x = q * 10 ** ++d); return d; };
+  const [f, s] = M > 0 && M < 1e-3 ? [[1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]].find(([g]) => M >= g * 0.9995) || [1e-12, "p"] : [1, ""];
+  const um = (v) => {
+    const [g, k] = (f === 1 && [[1e9, "G"], [1e6, "M"], [1e3, "k"]].find(([q]) => Math.abs(v) >= q && (!passo || passo >= q / 100))) || [f, s];
+    if (!v || Math.abs(v) < passo * 1e-6) return "0";
+    const q = passo ? +(v / g).toFixed(casas(passo / g)) : +(v / g).toPrecision(10);   // uma marca só (painel baixo): ela inteira
+    return (g > 1 ? (passo ? (v / g).toFixed(Math.max(1, casas(passo / g))) : Number.isInteger(q) ? q.toFixed(1) : q) : q) + k;
+  };
+  return vals.map((v) => (v == null ? "" : um(v)));
+}
+// a largura (em px) do número mais comprido do eixo i, com a fonte dele
+function larguraMarcas(u, vals, i) {
+  u.ctx.font = u.axes[i].font[0];
+  return Math.max(0, ...(vals || []).map((v) => u.ctx.measureText(v).width)) / (uPlot.pxRatio || 1);
+}
+// o espaço do eixo vertical: 64 px, e mais quando o número não cabe (−12.00025: o canvas cortava o começo, e a marca dizia
+// 12.00025). A partir da 2ª passada do uPlot, fica como está (o espaço muda o gráfico, que muda as marcas)
+function espacoY(u, vals, i, passada) {
+  const e = u.axes[i];
+  return passada > 1 ? e._size : Math.max(64, Math.ceil(larguraMarcas(u, vals, i) + e.ticks.size + e.gap + 1));
+}
+// a distância entre as marcas do eixo horizontal do XY: 50 px (a do uPlot), e mais quando os números encostariam
+function distanciaX(u, i, min, max, dim) {
+  const pede = ((max - min) * 50) / dim, d = 10 ** Math.floor(Math.log10(pede)), passo = [1, 2, 2.5, 5, 10].map((m) => m * d).find((q) => q >= pede * (1 - 1e-9));
+  if (!(passo > 0) || !isFinite(passo)) return 50;
+  const marcas = []; for (let k = Math.ceil(min / passo); k * passo <= max && marcas.length < 200; k++) marcas.push(k * passo);
+  return Math.max(50, Math.ceil(larguraMarcas(u, marcasNum(marcas), i)) + 8);
+}
 function valoresW(u, vals) {
   const a = Math.max(0, ...vals.filter((v) => v != null).map(Math.abs));
   const [f, s] = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"]].find(([f]) => a >= f) || [1, ""];
@@ -855,9 +903,10 @@ function medePot(p) {
       p.potRes.push({ nome: nomes[k] + suf, par, F, r });
       const n = `<td${r.aprox ? ` title="${escH(tr("scope.med.t_aprox"))}"` : ""}>${r.aprox ? "≈ " : ""}${r.N || "–"}${r.dt ? ` <span>· ${fmtDt(r.dt)}</span>` : ""}</td>`;
       html += `<tr data-par="${k}" data-f="${F === A ? "A" : "B"}"><td class="nome-pot" title="${escH(`${rotulo(par.v)} · ${rotulo(par.i)}`)}"><i style="background:${corPot(k)}"></i>${htmlMat(nomes[k] + suf)}</td>`;
+      const d1 = r.semFund ? ` title="${escH(tr("scope.med.t_pot_sem_fund"))}"` : "";   // P₁ = Q₁ = 0 e φ₁ –: sem fundamental
       html += r.erro ? `<td colspan="8" class="erro">${escH(r.erro)}</td>${n}</tr>`
         : `<td>${fmtSI(r.P, "W")}</td><td>${fmtSI(r.Vr, "V")}</td><td>${fmtSI(r.Ir, "A")}</td><td>${fmtSI(r.S, "VA")}</td><td>${isFinite(r.fp) ? r.fp.toPrecision(4) : "–"}</td>` +
-          `<td>${fmtSI(r.P1, "W")}</td><td>${fmtSI(r.Q1, "VAr")}</td><td>${isFinite(r.fi) ? r.fi.toFixed(1) + "°" : "–"}</td>${n}</tr>`;
+          `<td${d1}>${fmtSI(r.P1, "W")}</td><td${d1}>${fmtSI(r.Q1, "VAr")}</td><td${d1}>${isFinite(r.fi) ? r.fi.toFixed(1) + "°" : "–"}</td>${n}</tr>`;
     } });
     html += "</tbody></table></div>";
   }
@@ -1174,7 +1223,7 @@ function criaGrafico(p, manter) {
   const potVis = p.series.filter((se) => se.pot && mostra(se)), corP = new Set(potVis.map((se) => se.cor));
   p.eixoP = potVis.length > 0;
   const axes = [{ label: "t (ms)", stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade } },
-    { size: 64, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => vals.map((v) => v == null ? "" : (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : +v.toFixed(3))) }];
+    { size: espacoY, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => marcasNum(vals) }];
   if (p.eixoP) axes.push({ scale: "p", side: 1, size: 70, label: tr("scope.med.eixo_pot"), labelSize: 20, stroke: corP.size === 1 ? [...corP][0] : cores().eixo,
     grid: { show: false }, ticks: { stroke: cores().grade }, values: valoresW });
   const opts = {
@@ -1960,9 +2009,12 @@ function estatXY(cv) {
   return { n, cx, cy, r: rm, rdp: Math.sqrt(Math.max(0, sr2 / n - rm * rm)), rmin, rmax, espalha: dmax };
 }
 // as escalas: os dados (com a origem, nos modos vetor e U–Z·i), ou o zoom do painel; com a escala igual, o eixo mais folgado
-// cresce até os dois terem as mesmas unidades por pixel
-function escalaXY(p) {
+// cresce até os dois terem as mesmas unidades por pixel. segue: ninguém mudou o enquadramento (o gráfico mudou de largura, ou
+// chegaram dados), e o eixo vertical não encolhe: com a escala igual, a largura dele muda a escala, que muda os números dele, e
+// os dois ficavam se alternando sem fim, com o painel redesenhando
+function escalaXY(p, segue) {
   const u = p.u; if (!u) return;
+  if (!segue) p.xyEixo = 0;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   if (p.xyZoom) [x0, x1, y0, y1] = [...p.xyZoom.x, ...p.xyZoom.y];
   else {
@@ -1978,9 +2030,11 @@ function escalaXY(p) {
     const s = Math.max((x1 - x0) / W, (y1 - y0) / H), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     x0 = cx - s * W / 2; x1 = cx + s * W / 2; y0 = cy - s * H / 2; y1 = cy + s * H / 2;
   }
+  const E = u.scales, igual = E.x.min === x0 && E.x.max === x1 && E.y.min === y0 && E.y.max === y1;
   sincronizando = true;
   u.batch(() => { u.setScale("x", { min: x0, max: x1 }); u.setScale("y", { min: y0, max: y1 }); });
-  sincronizando = false;
+  if (igual && !segue) u.redraw(false, true);            // o mesmo enquadramento de novo (dois cliques): o uPlot não refaria o eixo,
+  sincronizando = false;                                 // que ficava na largura dos números de antes
 }
 let tCursor = null, tCursorPendente = false;             // o instante sob o cursor de um painel do tempo (ms), marcado nas trajetórias
 function cursorTempo(u) {
@@ -2049,7 +2103,7 @@ function atualizaXY(p) {
   p.curvas = (B ? [A, B] : [A]).flatMap((F) => curvasXY(p, F, F === B));
   p.series = p.curvas.map((cv) => ({ rot: cv.rot, cor: cv.cor, largura: 1.5, dash: cv.dash || undefined }));   // a legenda do PNG
   p.xyStat = estatXY(p.curvas[0]);
-  if (!fixar || p.u.scales.x.min == null) escalaXY(p);
+  if (!fixar || p.u.scales.x.min == null) escalaXY(p, true);
   p.u.redraw(false, false); leituraXY(p);
 }
 function criaGraficoXY(p) {
@@ -2062,19 +2116,19 @@ function criaGraficoXY(p) {
     p.semDados = !!(A.dados && A.dados.t && A.dados.t.length);
     p.area.innerHTML = `<div class="vazio">${escH(tr("scope.p.nao_existem"))}</div>`; return;
   }
-  const C = cores(), [nx, ny] = eixosXY(p.xy);
-  const vals = (u, vs) => vs.map((v) => v == null ? "" : (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : +v.toFixed(3)));
+  const C = cores(), [nx, ny] = eixosXY(p.xy); p.xyEixo = 0;
+  const vals = (u, vs) => marcasNum(vs);
   const eixo = { stroke: C.eixo, grid: { stroke: C.grade }, ticks: { stroke: C.grade }, values: vals };
   p.u = new uPlot({
     width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
     scales: { x: { time: false, auto: false }, y: { auto: false } },
     series: [{}, { stroke: "transparent", points: { show: false } }],   // uma série vazia: o uPlot desenha só os eixos e a grade
-    axes: [Object.assign({ label: nx }, eixo), Object.assign({ label: ny, size: 64, labelSize: 20 }, eixo)],
+    axes: [Object.assign({ label: nx, space: distanciaX }, eixo), Object.assign({ label: ny, size: (u, vs, i, passada) => (p.xyEixo = Math.max(p.xyEixo || 0, espacoY(u, vs, i, passada))), labelSize: 20 }, eixo)],
     legend: { show: false },
     cursor: { drag: { x: true, y: true, setScale: false, dist: 3 }, bind: { dblclick: () => null }, points: { show: false } },
     hooks: {
       draw: [(u) => desenhaXY(u, p)],
-      setSize: [() => setTimeout(() => { if (p.u) { if (!p.xyZoom || p.xy.iguais) escalaXY(p); } }, 0)],
+      setSize: [() => setTimeout(() => { if (p.u) { if (!p.xyZoom || p.xy.iguais) escalaXY(p, true); } }, 0)],
       setSelect: [(u) => {                               // o retângulo arrastado vira o zoom (nos dois eixos)
         const s = u.select; if (s.width < 3 && s.height < 3) return;
         p.xyZoom = { x: [u.posToVal(s.left, "x"), u.posToVal(s.left + s.width, "x")], y: [u.posToVal(s.top + s.height, "y"), u.posToVal(s.top, "y")] };

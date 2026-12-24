@@ -89,6 +89,7 @@ try:
     regras = args[args.index("--append-system-prompt") + 1]
     ok("Edit(./**/*.py)" in args and "--restricted" in args and ("modo script" in regras or "script mode" in regras) and "controle.py" not in regras,
        "as opções: restrito, Edit de .py, as regras do modo script (não as do controle)")
+    ok(("## Limites do conteúdo" in regras) != ("## Content limits" in regras), "os limites do conteúdo também no modo script")
     ctx = (Path(ch["cwd"]) / "CONTEXTO.md").read_text()
     ok("main.py" in ctx and "ola 42" in ctx and "erro_de_teste" in ctx and "v_o" in ctx and "libs/calc.py" in ctx,
        "o CONTEXTO.md: o script, os outros arquivos, a saída, o erro e os sinais da última execução")

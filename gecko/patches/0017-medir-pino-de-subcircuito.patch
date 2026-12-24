@@ -1,0 +1,100 @@
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
+index 05f387f0..fd5b3937 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/NetListLK.java
+@@ -545,10 +545,44 @@ public class NetListLK {
+         }
+     }
+ 
++    // MaiSim: the node of the netlist (the index in potLab) that a terminal is on, or -1. A terminal that touches no other part
++    // (an unused subcircuit terminal, a part with both ends on the same loose wire) is on none: its knotenX/knotenY is the
++    // initial 0, which is some other node
++    private int nodeOf(final AbstractTerminal terminal) {
++        for (int i = 0; i < potLab.length; i++) {
++            if (potLab[i].isTerminalOnPotential(terminal)) {
++                return i;
++            }
++        }
++        return -1;
++    }
++
+     public int findIndexFromLabelInSheet(final String searchLabel, final AbstractPotentialMeasurement measurement) {
+         final CircuitSheet parentCircuitSheet = measurement.getParentCircuitSheet();
++        final ConnectorType domain = measurement.getPotentialCoupling().getLinkType();
++
++        // MaiSim: first, the terminals that are on the sheet of the measurement and in its domain. A subcircuit terminal has one
++        // on each sheet: XIN inside, and YOUT, the pin on the block, outside. The pins count (the node between two subcircuits
++        // has nothing else on it), and a label of the outer sheet is not taken for one of the same name inside
++        boolean onSheet = false;
++        for (AbstractCircuitBlockInterface block : eLKneu) {
++            for (List<AbstractTerminal> terminals : Arrays.asList(block.XIN, block.YOUT)) {
++                for (AbstractTerminal terminal : terminals) {
++                    if (terminal.getLabelObject().getLabelString().equals(searchLabel)
++                            && terminal.getCircuitSheet() == parentCircuitSheet && terminal.getCategory() == domain) {
++                        onSheet = true;
++                        final int node = nodeOf(terminal);
++                        if (node >= 0 && block._isEnabled.getValue() != Enabled.DISABLED) {
++                            return node;
++                        }
++                    }
++                }
++            }
++        }
+ 
+-        for (int i = 0; i < eLKneu.length; i++) {
++        // then, as before: any label on a component of the sheet. Not when the label is there and touches nothing: another node of
++        // the same name (of the outer sheet, or magnetic) would be read in its place
++        for (int i = 0; i < eLKneu.length && !onSheet; i++) {
+             AbstractCircuitBlockInterface block = eLKneu[i];
+ 
+             if (block.getParentCircuitSheet() != parentCircuitSheet) {
+@@ -557,7 +591,7 @@ public class NetListLK {
+ 
+             for (AbstractTerminal termIn : block.XIN) {
+                 if (termIn.getLabelObject().getLabelString().equals(searchLabel)) {
+-                    if (block._isEnabled.getValue() == Enabled.DISABLED) {
++                    if (block._isEnabled.getValue() == Enabled.DISABLED || nodeOf(termIn) < 0) {
+                         continue;
+                     }
+                     return knotenX[i];
+@@ -566,7 +600,7 @@ public class NetListLK {
+ 
+             for (AbstractTerminal termOut : block.YOUT) {
+                 if (termOut.getLabelObject().getLabelString().equals(searchLabel)) {
+-                    if (block._isEnabled.getValue() == Enabled.DISABLED) {
++                    if (block._isEnabled.getValue() == Enabled.DISABLED || nodeOf(termOut) < 0) {
+                         continue;
+                     }
+                     return knotenY[i];
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java
+index 13972abb..52dbd6e7 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java
+@@ -481,7 +481,26 @@ public final class PotentialArea {
+ //            }
+         }
+ 
+-        return _elementNodeTerminals.isEmpty();
++        // MaiSim: only terminals (of subcircuits, global) and components with every end on this same node: an open node, as the
++        // one above. Kept, it is a node nothing defines: the matrix is singular, or it becomes the reference of the solver and is
++        // read as another node. (The control nodes stay: they are only slots for a value)
++        if (_potentialTyp == ConnectorType.CONTROL) {
++            return _elementNodeTerminals.isEmpty();
++        }
++        for (ElementNodes nodes : _elementNodeTerminals) {
++            if (nodes._element instanceof SubCircuitTerminable || nodes._element instanceof GlobalTerminable) {
++                continue;
++            }
++            if (nodes._element.getAllTerminals().size() < 2) { // the thermal ambient defines its node by itself
++                return false;
++            }
++            for (TerminalInterface terminal : nodes._element.getAllTerminals()) {
++                if (!isTerminalOnPotential(terminal)) {
++                    return false;
++                }
++            }
++        }
++        return true;
+     }
+ 
+     public Set<TerminalInterface> getAllTerminals() {
