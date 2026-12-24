@@ -75,7 +75,7 @@ javac -nowarn -encoding UTF-8 -cp "$R/gecko/build/gecko-lote.jar" -d "$M/bin" "$
 bash "$P/maisim/simu/vendor.sh" > /dev/null
 unzip -q "$(baixa "$TCC_URL")" -d "$P/maisim"                                          # → maisim/tcc/tcc.exe (com os cabeçalhos dele)
 tar xjf "$(baixa "$TCC_FONTE")" -O tcc-0.9.27/COPYING > "$P/maisim/tcc/COPYING"
-rm -rf "$P/maisim/simu/validacao" "$P/maisim/.github" "$P/maisim/pacote" "$P/jre/legal"
+rm -rf "$P/maisim/simu/validacao" "$P/maisim/.github" "$P/maisim/pacote"   # (a jre/legal fica: a licença e os avisos do Java)
 find "$P" -name "__pycache__" -prune -exec rm -rf {} +
 python3 "$R/pacote/windows/imagens.py" "$B/imagens" > /dev/null
 
