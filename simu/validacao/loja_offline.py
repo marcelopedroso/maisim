@@ -64,7 +64,7 @@ try:
     do_exe.write_text("MAISIM_PORTA=7100\nMAISIM_DADOS=D:\\Simulações\n", encoding="utf-8")
     lancador.prepara_loja()
     v = ler_config.carrega("produto")
-    ok(v["MAISIM_PORTA_PAGINA"] == "7200" and v["MAISIM_DADOS"] == "D:\\Simulações", f"com a 7104 ocupada e o MaiSim do .exe: a 7200 e a pasta dele ({v['MAISIM_PORTA_PAGINA']}, {v['MAISIM_DADOS']})")
+    ok(v["MAISIM_PORTA_PAGINA"] == "7200" and v["MAISIM_DADOS"] == "D:\\Simulações", f"com a 7104 ocupada e o MaiSim do .exe: a 7200 e a pasta dele ({v['MAISIM_PORTA_PAGINA']}, {v['MAISIM_DADOS']})")   # a 7200 que o lançador escolhe, não a da instância de teste: fixo de propósito
     arq.write_text("MAISIM_PORTA=8100\n"); lancador.prepara_loja()
     ok(arq.read_text() == "MAISIM_PORTA=8100\n", "da segunda vez em diante, a config fica como está")
     lancador.porta_livre = livre

@@ -7,10 +7,11 @@
 // o dq (f = −60 Hz) e o U–Z·i de v_an; a ponte completa com o U–Z·i de v_ab. As fotos: scope_xy_*.png
 const { chromium } = require("playwright");
 const fs = require("fs"), os = require("os"), path = require("path");
+const { PAGINA_URL, SIMU_URL, SCOPE_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const SIMU = "http://localhost:7201/maisim/simu/", SCOPE = "http://localhost:7202/maisim/scope/";
-const PAG = "http://localhost:7200/maisim/scope/";
+const SIMU = SIMU_URL + "/maisim/simu/", SCOPE = SCOPE_URL + "/maisim/scope/";
+const PAG = PAGINA_URL + "/maisim/scope/";
 const ZRL = Math.hypot(10, 2 * Math.PI * 60 * 0.01);       // |Z| da carga RL dos exemplos a 60 Hz (10 Ω, 10 mH): 10,69 Ω
 const roda = async (arq, nome) => {
   const ab = await api("editor/abrir", { arq, modo: "descartar" });

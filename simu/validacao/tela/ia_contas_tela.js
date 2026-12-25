@@ -9,6 +9,7 @@ const fs = require("fs"), path = require("path"), { execSync } = require("child_
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ENV = require("./_servidor.js").ambiente();   // as pastas do simulador de teste (Linux: o /proc dele; Windows: o perfil)
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 if (!(ENV.MAISIM_CLAUDE_BIN || "").endsWith("claude_falso.py") || ENV.MAISIM_IA_TESTE !== "1") { console.log("FALHA suba o servidor de teste (reinicia_servidor_teste.sh)"); process.exit(1); }
 const CONF = ENV.MAISIM_CLAUDE_DIR, ECO = path.join(path.dirname(CONF), "eco-maisim");
 const CHAVE = "sk-teste" + "0123456789abcdef" + "WXYZ";     // de mentira
@@ -18,7 +19,7 @@ fs.rmSync(path.join(ECO, "maisim", "chave"), { force: true });
 const REPO = path.resolve(__dirname, "../dados");
 for (const f of ["exemplo_controle_pwm.ipes", "exemplo_controle_pwm.controle.json"]) fs.copyFileSync(path.join(REPO, f), path.join(ENV.MAISIM_SALVOS, f));
 const ARQ = path.join(ENV.MAISIM_SALVOS, "exemplo_controle_pwm.ipes");
-const URL = "http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(ARQ);
+const URL = SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(ARQ);
 const api = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(r, c ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(c) } : {}).then((x) => x.json()), [rota, corpo]);
 const semChave = (pg) => pg.evaluate((k) => !document.documentElement.outerHTML.includes(k) && ![...document.querySelectorAll("input")].some((x) => x.value.includes(k)), CHAVE);
 (async () => {
@@ -120,7 +121,7 @@ const semChave = (pg) => pg.evaluate((k) => !document.documentElement.outerHTML.
     await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
 
     // a dica do trilho (na página de teste, com o trilho): as IAs conectadas
-    const H = await ctx.newPage(); await H.goto("http://localhost:7200/");
+    const H = await ctx.newPage(); await H.goto(PAGINA_URL + "/");
     await H.waitForFunction(() => /conectad/.test((document.querySelector("#maisim-nav .item.ia") || {}).dataset.rotulo || "") && document.querySelector("#maisim-nav .item.ia.conectada"), null, { timeout: 15000 }).catch(() => {});
     const rot = await H.evaluate(() => document.querySelector("#maisim-nav .item.ia").dataset.rotulo); await H.close();
     ok(rot === "IAs conectadas: Claude, Eco (teste) (clique: as contas)", `o trilho: "${rot}"`);

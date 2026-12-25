@@ -1,4 +1,4 @@
-"""A fonte triangular sem deriva (instância de teste 7201; outra com MAISIM_PORTA_SIMU). O Gecko somava a triangular passo a
+"""A fonte triangular sem deriva (instância de teste 7201; outra com um config/teste.env trocado). O Gecko somava a triangular passo a
 passo e a cortava em ±amplitude: a soma quase nunca cai em cima do pico, então cada meio período durava um número inteiro de
 passos, muitas vezes um a mais. A portadora de 20 kHz com passo de 1 µs (a do motor_cc_blocos) tinha 52 passos por período
 em vez de 50 (19,2 kHz) e um PWM com d = 0,3 ficava alto 16 de 52 passos (0,31); 60 Hz com passo de 1 µs tinha 16 668 µs de
@@ -21,7 +21,8 @@ import json, os, time, urllib.request
 from pathlib import Path
 import numpy as np
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])   # a raiz do projeto (validacao → simu → raiz)
-B = f"http://127.0.0.1:{os.environ.get('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
+from _servidor import SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     q = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(q, timeout=300).read())

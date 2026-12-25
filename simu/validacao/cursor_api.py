@@ -9,8 +9,8 @@
   registro do de mentira)."""
 import json, os, re, stat, subprocess, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+from _servidor import ambiente, SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CURSOR_BIN", "").endswith("cursor_falso.py") and ENV.get("MAISIM_IA_TESTE") == "1", "suba o servidor de teste (reinicia_servidor_teste.sh)"
 CASA_CUR = Path(ENV["MAISIM_CURSOR_DIR"])

@@ -18,18 +18,20 @@ import shutil
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from _servidor import SIMU_URL, PASTA_DADOS, PERFIL  # noqa: E402
 
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "simu"))
 sys.path.insert(0, str(RAIZ / "config"))
 import msd  # noqa: E402
 import nuvem  # noqa: E402
-DADOS = Path.home() / ".cache/maisim_teste"
+DADOS = PASTA_DADOS
 NUVEM = DADOS / ".nuvem"
 CONTA = NUVEM / "conta.json"
 ESTADO_COMP = NUVEM / "compartilhados.json"
@@ -103,10 +105,11 @@ class Falso(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_DELETE = _trata
 
 
+CONTA_PORTA = urllib.parse.urlsplit(PERFIL["MAISIM_CONTA_URL"]).port   # a do MAISIM_CONTA_URL do perfil de teste
 try:
-    srv = ThreadingHTTPServer(("127.0.0.1", 7207), Falso)
+    srv = ThreadingHTTPServer(("127.0.0.1", CONTA_PORTA), Falso)
 except OSError as e:
-    print(f"FALHA a porta 7207 (o maisim.io de mentira do perfil de teste) está ocupada: {e}")
+    print(f"FALHA a porta {CONTA_PORTA} (o maisim.io de mentira do perfil de teste) está ocupada: {e}")
     sys.exit(1)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 

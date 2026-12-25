@@ -3,9 +3,10 @@
 // contorno e a etiqueta no desenho, o porquê no painel e o botão que corta; em inglês também
 const { chromium } = require("playwright");
 const { entraNaEdicao } = require("./_edicao");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const S = "http://localhost:7200/maisim/simu/", NOME = "peca_no_fio_tela";
+const S = PAGINA_URL + "/maisim/simu/", NOME = "peca_no_fio_tela";
 const pede = async (rota, corpo) => { const r = await fetch(S + rota, { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) }), j = await r.json();
   if (!r.ok) throw new Error(`${rota}: ${j.erro}`); return j; };
 (async () => {

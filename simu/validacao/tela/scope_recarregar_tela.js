@@ -7,10 +7,10 @@ const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
 const { execFileSync } = require("child_process");
 const { caminho } = require("./_edicao");
-const { ambiente } = require("./_servidor");
+const { ambiente, PAGINA_URL } = require("./_servidor");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200", S = B + "/maisim/simu/", NOME = "scope_recarregar_tela", SM = path.resolve(__dirname, "../../..");
+const B = PAGINA_URL, S = B + "/maisim/simu/", NOME = "scope_recarregar_tela", SM = path.resolve(__dirname, "../../..");
 const pede = async (rota, corpo) => { const r = await fetch(S + rota, corpo === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) }), j = await r.json();
   if (!r.ok) throw new Error(`${rota}: ${j.erro}`); return j; };
 // o simulador de teste não publica as rodadas em Scope nenhum (config/teste.env), e aqui é o Scope ao vivo que se confere: ele

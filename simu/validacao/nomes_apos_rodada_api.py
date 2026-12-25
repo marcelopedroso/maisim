@@ -7,7 +7,8 @@ digitou fica: peças ligadas só pelo nome continuam ligadas, e o nome dado a um
 import json, time, urllib.request
 from pathlib import Path
 import numpy as np
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())

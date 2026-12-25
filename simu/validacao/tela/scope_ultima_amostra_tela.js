@@ -8,7 +8,8 @@ const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_ultima");
-const B = "http://localhost:7200", SIMU = `http://127.0.0.1:${process.env.MAISIM_PORTA_SIMU || 7201}/maisim/simu/`;
+const { PAGINA_URL, PORTA_SIMU } = require("./_servidor.js");
+const B = PAGINA_URL, SIMU = `http://127.0.0.1:${PORTA_SIMU}/maisim/simu/`;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const api = async (rota, corpo) => (await fetch(SIMU + rota, corpo === undefined ? {} :

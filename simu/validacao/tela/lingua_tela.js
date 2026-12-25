@@ -5,9 +5,10 @@
 // janela da IA abertas) — tem que dar zero. A 1ª vez, sem nada escolhido, segue o navegador (e o servidor também).
 const { chromium } = require("playwright");
 const fs = require("fs"), os = require("os"), path = require("path");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200";
+const B = PAGINA_URL;
 // o que não é texto do MaiSim (dados do usuário, números, nomes próprios): fora da varredura
 const DADO = [".rodada .info", "#so-circ > span", "#maisim-nav .marca", "#maisim-nav .pct", '[lang="en"]',   // [lang=en]: inglês de propósito (o slogan)
   // o simu: o circuito (nomes, rótulos, sinais), o código, os nomes da paleta, o histórico, a conversa, o nome do arquivo

@@ -1,4 +1,4 @@
-"""O gerador de pulsos retangular sem atraso (instância de teste 7201; outra com MAISIM_PORTA_SIMU). O gerador do Gecko
+"""O gerador de pulsos retangular sem atraso (instância de teste 7201; outra com um config/teste.env trocado). O gerador do Gecko
 integrava uma triangular passo a passo e a cortava em ±1: cada meio período durava um número inteiro de passos (60 Hz com
 passo de 1 µs: período de 16 668 µs em vez de 16 666,7 µs, 0,029° de atraso por ciclo), e a partida era achada em passos de
 1/1000 do período (até 0,36° de atraso). Achado no vídeo da ponte de Graetz com motor CC (22/12/2026): no fim de 200 ms o
@@ -13,7 +13,8 @@ import json, os, time, urllib.request
 from pathlib import Path
 import numpy as np
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])   # a raiz do projeto (validacao → simu → raiz)
-B = f"http://127.0.0.1:{os.environ.get('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
+from _servidor import SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     q = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(q, timeout=300).read())

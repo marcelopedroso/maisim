@@ -1,4 +1,4 @@
-"""A última amostra da rodada (instância de teste 7201; outra com MAISIM_PORTA_SIMU). O Gecko soma o tempo passo a passo e
+"""A última amostra da rodada (instância de teste 7201; outra com um config/teste.env trocado). O Gecko soma o tempo passo a passo e
 recusa o passo que passa do fim (t + Δt > tEND); a soma fica um pouco acima do valor exato (depois de 99 999 passos de 1 µs,
 0,0999990000000793 e não 0,099999), e o INIT dava ao Gecko o tfim pedido: o último passo de uma rodada era recusado, e a
 gravação repetia o instante anterior com o mesmo valor (112 de 140 rodadas da instância dos vídeos, v0.8.1). O Medir
@@ -14,10 +14,9 @@ import gzip, json, os, re, time, urllib.request
 from pathlib import Path
 import numpy as np
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])   # a raiz do projeto (validacao → simu → raiz)
-B = f"http://127.0.0.1:{os.environ.get('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
-# onde o editor salva (o ci.sh exporta o perfil de teste: MAISIM_SALVOS; sozinho, o padrão da instância de teste)
-SALVOS = Path(os.path.expanduser(os.environ.get("MAISIM_SALVOS") or
-                                 os.path.join(os.environ.get("MAISIM_DADOS") or "~/.cache/maisim_teste", "circuitos")))
+from _servidor import SIMU_URL, PASTA_SALVOS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
+SALVOS = PASTA_SALVOS                    # onde o editor salva (o MAISIM_SALVOS do perfil de teste)
 
 
 def api(rota, corpo=None):

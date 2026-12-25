@@ -7,7 +7,8 @@ novo); e o que não é "o fio debaixo dela" não é cortado: a volta por fora, o
 import gzip, json, time, urllib.request
 from pathlib import Path
 import numpy as np
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())

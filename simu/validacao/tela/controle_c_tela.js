@@ -3,6 +3,7 @@
 // (controle.c → pwm.c → pwm.h), sem "virar controlador" e sem o × do controle.c; "+ Arquivo" cria o par nome.h/nome.c
 // (recusa maisim_… e controle); apagar um .c pela lista; na visão Python, nada do C na árvore
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const PWM_H = '#ifndef PWM_H\n#define PWM_H\n#include "maisim_controle.h"\nmaisim_real pwm_compara(maisim_real portadora, maisim_real d);\n#endif\n';
@@ -12,7 +13,7 @@ const PWM_C = '#include "pwm.h"\nmaisim_real pwm_compara(maisim_real portadora, 
   try {
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/");
+    await pg.goto(PAGINA_URL + "/maisim/simu/");
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) {
       if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     // o circuito novo (controle.py, leitura.py, escrita.py) com o C: controle.c (o modelo + #include "pwm.h") e o par pwm.h/pwm.c

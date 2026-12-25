@@ -4,25 +4,26 @@ P = str(__import__("pathlib").Path(__file__).resolve().parents[1])   # simu/
 sys.path.insert(0, P)
 __import__("os").environ["MAISIM_PERFIL"] = "teste"   # o servidor lê config/teste.env (não o .env da sua máquina)
 spec = importlib.util.spec_from_file_location("srv", P + "/servidor.py"); srv = importlib.util.module_from_spec(spec); spec.loader.exec_module(srv)
-srv.PORTAS_PAGINA.add(7201)
+from _servidor import PORTA_PAGINA as PAG, PORTA_SIMU as SIMU  # noqa: E402   (as do perfil de teste, como o servidor as lê)
+srv.PORTAS_PAGINA.add(SIMU)
 falhas = 0
 def ok(c, t):
     global falhas; print(("OK   " if c else "FALHA"), t); falhas += (not c)
 class H:
     def __init__(self, **h): self.headers = {k.replace("_", "-"): v for k, v in h.items()}
-casos = [("página do MaiSim pelo Vite (POST)", dict(Host="localhost:7201", Origin="http://localhost:7200", Sec_Fetch_Site="same-origin", X_MaiSim="1"), True, True),
-         ("página direto no servidor (POST)", dict(Host="localhost:7201", Origin="http://localhost:7201", Sec_Fetch_Site="same-origin", X_MaiSim="1"), True, True),
-         ("GET da própria página (sem Origin)", dict(Host="127.0.0.1:7201", Sec_Fetch_Site="same-origin"), False, True),
-         ("curl local (sem Origin nem Sec-Fetch)", dict(Host="localhost:7201", X_MaiSim="1"), True, True),
-         ("IPv6 [::1]", dict(Host="[::1]:7201", Origin="http://[::1]:7200", X_MaiSim="1"), True, True),
-         ("outra porta de localhost", dict(Host="localhost:7201", Origin="http://localhost:3000", Sec_Fetch_Site="same-site", X_MaiSim="1"), True, False),
-         ("outra porta, sem Sec-Fetch", dict(Host="localhost:7201", Origin="http://localhost:3000", X_MaiSim="1"), True, False),
-         ("Origin null", dict(Host="localhost:7201", Origin="null", X_MaiSim="1"), True, False),
-         ("site de fora", dict(Host="localhost:7201", Origin="https://evil.example", Sec_Fetch_Site="cross-site", X_MaiSim="1"), True, False),
-         ("Sec-Fetch same-site sem Origin (GET)", dict(Host="localhost:7201", Sec_Fetch_Site="same-site"), False, False),
-         ("DNS rebinding (Host de fora)", dict(Host="evil.example:7201"), False, False),
+casos = [("página do MaiSim pelo Vite (POST)", dict(Host=f"localhost:{SIMU}", Origin=f"http://localhost:{PAG}", Sec_Fetch_Site="same-origin", X_MaiSim="1"), True, True),
+         ("página direto no servidor (POST)", dict(Host=f"localhost:{SIMU}", Origin=f"http://localhost:{SIMU}", Sec_Fetch_Site="same-origin", X_MaiSim="1"), True, True),
+         ("GET da própria página (sem Origin)", dict(Host=f"127.0.0.1:{SIMU}", Sec_Fetch_Site="same-origin"), False, True),
+         ("curl local (sem Origin nem Sec-Fetch)", dict(Host=f"localhost:{SIMU}", X_MaiSim="1"), True, True),
+         ("IPv6 [::1]", dict(Host=f"[::1]:{SIMU}", Origin=f"http://[::1]:{PAG}", X_MaiSim="1"), True, True),
+         ("outra porta de localhost", dict(Host=f"localhost:{SIMU}", Origin="http://localhost:3000", Sec_Fetch_Site="same-site", X_MaiSim="1"), True, False),
+         ("outra porta, sem Sec-Fetch", dict(Host=f"localhost:{SIMU}", Origin="http://localhost:3000", X_MaiSim="1"), True, False),
+         ("Origin null", dict(Host=f"localhost:{SIMU}", Origin="null", X_MaiSim="1"), True, False),
+         ("site de fora", dict(Host=f"localhost:{SIMU}", Origin="https://evil.example", Sec_Fetch_Site="cross-site", X_MaiSim="1"), True, False),
+         ("Sec-Fetch same-site sem Origin (GET)", dict(Host=f"localhost:{SIMU}", Sec_Fetch_Site="same-site"), False, False),
+         ("DNS rebinding (Host de fora)", dict(Host=f"evil.example:{SIMU}"), False, False),
          ("sem Host", dict(), False, False),
-         ("POST sem X-MaiSim", dict(Host="localhost:7201", Origin="http://localhost:7200"), True, False)]
+         ("POST sem X-MaiSim", dict(Host=f"localhost:{SIMU}", Origin=f"http://localhost:{PAG}"), True, False)]
 for nome, h, post, esperado in casos:
     ok(srv.pedido_local(H(**h), post) == esperado, f"pedido_local: {nome} → {'aceito' if esperado else 'recusado'}")
 def falso(saida, codigo):

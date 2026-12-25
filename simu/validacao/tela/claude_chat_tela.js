@@ -7,6 +7,7 @@ const fs = require("fs"), path = require("path"), { execSync } = require("child_
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ENV = require("./_servidor.js").ambiente();   // as pastas do simulador de teste (Linux: o /proc dele; Windows: o perfil)
+const { SIMU_URL } = require("./_servidor.js");
 if (!(ENV.MAISIM_CLAUDE_BIN || "").endsWith("claude_falso.py") || !/maisim_teste|\/tmp\//.test(ENV.MAISIM_CLAUDE_DIR || "")) { console.log("FALHA suba o servidor de teste com MAISIM_CLAUDE_BIN=…/claude_falso.py e MAISIM_CLAUDE_DIR descartável"); process.exit(1); }
 const CONF = ENV.MAISIM_CLAUDE_DIR, logado = (on) => { const f = path.join(CONF, "falso_logado"); if (on) fs.writeFileSync(f, ""); else fs.rmSync(f, { force: true }); };
 fs.mkdirSync(CONF, { recursive: true }); fs.writeFileSync(path.join(CONF, "falso_cenario"), "ganho"); logado(true);
@@ -16,7 +17,7 @@ const limpa = () => { logado(false); fs.rmSync(path.join(CONF, "falso_cenario"),
 // o caminho com "/", como o servidor lista os circuitos: com o "\\" do Windows o ?modelo= não batia e a página abria o
 // exemplo_controle_pwm do repositório (outro Kp) em vez da cópia congelada
 const PWM = path.join(ENV.MAISIM_SALVOS, "exemplo_controle_pwm.ipes").split(path.sep).join("/");
-const URL = "http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(PWM);
+const URL = SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(PWM);
 const api = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(r, c ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(c) } : {}).then((x) => x.json()), [rota, corpo]);
 (async () => {
  let b;

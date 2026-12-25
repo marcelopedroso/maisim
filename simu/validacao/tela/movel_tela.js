@@ -3,6 +3,7 @@
 // painel dela de baixo SEM dar foco a campo nenhum (o teclado não pode subir sozinho); dois dedos dão zoom; o ▶ roda com o
 // andamento em cima e leva ao scope (o próprio scope, ?movel=1); Controle e IA são o mesmo editor noutra vista; a ⚙ abre sem foco
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -32,7 +33,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       if (await primeiro([["descartar", tem(botaoDescartar())], ["abriu", abriu]]) !== "descartar") return false;
       await botaoDescartar().first().tap(); return true;
     };
-    await pg.goto("http://localhost:7200/movel.html", { waitUntil: "load" }); await pg.waitForTimeout(1500);
+    await pg.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" }); await pg.waitForTimeout(1500);
     const exemplos = await pg.locator("#l-exemplos .linha").count();
     ok(exemplos >= 5, `Início: ${exemplos} exemplos do servidor na lista`);
     ok(await pg.locator('.aba[data-tab="circuito"]').isDisabled(), "sem circuito aberto, a aba Circuito fica apagada");

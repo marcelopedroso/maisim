@@ -2,9 +2,10 @@
 // rodar, Rodar sem salvar ou Cancelar; "Não perguntar de novo" fica no navegador e volta no ⚙. Sem mudanças, nada pergunta
 const { chromium } = require("playwright");
 const { ate } = require("./_edicao");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astavel.ipes", NOME = "salvar_antes_tela";
+const S = PAGINA_URL + "/maisim/simu/", EX = "exemplos/exemplo_555_astavel.ipes", NOME = "salvar_antes_tela";
 (async () => {
   let b, pg, arq = null, diag = async () => {};   // diag: o estado da página quando um passo falha (abaixo)
   try {
