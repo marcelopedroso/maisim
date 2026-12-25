@@ -79,6 +79,7 @@ FIGURAS = "/maisim/figuras"                 # o módulo Figuras (figuras para ar
 vivo = {"meta": None, "dados": {}, "fim": False, "n": 0, "janela": 0, "bancada": None, "quando": 0.0,
         "amostra": 0.0, "ritmo": 0.0,            # a hora da última amostra e o intervalo entre os envios delas (s)
         "escala": {},                            # o maior |valor| de cada sinal até aqui (a borda Mudança do gatilho)
+        "avisos": 0, "aberto": False,            # os envios do Run que já chegaram inteiros; e um no meio: a tela veio, o resto ainda não
         "sabe_mudanca": False}                   # o Run conhece essa borda? (um que já rodava numa atualização a leria como descida)
 MUDO_S = 30.0                               # quem está no ao vivo e não manda nada há tanto tempo morreu sem dizer "fim" (um run.py
                                             # interrompido): a bancada que espera a vez pode voltar
@@ -112,6 +113,7 @@ ACORDA = bytearray()                        # na fila de uma página com ritmo: 
 PARTIDA = time.strftime("%Y%m%d%H%M%S")   # com o número da rodada, identifica cada rodada publicada (mesmo depois de reiniciar)
 clientes = []
 trava = threading.Lock()
+chegou = threading.Condition(trava)         # chegou algo do Run (espera_captura)
 trava_apagar = threading.Lock()                         # um "apagar" por vez (dois cliques seguidos: o 2º espera o 1º)
 
 
@@ -707,6 +709,7 @@ VIGIA_VIVE_S = 10.0                          # a página que não pergunta há t
 VIGIAS_MAX = 16
 VIGIA_DEIXADA_S = 5.0                        # quem espera pergunta a cada 3,5 s (com a aba escondida, avisa outro prazo: vive)
 PAROU_S = 2.0                                # sem amostra nova há tanto tempo (e há 3 envios): o Run está pausado (ou acabou)
+CAPTURA_S = 2.0                              # o Único com o disparo na tela espera por tanto tempo o que a vigia pegou (espera_captura)
 DENSO_S = 5.0                                # disparos juntos (todo quadro tem um): por tanto tempo, o Normal vive só dos quadros
 
 
@@ -756,6 +759,20 @@ def guarda_captura(corpo):
     for w in vigias.values():                # a memória fixa: saem as mais velhas (a última de cada pedido fica)
         while len(w["capturas"]) > 1 and tam() > 2 * gatilho.VIGIA_VALORES:
             w["capturas"].popleft()
+
+
+def espera_captura(i, t0):
+    """O Único com um disparo na tela (em t0): vale a captura da vigia? O Run manda a tela primeiro, em seguida o que a vigia pegou e,
+    por último, o aviso do que ela vigia. A pergunta que cai no meio espera o resto desse envio (nunca um que ainda não começou):
+    sem isto a tela respondia sozinha, a página congelava, e a captura que chegava logo depois se perdia, com o pré-disparo de
+    antes do quadro. False: vale a tela, porque a vigia não tem esse disparo (só viu um de depois), ou o envio parou no meio (CAPTURA_S)."""
+    with trava:
+        v = vigias.get(i)
+        if v is None:
+            return False
+        ate = vivo["avisos"] + vivo["aberto"]
+        chegou.wait_for(lambda: v["capturas"] or vigias.get(i) is not v or vivo["fim"] or vivo["avisos"] >= ate, CAPTURA_S)
+        return vigias.get(i) is v and bool(v["capturas"]) and v["capturas"][0]["t"] <= t0
 
 
 def completa_captura(c, antes):
@@ -1047,9 +1064,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     rodada = f"{PARTIDA}-{vivo['n']}"
                     meta = dict(corpo["meta"], _rodada_vivo=rodada)
                     janela = (meta.get("bancada") or {}).get("janela") if isinstance(meta.get("bancada"), dict) else None
-                    vivo.update(meta=meta, dados={}, fim=False, bancada=None, quando=time.monotonic(), amostra=time.monotonic(), ritmo=0.0, escala={}, sabe_mudanca=False,
+                    vivo.update(meta=meta, dados={}, fim=False, bancada=None, quando=time.monotonic(), amostra=time.monotonic(), ritmo=0.0, escala={}, sabe_mudanca=False, avisos=0, aberto=False,
                                 janela=int(janela) if isinstance(janela, (int, float)) and janela > 0 else 0)
                     vigias.clear()
+                    chegou.notify_all()
                     difunde_com_trava("inicio", codifica("inicio", meta))
             if not retomada:
                 return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
@@ -1112,6 +1130,10 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             else:
                 vivo["fim"] = True
                 difunde_com_trava("fim", msg)
+            if not outra and not sem_inicio:
+                vivo["aberto"] = tipo in ("dados", "quadro") or (tipo == "disparo" and vivo["aberto"])
+                vivo["avisos"] += tipo in ("bancada", "vigia")
+                chegou.notify_all()
         if outra:
             return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
         if sem_inicio and tipo != "fim":         # (um publicador de antes, sem o número, não conhece o 409: para ele, 200)
@@ -1242,14 +1264,25 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 cfg["inicio"] = inteira and not J
                 canais = {c: vs[c] for c in cfg["canais"] if c in vs and c != "t"}
                 r = gatilho.calcula(t, vs[cfg["fonte"]], canais, cfg, vivo=True)
-            if "vigia" in extra and r["t"] and not cfg["so"]:   # a tela já tinha o disparo: este painel não espera mais
-                with trava:
-                    i = extra.pop("vigia"); v = vigias.get(i)
-                    if v:
-                        v["quem"].pop(cfg["quem"][0], None)
-                        if not v["quem"]:                # (outro, com o Pausar, pode esperar o mesmo)
-                            del vigias[i]
+            if "vigia" in extra and r["t"] and not cfg["so"]:   # a tela já tem o disparo
+                i, captura = extra.pop("vigia"), None
                 extra.pop("vigiando")
+                meio = 0.5 * gatilho.passo_tipico(t)
+                if cfg["modo"] == "unico" and espera_captura(i, r["t"][0] + meio):
+                    captura = self._do_run(rodada, cfg, t, fonte, extra)
+                # (a vigia que começou pouco antes do disparo não tem o pré-disparo todo; se a tela dele já saiu, a daqui vale mais)
+                cheia = lambda q: sum(float(np.isfinite(v[0]).mean()) for v in q["y"].values())
+                if captura and (captura["t"][0] < r["t"][0] - meio or cheia(captura) > cheia(r) - 0.01):
+                    r = captura
+                else:                                    # este painel não espera mais
+                    with trava:
+                        v = vigias.get(i)
+                        if v:
+                            v["quem"].pop(cfg["quem"][0], None)
+                            if not v["quem"]:            # (outro, com o Pausar, pode esperar o mesmo)
+                                del vigias[i]
+                    for k in ("vigia", "vigiando", "captura"):   # (as do 2º _do_run)
+                        extra.pop(k, None)
         else:
             ck = (chave, cfg["fonte"], cfg["borda"], cfg["nivel"], cfg["hist"], janela - antes, cfg["holdoff"], cfg["borda"] == "mudanca" and janela,
                   cfg["modo"] == "normal" and cfg["desde"])

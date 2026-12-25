@@ -474,7 +474,8 @@ try:
         run.periodo()
     q4 = dict(q, nivel=2.3, janela=0.01, desde=run.k * dt); pede("gatilho", q4); run.periodo(no_quadro=[0.006]); ta = run.pulsos[-1]
     c = le(pede("gatilho", q4)[1])[0]
-    ok(c["estado"] == "disparo" and abs(c["t"][0] - ta) < 2 * dt and not c.get("captura"), f"o disparo que chegou à tela antes de a vigia começar também vale (Único: {c['estado']})")
+    # (se um envio cai com o quadro pela metade, a vigia começa antes do pulso e o pega: vale também; o caso feito à mão está adiante)
+    ok(c["estado"] == "disparo" and abs(c["t"][0] - ta) < 2 * dt, f"o disparo que chegou à tela antes de a vigia começar também vale (Único: {c['estado']})")
     # a janela maior que a tela, com um disparo em todo quadro
     q5 = dict(qn, nivel=2.2, janela=0.04, pre=0.1, n=1)
     for _ in range(8):
@@ -549,6 +550,111 @@ try:
     am, d = amostras(pede("gatilho/amostras", {"vigia": c.get("vigia"), "canais": "v"})[1]) if c.get("captura") else ({}, {"t": np.zeros(1)})
     ok(tela_ and c.get("captura") and abs(c["t"][0] - ta) < 2 * dt and d["t"][-1] >= ta + 0.05, f"um Run lento, com o Medir além da tela: o disparo aparece já ({tela_} respostas pela tela), e a captura vem depois, até onde o Medir lê ({d['t'][-1] - ta:.4f} s)")
     rl.pub.fecha()
+    # o Único com o disparo no começo de um quadro: a tela chega ao scope antes do que a vigia pegou nela, e a pergunta que cai entre os
+    # dois (25/12/2026: no Windows do CI) espera a captura, com o pré-disparo de antes do quadro. Os envios, à mão
+    def no_meio(rl, tipo, qs, segura_s=0.3, vez=1):
+        """Um envio com as perguntas das páginas (uma linha para cada) logo antes de sair a 1ª (ou a vez-ésima) mensagem desse tipo, segura por segura_s.
+        As respostas, na ordem: [(o que o le() devolve, os segundos que levou)]."""
+        manda, linhas, saiu, ja = rl.pub._post, [], [None] * len(qs), []
+        def pergunta(i, q_, t_):
+            r_ = le(pede("gatilho", q_)[1]); saiu[i] = (r_, time.monotonic() - t_)
+        def segura(o):
+            ja.append(o["tipo"])
+            if o["tipo"] == tipo and ja.count(tipo) == vez:
+                linhas.extend(threading.Thread(target=pergunta, args=(i, q_, time.monotonic())) for i, q_ in enumerate(qs))
+                for h_ in linhas:
+                    h_.start()
+                time.sleep(segura_s)
+            return manda(o)
+        rl.pub._post = segura; rl.pub._envia(); rl.pub._post = manda
+        for h_ in linhas:
+            h_.join()
+        return saiu
+
+    def rola(rl, n):
+        c_ = rl.fonte(n)
+        for i in range(n):
+            rl.pub.amostra({k_: float(x_[i]) for k_, x_ in c_.items()})
+
+    def enche(rl, n=2000):
+        rl.pub.quadro_novo(); rola(rl, n)
+
+    def quadro_a_mao(medir, onde, *outros):
+        """Um Run com a vigia já armada (no pedido e nos outros: o que muda neles), sem envios por conta própria, e um quadro com o
+        pulso a `onde` do começo dele."""
+        rl = Run(); q_ = dict(rodada=rl.pub.rodada, fonte="v", canais="v", nivel=2.5, hist=0.1, janela=0.01, pre=0.5, modo="unico", desde=0.0, pontos=300, medir=medir, quem="u.1")
+        rl.periodo(); outros = [dict(q_, **o_) for o_ in outros]
+        for x_ in (q_, *outros):
+            rl.ate(lambda c: c.get("vigiando"), x_)
+        rl.pub.vivo = False; rl.pub.th.join()
+        rl.pub.bloco_atento(rl.fonte(5000)); rl.pub._envia(); rl.pulsos.append(rl.k * dt + onde); enche(rl)
+        return (rl, q_, rl.pulsos[-1], *outros)
+    inteiro_ = lambda r_: r_[0]["estado"] == "disparo" and r_[0].get("captura") and np.isfinite(r_[2][0][0]).all() and abs(r_[1][0] + 0.005) < 1e-4
+    rl, q_, ta = quadro_a_mao(0, 0.001); (r_, seg_), = no_meio(rl, "disparo", [q_])
+    ok(inteiro_(r_) and abs(r_[0]["t"][0] - ta) < 2 * dt and seg_ < 1.9, f"o Único perguntado entre a tela e a captura: espera por ela, com o pré-disparo de antes do quadro ({100 * np.isfinite(r_[2][0][0]).mean() if r_[2] else 0:.0f} % dos pontos, em {seg_:.2f} s)")
+    rl.pub._post({"tipo": "fim"})
+    # só o envio que está no meio: um disparo já na tela, com o Medir além dela, não espera o envio seguinte (nem com o Run pausado)
+    rl, q_, ta = quadro_a_mao(0.03, 0.012); rl.pub._envia(); t_ = time.monotonic(); r_ = le(pede("gatilho", q_)[1]); seg_ = time.monotonic() - t_
+    ok(r_[0]["estado"] == "disparo" and abs(r_[0]["t"][0] - ta) < 2 * dt and seg_ < 1.5, f"com o Medir além do quadro e nenhum envio no meio, a tela responde na hora ({seg_:.2f} s)")
+    rl.pub._post({"tipo": "fim"})
+    # o 1º disparo (aos 6 ms) veio antes de a vigia começar (aos 10), e ela pegou o 2º (aos 13): vale o 1º, que a tela ainda tem
+    def parado():
+        rl = Run(); rl.pub.vivo = False; rl.pub.th.join(); return rl, dict(q_, rodada=rl.pub.rodada, desde=0.0, medir=0.0, quem="p.1")
+    rl, q1 = parado(); q1.update(janela=0.004); rl.pulsos = [0.006, 0.013]; rola(rl, 300); rl.pub._envia(); rola(rl, 700); pede("gatilho", q1); rl.pub._envia()
+    rola(rl, 1000); (r_, seg_), = no_meio(rl, "disparo", [q1], 1.0)      # (a tela deste vai em "dados": também abre o envio)
+    ok(r_[0]["estado"] == "disparo" and abs(r_[0]["t"][0] - 0.006) < 2 * dt and not r_[0].get("captura") and seg_ > 0.5, f"a vigia que só pegou o 2º disparo não troca o 1º, que está na tela ({r_[0]['t']}, em {seg_:.2f} s)")
+    rl.pub._post({"tipo": "fim"})
+    # armado entre a tela e o aviso de um envio: o Run já vigia, e o scope só saberá no aviso seguinte; o disparo no meio-tempo também espera
+    rl, q1 = parado(); enche(rl); manda1 = rl.pub._post
+    def arma(o):
+        if o["tipo"] == "bancada":
+            rl.pub._post = manda1; pede("gatilho", q1)
+        return manda1(o)
+    rl.pub._post = arma; rl.pub._envia(); a_ = list(rl.pub.vigia.pedidos)
+    rl.pub.bloco_atento(rl.fonte(5000)); rl.pulsos.append(rl.k * dt + 0.001); enche(rl); (r_, seg_), = no_meio(rl, "disparo", [q1])
+    ok(len(a_) == 1 and inteiro_(r_) and abs(r_[0]["t"][0] - rl.pulsos[-1]) < 2 * dt, f"armado entre a tela e o aviso, com o disparo logo no quadro seguinte: a captura inteira ({r_[0]['estado']}, em {seg_:.2f} s)")
+    rl.pub._post({"tipo": "fim"})
+    # o disparo que a vigia pega no meio de um envio, depois da tela dele: o aviso desse envio ainda conta com ele, e a captura vai no seguinte
+    rl, q_, ta = quadro_a_mao(0, 0.021); manda_ = rl.pub._post
+    def no_envio(o):
+        r_ = manda_(o)
+        if o["tipo"] == "quadro":
+            rl.pub._post = manda_; enche(rl); rl.pub.bloco_atento(rl.fonte(100))
+        return r_
+    rl.pub._post = no_envio; rl.pub._envia(); pega_ = [d_["t"] for d_ in rl.pub.vigia.prontas]; c0 = le(pede("gatilho", q_)[1])[0]; (r_, seg_), = no_meio(rl, "disparo", [q_])
+    ok(len(pega_) == 1 and c0["estado"] == "armado" and inteiro_(r_) and abs(r_[0]["t"][0] - ta) < 2 * dt, f"o disparo que veio no meio de um envio: até o seguinte, segue armado; e a captura vem inteira ({c0['estado']}; {r_[0]['estado']}, em {seg_:.2f} s)")
+    rl.pub._post({"tipo": "fim"})
+    # a vigia que começou pouco antes do disparo não tem o pré-disparo todo, e o quadro seguinte já tirou o começo da tela: fica a varredura
+    # inteira, a da tela que a pergunta leu
+    rl, q1 = parado(); enche(rl); rl.pub._envia(); enche(rl, 1000); q1["desde"] = rl.k * dt; pede("gatilho", q1); rl.pub._envia(); rl.pulsos.append(rl.k * dt + 0.002); rola(rl, 1000)
+    rl.pub._post({"tipo": "quadro", "lote": {k_: list(v_) for k_, v_ in rl.pub.tudo.items()}}); rl.pub.pronto, saiu_ = False, []
+    th_ = threading.Thread(target=lambda: saiu_.append(le(pede("gatilho", q1)[1]))); th_.start(); time.sleep(0.4); rl.pub.bloco_atento(rl.fonte(5000)); n_ = len(rl.pub.vigia.prontas); enche(rl); rl.pub._envia(); th_.join(); r_ = saiu_[0]
+    ok(n_ == 1 and r_[0]["estado"] == "disparo" and abs(r_[0]["t"][0] - rl.pulsos[-1]) < 2 * dt and np.isfinite(r_[2][0][0]).all() and not {"vigia", "captura"} & set(r_[0]),
+       f"a captura sem o começo do pré-disparo não toma o lugar da varredura inteira ({100 * np.isfinite(r_[2][0][0]).mean():.0f} % dos pontos)")
+    rl.pub._post({"tipo": "fim"})
+    # e não espera à toa: a vigia que não tem o disparo, e o Run que morreu no meio de um envio
+    rl, q_, ta = quadro_a_mao(0, 0.001); rl.pub.vigia.olha(); rl.pub.vigia.prontas = []; (r_, seg_), = no_meio(rl, "bancada", [q_])
+    ok(r_[0]["estado"] == "disparo" and not r_[0].get("captura") and "vigia" not in r_[0] and abs(r_[0]["t"][0] - ta) < 2 * dt and 0.2 < seg_ < 1.9, f"a vigia sem ele: no fim do envio vale a tela ({r_[0]['estado']}, em {seg_:.2f} s)")
+    rl.pub._post({"tipo": "fim"})
+    rl, q_, ta = quadro_a_mao(0, 0.001); rl.pub._post({"tipo": "quadro", "lote": {k_: list(v_) for k_, v_ in rl.pub.tudo.items()}}); t_ = time.monotonic(); r_ = le(pede("gatilho", q_)[1]); seg_ = time.monotonic() - t_
+    ok(r_[0]["estado"] == "disparo" and not r_[0].get("captura") and 1.5 < seg_ < 4, f"o Run que morreu no meio de um envio: em {seg_:.1f} s vale a tela ({r_[0]['estado']})")
+    rl.pub._post({"tipo": "fim"})
+    # duas capturas no mesmo envio: a 1ª que chega não o encerra, e o painel da 2ª ainda espera pela dele
+    rl, q_, ta, qb = quadro_a_mao(0, 0.001, dict(nivel=2.4, quem="d.1")); rs_ = no_meio(rl, "disparo", [q_, qb], vez=2)
+    ok(all(inteiro_(r_) and abs(r_[0]["t"][0] - ta) < 2 * dt for r_, _ in rs_), f"perguntados entre as duas capturas de um envio, cada painel fica com a sua ({[bool(r_[0].get('captura')) for r_, _ in rs_]})")
+    rl.pub._post({"tipo": "fim"})
+    # dois painéis: um não atrasa o outro. Os dois com o disparo esperam cada um a sua captura, no mesmo envio; o que espera outra coisa
+    # responde na hora; e com o envio parado por mais que o prazo, os dois esperam juntos (e não um depois do outro) e fica a tela
+    for segura_ in (1.0, 4.0):
+        rl, q_, ta, qb, qc = quadro_a_mao(0, 0.001, dict(nivel=2.4, quem="d.1"), dict(nivel=1e9, quem="t.1"))
+        (ra, sa), (rb, sb), (rc, sc) = no_meio(rl, "disparo", [q_, qb, qc], segura_); a_ = segura_ < 2
+        ok(rc[0]["estado"] == "armado" and rc[0].get("vigiando") and sc < min(0.8 * segura_, 1.5) and all(r_[0]["estado"] == "disparo" and abs(r_[0]["t"][0] - ta) < 2 * dt for r_ in (ra, rb))
+           and all((inteiro_(r_) and s_ < 2) if a_ else (not r_[0].get("captura") and 1.5 < s_ < 3.8) for r_, s_ in ((ra, sa), (rb, sb))),
+           f"o envio parado {segura_} s entre a tela e a captura: os dois painéis com o disparo ficam com a {'captura' if a_ else 'tela'} ({sa:.1f} e {sb:.1f} s), e o que espera outro responde em {sc:.2f} s")
+        q2 = dict(q_, desde=rl.k * dt, quem="u.2"); pede("gatilho", q2); rl.pub.prox_pergunta = 0; rl.pub._envia(); rl.pub._envia(); v_ = le(pede("gatilho", q2)[1])[0].get("vigiando")
+        rl.pulsos.append(rl.k * dt + 0.02); rl.pub.bloco_atento(rl.fonte(5000)); rl.pub._envia(); r_ = le(pede("gatilho", q2)[1])
+        ok(v_ and inteiro_(r_) and abs(r_[0]["t"][0] - rl.pulsos[-1]) < 2 * dt, f"e, armado de novo, pega o seguinte ({r_[0]['estado']})")
+        rl.pub._post({"tipo": "fim"})
     # a vigia que recomeçou (o scope ficou um tempo sem responder) não captura de novo a mudança que ainda está na tela
     # (com o pré-disparo de 100 %, a janela acaba no próprio disparo)
     for pre_ in (0.2, 1.0):
