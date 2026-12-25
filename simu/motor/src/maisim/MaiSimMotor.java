@@ -355,7 +355,16 @@ public final class MaiSimMotor {
             case "LIST": return String.join(" ", g.getCircuitElements()) + " | " + String.join(" ", g.getControlElements());
             case "SHEET": { int[] q = g.getWorksheetSize(); return q[0] + " " + q[1]; }
             case "CLEAR": g.deleteAllComponents(null); return "";                    // folha em branco (como arquivo novo)
-            case "INIT": g.initSimulation(Double.parseDouble(p[1]), Double.parseDouble(p[2])); return "";   // INIT dt tfim
+            case "INIT": {                                                           // INIT dt tfim
+                // o núcleo vai até meio passo depois de tfim: o Gecko soma o tempo passo a passo e recusa o passo que passa do
+                // fim (t + dt > tEND); a soma fica um pouco acima do valor exato (depois de 99 999 passos de 1 µs, 0,0999990000000793
+                // e não 0,099999) e o último passo de uma rodada era recusado: a gravação repetia o instante anterior. O tempo
+                // final do modelo (o que o .ipes guarda e o editor lê de volta) fica o pedido
+                double dt = Double.parseDouble(p[1]), tfim = Double.parseDouble(p[2]);
+                g.initSimulation(dt, tfim + dt / 2);
+                g.set_Tend(tfim);
+                return "";
+            }
             case "INITB": return iniciaSemFim(Double.parseDouble(p[1]));          // INITB dt: sem fim (a bancada, patch 0016)
             case "STEP": g.simulateSteps(Integer.parseInt(p[1])); return Double.toString(g.getSimulationTime());
             case "STEPA": return stepMedia(Integer.parseInt(p[1]), Arrays.copyOfRange(p, 2, p.length));   // STEPA n nome… → t médias

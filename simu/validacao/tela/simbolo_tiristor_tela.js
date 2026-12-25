@@ -1,10 +1,11 @@
 // o símbolo do tiristor no desenho (Marcelo, 17/12: "esse ali tá tipo IGBT"; instância de teste 7201): o THYR é o diodo
 // (o triângulo e a barra, do mesmo jeito que o D) com a porta saindo do catodo, e não o desenho do IGBT; em pé e girado
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
-  const S = "http://localhost:7201/maisim/simu/", post = (r, c) => fetch(S + r, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((x) => x.json());
+  const S = SIMU_URL + "/maisim/simu/", post = (r, c) => fetch(S + r, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((x) => x.json());
   await post("editor/novo", { modo: "descartar" });
   for (const a of [["THYR.1", 10, 10, "THYR"], ["D.1", 16, 10, "D"], ["IGBT.1", 22, 10, "IGBT"], ["THYR.2", 30, 10, "THYR"]]) await post("editor/cmd", { op: "CREATE", args: a });
   await post("editor/cmd", { op: "ROTATE", args: ["THYR.2"] });

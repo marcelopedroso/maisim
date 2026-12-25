@@ -1,4 +1,4 @@
-"""O Run não se perde (instância de teste 7201): o que a revisão de 22/12/2026 achou, cada caso como a pessoa o faria. Os
+"""O Run não se perde (instância de teste): o que a revisão de 22/12/2026 achou, cada caso como a pessoa o faria. Os
 movimentos repetidos num Run mexem as peças na tela, e o "Virar rodada" grava as posições repetidas; pausado, um movimento já
 aparece no lugar novo; duas páginas com relógios diferentes mexem no mesmo controle; com o limite de velocidade, arrastar sem
 parar não adianta a simulação nem a deixa parada depois; um bloco que dá erro no meio (a fonte com frequência negativa por um
@@ -8,8 +8,9 @@ modo do painel (Rolagem, Mostrador) fica no layout guardado do circuito; a cópi
 import json, os, shutil, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL
 RAIZ = Path(__file__).resolve().parents[2]
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 pastas = []
 
 

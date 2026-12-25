@@ -1,4 +1,4 @@
-"""A bancada (o modo run, instância de teste 7201): uma simulação só, sem fim, que anda em blocos até o Parar (Marcelo,
+"""A bancada (o modo run, instância de teste): uma simulação só, sem fim, que anda em blocos até o Parar (Marcelo,
 19/12/2026: "deixar rodando… como um conversor ligado na bancada"). O Gecko anda sem o tempo final (INITB, patch 0016: sem a
 gravação por passo dele, a parede de 2³¹ passos, e sem mexer no tfim do circuito); o tfim do pedido vira a janela da tela, e
 só ela fica na memória (o publicador, o scope e a página) e na gravação do Parar. Confere: a bancada passa do "tfim" e segue;
@@ -13,19 +13,12 @@ reinicia) é conferido no bancada_offline, com o servidor do scope numa porta s�
 import json, os, re, shutil, threading, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SCOPE_URL, SIMU_URL
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])
 
 
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    try:
-        m = re.search(rf"^{chave}=(\S+)", (Path(RAIZ_PROJ) / "config/teste.env").read_text(), re.M)
-        return m.group(1) if m else padrao
-    except OSError:
-        return padrao
-
-
-B = f"http://127.0.0.1:{config('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
-SC = f"http://127.0.0.1:{config('MAISIM_PORTA_SCOPE', '7202')}/maisim/scope/"
+B = SIMU_URL + "/maisim/simu/"
+SC = SCOPE_URL + "/maisim/scope/"
 
 
 def api(rota, corpo=None):

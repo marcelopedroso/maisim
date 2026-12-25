@@ -1,4 +1,4 @@
-"""O potenciômetro (instância de teste 7201; a F3 dos controles ao vivo, ~/maisim-workspace/PLANO_CONTROLES_AO_VIVO.md):
+"""O potenciômetro (instância de teste; a F3 dos controles ao vivo, ~/maisim-workspace/PLANO_CONTROLES_AO_VIVO.md):
 o CI POT da paleta (1 A, 2 W, 3 B), duas chaves S sempre ligadas com rON = R·k e R·(1 − k). Confere: o catálogo; o R e a
 posição pelas propriedades (POST /editor/pot), com os erros e o desfazer; o divisor de tensão no circuito; o controle ao vivo
 que gira o cursor com a rodada andando (as duas metades no mesmo passo, a posição no degrau de 0,5 %), anotado em vivos.jsonl;
@@ -9,8 +9,9 @@ propriedades do potenciômetro e mudar um C pelo editor; um movimento gravado nu
 import json, os, shutil, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL
 RAIZ = Path(__file__).resolve().parents[2]
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None):

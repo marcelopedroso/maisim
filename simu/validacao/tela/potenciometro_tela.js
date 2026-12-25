@@ -1,9 +1,10 @@
-// instância de teste (7201): o potenciômetro pela página (a F3 dos controles ao vivo). O CI POT nas propriedades: o R e a
+// instância de teste: o potenciômetro pela página (a F3 dos controles ao vivo). O CI POT nas propriedades: o R e a
 // posição do cursor lidos do servidor e mudados pelos campos (com prefixo: 2k); na tabela "Ao vivo" do painel Controle, o
 // + cria um botão no potenciômetro (0 a 100 %, de 0,5 em 0,5); com a rodada andando, o cartão gira o cursor (o servidor
 // recebe a posição no degrau); no fim o cursor volta; em inglês, os campos das propriedades
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
+const { PASTA_SALVOS, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -11,7 +12,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   try {
     const pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); localStorage.setItem("maisim-simu-salvar-antes", "0"); } catch (e) { /* ok */ } });
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes")));
+    await pg.goto(SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_cascata_hb.ipes")));
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     await entraNaEdicao(pg, { ok: ".modal .m-ok" });
     await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
@@ -63,7 +64,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.waitForTimeout(700);
     const cartao = await pg.evaluate(() => ({ val: $("vivos").querySelector('.vv[data-alvo="POT1"] input').value, out: $("vivos").querySelector('.vv[data-alvo="POT1"] output').textContent }));
     const srvU = await pg.evaluate(async () => ((await api("editor/rodada")).vivos || []).find((v) => v.alvo === "POT1"));
-    ok(ini === "30" && cartao.val === "72.5" && /72[.,]5 %/.test(cartao.out) && srvU && srvU.valor === 72.5,
+    ok(ini === "30" && cartao.val === "72.5" && cartao.out === "1.45 kΩ · 72.5 %" && srvU && srvU.valor === 72.5,
       `o cartão começa em 30 % e gira o cursor (72,3 → ${cartao.val}, "${cartao.out}"); o servidor: ${srvU && srvU.valor}`);
     await pg.screenshot({ path: "potenciometro_cartao.png" });
     await pg.waitForFunction(() => sim.estado === "fim" || sim.estado === "erro", null, { timeout: 90000 });

@@ -1,16 +1,18 @@
-"""O gatilho armado num Run de verdade (instância de teste 7201, scope 7202), perguntando como a página pergunta (a cada 0,4 s).
+"""O gatilho armado num Run de verdade (instância de teste), perguntando como a página pergunta (a cada 0,4 s).
 Com a tela curta o Run anda em quadros, e o que acontecia entre dois deles não chegava ao gatilho (22/12/2026: com a tela de
 20 ms, 0 de 8 apertos do botão capturados):
 1. o botão BT1 apertado 4 vezes, com a tela de 20 ms e o Único armado antes de cada uma: as 4 capturas, no instante do aperto,
    sem e com um controle em Python (que lê uma a uma); e as amostras em volta, para o Medir;
 2. as amostras de uma captura são as da simulação: as mesmas de uma rodada com fim do mesmo circuito, no mesmo instante, com as
    perdas (a média de cada amostra);
-3. sem ninguém esperando, o Run volta à velocidade de antes."""
-import json, os, shutil, struct, sys, time, urllib.error, urllib.parse, urllib.request
+3. sem ninguém esperando, o Run volta à velocidade de antes.
+O perfil de teste não publica em Scope nenhum: o simulador sobe de novo publicando no da instância, e volta no fim."""
+import json, os, shutil, struct, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SCOPE_URL, SIMU_URL, ambiente
 RAIZ = Path(__file__).resolve().parents[2]
-B, SC = "http://127.0.0.1:7201/maisim/simu/", "http://127.0.0.1:7202/maisim/scope/"
+B, SC = SIMU_URL + "/maisim/simu/", SCOPE_URL + "/maisim/scope/"
 pastas, falhas, total = [], 0, 0
 
 
@@ -65,14 +67,21 @@ def para():
     return ate(lambda j: j.get("estado") not in ("rodando", "pausada", "preparando"), 30)
 
 
+def reinicia(extra=""):
+    subprocess.run([sys.executable, str(Path(__file__).with_name("reinicia.py"))], env=dict(os.environ, MAISIM_TESTE_EXTRA=extra), check=False,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def meta_do_scope():
-    """O meta da rodada que está no Scope, já com amostras."""
-    time.sleep(0.8)
+    """O meta da rodada que está no Scope, já com amostras; em 20 s sem ele, um erro (o Scope manda sinais de vida: esperaria sem fim)."""
+    time.sleep(0.8); fim = time.time() + 20
     ev = urllib.request.urlopen(SC + "eventos", timeout=20)
     try:
         for ln in ev:
             if ln.startswith(b"data:") and b"_rodada_vivo" in ln:
                 return json.loads(ln[5:])
+            if time.time() > fim:
+                raise RuntimeError("a rodada não chegou ao Scope em 20 s")
     finally:
         ev.close()
 
@@ -90,6 +99,9 @@ def amostras(vigia, canais):
 
 
 BASE = {"ativo": False, "Ts": 1e-4, "atuacoes": [], "parametros": [], "acionamentos": [], "controladores": [], "atraso": {"modo": "logo", "tempo": 0}}
+volta = ambiente().get("MAISIM_PUBLICA_SCOPE") == "nenhum"
+if volta:
+    reinicia(f"MAISIM_PUBLICA_SCOPE={SCOPE_URL}")
 try:
     # 1. o botão
     api("editor/novo", {"modo": "descartar"})
@@ -182,5 +194,7 @@ finally:
     api("editor/parar", {}); api("editor/controle", {"controle": dict(BASE)}); api("editor/novo", {"modo": "descartar"})
     for p_ in set(pastas):
         shutil.rmtree(p_, ignore_errors=True)
+    if volta:
+        reinicia()
 print(f"\n{total - falhas}/{total}")
 sys.exit(1 if falhas else 0)

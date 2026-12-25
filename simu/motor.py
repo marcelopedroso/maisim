@@ -45,10 +45,16 @@ def religando():
 class ErroMotor(Exception):
     """Um erro para a página. codigo: o que a página confere (nunca o texto, que muda com o idioma); extra: mais campos na resposta.
     bruto: o texto do motor, antes da tradução (o que o servidor confere)."""
+    sem_resposta = False                                 # True: o motor ou o Gecko não respondeu (caiu, travou)
+
     def __init__(self, msg="", codigo=None, bruto="", **extra):
         super().__init__(msg)
         self.bruto = bruto
         self.extra = dict(extra, **({"codigo": codigo} if codigo else {}))
+
+
+# os comandos que não mudam o circuito: as leituras e os da rodada (o SETM escreve só o que ela devolve no fim)
+NAO_MEXEM = {"PING", "PARAMS", "GETP", "GETM", "POS", "SAVEAS", "INICIAL", "INIT", "INITB", "PREP", "STEP", "STEPS", "STEPSB", "STEPA", "STEPC", "STEPCS", "SETM", "END"}
 
 
 def desconhece(e, comando):
@@ -58,6 +64,7 @@ def desconhece(e, comando):
 
 class Motor:
     def __init__(self, porta):
+        self.mexidas = 0                                # quantos comandos que mudam o circuito já foram ao Gecko
         self.porta, self.f, self.trava = porta, None, threading.RLock()   # RLock: o ao_conectar manda pedidos de dentro do cmd
         self.vigia, self.janelas, self._desde, self._olho = None, [], None, None
         # ao_conectar: chamada na 1ª conexão com cada motor (um motor novo pode ter um Gecko novo) e de novo, a cada pedido,
@@ -86,6 +93,8 @@ class Motor:
             self._olho = lingua.thread(self._olha)
             self._olho.start()
         with self.trava:
+            if linha.split(" ", 1)[0] not in NAO_MEXEM:
+                self.mexidas += 1
             for tentativa in (1, 2):
                 try:
                     if self.f is None:
@@ -113,7 +122,9 @@ class Motor:
                 except (OSError, ConnectionError) as e:
                     self.f = None
                     if tentativa == 2:
-                        raise ErroMotor(lingua.tr("motor.religando" if religando() else "motor.sem_motor", erro=e))
+                        erro = ErroMotor(lingua.tr("motor.religando" if religando() else "motor.sem_motor", erro=e))
+                        erro.sem_resposta = True         # não respondeu (e não "respondeu com um erro"): outro pedido esperaria o mesmo
+                        raise erro
         r = r.rstrip("\n")
         if r.startswith("OK"):
             return r[3:]

@@ -17,13 +17,11 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
+from _servidor import SIMU_URL, SCOPE_URL, PAGINA_URL  # noqa: E402
 
-RAIZ = Path(__file__).resolve().parents[2]
-CONF = (RAIZ / "config/teste.env").read_text()
-porta = lambda k, d: int((re.search(rf"(?m)^{k}=(\d+)", CONF) or [None, d])[1])
-SIMU = f"http://127.0.0.1:{porta('MAISIM_PORTA_SIMU', 7201)}/maisim/simu/"
-SCOPE = f"http://127.0.0.1:{porta('MAISIM_PORTA_SCOPE', 7202)}/maisim/scope/"
-PAGINA = f"http://127.0.0.1:{porta('MAISIM_PORTA_PAGINA', 7200)}/"
+SIMU = SIMU_URL + "/maisim/simu/"
+SCOPE = SCOPE_URL + "/maisim/scope/"
+PAGINA = PAGINA_URL + "/"
 
 falhas = 0
 

@@ -79,19 +79,18 @@ menos de 5 V entre MT2 e MT1 (o detector de zero); 5·10¹⁰ Ω de isolamento.
 O POT (potenciômetro; 1 A, 2 W, 3 B): duas chaves S sempre ligadas (o GATE num SIGNAL de amplitude 0 e offset 1), com
 rON = R·k entre o A e o cursor W e R·(1 − k) entre o W e o B (no mínimo 1 mΩ cada); R e k mudam pelas propriedades do bloco
 (POST /editor/pot) e, com a rodada andando, pelo controle ao vivo (o servidor escreve o rON das duas no mesmo passo).
-Montado com 10 kΩ e k = 0,5. Sem perdas de chaveamento: as chaves nunca chaveiam. O RVAR (resistor variável; 1, 2) é o mesmo
-potenciômetro como reostato: só o R·k, entre o 1 e o 2.
+Montado com 10 kΩ e k = 0,5. Sem perdas de chaveamento: as chaves nunca chaveiam. O RVAR (A, B) é o mesmo
+potenciômetro só com 2 pinos, como resistor variável: o R·k entre o A e o B, com o W ligado no B por dentro.
 A CHAVE e o BOTAO (1, 2): uma chave S de 10 mΩ/1 GΩ comandada por um CONST de dentro (CMD, 0 ou 1), que o servidor escreve com
 a rodada andando (o clique no desenho) e com ela parada (a posição de repouso). O LED (1 A, 2 K): um diodo de 1,8 V/10 Ω e a
 corrente dele num integrador (INT_q), de onde sai a média do brilho.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
+from _servidor import PASTA_BIBLIOTECA, SIMU_URL  # noqa: E402
 
-_CONF = Path(__file__).resolve().parents[2] / "config/teste.env"
-_PORTA = re.search(r"(?m)^MAISIM_PORTA_SIMU=(\d+)", _CONF.read_text()) if _CONF.exists() else None
-B = f"http://127.0.0.1:{_PORTA.group(1) if _PORTA else 7201}/maisim/simu/"
-LIB = Path.home() / ".cache/maisim_teste/subcircuitos"
+B = SIMU_URL + "/maisim/simu/"
+LIB = PASTA_BIBLIOTECA
 CI = Path(__file__).resolve().parents[2] / "ci"
 SUB = "SUBCIRCUIT.1"
 
@@ -420,12 +419,12 @@ def ci_pot():
 
 
 def ci_rvar():
-    """O RVAR (1 e 2): o resistor variável, um potenciômetro ligado como reostato: o R·k entre o 1 e o cursor, que é o pino 2; o
-    resto da trilha fica solto aqui dentro. As mesmas S_aw e S_wb do POT, para o servidor ler e mudar os dois do mesmo jeito.
-    Bloco 4 × 4, folha 40 × 40, os pinos na linha do meio (o botão do desenho fica em cima)."""
+    """O RVAR (1 A, 2 B): o potenciômetro só com 2 pinos (o resistor variável): o R·k entre o A e o cursor, que está ligado no B por
+    dentro; o resto da trilha fica solto aqui dentro. As mesmas S_aw e S_wb do POT, para o servidor ler e mudar os dois do mesmo
+    jeito, e o A e o B no mesmo lugar: pot_pinos (servidor) troca um pelo outro sem mexer nos fios. Bloco 4 × 4, folha 40 × 40."""
     sub_grande(4, 4, 40, 40)
     P = dict(sx=40, sy=40)
-    pino("1", 3, 20, "a", **P); pino("2", 37, 20, "w", **P)
+    pino("A", 3, 20, "a", **P); pino("B", 37, 20, "w", **P)
     peca("S_aw", 12, 20, "S", ("a", "w"), 503, rON=5e3, rOFF=1e9)
     peca("S_wb", 28, 12, "S", ("w", "b"), 503, rON=5e3, rOFF=1e9)
     bloco("ON", 12, 30, "SIGNAL", saida="on", type=402, amplMAX=0.0, offset=1.0, f=50.0)

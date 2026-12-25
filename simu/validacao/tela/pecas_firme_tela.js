@@ -1,4 +1,4 @@
-// instância de teste (MAISIM_TESTE_SIMU troca a porta 7201): a mão nas peças do Run não falha (a revisão de 22/12/2026). O botão
+// instância de teste: a mão nas peças do Run não falha (a revisão de 22/12/2026). O botão
 // solto em cima do Scope (que é outra página) abre o contato; dois dedos: soltar um não solta o do outro; a soltura que a rede
 // engoliu chega depois; recarregar a página no meio do Run (com o cadeado fechado) e uma segunda página mexem nas peças, e só no
 // circuito da rodada; o cartão: Continuar quando pausado, segue o desenho mesmo com o foco, o espaço num botão dele não pausa,
@@ -6,7 +6,8 @@
 // histórico; a conexão que volta depois de a página desistir; o botão Run igual nas duas janelas; 0,5 % não vira "500 m%"
 const { chromium } = require("playwright");
 const { esperaNovo, ate } = require("./_edicao");
-const B = `http://localhost:${process.env.MAISIM_TESTE_SIMU || "7201"}/maisim/simu/`;
+const { SIMU_URL } = require("./_servidor.js");
+const B = SIMU_URL + "/maisim/simu/";
 let falhas = 0, n = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; if (!c) falhas++; };
 (async () => {

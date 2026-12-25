@@ -164,7 +164,7 @@ np.savez(sys.argv[1], meta=np.array(json.dumps(meta)), t=t, v_a=5 + 100*np.sin(2
     await pg.evaluate(async () => { await listaRodadas(); const s = $("sel-a"); s.value = [...s.options].map((o) => o.value).find((v) => v.includes("scope_g")); await carregaEscolhidas(); });
     await espera(600); await pg.check("#ck-pausar");
     await pg.evaluate((G) => { const p = paineis().find((x) => x.u); p.sinais = ["v_a", "i_a"]; p.gat = novoGat(G); p.gatRes = null; marcaGat(p); criaGrafico(p); }, G);
-    await espera(900);
+    await pg.waitForFunction(() => paineis().some((x) => x.gat && x.gat.on && x.gatRes && x.gatTexto), null, { timeout: 6000 }).catch(() => {});
     const g = await pg.evaluate(() => { const p = paineis().find((x) => x.gat && x.gat.on); return { r: !!(p.gatRes && p.gatRes.A), t: p.gatTexto }; });
     ok(g.r && /disparo 1? ?\d* de \d+/.test(g.t), `numa gravação, o gatilho ligado com o Pausar marcado desenha: ${g.t}`);
 

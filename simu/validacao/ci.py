@@ -27,6 +27,7 @@ SO_LINUX = {
     "lancador_app_offline": "confere como o lançador abre o navegador no Linux (no Windows, o teste do instalador sobe o lançador de verdade)",
     "tcc_offline": "monta o TinyCC do Linux (pacote/tcc.sh); o do Windows vai no instalador e o teste do instalador o usa",
     "config_offline": "confere as pastas do perfil produto do Linux (~/MaiSim, ~/.cache/maisim); as do Windows o teste do instalador confere",
+    "loja_offline": "um Windows de mentira (links simbólicos, o os trocado); o pacote MSIX de verdade é o pacote/windows/fumaca_msix.py que confere",
     "atualizacao_git_api": "clona o repositório para testar o Atualizar da versão de desenvolvimento (a pasta instalada não é um clone git)",
     "religa_gecko_api": "derruba o Gecko e o motor com SIGKILL, um sinal do Linux, para conferir a vigia do lançador",
     "lancador_trava_x_offline": "a trava da tela virtual (Xvfb, /tmp/.X<n>-lock) só existe no Linux; o lançador nem a procura no Windows",

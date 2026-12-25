@@ -1,10 +1,11 @@
-// instância de teste (7201): a bancada pela página (Marcelo, 19/12/2026: "deixar rodando… como um conversor ligado na
+// instância de teste: a bancada pela página (Marcelo, 19/12/2026: "deixar rodando… como um conversor ligado na
 // bancada"). O botão Run, ao lado do ▶ (21/12/2026; antes, um campo no ⚙): desligado, o ▶ vai até o tempo final; ligado, roda até o
 // ⏹, a barra não mostra % (o tempo que andou e a janela), o Parar grava a última janela e o Scope abre nela; andando, o botão
 // trava e mostra o modo da rodada; o ⚙ chama o tempo final de janela; o "Comparar Python × C" com o Run ligado roda as duas com
 // fim (sem isso, a 1ª nunca acabava); a escolha fica guardada; em inglês
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
+const { PASTA_SALVOS, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -12,7 +13,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   try {
     const pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); localStorage.setItem("maisim-simu-salvar-antes", "0"); } catch (e) { /* ok */ } });
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes")));
+    await pg.goto(SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_cascata_hb.ipes")));
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     await entraNaEdicao(pg, { ok: ".modal .m-ok" });
     await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
@@ -40,7 +41,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.click("#bt-run"); b0 = await run(); jn = await janela();
     ok(b0.on && b0.aria === "true" && b0.par === "1" && b0.guardado === "1" && /sem fim/.test(b0.play) && /últimos 10(\.0)? ms/.test(b0.msg), `um clique liga e fica guardado: ${JSON.stringify(b0)}`);
     ok(jn.rot === "Janela do Scope (s)" && (await run()).par === "1", `ligado, o ⚙ diz "${jn.rot}", e guardar nele não desliga o Run`);
-    const pg3 = await pg.context().newPage(); await pg3.goto("http://localhost:7201/maisim/simu/");
+    const pg3 = await pg.context().newPage(); await pg3.goto(SIMU_URL + "/maisim/simu/");
     await pg3.waitForFunction(() => typeof sim !== "undefined" && typeof mostraRun === "function" && $("bt-run").title, null, { timeout: 30000 });
     ok(await pg3.evaluate(() => $("bt-run").classList.contains("ativo") && sim.par.bancada === "1"), "abrir o simulador de novo: continua ligado"); await pg3.close();
     // 2. ▶: a bancada passa do tempo final (a janela) e a barra mostra o tempo que andou, sem %
@@ -94,7 +95,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   finally {
     try {
       const pg2 = await (await b.newContext()).newPage();
-      await pg2.goto("http://localhost:7201/maisim/simu/");
+      await pg2.goto(SIMU_URL + "/maisim/simu/");
       await pg2.evaluate(async () => { const r = await api("editor/rodada"); if (r.estado === "rodando" || r.estado === "pausada") await api("editor/parar", {}); });
     } catch (e) { /* ok */ }
     await b.close();

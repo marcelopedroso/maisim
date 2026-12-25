@@ -194,7 +194,8 @@ ok(len(red_) >= 4 and len(red_) == len(telas), f"recebe a tela reduzida, ainda v
 ok(bytes_tela / dur <= 1.25 * srv.ENVIO_BPS, f"no orçamento: {bytes_tela / dur / 1024:.1f} KiB/s (antes, o quadro inteiro: "
    f"{len(json.dumps(QUADROS[0]['lote'])) * 4 / 1024:.0f} KiB/s)")
 ok(all(e[3]["kib_s"] == srv.ENVIO_BPS / 1024 for e in telas), "cada tela diz o orçamento (a página espaça o gatilho por ele)")
-ok(len(pg.desde(t0, "bancada")) >= 20, "o mostrador segue indo (pequeno, como antes)")
+n_ = len(pg.desde(t0, "bancada"))                             # (quantos vão em 6 s depende do computador: contam os que foram)
+ok(k >= 8 and n_ >= k - 1, f"o mostrador segue indo (pequeno, como antes): chegaram {n_} de {k}")
 
 # a pausa: nada novo por ENVIO_QUIETO_S → a tela inteira, uma vez
 tp = time.monotonic()                                     # (o último envio foi 0,25 s antes: a espera do laço)
@@ -279,10 +280,10 @@ inicio("desktop")
 pd = Leitor()
 time.sleep(0.3)
 td = time.monotonic()
-publica(2)
+kd = publica(2)
 qd = pd.desde(td, "quadro")
-ok(len(qd) >= 7 and not pd.desde(td, "tela") and len(qd[0][3]["t"]) == J,
-   f"no desktop, o quadro inteiro a cada quadro, como antes ({len(qd)} de {J} amostras)")
+ok(kd >= 3 and len(qd) >= kd - 1 and not pd.desde(td, "tela") and len(qd[0][3]["t"]) == J,
+   f"no desktop, o quadro inteiro a cada quadro, como antes ({len(qd)} de {kd}, de {J} amostras)")
 posta({"tipo": "fim"})
 pd.fecha()
 servidor.shutdown()

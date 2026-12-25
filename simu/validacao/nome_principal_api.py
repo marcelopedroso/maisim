@@ -6,19 +6,10 @@ name: GATE.2" — o nome sem caminho (o da folha principal, como o MaiSim manda)
 fica), girar e mudar o de dentro pelo caminho (o de fora fica), e renomear o de fora."""
 import json, re, urllib.request
 from pathlib import Path
-
-RAIZ = Path(__file__).resolve().parents[2]
-
-
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    try:
-        m = re.search(rf"^{chave}=(\S+)", (RAIZ / "config/teste.env").read_text(), re.M)
-        return m.group(1) if m else padrao
-    except OSError:
-        return padrao
+from _servidor import SIMU_URL  # noqa: E402
 
 
-B = f"http://127.0.0.1:{config('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None):
