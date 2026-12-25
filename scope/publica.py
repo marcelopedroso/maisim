@@ -19,7 +19,6 @@ import gatilho
 TWO_PI = 2 * np.pi
 TENTA_S = 1.0                          # a bancada cujo envio falhou: a tela inteira de novo, no máximo a cada segundo
 VIGIA_PERGUNTA_S = 1.0                 # sem nada a enviar (o Run pausado), pergunta ao scope se alguém armou um gatilho
-DISPAROS_MAX = 8                       # capturas à espera do envio (o scope fora do ar, ou outra rodada no ao vivo)
 ATENTO_S = 10.0                        # os envios falham há tanto tempo: o scope caiu, e a vigia para
 RETOMA_S = 2.0                         # a bancada que cedeu o ao vivo a outra rodada tenta voltar a cada 2 s (só volta com ele livre)
 
@@ -182,7 +181,7 @@ class PublicadorScope:
         self.trecho = None                 # bancada: o "Gravar daqui" em andamento (grava_trecho), ou None
         # bancada: os gatilhos armados nas páginas do Scope (vêm na resposta de cada envio): com um deles, a rodada não pula
         # amostra, e o disparo vai inteiro ao scope ("disparo"), por mais curta que seja a tela
-        self.vigia = gatilho.Vigia((float(meta.get("dt") or 0) or 1e-6) * self.janela) if self.janela else None
+        self.vigia = gatilho.Vigia((float(meta.get("dt") or 0) or 1e-6) * self.janela, float(meta.get("dt") or 0)) if self.janela else None
         self.prox_pergunta = self.mexeu = 0.0      # mexeu: quando veio a última amostra
         self.sem_scope, self.disparos = None, []   # sem_scope: desde quando os envios falham (pausado, não há envio: segue armado)
         self._inicio()
@@ -227,7 +226,7 @@ class PublicadorScope:
                 return None
             if self.vigia is not None and isinstance(j, dict) and isinstance(j.get("atentos"), list):
                 with self.trava:
-                    self.vigia.poe(j["atentos"], self.ultimo if time.monotonic() - self.mexeu > 0.8 else None)
+                    self.vigia.poe(j["atentos"], self.ultimo if time.monotonic() - self.mexeu > 0.8 else None, self.tudo)
                     self.sem_scope = None
             if isinstance(j, dict) and j.get("vendo"):   # uma página do Scope aberta: alguém olhando (o Run online pausa sem ninguém)
                 self.visto = time.monotonic()
@@ -425,10 +424,9 @@ class PublicadorScope:
             foto, densos = None, []
             if self.janela:
                 self.vigia.olha()
-                self.disparos += self.vigia.prontas
+                self.disparos = gatilho.enxuga(self.disparos + self.vigia.prontas)
                 self.vigia.prontas, densos = [], self.vigia.densos
                 self.vigia.densos = []
-                del self.disparos[:-DISPAROS_MAX]
             if self.janela and (lote or quadro or self.novo or final):   # copiado aqui, calculado fora da trava (a rodada
                 self.novo, self.mexeu = False, time.monotonic()           # não espera a conta)
                 self.vezes += 1                    # a tendência: ~1 vez/s, e a última no fim
@@ -453,11 +451,11 @@ class PublicadorScope:
                 break                      # não chegou: tenta de novo no próximo envio
             self.disparos.pop(0)
         if foto is not None:               # (o pedido que veio na resposta do envio acima já conta: a página sabe antes)
-            self._post(dict(self._foto_bancada(*foto), vigiando=list(self.vigia.pedidos), densos=densos))
+            self._post(dict(self._foto_bancada(*foto), vigiando=list(self.vigia.pedidos), densos=densos, medindo=self.vigia.medindo))
             self.prox_pergunta = time.monotonic() + VIGIA_PERGUNTA_S
         elif self.janela and not final and time.monotonic() >= self.prox_pergunta:   # pausado: quem arma agora já vale na volta
             antes = list(self.vigia.pedidos)
-            self._post({"tipo": "vigia", "vigiando": antes})
+            self._post({"tipo": "vigia", "vigiando": antes, "medindo": self.vigia.medindo})
             self.prox_pergunta = time.monotonic() + (VIGIA_PERGUNTA_S if list(self.vigia.pedidos) == antes else 0)   # mudou: já diz
 
     def _entrega(self, obj):

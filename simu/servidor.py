@@ -3365,8 +3365,8 @@ def _limpa_gat(g):
     out = {k: bool(g[k]) for k in ("on",) if k in g}
     if isinstance(g.get("fonte"), str):
         out["fonte"] = g["fonte"][:200]
-    out.update({k: g[k] for k, ok in (("borda", ("subida", "descida", "qualquer")), ("modo", ("auto", "normal", "unico"))) if g.get(k) in ok})
-    out.update({k: v for k in ("nivel", "hist", "janela", "pre", "holdoff", "n") if (v := _numero_layout(g.get(k))) is not None})
+    out.update({k: g[k] for k, ok in (("borda", ("subida", "descida", "qualquer", "mudanca")), ("modo", ("auto", "normal", "unico"))) if g.get(k) in ok})
+    out.update({k: v for k in ("nivel", "hist", "janela", "janela0", "pre", "holdoff", "n") if (v := _numero_layout(g.get(k))) is not None})
     if isinstance(g.get("cur"), dict):
         c = g["cur"]
         out["cur"] = {**({"on": bool(c["on"])} if "on" in c else {}),

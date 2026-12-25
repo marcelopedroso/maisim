@@ -262,7 +262,7 @@ try:
                                      "med": {"aberto": 1, "t0": "1.5", "n": [], "hs": 3, "comb": "nenhum", "oculta": {"s": 1, "t": None},
                                              "imp": "x", "esp": {"hmax": "50", "log": "não", "dec": {}}, "cur": {"a": None, "b": "x", "on": 1},
                                              "pot": {"on": 1, "pares": [{"v": "v1", "i": "i1"}, {"v": 1, "i": "i"}, "x"]}, "extra": "<b data-marca>"},
-                                     "gat": {"on": 1, "fonte": "v1", "borda": "descida", "modo": "x", "nivel": "2.5", "hist": [], "janela": 0.02,
+                                     "gat": {"on": 1, "fonte": "v1", "borda": "descida", "modo": "x", "nivel": "2.5", "hist": [], "janela": 0.02, "janela0": "0.05",
                                              "n": 4, "cur": {"on": 0, "a": "1", "b": None}, "extra": "<b data-marca>"}},
                                     {"titulo": "q", "sinais": [], "med": "x", "gat": [1], "yFixo": [0, 1], "altura": 220, "largura": 1.5, "modo": "y"}]})
     p, q = L["itens"]
@@ -271,7 +271,7 @@ try:
     ok(p["med"] == {"aberto": True, "t0": 1.5, "comb": "nenhum", "oculta": {"s": True, "t": False}, "esp": {"hmax": 50.0, "log": True},
                     "cur": {"a": None, "on": True}, "pot": {"on": True, "pares": [{"v": "v1", "i": "i1"}]}},
        f"layout: a medição só com as chaves e os tipos do scope ({p['med']})")
-    ok(p["gat"] == {"on": True, "fonte": "v1", "borda": "descida", "nivel": 2.5, "janela": 0.02, "n": 4, "cur": {"on": False, "a": 1.0}}
+    ok(p["gat"] == {"on": True, "fonte": "v1", "borda": "descida", "nivel": 2.5, "janela": 0.02, "janela0": 0.05, "n": 4, "cur": {"on": False, "a": 1.0}}
        and "gat" not in q, f"layout: o gatilho só com as chaves e os tipos do scope ({p['gat']})")
     ok("med" not in q and q["yFixo"] == [0, 1] and q["altura"] == 220 and q["largura"] == 1.5 and q["modo"] == "y",
        f"layout: o que um MaiSim grava passa igual ({q})")
