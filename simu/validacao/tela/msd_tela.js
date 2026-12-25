@@ -4,11 +4,12 @@
 // (sugere _2) e a rodada marcada; importar põe o circuito em cima nos Recentes, com o Abrir.
 const { chromium } = require("playwright");
 const fs = require("fs"), os = require("os"), path = require("path");
+const { PAGINA_URL, SIMU_URL, PASTA_DADOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
+const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(corpo) } : {}).then((r) => r.json());
-const DADOS = path.join(os.homedir(), ".cache/maisim_teste"), CIRC = path.join(DADOS, "circuitos"), RODADAS = path.join(DADOS, "rodadas");
+const DADOS = PASTA_DADOS, CIRC = path.join(DADOS, "circuitos"), RODADAS = path.join(DADOS, "rodadas");
 const ORIG = path.join(CIRC, "exemplo_controle_pwm.ipes"), NOVO = "exemplo_controle_pwm_2";
 const apagaNovo = () => { for (const f of fs.readdirSync(CIRC)) if (f.startsWith(NOVO + ".")) fs.unlinkSync(path.join(CIRC, f)); };
 (async () => {
@@ -24,7 +25,7 @@ const apagaNovo = () => { for (const f of fs.readdirSync(CIRC)) if (f.startsWith
     b = await chromium.launch();
     const pg = await (await b.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#circuitos:not([hidden])", { timeout: 20000 });
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#circuitos:not([hidden])", { timeout: 20000 });
     ok(await pg.$("#bt-importar") !== null, "o Importar… no cabeçalho da seção Circuitos");
     const linha = pg.locator("#lista-circ .rodada", { has: pg.locator("b", { hasText: /^exemplo_controle_pwm$/ }) }).first();
     await linha.locator("button.exportar").click();

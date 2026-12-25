@@ -6,10 +6,10 @@ a aplicação vai para o histórico. Confere também a rodada de verdade com os 
 import json, os, subprocess, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import ambiente, SIMU_URL  # noqa: E402
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])   # a raiz do projeto (validacao → simu → raiz)
 
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com o claude de mentira (reinicia_servidor_teste.sh)"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])

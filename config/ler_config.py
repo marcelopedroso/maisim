@@ -75,9 +75,32 @@ def pasta_documentos():
     return Path.home()
 
 
+def familia_loja():
+    """O nome de família do pacote MSIX (o da Microsoft Store: pacote/windows/msix.py) de onde este MaiSim roda; None fora
+    dele. O Windows põe o AppxManifest.xml na raiz do pacote, na pasta <nome>_<versão>_<arquitetura>_<recurso>_<editor>
+    (nenhuma das partes tem "_"; o recurso é vazio); a família, igual em todas as versões, é <nome>_<editor>."""
+    if os.name != "nt":
+        return None
+    p = RAIZ.parent
+    partes = p.name.split("_")
+    return f"{partes[0]}_{partes[4]}" if len(partes) == 5 and (p / "AppxManifest.xml").is_file() else None
+
+
+def pasta_loja():
+    """A pasta deste usuário para o pacote da loja (%LOCALAPPDATA%\\Packages\\<família>: LocalState e LocalCache), pelo
+    caminho de verdade; None fora do pacote. Lá, o que o lançador criasse em %APPDATA% e %LOCALAPPDATA% iria para uma cópia
+    só do pacote, e os processos que ele abre (os servidores, o Java, as IAs) rodam fora do pacote, por padrão, e leriam os
+    de verdade: cada um veria um cache e uma config. Esta pasta é a mesma para todos, e o Windows a apaga ao desinstalar."""
+    f = familia_loja()
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Packages" / f if f else None
+
+
 def pasta_cache():
     """O cache e os registros do MaiSim: %LOCALAPPDATA%\\MaiSim\\Cache no Windows (uma pasta só dele: o desinstalar apaga
-    só ela, nunca o que mais houver em %LOCALAPPDATA%\\MaiSim); $XDG_CACHE_HOME/maisim ou ~/.cache/maisim no Linux."""
+    só ela, nunca o que mais houver em %LOCALAPPDATA%\\MaiSim), ou a LocalCache do pacote da loja; $XDG_CACHE_HOME/maisim ou
+    ~/.cache/maisim no Linux."""
+    if pasta_loja():
+        return pasta_loja() / "LocalCache" / "MaiSim"
     if os.name == "nt":
         return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "MaiSim" / "Cache"
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "maisim"
@@ -85,7 +108,10 @@ def pasta_cache():
 
 def arquivo_pessoal():
     """A config de quem usa a versão "só usar" (a porta e as pastas que o instalador pergunta; sobrevive às atualizações):
-    %APPDATA%\\MaiSim\\maisim.env no Windows; $XDG_CONFIG_HOME/maisim/maisim.env (~/.config/maisim/maisim.env) no Linux."""
+    %APPDATA%\\MaiSim\\maisim.env no Windows (na loja, a LocalState do pacote: o lançador a grava na primeira vez);
+    $XDG_CONFIG_HOME/maisim/maisim.env (~/.config/maisim/maisim.env) no Linux."""
+    if pasta_loja():
+        return pasta_loja() / "LocalState" / "MaiSim" / "maisim.env"
     if os.name == "nt":
         return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "MaiSim" / "maisim.env"
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "maisim" / "maisim.env"

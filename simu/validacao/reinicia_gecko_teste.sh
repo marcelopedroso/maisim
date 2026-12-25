@@ -15,6 +15,9 @@ done
 # o registro de antes deste reinício não some: vai para o fim de <nome>.antes.log (o CI guarda os *.log; uma falha no
 # meio da bateria precisa do que o servidor e o Gecko disseram naquela hora)
 for f in gecko.log motor.log; do [ -s "$T/$f" ] && { echo "=== $f até $(date '+%F %T') ==="; cat "$T/$f"; } >> "$T/${f%.log}.antes.log"; done
+# e o arquivo fica vazio já aqui: quem o limpava era o programa novo, em segundo plano, e a espera abaixo às vezes via o
+# "pronto" do de antes, saía na hora e dizia que o novo não subiu
+: > "$T/gecko.log"; : > "$T/motor.log"
 JAR=${MAISIM_GECKO_JAR:-$R/gecko/build/gecko-lote.jar}; [ -f "$JAR" ] || bash "$R/gecko/construir.sh"   # o Gecko: o original + o patch
 cp "$R/exemplos/exemplo_controle_pwm.ipes" "$T/modelo.ipes"; mkdir -p "$MAISIM_CACHE/gecko"
 # exec: o Gecko no lugar do subshell (um subshell esperando por ele segurava a saída de quem chamou, e o "| tail" não acabava);

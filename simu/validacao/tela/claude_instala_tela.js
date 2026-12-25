@@ -3,6 +3,7 @@
 // falha mostra o erro e a saída, e "tentar de novo"; no Linux, o comando oficial do terminal e "Procurar de novo" (sem botão de
 // instalar)
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -26,7 +27,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     }
     return json(r, sv.inst);
   });
-  await pg.goto("http://localhost:7201/maisim/simu/");
+  await pg.goto(SIMU_URL + "/maisim/simu/");
   await pg.waitForFunction(() => typeof cla !== "undefined" && cla.estado, null, { timeout: 30000 });
   ok(/não está instalado/.test(await pg.evaluate(() => $("bt-claude").title)), "botão do cabeçalho: não instalado");
   await pg.click("#bt-claude"); await pg.waitForSelector(".modal.cla #cla-instalar");

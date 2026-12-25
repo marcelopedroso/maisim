@@ -6,7 +6,8 @@ desenhado antes do fio (o fio novo passa pela ponta dele), em duas folhas não (
 dividido guardam o rótulo; um fio que só cruza outro (sem ponta no meio) continua inteiro."""
 import json, time, urllib.request
 import numpy as np
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())
