@@ -159,22 +159,26 @@ try:
     api("editor/vivo", {"alvo": "SW1", "valor": True, "rodada": rid, "seq": 1})
     j = ate(lambda j: abs((i_led(j, "LED1") or 0) - I1) < 1e-6)
     ok(abs(i_led(j, "LED1") - I1) < 1e-6, f"a chave fecha: LED1 com {1e3 * i_led(j, 'LED1'):.3f} mA (conta: {1e3 * I1:.3f})")
-    # um clique inteiro de uma vez (cabe num bloco só), e dois cliques seguidos
+    # um clique inteiro de uma vez (cabe num bloco só), dois cliques seguidos, e um que dura (as amostras o pegam sempre: um clique
+    # de um passo só fica entre duas delas)
     for k, x in enumerate((True, False)):
         api("editor/vivo", {"alvo": "BT1", "valor": x, "rodada": rid, "seq": k + 1})
     t1 = ate(lambda j: j["t"] > 0.5)["t"]
     for k, x in enumerate((True, False, True, False)):
         api("editor/vivo", {"alvo": "BT1", "valor": x, "rodada": rid, "seq": k + 3})
+    t1 = ate(lambda j: j["t"] > t1 + 0.1)["t"]
+    api("editor/vivo", {"alvo": "BT1", "valor": True, "rodada": rid, "seq": 7}); ate(lambda j: j["t"] > t1 + 0.1)
+    api("editor/vivo", {"alvo": "BT1", "valor": False, "rodada": rid, "seq": 8})
     api("editor/vivo", {"alvo": "SW1", "valor": False, "rodada": rid, "seq": 2})
     j = espera(api("editor/rodada"))
     ok(j.get("estado") == "fim", f"a rodada até o fim ({j.get('estado')} {j.get('erro', '')})")
     mv = movimentos(j); mb = [(m["passo"], m["valor"]) for m in mv if m["alvo"] == "BT1"]
-    ok([v for _, v in mb] == [1.0, 0.0] * 3 and all(a[0] < b[0] for a, b in zip(mb, mb[1:])), f"três cliques, seis movimentos, cada um no seu passo: {mb}")
+    ok([v for _, v in mb] == [1.0, 0.0] * 4 and all(a[0] < b[0] for a, b in zip(mb, mb[1:])), f"quatro cliques, oito movimentos, cada um no seu passo: {mb}")
     d = carrega(j)
     alto = d["v_b"] > 2.5
-    esperado = sum(any(p * 1e-5 <= t < q * 1e-5 for t in d["t"]) for (p, _), (q, _) in zip(mb[::2], mb[1::2]))
-    subidas = int(np.sum(alto[1:] & ~alto[:-1]))
-    ok(1 <= subidas <= 3 and abs(subidas - esperado) <= 1, f"e o v_b sobe a cada clique que uma amostra pega ({subidas} de 3)")
+    n = np.round(d["t"] / 1e-5).astype(int)            # um movimento no passo p vale do passo p + 1 em diante
+    pega = np.any([(n > p) & (n <= q) for (p, _), (q, _) in zip(mb[::2], mb[1::2])], axis=0)
+    ok(pega.any() and np.array_equal(alto, pega), f"e o v_b está em 5 V nas amostras de dentro de cada clique, e só nelas ({int(pega.sum())} amostras, {int(np.sum(alto != pega))} diferentes)")
     ok(alto.any() and float(np.abs(d["v_b"][alto] - 5.0).max()) < 1e-3, "o botão apertado leva os 5 V ao nó")
     r = api("editor/estado")
     ok(peca_de(r, sw) == {"ligada": False}, "no fim, a chave como antes")
