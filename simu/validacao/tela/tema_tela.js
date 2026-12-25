@@ -1,12 +1,13 @@
 // tema do MaiSim (página de teste 7200 → 7201): o botão do trilho alterna sistema → claro → escuro; o simu e o desenho seguem
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
+const { PAGINA_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 900 }, colorScheme: "light" }); const pg = await ctx.newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-  await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_controle_pwm.ipes")));
+  await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_controle_pwm.ipes")));
   await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && document.getElementById("maisim-nav"), null, { timeout: 30000 });
   await pg.evaluate(() => { try { localStorage.removeItem("maisim-tema"); } catch (e) {} window.maisimNav.aplicaTema(); });
   const t0 = await pg.evaluate(() => ({ tema: document.documentElement.dataset.tema, rot: document.querySelector("#maisim-nav .tema").dataset.rotulo }));
@@ -62,7 +63,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   ok(await pg.evaluate(() => localStorage.getItem("maisim-tema")) === "sistema" && await pg.evaluate(() => document.documentElement.dataset.tema) === "claro", "3º clique: volta a seguir o sistema");
   // o sistema escuro: com "sistema", segue
   const ctx2 = await b.newContext({ viewport: { width: 1200, height: 700 }, colorScheme: "dark" }); const p2 = await ctx2.newPage(); await p2.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
-  await p2.goto("http://localhost:7200/maisim/simu/"); await p2.waitForTimeout(2500);
+  await p2.goto(PAGINA_URL + "/maisim/simu/"); await p2.waitForTimeout(2500);
   ok(await p2.evaluate(() => document.documentElement.dataset.tema) === "escuro", "navegador escuro + 'sistema': o simu abre escuro (sem piscar: o tema vem antes de pintar)");
   // a barra da janela do app (meta theme-color) segue o tema: escura já na carga; clara de volta ao claro
   const barra = (p) => p.evaluate(() => document.querySelector('meta[name="theme-color"]').content);

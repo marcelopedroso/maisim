@@ -5,15 +5,16 @@ const { chromium } = require("playwright");
 const { caminho } = require("./_edicao");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { PAGINA_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const PI = caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_controle_pi.ipes");
+const PI = caminho(PASTA_SALVOS + "/exemplo_controle_pi.ipes");
 (async () => {
   let b;
   try {
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(PI));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(PI));
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) {   // abre editando
       if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     await pg.evaluate(async (pi) => { novoEstado(await api("editor/abrir", { arq: pi, modo: "descartar" })); ajusta(); }, PI);

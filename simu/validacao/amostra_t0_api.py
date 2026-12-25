@@ -13,8 +13,9 @@ de abrir e 0,0 nas outras; a perda de chaveamento do 1º passo, 3,6 W, aparecia 
 import json, time, urllib.request
 from pathlib import Path
 import numpy as np
-B = "http://127.0.0.1:7201/maisim/simu/"
-T = Path.home() / ".cache/maisim_teste"
+from _servidor import SIMU_URL, PASTA_DADOS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
+T = PASTA_DADOS
 
 
 def api(rota, corpo=None):

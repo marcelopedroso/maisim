@@ -3,9 +3,10 @@
 // recentes.json) e confere: "Recentes" com o último aberto em cima e "aberto …"; "Todos os circuitos" por grupo, com busca;
 // o "Abrir" leva ao simu com ?modelo=; o caminho da pasta embaixo; em inglês, os textos do dicionário.
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
+const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(corpo) } : {}).then((r) => r.json());
 (async () => {
   let b;
@@ -18,7 +19,7 @@ const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, 
     b = await chromium.launch();
     const pg = await (await b.newContext({ viewport: { width: 1300, height: 900 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#circuitos:not([hidden])", { timeout: 20000 });
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#circuitos:not([hidden])", { timeout: 20000 });
     const rec = await pg.$$eval("#lista-circ .rodada", (rs) => rs.map((r) => [r.querySelector("b").textContent, r.querySelector(".det").textContent, r.querySelector("a").getAttribute("href")]));
     const n2 = a2.nome.replace(/\.ipes$/, "");
     ok(rec.length >= 2 && rec[0][0] === n2 && /aberto/.test(rec[0][1]) && rec[0][2] === `/maisim/simu/?modelo=${encodeURIComponent(a2.arq)}`,
@@ -60,7 +61,7 @@ const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, 
     await pg.click('.abas-circ button[data-aba="todos"]');
     const semLixo = await pg.$$eval("#lista-circ .rodada", (rs, n) => rs.filter((r) => r.querySelector("b").textContent === n).map((r) => !!r.querySelector("button.apagar")), a1.nome.replace(/\.ipes$/, ""));
     ok(semLixo.length === 1 && semLixo[0] === false, "o circuito aberto no editor não tem lixeira");
-    const recusa = await fetch("http://localhost:7201/maisim/simu/editor/apagar_arquivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arq: a1.arq, de_vez: true }) });
+    const recusa = await fetch(SIMU_URL + "/maisim/simu/editor/apagar_arquivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arq: a1.arq, de_vez: true }) });
     await recusa.text();   // a resposta lida até o fim: um corpo deixado sem ler pode derrubar o fetch do Node (o compartilhados_tela no Windows)
     ok(recusa.status >= 400 && require("fs").existsSync(a1.arq), `e o servidor recusa apagar de vez o aberto (${recusa.status}), o arquivo fica`);
     await pg.fill("#filtro-circ", "inicio_apagar_t");

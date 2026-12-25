@@ -169,6 +169,7 @@ const TABELAS = {
   atu: { get nome() { return tr("ctl.tab_atu"); }, get sub() { return tr("ctl.tab_atu_sub"); }, get dica() { return tr("ctl.tab_atu_dica"); } },
   diag: { get nome() { return tr("ctl.tab_diag"); }, sub: "", get dica() { return tr("ctl.tab_diag_dica"); } },
   ac: { get nome() { return tr("ctl.tab_ac"); }, get sub() { return tr("ctl.tab_ac_sub"); }, get dica() { return tr("ctl.tab_ac_dica"); } },
+  vivo: { get nome() { return tr("ctl.tab_vivo"); }, get sub() { return tr("ctl.tab_vivo_sub"); }, get dica() { return tr("ctl.tab_vivo_dica"); } },
 };
 // o nome nas tabelas: em notação (htmlMat, de simu.js; como no desenho e no scope) e, ao lado, o do código, menor (o que se
 // escreve em m["…"]); filtro (data-busca) e ordem continuam pelo nome do código
@@ -191,7 +192,8 @@ function aplicaTabela() {                                // a área do código m
   if (diag) { desenhaDiagrama(); return; }
   $("ct-titulo").textContent = TABELAS[k].nome; $("ct-dica").title = TABELAS[k].dica;
   $("ctl-par-novo").style.display = k === "par" ? "" : "none"; $("ctl-ac-novo").style.display = k === "ac" ? "" : "none";
-  $("ct-filtro").value = ctl.filtro[k] || ""; $("ct-filtro").placeholder = k === "ac" ? tr("ctl.ph_filtro_alvo") : tr("ctl.a_filtro");
+  $("ctl-vivo-novo").style.display = k === "vivo" ? "" : "none";
+  $("ct-filtro").value = ctl.filtro[k] || ""; $("ct-filtro").placeholder = k === "ac" || k === "vivo" ? tr("ctl.ph_filtro_alvo") : tr("ctl.a_filtro");
   marcaOrdem(); filtraTabela();
 }
 function marcaOrdem() {
@@ -517,6 +519,22 @@ function desenhaLigacoes() {
         <td><select data-k="alvo">${alvos.some(([v]) => v === q.alvo) ? "" : `<option value="${escT(q.alvo)}">${escT(tr("ctl.nao_existe", { alvo: q.alvo }))}</option>`}${alvos.map(([v, r]) => `<option value="${escT(v)}" ${v === q.alvo ? "selected" : ""}>${escT(r)}</option>`).join("")}</select></td>
         <td><input data-k="valor" value="${escT(q.valor)}" placeholder="${escT(tr("ctl.ph_valor"))}"></td><td class="dest${escrito ? " alerta" : ""}">${escT(obs)}</td><td><button class="rm" data-rm-ac="${i}" title="${escT(tr("ctl.t_tirar"))}">×</button></td></tr>` }; });
   $("ctl-ac").innerHTML = ordenaLinhas(lAc, "ac").map((x) => x.html).join("") || vazio(5, escT(tr("ctl.sem_ac")));
+  // os controles ao vivo: um bloco CONST que se mexe com a rodada andando (o botão, a chave, o pulso; o cartão embaixo do desenho)
+  // e os potenciômetros (o CI POT): o controle ao vivo mexe na posição do cursor, em % (0 a 100)
+  const nomesAtu = d.atuadores.map((a) => [a.nome, `${a.nome} (${a.bloco})`]).concat((d.pots || []).map((n) => [n, tr("ctl.vivo_pot", { nome: n })]));
+  const lVivo = (c.vivos || []).map((q, i) => { const existe = nomesAtu.some(([v]) => v === q.alvo), pot = (d.pots || []).includes(q.alvo);
+    const conflito = c.ativo && c.atuacoes.includes(q.alvo), rot = existe ? q.alvo : tr("ctl.nao_existe", { alvo: q.alvo });
+    const obs = conflito ? tr("ctl.vivo_obs_atuacao") : !existe && d.circuito ? tr("ctl.vivo_obs_fora") : pot ? tr("ctl.vivo_obs_pot") : q.tipo === "pulso" ? tr("ctl.vivo_obs_pulso") : tr("ctl.vivo_obs");
+    const extra = q.tipo === "botao" ? q.passo || 0 : q.tipo === "pulso" ? q.largura : "";
+    return { s: { alvo: q.alvo, tipo: q.tipo, min: Number(q.min), max: Number(q.max), extra: Number(extra) || 0, unidade: q.unidade || "", obs },
+      html: `<tr class="ctl-vivo" data-i="${i}" data-busca="${escT(String(q.alvo).toLowerCase())}">
+        <td><select data-k="alvo">${existe ? "" : `<option value="${escT(q.alvo)}">${escT(rot)}</option>`}${nomesAtu.map(([v, r]) => `<option value="${escT(v)}" ${v === q.alvo ? "selected" : ""}>${escT(r)}</option>`).join("")}</select></td>
+        <td><select data-k="tipo" title="${escT(tr("ctl.t_vivo_tipo"))}">${["botao", "chave", "pulso"].map((t) => `<option value="${t}" ${t === q.tipo ? "selected" : ""}>${escT(tr(`ctl.vivo_tipo_${t}`))}</option>`).join("")}</select></td>
+        <td><input data-k="min" value="${escT(q.min)}" title="${escT(tr("ctl.t_vivo_min"))}"></td><td><input data-k="max" value="${escT(q.max)}" title="${escT(tr("ctl.t_vivo_max"))}"></td>
+        <td><input data-k="extra" value="${escT(extra)}" ${q.tipo === "chave" ? "disabled" : ""} title="${escT(tr(q.tipo === "pulso" ? "ctl.t_vivo_largura" : q.tipo === "botao" ? "ctl.t_vivo_passo" : "ctl.t_vivo_chave"))}"></td>
+        <td><input data-k="unidade" value="${escT(q.unidade || "")}" placeholder="${escT(tr("ctl.ph_unidade"))}"></td>
+        <td class="dest${conflito || (!existe && d.circuito) ? " alerta" : ""}">${escT(obs)}</td><td><button class="rm" data-rm-vivo="${i}" title="${escT(tr("ctl.t_tirar"))}">×</button></td></tr>` }; });
+  $("ctl-vivo").innerHTML = ordenaLinhas(lVivo, "vivo").map((x) => x.html).join("") || vazio(8, escT(tr("ctl.sem_vivo")));
   notasDasTabelas();
   $("ctl-avisos").innerHTML = avisosDoPainel(d.avisos, d.compartilhados) + avisoSemEsquema();
   desenhaIndice(); filtraTabela();
@@ -534,6 +552,21 @@ function notasDasTabelas() {
     campoNumero(r.querySelector('[data-k="t"]'), { un: "s" }); campoNumero(v, { un: () => unDe(al.value) });
     al.addEventListener("change", () => v._confere());
   }
+  for (const r of document.querySelectorAll("#ctl-vivo .ctl-vivo")) {
+    const un = r.querySelector('[data-k="unidade"]'), tipo = r.querySelector('[data-k="tipo"]'), x = r.querySelector('[data-k="extra"]');
+    const campos = [r.querySelector('[data-k="min"]'), r.querySelector('[data-k="max"]')];
+    const unSI = () => (un.value.trim() === "%" ? "" : un.value.trim());   // o % não leva prefixo (0,5 % não é "500 m%")
+    r.querySelector('[data-k="alvo"]').addEventListener("change", (ev) => {   // um potenciômetro: a posição em %, de 0 a 100
+      if (!((ctl.dados && ctl.dados.pots) || []).includes(ev.target.value)) return;
+      campos[0].value = "0"; campos[1].value = "100"; un.value = "%"; if (tipo.value === "botao") x.value = "0.5";
+      campos.forEach((f) => f._confere()); x._confere(); });
+    for (const f of campos) campoNumero(f, { un: unSI });
+    campoNumero(x, { un: () => (tipo.value === "pulso" ? "s" : unSI()) });
+    un.oninput = () => { campos.forEach((f) => f._confere()); x._confere(); };
+    // o tipo novo: o campo do lado ganha o valor que vale para ele (o passo 0 de um botão seria um pulso de largura 0); antes de guardar
+    tipo.addEventListener("change", () => { x.disabled = tipo.value === "chave"; x.value = tipo.value === "pulso" ? "1m" : tipo.value === "botao" ? "0" : "";
+      x.title = tr(tipo.value === "pulso" ? "ctl.t_vivo_largura" : tipo.value === "botao" ? "ctl.t_vivo_passo" : "ctl.t_vivo_chave"); x._confere(); });
+  }
 }
 // o índice da coluna "variáveis": cada tabela com o quanto tem (e um alerta: atuação escrita e não marcada, parâmetro sem uso)
 function desenhaIndice() {
@@ -542,10 +575,13 @@ function desenhaIndice() {
   const naoMarcada = (d.conferencia || []).some((x) => x.codigo === "atuacao_nao_marcada");
   const semUso = c.parametros.filter((q) => q.nome && !usoPar(q.nome).length).length;
   const conflito = (c.acionamentos || []).filter((q) => /^CONST:/.test(q.alvo) && c.atuacoes.includes(q.alvo.slice(6))).length;
+  const vivosFora = (c.vivos || []).filter((q) => (c.ativo && c.atuacoes.includes(q.alvo)) || (d.circuito && !d.atuadores.some((a) => a.nome === q.alvo) && !(d.pots || []).includes(q.alvo)));
+  const vivosOk = (c.vivos || []).length - vivosFora.length;
   const itens = [["ent", String(d.entradas.length), false, tr("ctl.vi_medidas", { n: d.entradas.length })],
     ["par", String(c.parametros.length), false, semUso ? tr("ctl.vi_sem_uso", { n: semUso }) : tr("ctl.vi_parametros", { n: c.parametros.length })],
     ["atu", nA ? `${nM}/${nA}` : "0", naoMarcada, naoMarcada ? tr("ctl.vi_nao_marcada") : tr("ctl.vi_marcadas", { m: nM, total: nA })],
-    ["ac", String((c.acionamentos || []).length), conflito > 0, conflito ? tr("ctl.vi_conflito", { n: conflito }) : tr("ctl.vi_acionamentos", { n: (c.acionamentos || []).length })]];
+    ["ac", String((c.acionamentos || []).length), conflito > 0, conflito ? tr("ctl.vi_conflito", { n: conflito }) : tr("ctl.vi_acionamentos", { n: (c.acionamentos || []).length })],
+    ["vivo", String(vivosFora.length + vivosOk), vivosFora.length > 0, vivosFora.length ? tr("ctl.vi_vivos_fora", { n: vivosFora.length }) : tr("ctl.vi_vivos", { n: vivosOk })]];
   $("ctl-var-lista").innerHTML = itens.map(([k, n, alerta, dica]) => `<div class="ctl-vi${ctl.tabela === k ? " ativo" : ""}${alerta ? " alerta" : ""}" data-tabela="${k}" role="button" tabindex="0"
     title="${escT(tr(ctl.tabela === k ? "ctl.t_vi_ativo" : "ctl.t_vi", { dica }))}">${ICONE_TAB}<span>${TABELAS[k].nome} <small>${escT(TABELAS[k].sub)}</small></span><span class="n">${alerta ? "⚠ " : ""}${n}</span></div>`).join("");
 }
@@ -1421,6 +1457,11 @@ function coleta() {
     if (!ok && !invalido) invalido = el; return v; };
   const acs = porI("#ctl-ac .ctl-ac").map((r) => ({ t: num(r.querySelector('[data-k="t"]')),
     alvo: r.querySelector('[data-k="alvo"]').value, valor: num(r.querySelector('[data-k="valor"]')) })).filter((q) => q.alvo);
+  const vvs = porI("#ctl-vivo .ctl-vivo").map((r) => { const k = (x) => r.querySelector(`[data-k="${x}"]`), tipo = k("tipo").value;
+    const q = { alvo: k("alvo").value, tipo, min: num(k("min")), max: num(k("max")), unidade: k("unidade").value.trim() };
+    if (tipo === "botao") q.passo = num(k("extra"), 0);
+    if (tipo === "pulso") q.largura = num(k("extra"), 1e-3);
+    return q; }).filter((q) => q.alvo);
   const lat = $("ctl-atraso").value === "tempo" ? num($("ctl-atraso-t")) : (lerNumero($("ctl-atraso-t").value) || 0);
   for (const r of porI("#ctl-par .ctl-par")) num(r.querySelector('[data-k="valor"]'), 0);
   const ts = num($("ctl-ts"));
@@ -1437,7 +1478,7 @@ function coleta() {
     parametros: pars.filter((q) => q.nome), codigo: codigoAtual(), arquivos: arquivosDoEditor(), controladores: ctls, rede: { latencia: latRede },
     c: { usar: roda === "off" ? !!(c.c && c.c.usar) : roda === "c", precisao: $("ctl-c-prec").value, arquivos: arquivosC(), sinc_auto: $("ctl-c-sinc").checked,
       sinc: (c.c && c.c.sinc) || {} },
-    atraso: { modo: $("ctl-atraso").value, tempo: lat }, acionamentos: acs };
+    atraso: { modo: $("ctl-atraso").value, tempo: lat }, acionamentos: acs, vivos: vvs };
 }
 function agendaGuardar() { clearTimeout(ctl.timer); poeEstado(tr("ctl.editando")); ctl.timer = setTimeout(guardaControle, 600); }
 async function guardaControle() {
@@ -1452,7 +1493,7 @@ async function guardaControle() {
   }
   try {
     const j = await api("editor/controle", { controle: pedido }); ctl.erroGuardar = "";
-    const editandoPar = document.activeElement && document.activeElement.closest && document.activeElement.closest("#ctl-par, #ctl-ac, .ctl-ts, .ctl-ctl input[data-k]");
+    const editandoPar = document.activeElement && document.activeElement.closest && document.activeElement.closest("#ctl-par, #ctl-ac, #ctl-vivo, .ctl-ts, .ctl-ctl input[data-k]");
     ctl.dados = j; if (!editandoPar) desenhaLigacoes(); else $("ctl-avisos").innerHTML = avisosDoPainel(j.avisos, j.compartilhados) + avisoSemEsquema();
     if (ctl.idiomaPendente) redesenhaIdioma();          // o idioma trocou com um valor inválido à vista: agora vale para tudo
     marcaErros(j.erros, j.conferencia); estadoCodigo(j); desenhaEntradas();
@@ -1495,11 +1536,6 @@ function textoDoErro() {
       cod.slice(a - 1, b).map((l, k) => `${a + k === linha ? "▶" : " "} ${String(a + k).padStart(w)} | ${l}`).join("\n");
   }
   return out;
-}
-async function copiaTexto(txt) {
-  try { await navigator.clipboard.writeText(txt); return true; } catch (e) { /* sem a área de transferência: o jeito antigo */ }
-  const t = document.createElement("textarea"); t.value = txt; t.style.cssText = "position:fixed;left:-9999px"; document.body.appendChild(t); t.select();
-  let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* ok */ } t.remove(); return ok;
 }
 // chave: o texto do botão no dicionário — volta no idioma da hora (o idioma pode mudar nesse 1,5 s)
 function feito(bt, txt, chave = null) { const antes = bt.textContent; bt.textContent = txt; bt.classList.add("feito");
@@ -1591,6 +1627,8 @@ function tagAtuador(g, x, y, nome, centrada = false) {   // centrada: x é o mei
     if (rm && ctl.dados) { const c = coleta(); if (c.invalido) return; c.parametros.splice(+rm.dataset.rm, 1); Object.assign(ctl.dados.controle, c); desenhaLigacoes(); guardaControle(); }
     const rmAc = ev.target.closest("[data-rm-ac]");
     if (rmAc && ctl.dados) { const c = coleta(); if (c.invalido) return; c.acionamentos.splice(+rmAc.dataset.rmAc, 1); Object.assign(ctl.dados.controle, c); desenhaLigacoes(); guardaControle(); }
+    const rmVivo = ev.target.closest("[data-rm-vivo]");
+    if (rmVivo && ctl.dados) { const c = coleta(); if (c.invalido) return; c.vivos.splice(+rmVivo.dataset.rmVivo, 1); Object.assign(ctl.dados.controle, c); desenhaLigacoes(); guardaControle(); }
   });
   tab.addEventListener("change", (ev) => { if (!ev.target.closest("tbody") || !ev.target.closest("input, select")) return; infoAtraso(); guardaControle(); });
   $("ct-filtro").addEventListener("input", () => { if (!ctl.tabela) return; ctl.filtro[ctl.tabela] = $("ct-filtro").value; filtraTabela(); });
@@ -1610,6 +1648,12 @@ function tagAtuador(g, x, y, nome, centrada = false) {   // centrada: x é o mei
     if (!alvo) { saidaControle(() => (d.circuito ? tr("ctl.ac_sem_alvo") : tr("ctl.ac_sem_alvo_edicao")), "aviso"); return; }
     c.acionamentos.push({ t: 0, alvo, valor: 0 }); Object.assign(ctl.dados.controle, c); ctl.filtro.ac = ""; $("ct-filtro").value = ""; desenhaLigacoes();
     const nova = document.querySelector(`#ctl-ac .ctl-ac[data-i="${c.acionamentos.length - 1}"]`); if (nova) { nova.scrollIntoView({ block: "nearest" }); nova.querySelector('[data-k="t"]').select(); } guardaControle(); };
+  $("ctl-vivo-novo").onclick = () => { if (!ctl.dados) return; const c = coleta(), d = ctl.dados; if (c.invalido) return;
+    const alvos = d.atuadores.concat((d.pots || []).map((n) => ({ nome: n, pot: true })));
+    const livre = alvos.find((a) => !c.vivos.some((q) => q.alvo === a.nome) && !(c.ativo && c.atuacoes.includes(a.nome))) || alvos.find((a) => !c.vivos.some((q) => q.alvo === a.nome));
+    if (!livre) { saidaControle(() => (d.circuito ? tr(alvos.length ? "ctl.vivo_todos" : "ctl.vivo_sem_alvo") : tr("ctl.ac_sem_alvo_edicao")), "aviso"); return; }
+    c.vivos.push(livre.pot ? { alvo: livre.nome, tipo: "botao", min: 0, max: 100, passo: 0.5, unidade: "%" } : { alvo: livre.nome, tipo: "botao", min: 0, max: 1, passo: 0, unidade: "" }); Object.assign(ctl.dados.controle, c); ctl.filtro.vivo = ""; $("ct-filtro").value = ""; desenhaLigacoes();
+    const nova = document.querySelector(`#ctl-vivo .ctl-vivo[data-i="${c.vivos.length - 1}"]`); if (nova) { nova.scrollIntoView({ block: "nearest" }); nova.querySelector('[data-k="max"]').select(); } guardaControle(); };
   $("ctl-abas").addEventListener("click", (ev) => {
     const f = ev.target.closest("[data-fecha-aba]"); if (f) { ev.stopPropagation(); fechaAba(f.dataset.fechaAba); return; }   // fecha a aba (não apaga)
     if (ev.target.closest("#ctl-arq-novo")) { novoArquivo(); return; }
@@ -1733,7 +1777,7 @@ async function comparaPyC() {
   const umaRodada = async (comC, n, qual) => {          // a rodada diz a linguagem (linguagem): o que está guardado não muda
     res.textContent = tr("ctl.c_rodando", { n, qual });
     await esperaLivre();
-    let j = await api("editor/rodar", { ...sim.par, linguagem: comC ? "c" : "python", nome: `${sim.par.nome || "rodada"}_${comC ? "c" : "python"}` });
+    let j = await api("editor/rodar", { ...sim.par, velocidade: "", bancada: "", linguagem: comC ? "c" : "python", nome: `${sim.par.nome || "rodada"}_${comC ? "c" : "python"}` });   // sem limite de velocidade e com fim (a bancada não acabaria): só a comparação
     acompanha(j);
     while (["preparando", "rodando", "pausada"].includes(j.estado)) { await new Promise((ok) => setTimeout(ok, 500)); j = await api("editor/rodada"); }
     if (j.estado !== "fim") throw new Error(j.erro || j.estado);
@@ -1848,7 +1892,7 @@ async function testaControle() {
 
 // trocou o idioma (o botão do trilho, nesta janela ou noutra): redesenha o que este arquivo escreve (o HTML estático, o
 // aplica() do maisim-i18n já trocou); o que foi digitado e não guardado vai junto, como ao ordenar uma tabela
-const CAMPOS_DO_PAINEL = "#ctl-par, #ctl-ac, .ctl-ts, .ctl-ctl input[data-k], #ctl-tabela tbody";   // os campos que o redesenho troca
+const CAMPOS_DO_PAINEL = "#ctl-par, #ctl-ac, #ctl-vivo, .ctl-ts, .ctl-ctl input[data-k], #ctl-tabela tbody";   // os campos que o redesenho troca
 function redesenhaIdioma() {
   if (!ctl.carregado || !ctl.dados) return;
   const foco = document.activeElement;

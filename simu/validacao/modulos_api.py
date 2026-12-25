@@ -7,8 +7,9 @@ e um controle de antes dos módulos continua como era."""
 import json, math, os, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL, PASTA_SALVOS  # noqa: E402
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])   # a raiz do projeto (validacao → simu → raiz)
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())
@@ -143,7 +144,7 @@ ok(j.get("estado") == "erro" and ec.get("arquivo") == "pi.py" and ec.get("linha"
 # 5b. "Salvar como" leva os módulos (dentro do <nome>.controle.json) e reabrir os traz de volta (Marcelo, 19/10: "duplica tudo")
 painel(ORQ, MODS)
 sv = api("editor/salvar", {"nome": "modulos_salvar_como", "pasta": "circuitos", "sobrescrever": True})
-pasta_sv = os.path.dirname(sv["salvo"]) if os.path.isabs(sv.get("salvo", "")) else os.path.expanduser("~/.cache/maisim_teste/circuitos")
+pasta_sv = os.path.dirname(sv["salvo"]) if os.path.isabs(sv.get("salvo", "")) else str(PASTA_SALVOS)
 jsv = json.load(open(os.path.join(pasta_sv, "modulos_salvar_como.controle.json")))
 api("editor/novo", {"modo": "descartar"})
 api("editor/abrir", {"arq": os.path.join(pasta_sv, "modulos_salvar_como.ipes"), "modo": "descartar"})
@@ -151,7 +152,7 @@ r = api("editor/controle")
 ok(jsv["arquivos"] == MODS and jsv["codigo"] == ORQ and r["controle"]["arquivos"] == MODS and r["modulos"] == sorted(MODS),
    f"salvar como: o .controle.json leva o controle.py e os módulos {sorted(jsv['arquivos'])}; reaberto, os mesmos")
 # 6. um controle de antes dos módulos continua como era (o exemplo congelado, sem arquivos)
-pi_arq = os.path.expanduser("~/.cache/maisim_teste/circuitos/exemplo_controle_pi.ipes")
+pi_arq = str(PASTA_SALVOS / "exemplo_controle_pi.ipes")
 api("editor/abrir", {"arq": pi_arq, "modo": "descartar"})
 r = api("editor/controle")
 ok(r["controle"]["arquivos"] == {} and r.get("modulos") == [] and "import leitura" not in r["controle"]["codigo"], "o exemplo de antes dos módulos abre como era (sem leitura.py nem escrita.py)")

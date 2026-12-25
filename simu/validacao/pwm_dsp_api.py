@@ -16,8 +16,9 @@ no sobe-desce: 10 kHz, 100 passos por período. Confere:
 import json, time, urllib.request
 import numpy as np
 import os  # noqa: E402
+from _servidor import SIMU_URL  # noqa: E402
 LM, X = ([], ".exe") if os.name == "nt" else (["-lm"], "")   # no Windows: a matemática vem na msvcrt (sem -lm) e o programa é .exe
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None):

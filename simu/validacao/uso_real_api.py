@@ -5,19 +5,12 @@ subcircuito da biblioteca. Para cada exemplo: inserir o subcircuito; toda peça 
 dentro gira (e o desfazer volta) e tem os parâmetros lidos; a de dentro, pelo caminho (SUBCIRCUIT.k#nome), também."""
 import json, re, urllib.request
 from pathlib import Path
+from _servidor import PASTA_DADOS, SIMU_URL  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 
 
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    try:
-        m = re.search(rf"^{chave}=(\S+)", (RAIZ / "config/teste.env").read_text(), re.M)
-        return m.group(1) if m else padrao
-    except OSError:
-        return padrao
-
-
-B = f"http://127.0.0.1:{config('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 LIB = "uso_real_lib_t"
 
 
@@ -85,7 +78,7 @@ except Exception as ex:
     ok(False, f"o teste caiu: {ex}")
 finally:
     api("editor/novo", {"modo": "descartar"})
-    for p in Path(config("MAISIM_DADOS", str(Path.home() / ".cache/maisim_teste")).replace("~", str(Path.home()), 1)).glob(f"**/{LIB}.ipes"):
+    for p in PASTA_DADOS.glob(f"**/{LIB}.ipes"):
         try:
             p.unlink()
         except OSError:

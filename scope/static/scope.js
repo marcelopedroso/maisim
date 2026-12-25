@@ -500,21 +500,63 @@ function dadosPainel(p) {
 }
 
 // ---------------------------------------------------------------- escalas
+// um trecho parado (o sinal não muda à vista): a faixa vai do zero ao valor. Era o valor ± 1, e 0,47 mA (a corrente de um LED,
+// Marcelo, 24/12) caíam em cima do zero, num eixo de −1 a 1. Os limites são do valor real: o ganho do painel (×100) não muda de caso
+const ehTensao = (se) => /^[uv]|^(?!i).*_v/i.test(String((se.soma || [se.canal])[0]));   // v_o, VDC, u_c, Sub_1_v_o, fino_VDC
+const ganhoDe = (se) => Math.abs((se && se.ganho) || 1), maiorDe = (q) => Math.max(Math.abs(q.min), Math.abs(q.max));
+// parado: até 1e-9 do valor, o ruído numérico da simulação (abaixo de 1 µ, até 1/1000: o ruído pesa mais)
+const PARADO = 1e-9, parada = (q) => q.max - q.min <= maiorDe(q) * (maiorDe(q) < 1e-6 * ganhoDe(q.se) ? 1e-3 : PARADO);
+// a menor escala de um valor parado: 1 mV, 1 mW ou 10 µ (a corrente e o resto). A chave aberta deixa passar um pouco (5 nA, ou os
+// 50 µV do nível baixo de um botão): encosta no zero, e não no alto do gráfico, como se estivesse ligada
+const pisoDe = (se) => (se && (se.pot || ehTensao(se)) ? 1e-3 : 1e-5) * ganhoDe(se);
+// a faixa do sinal na gravação inteira, no desenho e com o zero dele, pelas médias das janelas; pico: o maior valor, em módulo
+function faixaToda(se) {
+  const cs = se.pot || se.soma || [se.canal], C = (se.F.cache = se.F.cache || {}), ch = `toda|${se.pot ? "p" : "s"}|${cs.join("|")}`;
+  if (!C[ch]) { const gs = se.pot ? [grossaPot(se.F, ...se.pot)] : cs.map((c) => grossa(se.F, c)); let lo = 0, hi = 0;
+    if (gs.every(Boolean)) for (let w = 0; w < gs[0].length; w++) { let v = 0; for (const g of gs) v += g[w]; if (!isFinite(v)) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
+    C[ch] = [lo, hi]; }
+  let [lo, hi] = C[ch];
+  const k = se.ganho / (se.div || 1), a = lo * k, b = hi * k;
+  return { pico: Math.max(Math.abs(a), Math.abs(b)), min: Math.min(a, b) + se.desloc, max: Math.max(a, b) + se.desloc };
+}
+// o resíduo: a chave abriu, e à vista só há nA (ou µV) depois dos mA (ou dos volts). A escala continua a do sinal, com ele no zero;
+// o cursor mostra o valor. Só o que é pequeno (até 10 vezes o piso) e bem menor que o maior valor do eixo na gravação, volts com
+// volts e ampères com ampères: 1/1000, parado (menos de um pixel); 1/50 000, variando. 5 mA depois de um pico de 50 A têm a sua
+// escala. null: não é o caso
+function faixaDoResiduo(vistos) {
+  const r = (q) => Math.max(Math.abs(q.min - q.se.desloc), Math.abs(q.max - q.se.desloc)), g = (q) => (ehTensao(q.se) ? 1 : 0);
+  if (!vistos.every((q) => q.se && r(q) < 10 * pisoDe(q.se))) return null;
+  const Ts = vistos.map((q) => faixaToda(q.se)), pico = [0, 0];
+  vistos.forEach((q, i) => { pico[g(q)] = Math.max(pico[g(q)], Ts[i].pico); });
+  if (!vistos.some((q, i) => Ts[i].pico >= pisoDe(q.se)) || !vistos.every((q) => r(q) <= pico[g(q)] * (parada(q) ? 1e-3 : 2e-5))) return null;
+  return { min: Math.min(...Ts.map((T) => T.min)), max: Math.max(...Ts.map((T) => T.max)) };
+}
+// a faixa automática do que está à vista, com 5 % de folga: vistos = [{ se, min, max }], uma por sinal (null: nada)
+function faixaAuto(vistos) {
+  let lo = Math.min(...vistos.map((q) => q.min)), hi = Math.max(...vistos.map((q) => q.max));
+  if (!isFinite(lo)) return null;
+  const res = faixaDoResiduo(vistos), v = Math.max(Math.abs(lo), Math.abs(hi));
+  if (res) { lo = res.min; hi = res.max; }
+  else if (v && vistos.every((q) => parada(q) && maiorDe(q) < pisoDe(q.se))) {   // o piso é o dos que não são zero
+    const piso = Math.max(...vistos.filter(maiorDe).map((q) => pisoDe(q.se))); lo = lo < 0 ? -piso : 0; hi = hi > 0 ? piso : 0; }
+  else if (hi - lo <= PARADO * v) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (lo === hi) { lo -= 1; hi += 1; }               // sempre zero
+  const m = 0.05 * (hi - lo);
+  return { min: lo - m, max: hi + m };
+}
 // quais(s): as séries que entram (a 1ª é o tempo); sem ele, todas. O eixo da esquerda (v, i, Σ…) e o da potência (à direita)
-// têm cada um a sua faixa
-function faixaY(dados, x0, x1, vis, quais) {
-  let lo = Infinity, hi = -Infinity; const x = dados[0];
+// têm cada um a sua faixa. series: as do painel, na ordem dos dados
+function faixaY(dados, x0, x1, vis, quais, series) {
+  const x = dados[0], vistos = [];
   let k0 = 0; while (k0 < x.length && x[k0] < x0) k0++;
   for (let s = 1; s < dados.length; s++) {
     if (vis && vis[s] === false) continue;           // escondida na legenda
     if (quais && !quais(s)) continue;
-    const y = dados[s];
-    for (let k = k0; k < x.length && x[k] <= x1; k++) { const v = y[k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const y = dados[s]; let min = Infinity, max = -Infinity;
+    for (let k = k0; k < x.length && x[k] <= x1; k++) { const v = y[k]; if (v < min) min = v; if (v > max) max = v; }
+    if (!(min > max)) vistos.push({ se: series && series[s - 1], min, max });   // (min > max: nada dela à vista)
   }
-  if (!isFinite(lo)) return null;
-  if (lo === hi) { lo -= 1; hi += 1; }
-  const m = 0.05 * (hi - lo);
-  return { min: lo - m, max: hi + m };
+  return faixaAuto(vistos);
 }
 function atualiza(p) {
   if (p.xy) return atualizaXY(p);
@@ -530,10 +572,10 @@ function atualiza(p) {
   const vis = p.u.series.map((q) => q.show), eP = (s) => !!(p.series[s - 1] && p.series[s - 1].pot);
   const fy = p.yZoom ? { min: p.yZoom[0], max: p.yZoom[1] } : p.yFixo ? { min: p.yFixo[0], max: p.yFixo[1] }
     : (fixar && p.u.scales.y.min != null ? { min: p.u.scales.y.min, max: p.u.scales.y.max }
-      : faixaY(dados, fx.min, fx.max, vis, (s) => !eP(s)) || faixaY(dados, fx.min, fx.max, vis, eP));   // só p(t) à vista: a esquerda segue a p (zoom e cursores têm escala)
+      : faixaY(dados, fx.min, fx.max, vis, (s) => !eP(s), p.series) || faixaY(dados, fx.min, fx.max, vis, eP, p.series));   // só p(t) à vista: a esquerda segue a p (zoom e cursores têm escala)
   const sp = temPot(p) && p.u.scales.p;
   const fp = !sp ? null : p.pZoom ? { min: p.pZoom[0], max: p.pZoom[1] } : p.pFixo ? { min: p.pFixo[0], max: p.pFixo[1] }
-    : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP));
+    : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP, p.series));
   sincronizando = true;
   p.u.setData(dados, false);
   p.u.setScale("x", fx);
@@ -594,14 +636,21 @@ function amostras(F, canal, t0, t1, fino) {         // t0, t1 em s; fino: no pas
     if (w0 >= t.length) return { x: new Float64Array(0), dt, faltam };
     let w1 = w0; while (w1 + 1 < t.length && t[w1 + 1] < b) w1++;
     const y = fina(F, canal, w0, w1, true);
-    for (let w = w0, k = 0; w <= w1; w++) for (let i = 0; i < nf; i++, k++) {
-      const tt = t[w] + i * dt; if (tt >= a && tt < b) { const v = y[k]; if (v !== v) faltam++; xs.push(v); }
+    for (let w = w0, k = 0; w <= w1; w++) {
+      if (w && t[w] <= t[w - 1]) { k += nf; continue; }   // um instante repetido (ver abaixo)
+      for (let i = 0; i < nf; i++, k++) {
+        const tt = t[w] + i * dt; if (tt >= a && tt < b) { const v = y[k]; if (v !== v) faltam++; xs.push(v); }
+      }
     }
   } else {
     const g = grossa(F, canal); if (!g) return null;
     dt = intervalo(F);                                  // o intervalo DESTA rodada (a B pode ter outro: antes usava o da A)
+    // um instante repetido fica de fora: as rodadas do simu até a 0.8.1 gravavam a última amostra duas vezes (o Gecko recusava
+    // o último passo e o instante anterior voltava, com o mesmo valor), e a janela que ia até o fim tinha uma amostra a mais
+    // ("janela incompleta: 16668 de 16667 amostras" com 60 Hz, 1 período, t₀ = 83,333 ms numa rodada de 100 ms a 1 µs)
     for (let w = 0, W = Math.min(t.length, g.length); w < W; w++) {
-      const tt = t[w]; if (tt >= a && tt < b) { const v = g[w] == null ? NaN : +g[w]; if (v !== v) faltam++; xs.push(v); }
+      const tt = t[w]; if (w && tt <= t[w - 1]) continue;
+      if (tt >= a && tt < b) { const v = g[w] == null ? NaN : +g[w]; if (v !== v) faltam++; xs.push(v); }
     }
   }
   return { x: Float64Array.from(xs), dt, faltam };
@@ -673,6 +722,18 @@ function ajusteLS(x, dt, f0, hh) {
   for (let i = K - 1; i >= 0; i--) { let v = y[i]; for (let j = i + 1; j < K; j++) v -= G[i * K + j] * th[j]; const d = G[i * K + i]; th[i] = Math.abs(d) > 0 ? v / d : 0; }
   return th;
 }
+// A fundamental desprezível ao lado do sinal: a THD divide pela fundamental, e um sinal que não tem fundamental de verdade (a
+// saída de um retificador, uma sequência zero) tem em f₀ só o resíduo dos chaveamentos que caem no passo (simulação ou scope)
+// e não no instante exato: numa ponte de tiristores de 6 pulsos (100 V, 60 Hz, α = 45°, 1 µs), v_o com média 116,87 V e h1 de
+// 6,4 mV dava THD 776 746 %, e P₁/Q₁ de µW na Potência (Marcelo, 23/12). Sem THD quando o valor eficaz da fundamental fica
+// abaixo de 1 % do valor eficaz do sinal (com a média) E abaixo de 10 % do valor eficaz de x − média: medido numa ponte
+// sintetizada, o resíduo é de 4·10⁻⁶ a 5·10⁻³ do sinal e de 1·10⁻⁴ a 3·10⁻² de x − média (passo de 1 a 50 µs, o scope a
+// cada 1 a 100 µs). Um critério só não basta: contra x − média, o i_o de uma carga RL (ondulação filtrada, o resíduo não)
+// chega a 3 % dela; contra o sinal, a saída de um sensor (2,5 V com 20 mV de fundamental: 0,6 %) perderia a THD. Uma
+// fundamental de verdade, mesmo pequena, fica: 2 % de um sinal CA (THD 5000 %), 20 mV sobre 2,5 V, a ondulação de 0,1 V em
+// 60 Hz sobre 400 V (com 0,05 V na 3ª: THD 50 %).
+// Os textos t_thd_sem_fund e t_pot_sem_fund dizem esses números
+const FUND_SINAL = 0.01, FUND_CA = 0.1;
 // média, harmônicos (pico ∠ fase), THD e espectro de x (N amostras de passo dt, cobrindo n períodos de f₀)
 function analisa(x, dt, M, hs, escalaRef = 0) {
   const N = x.length, n = M.n;
@@ -701,13 +762,17 @@ function analisa(x, dt, M, hs, escalaRef = 0) {
   const fund = c[1] ? Math.hypot(c[1][0], c[1][1]) : 0;
   let s2 = 0; for (let h = 2; h <= 50; h++) if (c[h]) s2 += c[h][0] ** 2 + c[h][1] ** 2;
   // zero numérico (ex.: a fundamental de va + vb + vc): sem fase e sem THD (antes, 4·10¹⁶ % e um ângulo de ruído)
-  let escala = escalaRef; for (let m = 0; m < N; m++) escala = Math.max(escala, Math.abs(x[m]));
+  let escala = escalaRef, sx = 0, sca = 0;
+  for (let m = 0; m < N; m++) { const v = x[m]; escala = Math.max(escala, Math.abs(v)); sx += v * v; sca += (v - media) ** 2; }
   if (Math.abs(media) <= 1e-9 * escala) media = 0;
   const zero = (h) => Math.hypot(c[h][0], c[h][1]) * 2 / N <= 1e-9 * escala;
-  const thd = fund > 0 && !zero(1) ? 100 * Math.sqrt(s2) / fund : NaN;
+  // sem fundamental (semFund): zero, ou desprezível ao lado do sinal (FUND_SINAL, FUND_CA): sem THD (e, na Potência, sem P₁/Q₁/φ₁)
+  const f1 = c[1] ? pico(1) / Math.SQRT2 : 0;
+  const semFund = !!c[1] && (zero(1) || (f1 <= FUND_SINAL * Math.sqrt(sx / N) && f1 <= FUND_CA * Math.sqrt(sca / N)));
+  const thd = c[1] && !semFund ? 100 * Math.sqrt(s2) / fund : NaN;
   const harm = hs.map((h) => c[h] ? (zero(h) ? [0, NaN] : [pico(h), fase(h)]) : null);
   const espec = hE ? [[Math.abs(media), media < 0 ? 180 : 0]].concat(Array.from({ length: hE }, (_, i) => c[i + 1] ? [pico(i + 1), fase(i + 1)] : null)) : null;
-  return { media, harm, thd, espec, N, dt, x, aprox: !inteiro };
+  return { media, harm, thd, semFund, espec, N, dt, x, aprox: !inteiro };
 }
 // Σ: a soma, ponto a ponto, dos sinais de uma rodada que estão na tabela (sem os tirados com um clique no nome), com os
 // valores reais (sem o ×k nem o empilhamento do desenho), medida como um sinal (Marcelo, 20/10: "podia ter um somatório";
@@ -731,15 +796,18 @@ function celulasMed(r, hs) {                         // as colunas de uma linha 
   const n = `<td${r.aprox ? ` title="${escH(tr("scope.med.t_aprox"))}"` : ""}>${r.aprox ? "≈ " : ""}${r.N || "–"}${r.dt ? ` <span>· ${fmtDt(r.dt)}</span>` : ""}</td></tr>`;
   if (r.erro) return `<td colspan="${hs.length + 2}" class="erro">${escH(r.erro)}</td>` + n;
   return `<td>${fmtM(r.media)}</td>` + r.harm.map((c) => c ? `<td>${fmtM(c[0])}${isFinite(c[1]) ? ` ∠ ${c[1].toFixed(1)}°` : ""}</td>` : `<td title="${escH(tr("scope.med.t_acima"))}">–</td>`).join("") +
-         `<td>${isFinite(r.thd) ? r.thd.toFixed(2) + " %" : "–"}</td>` + n;
+         `<td${r.semFund ? ` title="${escH(tr("scope.med.t_thd_sem_fund"))}"` : ""}>${isFinite(r.thd) ? r.thd.toFixed(2) + " %" : "–"}</td>` + n;
 }
 const fmtDt = (dt) => dt >= 1e-3 ? `${+(dt * 1e3).toPrecision(4)} ms` : `${+(dt * 1e6).toPrecision(4)} µs`;
+// a marca dos dados de uma rodada nas chaves das medições: o tamanho e o primeiro e o último tempo (na bancada a janela
+// cheia não muda de tamanho: cada lote e cada quadro mudam os tempos, e a tabela recalcula)
+const marcaDados = (F) => F && F.dados.t && F.dados.t.length ? [F.dados.t.length, F.dados.t[0], F.dados.t[F.dados.t.length - 1]] : 0;
 function mede(p) {
   const M = p.med, box = p.el.querySelector(".medicao");
   if (!box || !M.aberto) return;
   const hs = hsDe(M);
   const chave = JSON.stringify([M.t0, M.n, M.f0, hs, M.esp.aberto && M.esp.hmax, M.comb, seriesMed(p).map((se) => [se.canal, se.F === A ? "A" : "B"]),
-                                A && A.dados.t ? A.dados.t.length : 0, B && B.dados.t ? B.dados.t.length : 0, A && A.meta.rotulo, B && B.meta.rotulo,
+                                marcaDados(A), marcaDados(B), A && A.meta.rotulo, B && B.meta.rotulo,
                                 A && A.ger, [...p.espFora].sort()]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ
   const tab = box.querySelector(".med-tab");
   if (tab.dataset.chave === chave) return;
@@ -799,16 +867,16 @@ function medePot1(F, par, M) {
   for (let m = 0; m < N; m++) { sp += v[m] * i[m]; sv += v[m] * v[m]; si += i[m] * i[m]; }
   const Vr = Math.sqrt(sv / N), Ir = Math.sqrt(si / N), S = Vr * Ir, M1 = Object.assign({}, M, { esp: { aberto: false } });
   const zero = (x) => (Math.abs(x) <= 1e-9 * S ? 0 : x);   // o resíduo numérico (ex.: v e i em quadratura) vira 0
-  const P = zero(sp / N), hv = analisa(v, jv.dt, M1, [1]).harm[0], hi = analisa(i, ji.dt, M1, [1]).harm[0];
-  let P1 = NaN, Q1 = NaN, fi = NaN;
+  const P = zero(sp / N), av = analisa(v, jv.dt, M1, [1]), ai = analisa(i, ji.dt, M1, [1]), hv = av.harm[0], hi = ai.harm[0];
+  let P1 = NaN, Q1 = NaN, fi = NaN, semFund = false;
   if (hv && hi) {
-    if (hv[0] > 0 && hi[0] > 0 && isFinite(hv[1]) && isFinite(hi[1])) {
+    if (!av.semFund && !ai.semFund && hv[0] > 0 && hi[0] > 0 && isFinite(hv[1]) && isFinite(hi[1])) {
       fi = hv[1] - hi[1]; fi -= 360 * Math.round(fi / 360);
       const a = hv[0] * hi[0] / 2, r = fi * Math.PI / 180;
       P1 = zero(a * Math.cos(r)); Q1 = zero(a * Math.sin(r));
-    } else { P1 = 0; Q1 = 0; }                           // sem fundamental (CC): nada na fundamental
+    } else { P1 = 0; Q1 = 0; semFund = true; }          // sem fundamental (CC, ou só o resíduo do passo: |P₁|, |Q₁| < 1 % de S)
   }
-  return { P, Vr, Ir, S, fp: S > 0 ? P / S : NaN, P1, Q1, fi, N, dt: jv.dt, aprox: jv.aprox };
+  return { P, Vr, Ir, S, fp: S > 0 ? P / S : NaN, P1, Q1, fi, semFund, N, dt: jv.dt, aprox: jv.aprox };
 }
 // com os prefixos do SI: 433.0 W, 1.250 kVA, 12.00 mA (4 algarismos)
 function fmtSI(v, un) {
@@ -819,6 +887,38 @@ function fmtSI(v, un) {
   return `${(v / f).toPrecision(4)} ${s}${un}`;
 }
 // as marcas do eixo da potência: todas com o mesmo prefixo (o do maior valor à vista) e o W: 0 W, 500 W, 1 kW, 1.5 kW
+// os números de um eixo (o Y e os dois do XY), com as casas que o passo das marcas pede. Eram sempre 3: a corrente de um LED
+// (0,2 mA, 0,4 mA…) virava "0", "0", "0.001", e 1000, 1020, 1040 viravam três "1.0k". Abaixo de 1 mili, com prefixo (200µ)
+function marcasNum(vals) {
+  const n = vals.filter((v) => v != null), M = Math.max(0, ...n.map(Math.abs)), passo = n.length > 1 ? Math.abs(n[1] - n[0]) : 0;
+  const casas = (q) => { let d = 0; for (let x = q; d < 12 && (Math.round(x) < 1 || Math.abs(x - Math.round(x)) > 1e-3); x = q * 10 ** ++d); return d; };
+  const [f, s] = M > 0 && M < 1e-3 ? [[1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]].find(([g]) => M >= g * 0.9995) || [1e-12, "p"] : [1, ""];
+  const um = (v) => {
+    const [g, k] = (f === 1 && [[1e9, "G"], [1e6, "M"], [1e3, "k"]].find(([q]) => Math.abs(v) >= q && (!passo || passo >= q / 100))) || [f, s];
+    if (!v || Math.abs(v) < passo * 1e-6) return "0";
+    const q = passo ? +(v / g).toFixed(casas(passo / g)) : +(v / g).toPrecision(10);   // uma marca só (painel baixo): ela inteira
+    return (g > 1 ? (passo ? (v / g).toFixed(Math.max(1, casas(passo / g))) : Number.isInteger(q) ? q.toFixed(1) : q) : q) + k;
+  };
+  return vals.map((v) => (v == null ? "" : um(v)));
+}
+// a largura (em px) do número mais comprido do eixo i, com a fonte dele
+function larguraMarcas(u, vals, i) {
+  u.ctx.font = u.axes[i].font[0];
+  return Math.max(0, ...(vals || []).map((v) => u.ctx.measureText(v).width)) / (uPlot.pxRatio || 1);
+}
+// o espaço do eixo vertical: 64 px, e mais quando o número não cabe (−12.00025: o canvas cortava o começo, e a marca dizia
+// 12.00025). A partir da 2ª passada do uPlot, fica como está (o espaço muda o gráfico, que muda as marcas)
+function espacoY(u, vals, i, passada) {
+  const e = u.axes[i];
+  return passada > 1 ? e._size : Math.max(64, Math.ceil(larguraMarcas(u, vals, i) + e.ticks.size + e.gap + 1));
+}
+// a distância entre as marcas do eixo horizontal do XY: 50 px (a do uPlot), e mais quando os números encostariam
+function distanciaX(u, i, min, max, dim) {
+  const pede = ((max - min) * 50) / dim, d = 10 ** Math.floor(Math.log10(pede)), passo = [1, 2, 2.5, 5, 10].map((m) => m * d).find((q) => q >= pede * (1 - 1e-9));
+  if (!(passo > 0) || !isFinite(passo)) return 50;
+  const marcas = []; for (let k = Math.ceil(min / passo); k * passo <= max && marcas.length < 200; k++) marcas.push(k * passo);
+  return Math.max(50, Math.ceil(larguraMarcas(u, marcasNum(marcas), i)) + 8);
+}
 function valoresW(u, vals) {
   const a = Math.max(0, ...vals.filter((v) => v != null).map(Math.abs));
   const [f, s] = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"]].find(([f]) => a >= f) || [1, ""];
@@ -828,7 +928,7 @@ function medePot(p) {
   const M = p.med, box = p.el.querySelector(".medicao"), el = box && box.querySelector(".med-pot");
   if (!el || !M.aberto || !M.pot.on) return;
   const pares = paresDe(p), nomes = nomesPot(pares), ss = sinaisPot(p), manual = Array.isArray(M.pot.pares);
-  const chave = JSON.stringify([M.t0, M.n, M.f0, pares, manual, ss, A && A.dados.t ? A.dados.t.length : 0, B && B.dados.t ? B.dados.t.length : 0,
+  const chave = JSON.stringify([M.t0, M.n, M.f0, pares, manual, ss, marcaDados(A), marcaDados(B),
                                 A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, temaAtual()]);
   if (el.dataset.chave === chave) return;
   el.dataset.chave = chave;
@@ -856,9 +956,10 @@ function medePot(p) {
       p.potRes.push({ nome: nomes[k] + suf, par, F, r });
       const n = `<td${r.aprox ? ` title="${escH(tr("scope.med.t_aprox"))}"` : ""}>${r.aprox ? "≈ " : ""}${r.N || "–"}${r.dt ? ` <span>· ${fmtDt(r.dt)}</span>` : ""}</td>`;
       html += `<tr data-par="${k}" data-f="${F === A ? "A" : "B"}"><td class="nome-pot" title="${escH(`${rotulo(par.v)} · ${rotulo(par.i)}`)}"><i style="background:${corPot(k)}"></i>${htmlMat(nomes[k] + suf)}</td>`;
+      const d1 = r.semFund ? ` title="${escH(tr("scope.med.t_pot_sem_fund"))}"` : "";   // P₁ = Q₁ = 0 e φ₁ –: sem fundamental
       html += r.erro ? `<td colspan="8" class="erro">${escH(r.erro)}</td>${n}</tr>`
         : `<td>${fmtSI(r.P, "W")}</td><td>${fmtSI(r.Vr, "V")}</td><td>${fmtSI(r.Ir, "A")}</td><td>${fmtSI(r.S, "VA")}</td><td>${isFinite(r.fp) ? r.fp.toPrecision(4) : "–"}</td>` +
-          `<td>${fmtSI(r.P1, "W")}</td><td>${fmtSI(r.Q1, "VAr")}</td><td>${isFinite(r.fi) ? r.fi.toFixed(1) + "°" : "–"}</td>${n}</tr>`;
+          `<td${d1}>${fmtSI(r.P1, "W")}</td><td${d1}>${fmtSI(r.Q1, "VAr")}</td><td${d1}>${isFinite(r.fi) ? r.fi.toFixed(1) + "°" : "–"}</td>${n}</tr>`;
     } });
     html += "</tbody></table></div>";
   }
@@ -1073,6 +1174,26 @@ function valorEm(p, k, t) {                             // a série k do painel 
   v = (v - (se.desloc || 0)) / (se.ganho || 1);
   return se.soma && Math.abs(v) <= 1e-9 * (se.escala || 0) ? 0 : v;   // Σ: o resíduo numérico vira 0 (como na legenda)
 }
+// a tendência da bancada chega por pedaços (as colunas novas; i0 = 0 é a inteira): a mesma emenda do servidor
+// (junta_tendencia, scope/publica.py); um pedaço fora de passo não entra, e a próxima inteira acerta (no máximo ~30 s)
+function juntaTendencia(velha, nova) {
+  if (!nova) return velha || null;
+  const i0 = nova.i0 || 0;
+  if (!i0) return nova;
+  if (!velha || velha.versao !== nova.versao || velha.t0.length < i0) return velha || null;
+  const n = nova.t0.length, out = { versao: nova.versao, largura: nova.largura, i0: 0,
+    t0: velha.t0.slice(0, i0).concat(nova.t0), t1: velha.t1.slice(0, i0).concat(nova.t1) };
+  for (const lado of ["min", "max"]) {
+    const a = velha[lado] || {}, b = nova[lado] || {};
+    out[lado] = {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)]))
+      out[lado][k] = (a[k] ? a[k].slice(0, i0) : Array(i0).fill(null)).concat(b[k] || Array(n).fill(null));
+  }
+  return out;
+}
+// a duração de uma bancada (horas de simulação): 12,3 s · 5 min 07 s · 2 h 05 min
+const fmtDur = (s) => (!isFinite(s) ? "–" : s < 60 ? `${+s.toPrecision(4)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, "0")} s`
+  : `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`);
 const fmtT = (ms) => (ms == null || !isFinite(ms) ? "–" : Math.abs(ms) < 1 ? `${+(ms * 1e3).toPrecision(4)} µs` : `${+ms.toPrecision(5)} ms`);
 const fmtF = (hz) => (!isFinite(hz) ? "–" : Math.abs(hz) >= 1e3 ? `${+(hz / 1e3).toPrecision(4)} kHz` : `${+hz.toPrecision(4)} Hz`);
 function cursoresMed(u, p) {                           // gancho draw: as linhas, as etiquetas e as bolinhas nas curvas
@@ -1164,7 +1285,7 @@ function eixosTempo(p, rotX) {
   const potVis = p.series.filter((se) => se.pot && mostraSe(p, se)), corP = new Set(potVis.map((se) => se.cor));
   p.eixoP = potVis.length > 0;
   const axes = [{ label: rotX, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade } },
-    { size: 64, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => vals.map((v) => v == null ? "" : (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : +v.toFixed(3))) }];
+    { size: espacoY, stroke: cores().eixo, grid: { stroke: cores().grade }, ticks: { stroke: cores().grade }, values: (u, vals) => marcasNum(vals) }];
   if (p.eixoP) axes.push({ scale: "p", side: 1, size: 70, label: tr("scope.med.eixo_pot"), labelSize: 20, stroke: corP.size === 1 ? [...corP][0] : cores().eixo,
     grid: { show: false }, ticks: { stroke: cores().grade }, values: valoresW });
   return axes;
@@ -1970,9 +2091,12 @@ function estatXY(cv) {
   return { n, cx, cy, r: rm, rdp: Math.sqrt(Math.max(0, sr2 / n - rm * rm)), rmin, rmax, espalha: dmax };
 }
 // as escalas: os dados (com a origem, nos modos vetor e U–Z·i), ou o zoom do painel; com a escala igual, o eixo mais folgado
-// cresce até os dois terem as mesmas unidades por pixel
-function escalaXY(p) {
+// cresce até os dois terem as mesmas unidades por pixel. segue: ninguém mudou o enquadramento (o gráfico mudou de largura, ou
+// chegaram dados), e o eixo vertical não encolhe: com a escala igual, a largura dele muda a escala, que muda os números dele, e
+// os dois ficavam se alternando sem fim, com o painel redesenhando
+function escalaXY(p, segue) {
   const u = p.u; if (!u) return;
+  if (!segue) p.xyEixo = 0;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   if (p.xyZoom) [x0, x1, y0, y1] = [...p.xyZoom.x, ...p.xyZoom.y];
   else {
@@ -1988,9 +2112,11 @@ function escalaXY(p) {
     const s = Math.max((x1 - x0) / W, (y1 - y0) / H), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     x0 = cx - s * W / 2; x1 = cx + s * W / 2; y0 = cy - s * H / 2; y1 = cy + s * H / 2;
   }
+  const E = u.scales, igual = E.x.min === x0 && E.x.max === x1 && E.y.min === y0 && E.y.max === y1;
   sincronizando = true;
   u.batch(() => { u.setScale("x", { min: x0, max: x1 }); u.setScale("y", { min: y0, max: y1 }); });
-  sincronizando = false;
+  if (igual && !segue) u.redraw(false, true);            // o mesmo enquadramento de novo (dois cliques): o uPlot não refaria o eixo,
+  sincronizando = false;                                 // que ficava na largura dos números de antes
 }
 let tCursor = null, tCursorPendente = false;             // o instante sob o cursor de um painel do tempo (ms), marcado nas trajetórias
 function cursorTempo(u) {
@@ -2059,7 +2185,7 @@ function atualizaXY(p) {
   p.curvas = (B ? [A, B] : [A]).flatMap((F) => curvasXY(p, F, F === B));
   p.series = p.curvas.map((cv) => ({ rot: cv.rot, cor: cv.cor, largura: 1.5, dash: cv.dash || undefined }));   // a legenda do PNG
   p.xyStat = estatXY(p.curvas[0]);
-  if (!fixar || p.u.scales.x.min == null) escalaXY(p);
+  if (!fixar || p.u.scales.x.min == null) escalaXY(p, true);
   p.u.redraw(false, false); leituraXY(p);
 }
 function criaGraficoXY(p) {
@@ -2072,19 +2198,19 @@ function criaGraficoXY(p) {
     p.semDados = !!(A.dados && A.dados.t && A.dados.t.length);
     p.area.innerHTML = `<div class="vazio">${escH(tr("scope.p.nao_existem"))}</div>`; return;
   }
-  const C = cores(), [nx, ny] = eixosXY(p.xy);
-  const vals = (u, vs) => vs.map((v) => v == null ? "" : (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : +v.toFixed(3)));
+  const C = cores(), [nx, ny] = eixosXY(p.xy); p.xyEixo = 0;
+  const vals = (u, vs) => marcasNum(vs);
   const eixo = { stroke: C.eixo, grid: { stroke: C.grade }, ticks: { stroke: C.grade }, values: vals };
   p.u = new uPlot({
     width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
     scales: { x: { time: false, auto: false }, y: { auto: false } },
     series: [{}, { stroke: "transparent", points: { show: false } }],   // uma série vazia: o uPlot desenha só os eixos e a grade
-    axes: [Object.assign({ label: nx }, eixo), Object.assign({ label: ny, size: 64, labelSize: 20 }, eixo)],
+    axes: [Object.assign({ label: nx, space: distanciaX }, eixo), Object.assign({ label: ny, size: (u, vs, i, passada) => (p.xyEixo = Math.max(p.xyEixo || 0, espacoY(u, vs, i, passada))), labelSize: 20 }, eixo)],
     legend: { show: false },
     cursor: { drag: { x: true, y: true, setScale: false, dist: 3 }, bind: { dblclick: () => null }, points: { show: false } },
     hooks: {
       draw: [(u) => desenhaXY(u, p)],
-      setSize: [() => setTimeout(() => { if (p.u) { if (!p.xyZoom || p.xy.iguais) escalaXY(p); } }, 0)],
+      setSize: [() => setTimeout(() => { if (p.u) { if (!p.xyZoom || p.xy.iguais) escalaXY(p, true); } }, 0)],
       setSelect: [(u) => {                               // o retângulo arrastado vira o zoom (nos dois eixos)
         const s = u.select; if (s.width < 3 && s.height < 3) return;
         p.xyZoom = { x: [u.posToVal(s.left, "x"), u.posToVal(s.left + s.width, "x")], y: [u.posToVal(s.top + s.height, "y"), u.posToVal(s.top, "y")] };
@@ -2296,16 +2422,16 @@ function desenhaGat(p) {
   const dados = dadosGat(p), [antes, depois] = janelaGat(p.gat);
   const fx = p.gatZoom ? { min: p.gatZoom[0], max: p.gatZoom[1] } : (fixar && p.u.scales.x.min != null ? { min: p.u.scales.x.min, max: p.u.scales.x.max }
     : { min: -antes * 1e3, max: depois * 1e3 });
-  const vis = p.u.series.map((q) => q.show), eP = (s) => !!(p.gatSeries[s - 1] && p.gatSeries[s - 1].se.pot);
+  const vis = p.u.series.map((q) => q.show), eP = (s) => !!(p.gatSeries[s - 1] && p.gatSeries[s - 1].se.pot), ses = p.gatSeries.map((q) => q.se);
   let fy = p.yZoom ? { min: p.yZoom[0], max: p.yZoom[1] } : p.yFixo ? { min: p.yFixo[0], max: p.yFixo[1] }
     : (fixar && p.u.scales.y.min != null ? { min: p.u.scales.y.min, max: p.u.scales.y.max }
-      : faixaY(dados, fx.min, fx.max, vis, (s) => !eP(s)) || faixaY(dados, fx.min, fx.max, vis, eP));
+      : faixaY(dados, fx.min, fx.max, vis, (s) => !eP(s), ses) || faixaY(dados, fx.min, fx.max, vis, eP, ses));
   const sf = serieFonte(p);                               // a escala automática inclui o nível (a linha não some para fora)
   if (fy && sf && !p.yZoom && !p.yFixo && !fixar) { const yn = p.gat.nivel * sf.ganho + sf.desloc, m = 0.05 * (fy.max - fy.min);
     if (Number.isFinite(yn)) fy = { min: Math.min(fy.min, yn - m), max: Math.max(fy.max, yn + m) }; }
   const sp = temPot(p) && p.u.scales.p;
   const fp = !sp ? null : p.pZoom ? { min: p.pZoom[0], max: p.pZoom[1] } : p.pFixo ? { min: p.pFixo[0], max: p.pFixo[1] }
-    : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP));
+    : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP, ses));
   p.u.setData(dados, false);
   p.u.setScale("x", fx);
   if (fy) p.u.setScale("y", fy);
@@ -2602,7 +2728,9 @@ function conectaVivo() {
   // aberto sozinho (pelo trilho: sem ?so=rodada nem ?a=), só a rodada em andamento; sem nenhuma, vazio (Marcelo, 22/10: "se
   // não tiver nada, vir vazio"); no simu (?so=rodada), também a última que terminou
   const q = new URLSearchParams(location.search);
-  fonteEventos = new EventSource(q.get("so") || q.get("a") ? "eventos" : "eventos?ativa=1");
+  // (a aba que volta com a rodada na tela manda qual é: se ela terminou enquanto estava escondida, vem assim mesmo, com o fim)
+  const tinha = A && A.meta && A.meta._rodada_vivo ? `&rodada=${encodeURIComponent(A.meta._rodada_vivo)}` : "";
+  fonteEventos = new EventSource(q.get("so") || q.get("a") ? "eventos" : `eventos?ativa=1${tinha}`);
   // ao conectar, o servidor repete a rodada em curso ("inicio" e tudo o que já veio): só esse 1º "inicio", com a meta
   // igual (o servidor numera cada rodada), é a mesma rodada; qualquer outro "inicio" é rodada nova
   fonteEventos.onopen = () => { repeticao = true; setTimeout(() => { repeticao = false; }, 3000);
@@ -2618,17 +2746,38 @@ function conectaVivo() {
     for (const p of paineis()) { p.xZoom = null; p.yZoom = null; p.pZoom = null; }
     st("scope.st.vivo_aguardando", { nome: nomePlanta(A.meta) });
   });
-  fonteEventos.addEventListener("dados", (ev) => {
-    if (modo !== "vivo" || !A) return;
-    const lote = JSON.parse(ev.data);
-    for (const k in lote) { const dst = (A.dados[k] = A.dados[k] || []); for (const v of lote[k]) dst.push(v); }
+  // as amostras novas (dados: emendadas no fim) ou, na bancada em quadros (a janela curta), a tela inteira (quadro: substitui)
+  const recebe = (lote, quadro) => {
+    if (quadro) { for (const k in A.dados) if (!(k in lote)) delete A.dados[k]; for (const k in lote) A.dados[k] = lote[k]; }   // o mesmo objeto
+    else for (const k in lote) { const dst = (A.dados[k] = A.dados[k] || []); for (const v of lote[k]) dst.push(v); }
+    // a bancada (a rodada sem fim): só a última janela fica na página, como no servidor (a memória não cresce com as horas)
+    const janela = A.meta.bancada && A.meta.bancada.janela;
+    if (janela > 0) for (const k in A.dados) { const d = A.dados[k]; if (d.length > janela) d.splice(0, d.length - janela); }
     limpaCaches(A);
     const t = A.dados.t || [];
-    if (t.length) st("scope.st.vivo_t", { nome: nomePlanta(A.meta), t: (t[t.length - 1] * 1e3).toFixed(2), n: t.length });
+    if (t.length && janela > 0) st("scope.st.bancada_t", { nome: nomePlanta(A.meta), t: fmtDur(t[t.length - 1]), n: t.length });
+    else if (t.length) st("scope.st.vivo_t", { nome: nomePlanta(A.meta), t: (t[t.length - 1] * 1e3).toFixed(2), n: t.length });
     redesenha();
+  };
+  fonteEventos.addEventListener("dados", (ev) => { if (modo === "vivo" && A) recebe(JSON.parse(ev.data), false); });
+  fonteEventos.addEventListener("quadro", (ev) => { if (modo === "vivo" && A) recebe(JSON.parse(ev.data), true); });
+  // a bancada: o mostrador (o valor atual, a média e o eficaz da janela) e a tendência de toda a sessão, guardados para os
+  // painéis da bancada
+  fonteEventos.addEventListener("bancada", (ev) => {
+    if (modo !== "vivo" || !A) return;
+    const b = JSON.parse(ev.data);
+    A.bancada = { ...b, tendencia: juntaTendencia(A.bancada && A.bancada.tendencia, b.tendencia) };
   });
   fonteEventos.addEventListener("fim", () => { if (modo === "vivo" && A) st("scope.st.terminou", { nome: nomePlanta(A.meta), n: (A.dados.t || []).length }); });
-  fonteEventos.onerror = () => st("scope.st.sem_conexao");
+  // caiu (a rede, o proxy, o scope que reiniciou): o EventSource reconectaria sozinho no MESMO endereço, sem a rodada que a
+  // página tem agora (se ela terminou nesse meio tempo, não viria). Fecha e reconecta daqui, com o endereço refeito
+  const esta = fonteEventos;
+  fonteEventos.onerror = () => {
+    st("scope.st.sem_conexao");
+    if (esta.readyState !== EventSource.CONNECTING || fonteEventos !== esta) return;
+    esta.close(); fonteEventos = null;           // (escondida, reconecta quando aparecer: visibilitychange)
+    setTimeout(() => { if (!fonteEventos && modo === "vivo" && !document.hidden) conectaVivo(); }, 2000);
+  };
 }
 // a conexão ao vivo só com a aba à vista: o navegador abre no máximo 6 conexões por endereço (somando as abas, HTTP/1.1)
 // e cada EventSource aberto segura uma; com 6 abas do scope (ou do simu com o scope embutido) em segundo plano, a próxima

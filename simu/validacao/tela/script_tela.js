@@ -7,9 +7,10 @@
 //  - Apagar: a janela de perigo (botão vermelho, foco no Cancelar); Cancelar não apaga; Apagar apaga;
 //  - descartar mudanças ao abrir outro: a janela; Cancelar fica; apagar a pasta: a janela com quantos scripts.
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0, nativasG = [];
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200/maisim/simu/script";
+const B = PAGINA_URL + "/maisim/simu/script";
 const PASTA = "tela_janelas";
 // abrir um exemplo pela árvore: a seção Exemplos (a barra do pé) e a pasta dele abertas, e o clique no arquivo
 async function abreExemplo(pg, nome, dois = false) {
@@ -89,7 +90,8 @@ const pede = (pg, rota, corpo) => pg.evaluate(async ([r, c]) => (await fetch(`sc
     ok(m && m.tit === "Apagar o script?" && m.perigo && m.foco.includes("m-cancela"), `Apagar: a janela de perigo (${JSON.stringify(m)})`);
     await pg.click(".modal .m-cancela"); await pg.waitForTimeout(300);
     ok(!!(await pg.$(`#lista-meus button[data-nome="${PASTA}/um"]`)), "Cancelar não apaga");
-    await pg.click("#bt-apagar"); await pg.click(".modal .m-ok"); await pg.waitForTimeout(600);
+    await pg.click("#bt-apagar"); await pg.click(".modal .m-ok");
+    await pg.waitForSelector(`#lista-meus button[data-nome="${PASTA}/um"]`, { state: "detached", timeout: 15000 }).catch(() => {});   // (600 ms fixos: numa máquina ocupada a lista ainda não tinha voltado)
     ok(!(await pg.$(`#lista-meus button[data-nome="${PASTA}/um"]`)), "Apagar apaga");
     // mover: arrastar o script aberto para a raiz ("Meus scripts") e, pelo teclado, Mover… de volta para a pasta
     await pede(pg, "/salvar", { nome: `${PASTA}/mv`, codigo: "print('mv')\n" }); await pg.goto(`${B}?nome=${PASTA}/mv`);
@@ -149,11 +151,21 @@ const pede = (pg, rota, corpo) => pg.evaluate(async ([r, c]) => (await fetch(`sc
     ok(sc1.src.includes(encodeURIComponent(rj.rodadas[0].arquivo)) && !sc1.vazio, `abrir o Scope num script que já rodou: a última rodada dele (${sc1.src.slice(0, 80)}…)`);
     await pg.click("#bt-col-scope");
     await pg.evaluate(() => localStorage.setItem("maisim-script-col-scope", "0"));
-    await pg.goto(`${B}?nome=${PASTA}/um`); await pg.waitForSelector("#ctl-abas .aba"); await pg.waitForTimeout(600);
+    // (um que existe: o "um" já foi apagado lá em cima, e a página cai noutra aba — com a rodada dela, se tiver)
+    await pede(pg, "/salvar", { nome: `${PASTA}/nunca`, codigo: "print(1)\n", sobrescrever: true });
+    await pg.goto(`${B}?nome=${PASTA}/nunca`); await pg.waitForSelector("#ctl-abas .aba"); await pg.waitForTimeout(600);
     await pg.click("#bt-col-scope"); await pg.waitForTimeout(800);
-    const sc2 = await pg.evaluate(() => ({ src: document.getElementById("if-scope").getAttribute("src") || "", vazio: !document.getElementById("scope-vazio").hidden }));
-    ok(sc2.src === "/maisim/scope/" && !sc2.vazio, `num que nunca rodou: o Scope com a lista para escolher uma anterior (${JSON.stringify(sc2)})`);
+    const sc2 = await pg.evaluate(() => ({ nome: document.getElementById("nome-atual").textContent, src: document.getElementById("if-scope").getAttribute("src") || "", vazio: !document.getElementById("scope-vazio").hidden }));
+    ok(sc2.nome === `${PASTA}/nunca` && sc2.src === "/maisim/scope/" && !sc2.vazio, `num que nunca rodou: o Scope com a lista para escolher uma anterior (${JSON.stringify(sc2)})`);
     await pg.click("#bt-col-scope");
+    // uma leitura que cai no meio ao abrir a página (a conexão caiu): a aba guardada continua
+    const guardadas = () => pg.evaluate(() => JSON.parse(localStorage.getItem("maisim-script-abas")).map((x) => x[0]));
+    const g1 = await guardadas(); let caiu = 0;
+    const derruba = (r) => (caiu++ ? r.continue() : r.abort("connectionaborted"));
+    await pg.route(/scripts\/ler\?/, derruba); await pg.reload(); await pg.waitForSelector("#ctl-abas .aba"); await pg.waitForTimeout(1200); await pg.unroute(/scripts\/ler\?/, derruba);
+    const g2 = await guardadas();
+    ok(caiu > 1 && g1.length >= 2 && JSON.stringify(g1) === JSON.stringify(g2), `uma leitura que cai ao abrir a página não perde a aba (${JSON.stringify(g1)} → ${JSON.stringify(g2)})`);
+    await pede(pg, "/apagar", { nome: `${PASTA}/nunca` });
     // um script com duas rodadas de painéis diferentes: a coluna do Scope mostra cada uma com os painéis dela, nas duas ordens
     await pede(pg, "/salvar", { nome: `${PASTA}/duas`, sobrescrever: true, codigo: "import maisim\nmaisim.scope('ra', [0, 1], {'x': [1, 2], 'y': [0, 1]}, panels=[['x'], ['y']])\n"
       + "maisim.scope('rb', [0, 1], {'z': [3, 4]}, panels=[['z']])\n" });

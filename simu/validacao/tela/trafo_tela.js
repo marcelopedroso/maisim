@@ -2,9 +2,10 @@
 // o símbolo com as duas bobinas, os dois pontos da polaridade e "2:1" embaixo; os fios chegam aos 4 bornes; selecionado, o
 // painel mostra n1, n2, a relação e a polaridade com os nomes no idioma da página (antes ele aparecia sem bornes)
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7201/maisim/simu/";
+const B = SIMU_URL + "/maisim/simu/";
 const api = (rota, corpo) => fetch(B + rota, corpo === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then((r) => r.json());
 const cmd = (op, ...args) => api("editor/cmd", { op, args });
 (async () => {

@@ -20,7 +20,7 @@ import queue
 import shutil
 import threading
 import urllib.request
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -36,6 +36,7 @@ from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lid
 import textos_scope  # noqa: E402,F401         os textos do scope nos dois idiomas (registra o catálogo)
 import figura  # noqa: E402                     as figuras para artigo (o módulo Figuras; o matplotlib só ao gerar)
 import gatilho  # noqa: E402                    o gatilho de osciloscópio (a conta aqui; a página recebe as varreduras prontas)
+from publica import junta_tendencia  # noqa: E402   a tendência da bancada chega por pedaços
 
 AQUI = Path(__file__).parent
 RAIZ = AQUI.parent                          # a raiz do projeto
@@ -72,7 +73,19 @@ PREFIXO = "/maisim/scope"
 PORTAS_PAGINA = {int(os.environ["MAISIM_PORTA_PAGINA"])} | {int(v) for v in [os.environ.get("MAISIM_PORTA_PAGINA_ISOLADA", "")] if v.isdigit()}
 LIMITE_PUBLICAR = 256 << 20                  # bytes: o maior lote da publicação ao vivo (uma rodada longa manda vários)
 FIGURAS = "/maisim/figuras"                 # o módulo Figuras (figuras para artigo): a página e a figura, com as rodadas daqui
-vivo = {"meta": None, "dados": {}, "fim": False, "n": 0}
+vivo = {"meta": None, "dados": {}, "fim": False, "n": 0, "janela": 0, "bancada": None}
+FILA_CLIENTE = 2000                         # na bancada (a rodada sem fim), a fila de um cliente do /eventos que fica para trás
+FILA_BYTES = 4 << 20                        # (lê mais devagar do que a bancada manda, como um celular nos dados móveis, ou parou:
+FILA_MINIMO = 4                             # a aba travada) tem teto, em mensagens e em bytes: passou, o atraso dele vira a marca
+                                            # EM_DIA (a tela atual: a janela num quadro e o mostrador com a tendência inteira, feita
+                                            # quando ele chega nela, uma vez por envio de verdade; até lá, a tela e o mostrador não
+                                            # entram na fila dele, que a marca já os traz), depois do último início e antes do fim
+                                            # que esperavam; o lento vê menos quadros, sem cair, e o travado, quando volta a ler, já
+                                            # está em dia. Ninguém é desligado. Abaixo de FILA_MINIMO mensagens na fila, nunca: uma
+                                            # mensagem grande sozinha não conta. A rodada com fim não tem teto (como antes)
+TELA = (b"event: dados\n", b"event: quadro\n")   # o que um quadro novo substitui (a tela inteira)
+INICIO, FIM = b"event: inicio\n", b"event: fim\n"
+EM_DIA = bytearray()                        # a marca na fila (vazia: não conta bytes; comparada por identidade)
 PARTIDA = time.strftime("%Y%m%d%H%M%S")   # com o número da rodada, identifica cada rodada publicada (mesmo depois de reiniciar)
 clientes = []
 trava = threading.Lock()
@@ -116,11 +129,91 @@ def publicacao_valida(h):
         and sitio in (None, "same-origin", "none") and 0 <= tam <= LIMITE_PUBLICAR
 
 
-def difunde(evento, obj):
-    msg = f"event: {evento}\ndata: {json.dumps(obj, separators=(',', ':'))}\n\n".encode()
+class FilaCliente(queue.Queue):
+    """A fila de um cliente do /eventos, que conta também os bytes (_put e _get rodam com a trava da fila)."""
+
+    def _init(self, maxsize):
+        super()._init(maxsize)
+        self.nbytes = 0
+        self.em_dia = False                     # a marca EM_DIA na fila (com a trava global): a tela atual vai quando ele chegar
+
+    def _put(self, item):
+        super()._put(item)
+        self.nbytes += len(item)
+
+    def _get(self):
+        item = super()._get()
+        self.nbytes -= len(item)
+        return item
+
+
+def em_dia(q):
+    """A tela atual, para quem ficou para trás na bancada, quando ele chega na marca EM_DIA (o /eventos): a janela num quadro
+    (substitui a tela) e o mostrador com a tendência inteira, emendada (a página emenda nela os pedaços seguintes). Copiada
+    com a trava, junto com o fim da marca (o que vier depois é novo para ele); o JSON sai fora da trava, uma vez por envio."""
     with trava:
-        for q in list(clientes):
-            q.put(msg)
+        if not q.em_dia:                         # uma rodada nova chegou depois da marca: a tela da anterior não vai
+            return b""
+        dados = {k: list(v) for k, v in vivo["dados"].items()}
+        bancada = vivo["bancada"]                # trocado inteiro a cada mensagem (nunca mudado no lugar)
+        q.em_dia = False
+    out = f"event: quadro\ndata: {json.dumps(dados, separators=(',', ':'))}\n\n".encode()
+    if bancada is not None:
+        out += f"event: bancada\ndata: {json.dumps(bancada, separators=(',', ':'))}\n\n".encode()
+    return out
+
+
+def codifica(evento, obj):
+    return f"event: {evento}\ndata: {json.dumps(obj, separators=(',', ':'))}\n\n".encode()
+
+
+def difunde(evento, obj):
+    msg = codifica(evento, obj)
+    with trava:
+        difunde_com_trava(evento, msg)
+
+
+def difunde_com_trava(evento, msg):
+    """Põe a mensagem na fila de cada cliente (com a trava: o /publicar muda o vivo e põe nas filas de uma vez, e quem chega
+    no meio recebe a foto e só o que veio depois dela)."""
+    teto = vivo["janela"] > 0                    # só na bancada (vivo["janela"]: a rodada ao vivo é uma bancada)
+    tela = evento in ("dados", "quadro", "bancada")
+    for q in list(clientes):
+        if q.em_dia:
+            if tela:
+                continue                         # a marca já traz a tela e o mostrador de quando ele chegar nela
+            if evento == "inicio":               # uma rodada nova: a tela da anterior não serve mais
+                with q.mutex:
+                    q.queue = deque(x for x in q.queue if x is not EM_DIA)
+                q.em_dia = False
+        if teto:
+            with q.mutex:
+                if evento == "quadro" and any(x.startswith(TELA) for x in q.queue):
+                    q.queue = deque(x for x in q.queue if not x.startswith(TELA))   # o quadro substitui a tela: os quadros
+                    q.nbytes = sum(len(x) for x in q.queue)   # e as amostras que ainda esperavam não servem
+                na_fila, nb = len(q.queue), q.nbytes
+            if na_fila >= FILA_MINIMO and (na_fila >= FILA_CLIENTE or nb + len(msg) > FILA_BYTES):
+                poe_em_dia(q, evento, msg)
+                continue
+        q.put(msg)
+
+
+def poe_em_dia(q, evento, msg):
+    """Quem ficou para trás na bancada (com a trava): no lugar do atraso, o último início que esperava (o que vem antes dele
+    é de uma rodada que a página troca ao recebê-lo), a marca EM_DIA (a tela atual) e o fim, se a rodada acabou."""
+    with q.mutex:
+        atual = list(q.queue)
+        if evento == "inicio":                   # a mensagem é o início de uma rodada nova: só ela
+            fila = [msg]
+        else:
+            ini = max((i for i, x in enumerate(atual) if x is not EM_DIA and x.startswith(INICIO)), default=None)
+            fila = ([] if ini is None else [atual[ini]]) + [EM_DIA]
+            fim = msg if evento == "fim" else next((x for x in reversed(atual[ini or 0:]) if x is not EM_DIA and x.startswith(FIM)), None)
+            if fim is not None:
+                fila.append(fim)
+        q.queue = deque(fila)
+        q.nbytes = sum(len(x) for x in fila)
+        q.em_dia = evento != "inicio"            # (a marca: comparada por identidade, nunca com ==)
 
 
 DO_SCRIPT = "maisim-script"                     # rodadas do modo script (#258): maisim.scope() no script do usuário
@@ -133,9 +226,9 @@ DO_SIMU = ("gecko-maisim", "gecko-pew")         # rodadas do simulador (gecko-pe
 _cache_meta, _cache_pasta = {}, {}
 
 
-def le_meta(f):
+def le_meta(f, st=None):
     try:
-        st = f.stat()
+        st = st or f.stat()
         chave = (str(f), st.st_mtime_ns, st.st_size)
         if chave in _cache_meta:
             return _cache_meta[chave]
@@ -160,10 +253,17 @@ RODADAS_SIMU = BUSCA[0]
 GUARDADA = ".guardada"
 
 
-def pasta_da_rodada(f, meta):
-    """A pasta inteira da rodada, se a gravação é de uma rodada do simu (senão None: só o .npz)."""
+def pasta_da_rodada(f, meta, reais=None):
+    """A pasta inteira da rodada, se a gravação é de uma rodada do simu (senão None: só o .npz). reais: os caminhos já
+    resolvidos nesta varredura (a lista resolve cada pasta uma vez, não uma por gravação)."""
+    if not (meta.get("planta") in DO_SIMU or meta.get("planta") == DO_SCRIPT):
+        return None
     try:
-        if f.parent.parent.resolve() == RODADAS_SIMU.resolve() and (meta.get("planta") in DO_SIMU or meta.get("planta") == DO_SCRIPT):
+        reais = {} if reais is None else reais
+        for x in (f.parent.parent, RODADAS_SIMU):
+            if x not in reais:
+                reais[x] = x.resolve()
+        if reais[f.parent.parent] == reais[RODADAS_SIMU]:
             return f.parent
     except OSError:
         pass
@@ -176,7 +276,14 @@ def tamanho_pasta(d):
     except OSError:
         return 0
     if chave not in _cache_pasta:
-        _cache_pasta[chave] = sum(x.stat().st_size for x in d.rglob("*") if x.is_file())
+        soma = 0
+        for pasta, _, arqs in os.walk(d):
+            for x in arqs:
+                try:
+                    soma += os.stat(os.path.join(pasta, x)).st_size
+                except OSError:                          # um temporário que saiu no meio da conta
+                    pass
+        _cache_pasta[chave] = soma
     return _cache_pasta[chave]
 
 
@@ -211,7 +318,76 @@ def pastas_orfas():
     return out
 
 
-def rotulo_rodada(f, meta=None):
+def varre_rodadas():
+    """Todas as gravações das pastas do scope, as mais novas primeiro (a lista da página inicial, do scope e do celular). Uma
+    rodada apagada no meio da varredura só não entra: a pasta que sumia derrubava a lista inteira, e a página ficava sem ela."""
+    lst, reais = [], {}
+    for base in BUSCA:
+        for pasta, subs, arqs in os.walk(base):              # (o os.walk pula a pasta que sumiu; o rglob dava erro)
+            subs[:] = [x for x in subs if not x.startswith(".")]   # uma importação (.msd_*) pela metade
+            for f in (Path(pasta) / x for x in arqs if x.startswith("scope_") and x.endswith(".npz")):
+                try:
+                    st = f.stat()
+                    meta = le_meta(f, st)
+                    if not meta and not f.exists():          # apagada depois do stat: o le_meta não achou o arquivo (e não diz)
+                        continue
+                    d = pasta_da_rodada(f, meta, reais)      # pasta: apagar leva a pasta inteira (e o tamanho é o dela)
+                    lst.append({"arq": nome(f), "mtime": st.st_mtime, "tamanho": st.st_size, "rotulo": rotulo_rodada(f, meta, st),
+                                "pasta": bool(d), "pasta_tam": tamanho_pasta(d) if d else st.st_size,
+                                "guardada": bool(d and (d / GUARDADA).exists()), **resumo_meta(f, meta)})
+                except (FileNotFoundError, PermissionError):   # (no Windows, um arquivo sendo apagado dá o segundo)
+                    continue
+    return sorted(lst, key=lambda x: -x["mtime"])
+
+
+class Junta:
+    """Os pedidos que chegam juntos dividem uma varredura só (Marcelo, 20/12: com 1870 rodadas, cada pedido varria tudo por
+    conta própria, a página que desistia não parava a varredura, e vários juntos (a página inicial, o scope, o celular)
+    dividiam o processador: a fila chegou a 60–90 s). Quem chega com uma varredura em andamento espera a seguinte, que
+    começa depois dele (a rodada gravada antes do pedido está na lista); todos os que esperam por ela recebem o mesmo
+    resultado. No máximo uma varredura por vez, e no máximo uma esperando."""
+
+    def __init__(self, fn):
+        self.fn, self.cond = fn, threading.Condition()
+        self.feitas, self.andando, self.resultado, self.erro = 0, False, None, None
+
+    def __call__(self):
+        with self.cond:
+            alvo = self.feitas + (2 if self.andando else 1)  # a varredura que começa depois deste pedido
+            while self.feitas < alvo:
+                if self.andando:
+                    self.cond.wait()
+                    continue
+                self.andando = True
+                self.cond.release()
+                try:
+                    r, e = self.fn(), None
+                except Exception as x:                       # a falha vai a quem esperava esta (a seguinte tenta de novo)
+                    r, e = None, x
+                finally:
+                    self.cond.acquire()
+                self.resultado, self.erro, self.andando = r, e, False
+                self.feitas += 1
+                self.cond.notify_all()
+            if self.erro is not None:
+                raise self.erro
+            return self.resultado
+
+
+_juntas_lista = {l: Junta(lambda l=l: _varre_em(l)) for l in lingua.LINGUAS}   # uma por idioma: os rótulos saem no idioma
+
+
+def _varre_em(l):                                        # de quem pediu (dois pedidos em idiomas diferentes não dividem)
+    with lingua.com(l):
+        return varre_rodadas()
+
+
+def lista_rodadas():
+    """A lista de rodadas no idioma deste pedido, dividida com os pedidos que chegam juntos no mesmo idioma."""
+    return _juntas_lista.get(lingua.atual(), _juntas_lista["pt"])()
+
+
+def rotulo_rodada(f, meta=None, st=None):
     """Nome legível de uma rodada gravada: planta · pasta · data e hora."""
     meta = le_meta(f) if meta is None else meta
     planta = "MaiSim / simu" if meta.get("planta") in DO_SIMU else {"gecko": "Gecko", "python": lingua.tr("scope_srv.planta_python")}.get(meta.get("planta", ""), meta.get("planta", "?"))
@@ -228,7 +404,7 @@ def rotulo_rodada(f, meta=None):
             circuito = lingua.tr("scope_srv.circuito_novo")
     intervalo = meta.get("Ts") or meta.get("dt")              # o intervalo entre as amostras guardadas (comparar: ver se casam)
     intv = (f"{intervalo * 1e3:.4g} ms" if intervalo >= 1e-3 else f"{intervalo * 1e6:.4g} µs") if isinstance(intervalo, (int, float)) and intervalo > 0 else ""
-    lt = time.localtime(f.stat().st_mtime)
+    lt = time.localtime((st or f.stat()).st_mtime)
     quando = lingua.tr("scope_srv.quando", dia=f"{lt.tm_mday:02d}", mes=f"{lt.tm_mon:02d}", hora=f"{lt.tm_hour:02d}", min=f"{lt.tm_min:02d}")
     return " · ".join(x for x in (planta, circuito, pasta, quando, intv) if x)
 
@@ -444,18 +620,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             if arq is not None and arq.is_file():
                 return self._resposta(200, arq.read_bytes(), TIPOS.get(arq.suffix, "application/octet-stream"))
             return self._resposta(404, {"erro": lingua.tr("scope_srv.nao_achei")})
-        if rota == "/rodadas":
-            lst = []
-            for base in BUSCA:
-                for f in (base.rglob("scope_*.npz") if base.is_dir() else []):
-                    if any(x.startswith(".") for x in f.relative_to(base).parts):   # uma importação (.msd_*) pela metade
-                        continue
-                    meta, st = le_meta(f), f.stat()
-                    d = pasta_da_rodada(f, meta)              # pasta: apagar leva a pasta inteira (e o tamanho é o dela)
-                    lst.append({"arq": nome(f), "mtime": st.st_mtime, "tamanho": st.st_size, "rotulo": rotulo_rodada(f, meta),
-                                "pasta": bool(d), "pasta_tam": tamanho_pasta(d) if d else st.st_size,
-                                "guardada": bool(d and (d / GUARDADA).exists()), **resumo_meta(f, meta)})
-            return self._resposta(200, sorted(lst, key=lambda x: -x["mtime"]))
+        if rota == "/rodadas":                         # (uma varredura para os pedidos que chegam juntos: Junta)
+            return self._resposta(200, lista_rodadas())
         if rota == "/estilos":                         # o Figuras: os estilos prontos (largura, fonte, corpo) e as fontes instaladas
             try:
                 fs = figura.fontes()
@@ -502,20 +668,25 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "keep-alive")
             self.end_headers()
-            q = queue.Queue()
-            so_ativa = parse_qs(u.query).get("ativa") == ["1"]   # ?ativa=1 (o scope aberto pelo trilho): a já terminada não vem
+            self.close_connection = True         # quando o fluxo acaba, a conexão fecha (não fica aberta, muda)
+            q = FilaCliente()
+            pq = parse_qs(u.query)
+            so_ativa = pq.get("ativa") == ["1"]   # ?ativa=1 (o scope aberto pelo trilho): a já terminada não vem, salvo para
+            tinha = (pq.get("rodada") or [None])[0]   # a página que já a tinha (rodada=, a aba que volta): ela fica sabendo do fim
             with trava:                          # quem chega no meio recebe o que já veio: a foto e a inscrição juntas (o que
                 foto = None                      # chegar depois vai para a fila, na ordem); o JSON sai fora da trava, para
-                if vivo["meta"] is not None and not (so_ativa and vivo["fim"]):   # uma rodada grande não parar o servidor a cada aba que volta
-                    foto = (vivo["meta"], {k: list(v) for k, v in vivo["dados"].items()}, vivo["fim"])
+                if vivo["meta"] is not None and not (so_ativa and vivo["fim"] and vivo["meta"].get("_rodada_vivo") != tinha):   # uma rodada grande não parar o servidor a cada aba que volta
+                    foto = (vivo["meta"], {k: list(v) for k, v in vivo["dados"].items()}, vivo["fim"], vivo["bancada"])
                 clientes.append(q)
             try:
                 self.wfile.write(b": ok\n\n")         # um byte já: a página sabe que conectou (o proxy da página só abre com dados)
                 self.wfile.flush()
                 if foto is not None:
-                    meta, dados, fim = foto
+                    meta, dados, fim, bancada = foto
                     self.wfile.write(f"event: inicio\ndata: {json.dumps(meta)}\n\n".encode())
                     self.wfile.write(f"event: dados\ndata: {json.dumps(dados, separators=(',', ':'))}\n\n".encode())
+                    if bancada is not None:
+                        self.wfile.write(f"event: bancada\ndata: {json.dumps(bancada, separators=(',', ':'))}\n\n".encode())
                     if fim:
                         self.wfile.write(b"event: fim\ndata: {}\n\n")
                     self.wfile.flush()
@@ -524,9 +695,13 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                         msg = q.get(timeout=15)
                     except queue.Empty:
                         msg = b": ping\n\n"
+                    if msg is EM_DIA:                    # ficou para trás: a tela atual, feita agora
+                        msg = em_dia(q)
+                        if not msg:
+                            continue
                     self.wfile.write(msg)
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):   # a página fechou (Aborted: o 10053 do Windows)
                 pass
             finally:
                 with trava:
@@ -552,22 +727,71 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._resposta(403, {"erro": lingua.tr("scope_srv.so_maisim")})
         corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         tipo = corpo.get("tipo")
+        # o JSON de cada mensagem sai antes da trava; o vivo e as filas mudam juntos, com ela (quem conecta no meio recebe a
+        # foto e só o que veio depois: nunca um lote duas vezes)
         if tipo == "inicio":
             with trava:                          # a meta não identifica a rodada (repetir a mesma dá meta igual): o número
-                vivo["n"] += 1                   # separa, na página, uma rodada nova de uma reconexão na mesma rodada
-                meta = dict(corpo["meta"], _rodada_vivo=f"{PARTIDA}-{vivo['n']}")
-                vivo.update(meta=meta, dados={}, fim=False)
-            difunde("inicio", meta)
-        elif tipo == "dados":
-            lote = corpo["lote"]
-            with trava:
-                for k, v in lote.items():
-                    vivo["dados"].setdefault(k, []).extend(v)
-            difunde("dados", lote)
-        elif tipo == "fim":
-            with trava:
+                if corpo.get("retoma") and vivo["meta"] is not None and not vivo["fim"]:
+                    retomada = False             # a bancada que volta (o scope reiniciou, ou outra rodada a tirou do ao vivo)
+                else:                            # só entra com o ao vivo livre: nunca tira uma rodada que está andando
+                    retomada = True
+                if retomada:
+                    vivo["n"] += 1               # separa, na página, uma rodada nova de uma reconexão na mesma rodada
+                    rodada = f"{PARTIDA}-{vivo['n']}"
+                    meta = dict(corpo["meta"], _rodada_vivo=rodada)
+                    janela = (meta.get("bancada") or {}).get("janela") if isinstance(meta.get("bancada"), dict) else None
+                    vivo.update(meta=meta, dados={}, fim=False, bancada=None,
+                                janela=int(janela) if isinstance(janela, (int, float)) and janela > 0 else 0)
+                    difunde_com_trava("inicio", codifica("inicio", meta))
+            if not retomada:
+                return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
+            return self._resposta(200, {"ok": True, "rodada": rodada})   # quem publica manda a rodada nas mensagens seguintes
+        if tipo not in ("dados", "quadro", "bancada", "fim"):
+            return self._resposta(200, {"ok": True})
+        msg = codifica(tipo, {} if tipo == "fim" else corpo if tipo == "bancada" else corpo["lote"])
+        with trava:
+            sem_inicio = vivo["meta"] is None
+            # o publicador daqui manda sempre o número da rodada (None: o início dele não chegou); um de antes, nunca
+            numerada = "rodada" in corpo
+            outra = not sem_inicio and (corpo["rodada"] != vivo["meta"].get("_rodada_vivo") if numerada
+                                        else vivo["janela"] > 0)
+            if outra:
+                pass                             # outra rodada começou a publicar depois desta (um run.py com --scope no meio
+                                                 # da bancada), ou esta não tem número e a do ao vivo é uma bancada: não entra
+                                                 # (misturadas, as amostras de uma cresceriam sem fim na outra, e o fim de
+                                                 # uma terminaria a outra); o 409 diz a quem publica para ceder
+            elif sem_inicio:
+                # sem o "inicio" (o scope reiniciou, ou subiu, com a rodada no meio): nada a guardar (sem a janela, a bancada
+                # cresceria sem fim). Os dados ainda vão às páginas abertas, como antes (a que já tinha a rodada segue
+                # desenhando); o 409 diz ao publicador da bancada para mandar o início e a tela de novo. O fim vai também
+                if tipo in ("dados", "fim"):
+                    if tipo == "fim":
+                        vivo["fim"] = True
+                    difunde_com_trava(tipo, msg)
+            elif tipo == "dados":
+                for k, v in corpo["lote"].items():
+                    d = vivo["dados"].setdefault(k, [])
+                    d.extend(v)
+                    if vivo["janela"] and len(d) > vivo["janela"]:   # a bancada: só a última janela (a rodada não tem fim)
+                        del d[:len(d) - vivo["janela"]]
+                difunde_com_trava("dados", msg)
+            elif tipo == "quadro":               # a bancada em quadros (a janela curta): a tela inteira de uma vez, substitui
+                j = vivo["janela"]
+                vivo["dados"] = {k: list(v[-j:] if j else v) for k, v in corpo["lote"].items()}
+                difunde_com_trava("quadro", msg)
+            elif tipo == "bancada":              # o mostrador e a tendência: vale o último (tamanho fixo); a tendência vem
+                guardado = {k: v for k, v in corpo.items() if k != "rodada"}   # ~1 vez/s e por pedaços: guardada emendada,
+                guardado["tendencia"] = junta_tendencia(vivo["bancada"] and vivo["bancada"].get("tendencia"),   # inteira, para
+                                                        corpo.get("tendencia"))   # a foto de quem chega (a página emenda o resto)
+                vivo["bancada"] = guardado
+                difunde_com_trava("bancada", msg)
+            else:
                 vivo["fim"] = True
-            difunde("fim", {})
+                difunde_com_trava("fim", msg)
+        if outra:
+            return self._resposta(409, {"erro": lingua.tr("scope_srv.outra_rodada"), "codigo": "outra_rodada"})
+        if sem_inicio and tipo != "fim":         # (um publicador de antes, sem o número, não conhece o 409: para ele, 200)
+            return self._resposta(409 if numerada else 200, {"erro": lingua.tr("scope_srv.sem_inicio"), "codigo": "sem_inicio"})
         return self._resposta(200, {"ok": True})
 
     def _gatilho(self, q, ajuste):

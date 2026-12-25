@@ -5,7 +5,8 @@ terminais). Confere: inserir da biblioteca (um arquivo de antes, com os nomes), 
 biblioteca — o bloco e os terminais de dentro sem os nomes de fora; o SM original continua com os dele."""
 import json, os, shutil, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL, PASTA_BIBLIOTECA  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())
@@ -13,7 +14,7 @@ def api(rota, corpo=None):
 falhas = 0
 def ok(c, t):
     global falhas; print(("OK   " if c else "FALHA"), t); falhas += (not c)
-LIB = Path(os.path.expanduser("~/.cache/maisim_teste/subcircuitos")); LIB.mkdir(parents=True, exist_ok=True)
+LIB = PASTA_BIBLIOTECA; LIB.mkdir(parents=True, exist_ok=True)
 REPO = Path(__file__).resolve().parent / "dados"     # as cópias congeladas: o SM-HB e as células em cascata (saíram de exemplos/ em 22/10)
 def fora(r, nome, folha="0"):
     """(rótulos de fora no bloco, rótulos de fora nos terminais de dentro) do subcircuito nome"""

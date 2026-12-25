@@ -257,7 +257,8 @@ function desenhaChat() {
       const na = (r && r.arquivos) || [];
       const tMud = tr(`cc.t_mud${na.length ? "_arqs" : ""}${r && r.outros ? "_outros" : ""}`, { arqs: na.map((f) => f.arquivo + (f.novo ? ` (${tr("cc.novo")})` : "")).join(", ") });   // cc.t_mud, cc.t_mud_arqs, cc.t_mud_outros, cc.t_mud_arqs_outros
       const mud = r ? `<button class="cc-mud" data-mudanca="${m.i}" title="${escT(tMud)}">${escT(tr("cc.ver_mudanca"))}${r.mais || r.menos ? ` <b class="cc-ok">+${r.mais}</b> <b class="cc-erro">−${r.menos}</b>` : ""}${na.length > 1 ? ` · ${escT(tr("cc.n_arquivos", { n: na.length }))}` : ""}${r.outros ? ` · ${escT(tr("cc.parametros"))}` : ""}</button>` : "";
-      if (corpo || erro || meta) h += `<div class="cc-linha">${MASCOTE()}<div class="cc-ele">${corpo}${erro}${meta}${mud}</div></div>`;
+      const relata = corpo ? `<button class="cc-relata" data-relata="${k}" title="${escT(tr("cc.t_relatar"))}">${escT(tr("cc.relatar"))}</button>` : "";
+      if (corpo || erro || meta) h += `<div class="cc-linha">${MASCOTE()}<div class="cc-ele">${corpo}${erro}${meta}${mud}${relata}</div></div>`;
       if (ultimo && e && e.auto && e.auto.fim && !anda) h += `<div class="cc-ele cc-auto-fim">${escT(tr("cc.auto_fim", { fim: e.auto.fim, feitas: e.auto.feitas, max: e.auto.max }))}</div>`;
       if (ultimo && e && e.proposta && !e.outro_circuito) h += cartaoProposta(e, rodando);
     });
@@ -626,6 +627,11 @@ async function ccAnexa(arquivos) {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.dataset.tira) { try { cc.estado = await apiClaude("tira_anexo", { nome: b.dataset.tira }); } catch (e) { cc.aviso = e.message; } desenhaChat(); return; }
     if (b.dataset.mudanca) { ccVerMudanca(+b.dataset.mudanca); return; }
+    if (b.dataset.relata) {
+      const m = ((cc.estado && cc.estado.conversa && cc.estado.conversa.historico) || [])[+b.dataset.relata];
+      if (m) iaRelata({ ia: nomeIA(m.ia || "claude"), modelo: m.modelo, resposta: m.resposta || m.fala });
+      return;
+    }
     ({ "cc-entrar": abreJanelaClaude, "cc-ver": ccDiferenca, "cc-testar": ccTesta, "cc-aplicar": ccAplica, "cc-descartar": ccDescarta, "cc-voltar": ccVolta }[b.id] || (() => {}))();
   });
   addEventListener("focus", () => { if (cc.aberto && !cc.timer) atualizaChat(); });

@@ -1,0 +1,166 @@
+diff --git a/src/main/java/ch/technokrat/gecko/GeckoRemoteInterface.java b/src/main/java/ch/technokrat/gecko/GeckoRemoteInterface.java
+index 18204b2c..9b0fda3a 100644
+--- a/src/main/java/ch/technokrat/gecko/GeckoRemoteInterface.java
++++ b/src/main/java/ch/technokrat/gecko/GeckoRemoteInterface.java
+@@ -179,6 +179,19 @@ public interface GeckoRemoteInterface extends Remote {
+     @Declaration("void initSimulation(double dt, double endTime)")
+     void initSimulation(double deltaT, double endTime) throws RemoteException;
+ 
++    /**
++     * initSimulation without an end (the MaiSim bench mode): the simulation steps until endSimulation. The kernel's end
++     * time is set beyond reach; the per-step copy of the scope signals into the global data container is off (its int
++     * column index overflows after 2^31 steps, ~36 min at dt = 1 us, and with SCOPE blocks the memory grows until the
++     * JVM limit), so the SCOPE windows stay empty; the circuit's own simulation duration (tDURATION) is kept as it was,
++     * so saving the circuit keeps its end time. A circuit with an enabled CISPR16 block is refused (it allocates an array of
++     * tEND/dt samples). The next initSimulation is an ordinary one again.
++     */
++    @Category(MethodCategory.SIMULATION_START)
++    @Documentation(I18nKeys.INIT_SIMULATION_WITH_PARAMETERS)
++    @Declaration("void initSimulationEndless(double dt)")
++    void initSimulationEndless(double deltaT) throws RemoteException;
++
+     @Category(MethodCategory.SIMULATION_START)
+     @Documentation(I18nKeys.CONTINUE_SIMULATION_DOC)
+     @Declaration("void continueSimulation()")
+diff --git a/src/main/java/ch/technokrat/gecko/GeckoRemoteTestingDummy.java b/src/main/java/ch/technokrat/gecko/GeckoRemoteTestingDummy.java
+index d50a4bcf..a62fd46b 100644
+--- a/src/main/java/ch/technokrat/gecko/GeckoRemoteTestingDummy.java
++++ b/src/main/java/ch/technokrat/gecko/GeckoRemoteTestingDummy.java
+@@ -160,6 +160,10 @@ public class GeckoRemoteTestingDummy implements GeckoRemoteInterface {
+         return new double[samples * (2 + pointNames.length + averageNames.length)];
+     }
+ 
++    @Override
++    public void initSimulationEndless(double deltaT) throws RemoteException {
++    }
++
+     @Override
+     public double[] initialOutputs(String[] elementNames) throws RemoteException {
+         return new double[elementNames.length];
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/allg/SimulationRunner.java b/src/main/java/ch/technokrat/gecko/geckocircuits/allg/SimulationRunner.java
+index adcb0403..084656b4 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/allg/SimulationRunner.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/allg/SimulationRunner.java
+@@ -19,6 +19,7 @@ import ch.technokrat.gecko.geckocircuits.circuit.SimulationsKern.SimulationStatu
+ import ch.technokrat.gecko.geckocircuits.control.RegelBlock;
+ import ch.technokrat.gecko.geckocircuits.control.NetzlisteCONTROL;
+ import ch.technokrat.gecko.geckocircuits.control.ReglerOSZI;
++import ch.technokrat.gecko.geckocircuits.control.ReglerCISPR16;
+ import ch.technokrat.gecko.geckocircuits.datacontainer.ContainerStatus;
+ import ch.technokrat.gecko.geckocircuits.control.DataSaver;
+ import ch.technokrat.gecko.geckoscript.SimulationAccess;
+@@ -150,7 +151,33 @@ public final class SimulationRunner {
+         }
+     }
+ 
++    /**
++     * MaiSim: the end time of a simulation without an end (initSimEndless), far beyond any run (3e22 years); still a
++     * finite number, so the progress bar, the scope time limits (as float) and the end checks keep working.
++     */
++    public static final double ENDLESS_T_END = 1e30;
++
+     public void initSim(double dtLoc, double tEND) {
++        initSim(dtLoc, tEND, false);
++    }
++
++    /**
++     * MaiSim: initSim without an end (the bench mode, see GeckoRemoteInterface.initSimulationEndless): no per-step copy
++     * into the global data container, the circuit's tDURATION untouched, no pre-calculation override of the end time,
++     * and a circuit with an enabled CISPR16 block refused before anything starts.
++     */
++    public void initSimEndless(double dtLoc) {
++        for (AbstractBlockInterface block : _se.getElementCONTROL()) {
++            // a disabled block gets no calculator (NetzlisteCONTROL skips it): it allocates nothing and is let through
++            if (block instanceof ReglerCISPR16 && ((ReglerCISPR16) block).isCircuitEnabled() != Enabled.DISABLED) {
++                throw new IllegalStateException("MAISIM_CISPR16 " + block.getStringID()
++                        + ": the CISPR16 block needs an end time (it keeps tEND/dt samples)");
++            }
++        }
++        initSim(dtLoc, ENDLESS_T_END, true);
++    }
++
++    private void initSim(double dtLoc, double tEND, final boolean endless) {
+         
+         // Ganz am Anfang: t0=0
+         _fenster.setMenuDuringSimulation(true, false);
+@@ -161,12 +188,15 @@ public final class SimulationRunner {
+         List<AbstractBlockInterface> allElements = _se.getBlockInterfaceComponents();
+         simKern = new SimulationsKern();
+         double tSTART = 0, tAktuell = tSTART;
+-        _fenster._solverSettings._tDURATION.setValueWithoutUndo(tEND);
++        NetzlisteCONTROL.setWriteDataOff(endless);
++        if (!endless) {  // MaiSim: without an end, the circuit keeps its own duration (saving it keeps the end time)
++            _fenster._solverSettings._tDURATION.setValueWithoutUndo(tEND);
++        }
+         _fenster._solverSettings.dt.setValueWithoutUndo(dtLoc);
+         //double tEND = tDURATION;
+         //double dtLoc = dt;
+ 
+-        if (_fenster._solverSettings.inPreCalculationMode) {
++        if (_fenster._solverSettings.inPreCalculationMode && !endless) {
+             tEND = _fenster._solverSettings._T_pre.getValue();
+             dtLoc = _fenster._solverSettings._dt_pre.getValue();
+         }
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/control/NetzlisteCONTROL.java b/src/main/java/ch/technokrat/gecko/geckocircuits/control/NetzlisteCONTROL.java
+index 6e074d40..1b96f2ac 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/control/NetzlisteCONTROL.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/control/NetzlisteCONTROL.java
+@@ -370,7 +370,19 @@ public final class NetzlisteCONTROL {
+ //                }
+ //            }
+ //        }
+-        writeData(time);
++        if (!_writeDataOff) {  // MaiSim: off in a simulation without an end (see SimulationRunner.initSimEndless)
++            writeData(time);
++        }
++    }
++
++    private static volatile boolean _writeDataOff = false;
++
++    /**
++     * MaiSim: no per-step copy of the scope signals into the global data container (a simulation without an end: the
++     * int column index would overflow after 2^31 steps, and the memory would grow until the JVM limit).
++     */
++    public static void setWriteDataOff(final boolean off) {
++        _writeDataOff = off;
+     }
+ 
+     static int counter = 0;
+diff --git a/src/main/java/ch/technokrat/gecko/geckoscript/AbstractGeckoCustom.java b/src/main/java/ch/technokrat/gecko/geckoscript/AbstractGeckoCustom.java
+index a6a35889..d4860cd1 100644
+--- a/src/main/java/ch/technokrat/gecko/geckoscript/AbstractGeckoCustom.java
++++ b/src/main/java/ch/technokrat/gecko/geckoscript/AbstractGeckoCustom.java
+@@ -89,6 +89,13 @@ public abstract class AbstractGeckoCustom implements GeckoRemoteInterface {
+         _simInited = true;
+     }
+ 
++    /** initSimulation without an end (see GeckoRemoteInterface.initSimulationEndless). */
++    @Override
++    public final void initSimulationEndless(final double deltaT) {
++        _circuit.initializeSimulationEndless(deltaT);
++        _simInited = true;
++    }
++
+     @Override
+     public void setWorksheetSize(int sizeX, int sizeY) {
+         _circuit.setWorksheetSize(sizeX, sizeY);
+diff --git a/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java b/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java
+index 3824fc84..ed02e2b9 100644
+--- a/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java
++++ b/src/main/java/ch/technokrat/gecko/geckoscript/SimulationAccess.java
+@@ -113,6 +113,15 @@ public class SimulationAccess implements GeckoFileable {
+         }
+     }
+ 
++    public void initializeSimulationEndless(double dt) {
++        try {
++            mainWindow._simRunner.initSimEndless(dt);
++        } catch (Exception ex) {
++            ex.printStackTrace();
++            throw ex instanceof RuntimeException ? (RuntimeException) ex : new RuntimeException(ex);
++        }
++    }
++
+     public void evaluateInitialState() {
+         mainWindow._simRunner.simKern.evaluateInitialState();
+     }

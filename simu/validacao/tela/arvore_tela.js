@@ -4,6 +4,7 @@
 // ordem do fluxo (a do passo(), não a dos imports), o aninhamento, a repetição "(acima)", o "sem uso", recolher (fica ao
 // recarregar), a busca por nome e por texto no código (clique leva à linha) e os botões da barra do mesmo tamanho
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const MOD = (extra = "") => `${extra}def iniciar(p):\n    return {}\n\n\ndef passo(x, p, estado):\n    return x\n`;
@@ -16,7 +17,7 @@ const ORQ = 'import escrita\nimport modulacao_sman_1\nimport leitura\nimport mod
     b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 900 } });
     await ctx.addInitScript(() => { try { if (!sessionStorage.getItem("ja")) { localStorage.setItem("maisim-simu-ctl-vista", "arq"); localStorage.removeItem("maisim-simu-ctl-recolhidos"); localStorage.removeItem("maisim-simu-ctl-tabelas"); sessionStorage.setItem("ja", "1"); } } catch (e) { /* ok */ } });
     const pg = await ctx.newPage(); const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    const entra = async () => { await pg.goto("http://localhost:7200/maisim/simu/");
+    const entra = async () => { await pg.goto(PAGINA_URL + "/maisim/simu/");
       for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); } };
     await entra();
     const monta = async () => { await pg.evaluate(async ([orq, m1, m2]) => {

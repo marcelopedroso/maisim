@@ -3,6 +3,7 @@
 // MaiSim com o texto e sem o title (o navegador não mostra a dele); ao sair, o title de volta. E no tamanho do MaiSim (zoom) e no
 // tema escuro, a caixa junto do botão (instância de teste)
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -38,7 +39,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(f.title === t && f.dica === undefined && f.desc === null && !f.vis, `${nome}: ao sair, o title de volta e a dica escondida`);
   };
   const SIMU = () => typeof dados !== "undefined" && dados && dados.folhas;
-  let pg = await abre("http://localhost:7200/", "#bt-importar");
+  let pg = await abre(PAGINA_URL + "/", "#bt-importar");
   await confere(pg, "#bt-importar", "início", "dicas_inicio.png");
   ok(await pg.evaluate(() => document.querySelectorAll("#dica-ui").length === 1 && document.querySelectorAll("#maisim-dica-css").length === 1), "início: uma dica só (o trilho a trouxe)");
   // pelo teclado (Tab): a dica do elemento com o foco
@@ -63,14 +64,14 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   await confere(pg, "#bt-importar", "início a 125 % e escuro");
   await pg.evaluate(() => { localStorage.removeItem("maisim-escala"); localStorage.removeItem("maisim-tema"); }); await pg.close();
 
-  pg = await abre("http://localhost:7200/maisim/simu/", "#bt-play", SIMU);
+  pg = await abre(PAGINA_URL + "/maisim/simu/", "#bt-play", SIMU);
   await confere(pg, "#bt-play", "simu", "dicas_simu.png");
   ok(await pg.evaluate(() => document.querySelectorAll("#dica-ui").length === 1), "simu: uma dica só (a da página e a do trilho não se repetem)");
   await pg.close();
-  pg = await abre("http://localhost:7201/maisim/simu/", "#bt-play", SIMU);   // direto na porta do simu, sem o trilho
+  pg = await abre(SIMU_URL + "/maisim/simu/", "#bt-play", SIMU);   // direto na porta do simu, sem o trilho
   await confere(pg, "#bt-play", "simu na porta dele");
   await pg.close();
-  pg = await abre("http://localhost:7200/maisim/scope/", "#bt-indice");
+  pg = await abre(PAGINA_URL + "/maisim/scope/", "#bt-indice");
   await confere(pg, "#bt-indice", "scope", "dicas_scope.png");
   // os seletores no padrão do MaiSim (a seta própria, cantos redondos), na largura de antes (a da página)
   const sel = await pg.evaluate(() => { const s = document.getElementById("sel-a"), c = getComputedStyle(s);

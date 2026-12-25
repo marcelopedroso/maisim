@@ -61,6 +61,8 @@ AB="$C/home/.GeckoCIRCUITS/autoBackup.ipes"       # autoBackup de uma sessão an
 if [ -f "$AB" ]; then mkdir -p "$C/backups"; mv "$AB" "$C/backups/autoBackup_$(date +%Y%m%d-%H%M%S).ipes"
   fala "autoBackup anterior guardado em $C/backups/ (abrir pelo File > Open do Gecko, se precisar)" \
        "previous autoBackup kept in $C/backups/ (open it with Gecko's File > Open, if needed)"; fi
+# os registros da partida anterior, vazios antes de subir: senão a espera abaixo podia achar neles o "pronto" de antes
+: > "$C/gecko.log"; : > "$C/motor.log"
 # -Dmaisim.dialogos: a vigia do próprio Gecko (patch 0003) fecha os diálogos e anota em dialogos.txt (o simu lê)
 # $MAISIM_JAVA_GECKO / $MAISIM_JAVA_MOTOR: as opções de memória (config/padrao.env), sem aspas de propósito (uma por palavra)
 # shellcheck disable=SC2086

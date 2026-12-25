@@ -73,6 +73,16 @@ def _janelas(t0, t1):
     return [(t0 + i * passo, t0 + (i + 1) * passo) for i in range(JANELAS)]
 
 
+def _linhas_vivos(v, dt):
+    """Os controles ao vivo da rodada (o botão mexido com a simulação rodando): quantos movimentos e os primeiros, para quem lê
+    o resumo (a IA também) saber que os valores mudaram no meio. O registro inteiro fica em vivos.jsonl, na mesma pasta."""
+    if not isinstance(v, dict):
+        return []
+    movs = v.get("movimentos") or []
+    mostra = "; ".join(f"t = {_fmt(p * dt) if dt else p} s: {a} = {_fmt(x)}" for p, a, x in movs[:12])
+    return [lingua.tr("resumo.vivos", n=int(v.get("n") or len(movs)), lista=mostra or "—")]
+
+
 def escreve(npz, destino=None, estado=None, saida_controle=""):
     """Grava resumo.md e serie/ em destino (a pasta da rodada). estado: {estado, erro, segundos}."""
     npz = Path(npz)
@@ -96,6 +106,8 @@ def escreve(npz, destino=None, estado=None, saida_controle=""):
             ts=f"{_fmt(ctl.get('Ts'))} s" if ctl else tr("resumo.sem_controle"), n=len(canais)),   # a unidade só com o número
          *([tr("resumo.solver", nome=tr(f"resumo.solver.{meta['solver']}"))] if meta.get("solver") in SOLVERS.values() else []),
          *([tr("resumo.media_intervalo", lista=", ".join(meta["media_intervalo"]))] if meta.get("media_intervalo") else []),
+         *_linhas_vivos(meta.get("vivos"), meta.get("dt_gecko")),
+         *([tr("resumo.bancada", t0=_fmt(t0), t1=_fmt(t1))] if meta.get("bancada") else []),
          tr("resumo.fasores", f=f"{f0:g}", origem=tr(f"resumo.fasores_origem.{origem}")),
          tr("resumo.janelas", lista="; ".join(f"J{i + 1} = [{_fmt(a)}, {_fmt(b)}) s" for i, (a, b) in enumerate(js))), "",
          tr("resumo.regime"), "",
