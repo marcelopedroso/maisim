@@ -3,6 +3,7 @@
 // sem fazer a mudança de novo; sem conexão, a faixa "sem conexão" aparece e some quando a conexão volta; e o Vite fecha a
 // conexão depois de cada resposta do simu (sem conexão guardada para reusar, não sobra conexão morta)
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -10,7 +11,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   try {
     b = await chromium.launch(); const pg = await (await b.newContext()).newPage();
     await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } });
-    await pg.goto("http://localhost:7200/maisim/simu/"); await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
+    await pg.goto(PAGINA_URL + "/maisim/simu/"); await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     const cab = await pg.evaluate(async () => (await fetch("editor/rodada")).headers.get("connection"));
     ok(cab === "close", `o Vite fecha a conexão depois de cada resposta do simu (Connection: ${cab})`);
     // leitura: cai uma vez, repetida

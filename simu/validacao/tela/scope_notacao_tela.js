@@ -3,6 +3,7 @@
 // (o clique no título abre a caixa de texto) e no PNG; "saida_x" e as palavras longas ficam como estão
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 // uma gravação própria (a pasta do teste está em MAISIM_SCOPE_PASTAS; apagada no fim)
@@ -13,7 +14,7 @@ require("child_process").execFileSync(process.env.MAISIM_PYTHON || "python3", ["
 t = np.arange(0, 0.01, 1e-4)
 meta = {"planta": "gecko-maisim", "rotulo": "notacao", "modelo": "x/circuito_notacao.ipes", "dt": 1e-4, "Ts": 1e-4, "tfim": 0.01, "sinais": [], "acionamentos": [], "media_intervalo": ["i_Lf_a"]}
 np.savez(${JSON.stringify(NPZ)}, meta=np.array(json.dumps(meta)), t=t, v_o=np.sin(t), i_Lf_a=np.cos(t), portadora=t)`]);
-const URL = "http://localhost:7200/maisim/scope/?a=" + encodeURIComponent(path.relative(RAIZ, NPZ));
+const URL = PAGINA_URL + "/maisim/scope/?a=" + encodeURIComponent(path.relative(RAIZ, NPZ));
 (async () => {
   let b;
   try {

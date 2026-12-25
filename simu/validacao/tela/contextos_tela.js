@@ -8,12 +8,13 @@ const fs = require("fs"), path = require("path"), { execSync } = require("child_
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ENV = require("./_servidor.js").ambiente();   // as pastas do simulador de teste (Linux: o /proc dele; Windows: o perfil)
+const { SIMU_URL } = require("./_servidor.js");
 if (!(ENV.MAISIM_CLAUDE_BIN || "").endsWith("claude_falso.py") || !/maisim_teste/.test(ENV.MAISIM_CONTEXTOS || "")) { console.log("FALHA suba o servidor de teste (reinicia_servidor_teste.sh)"); process.exit(1); }
 const CONF = ENV.MAISIM_CLAUDE_DIR, CTX = ENV.MAISIM_CONTEXTOS;
 fs.mkdirSync(CONF, { recursive: true }); fs.writeFileSync(path.join(CONF, "falso_cenario"), "ganho"); fs.writeFileSync(path.join(CONF, "falso_logado"), "");
 const DADOS = path.resolve(__dirname, "../dados");
 for (const f of ["exemplo_controle_pwm.ipes", "exemplo_controle_pwm.controle.json"]) fs.copyFileSync(path.join(DADOS, f), path.join(ENV.MAISIM_SALVOS, f));
-const ARQ = path.join(ENV.MAISIM_SALVOS, "exemplo_controle_pwm.ipes"), URL = "http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(ARQ);
+const ARQ = path.join(ENV.MAISIM_SALVOS, "exemplo_controle_pwm.ipes"), URL = SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(ARQ);
 const api = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(r, c ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(c) } : {}).then((x) => x.json()), [rota, corpo]);
 const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
 (async () => {

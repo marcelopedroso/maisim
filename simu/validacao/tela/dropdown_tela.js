@@ -6,9 +6,10 @@
 // aparecem, as desligadas não se escolhem; data-nativo, multiple e o desligado ficam com o sistema. No tamanho 125 % e no tema
 // escuro, junto do seletor
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const ARQ = "exemplos/exemplo_buck.ipes", S = "http://localhost:7201/maisim/simu/";
+const ARQ = "exemplos/exemplo_buck.ipes", S = SIMU_URL + "/maisim/simu/";
 const abreArq = () => fetch(S + "editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ arq: ARQ, modo: "descartar" }) }).then((r) => r.text());
 // a lista à vista: as opções, a marcada, a ativa, o estilo e a posição (em relação ao seletor sel)
@@ -31,7 +32,7 @@ const lum = (rgb) => { const [r, g, b] = (rgb.match(/\d+/g) || [0, 0, 0]).map(Nu
     const pg = await ctx.newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     const liga = async () => {
-      await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(ARQ));
+      await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(ARQ));
       for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor && ed.ligado)); k++) {
         if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     };
@@ -123,7 +124,7 @@ const lum = (rgb) => { const [r, g, b] = (rgb.match(/\d+/g) || [0, 0, 0]).map(Nu
 
     // 8. o cabeçalho do scope: A e B
     const sc = await ctx.newPage(); sc.on("pageerror", (x) => erros.push("scope: " + x.message));
-    await sc.goto("http://localhost:7200/maisim/scope/");
+    await sc.goto(PAGINA_URL + "/maisim/scope/");
     await sc.waitForFunction(() => document.querySelectorAll("#sel-a option").length >= 2, null, { timeout: 30000 });
     await sc.waitForTimeout(1500);
     const n = await sc.$$eval("#sel-a option", (o) => o.length);

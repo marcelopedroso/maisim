@@ -12,21 +12,13 @@ Uso: python3 termica_gecko_api.py (precisa do GeckoCIRCUITS baixado em gecko/bui
 import json, os, re, shutil, socket, subprocess, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import PASTA_SALVOS, SIMU_URL, PORTA_GECKO  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 
 
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    try:
-        m = re.search(rf"^{chave}=(\S+)", (RAIZ / "config/teste.env").read_text(), re.M)
-        return m.group(1).replace("~", str(Path.home()), 1) if m else padrao
-    except OSError:
-        return padrao
-
-
-B = f"http://127.0.0.1:{config('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
-PORTA_GECKO = int(config("MAISIM_PORTA_GECKO", "7203"))
-CIRC = Path(config("MAISIM_SALVOS", str(Path.home() / ".cache/maisim_teste/circuitos")))
+B = SIMU_URL + "/maisim/simu/"
+CIRC = PASTA_SALVOS
 ORIGEM = RAIZ / "gecko/build/GeckoCIRCUITS/resources/Topologies/BuckBoost_thermal.ipes"
 DT, TFIM, CADA = 1e-7, 2e-3, 10
 

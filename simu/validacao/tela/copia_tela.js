@@ -3,6 +3,7 @@
 // recorte; um subcircuito com o que tem dentro; um GATE colado noutra folha perde o acoplamento (na mesma, fica); um
 // terminal colado dentro do SM vai para a borda; Ctrl+C sem nada selecionado não é do MaiSim.
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -10,7 +11,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   try {
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/");
+    await pg.goto(PAGINA_URL + "/maisim/simu/");
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) {   // abre editando; se o
       if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }                    // servidor perguntar, descarta
     const api = (rota, corpo) => pg.evaluate(([r, c]) => api(r, c), [rota, corpo]);

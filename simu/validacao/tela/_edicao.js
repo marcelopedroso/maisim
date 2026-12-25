@@ -45,3 +45,7 @@ exports.entraNaEdicao = async (pg, op = {}) => {
 // o ?novo=1: a paleta, o nome do novo respondido e o circuito novo aberto no editor
 exports.esperaNovo = (pg, op = {}) => ate(pg, () => typeof ed !== "undefined" && ed.catalogo && ed.ligado && document.querySelectorAll("#abas button").length
   && !new URLSearchParams(location.search).has("novo") && /^circuito_\d+$/.test(ed.novo || "") && dados && dados.editor, { oque: "o circuito novo", ...op });
+
+// o campo do nome do conector aberto e com o foco: ele aparece num quadro e só recebe o foco no seguinte, e num computador
+// carregado (o do Actions) digitar logo que ele aparece mandava as teclas para a página, e o conector não era criado
+exports.campoDoNome = (pg) => pg.waitForFunction(() => document.activeElement && document.activeElement.matches("#conector-nome input"), null, { timeout: 15000 });

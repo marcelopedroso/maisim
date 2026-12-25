@@ -9,8 +9,8 @@ da conversa, o histórico, as chamadas da IA nem o registro do servidor; sem a c
 sessão que o `agent` deu retomada quando o Cursor volta."""
 import json, os, stat, subprocess, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+from _servidor import ambiente, SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py") and ENV.get("MAISIM_IA_TESTE") == "1", "suba o servidor de teste (reinicia_servidor_teste.sh)"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])

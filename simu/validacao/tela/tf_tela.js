@@ -6,10 +6,9 @@
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
 const fs = require("fs"), path = require("path"), http = require("http");
-const RAIZ = path.resolve(__dirname, "../../..");
-const conf = (k, p) => { try { const m = fs.readFileSync(path.join(RAIZ, "config/teste.env"), "utf8").match(new RegExp(`^${k}=(\\S+)`, "m")); return m ? m[1] : p; } catch (e) { return p; } };
-const PORTA = conf("MAISIM_PORTA_SIMU", "7201"), B = `http://localhost:${PORTA}/maisim/simu/`;
-const CIRC = conf("MAISIM_SALVOS", "~/.cache/maisim_teste/circuitos").replace("~", require("os").homedir());
+const { SIMU_URL, PORTA_SIMU, PASTA_SALVOS } = require("./_servidor.js");
+const PORTA = PORTA_SIMU, B = SIMU_URL + "/maisim/simu/";
+const CIRC = PASTA_SALVOS;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const api = (rota, corpo) => new Promise((res) => {
