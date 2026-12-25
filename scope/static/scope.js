@@ -433,7 +433,7 @@ const temPot = (p) => (p.series || []).some((se) => se.pot);
 // x̄: a soma dividida pelo número de parcelas (e a escala do resíduo numérico também)
 const divide = (se, y) => { if (!(se.div > 1)) return y; se.escala /= se.div; for (let k = 0; k < y.length; k++) if (y[k] != null) y[k] /= se.div; return y; };
 // faixa de tempo de um painel: a comum (painel ligado) ou a própria (painel solto); null = tudo
-const faixaX = (p) => (p.solto ? p.xZoom : xFaixa) || null;
+const faixaX = (p) => { const f = (p.solto ? p.xZoom : xFaixa) || null; return f && f.fim ? noFim(f) : f; };   // f.fim: a escala do Run
 function modoFino(p) { const f = faixaX(p); return !uniao && p.sinais.some((c) => tipo(c) === "f") && f && (f[1] - f[0]) <= LIMITE_FINO_MS; }
 
 function dadosPainel(p) {
@@ -589,6 +589,7 @@ function atualiza(p) {
   const fp = !sp ? null : p.pZoom ? { min: p.pZoom[0], max: p.pZoom[1] } : p.pFixo ? { min: p.pFixo[0], max: p.pFixo[1] }
     : (fixar && sp.min != null ? { min: sp.min, max: sp.max } : faixaY(dados, fx.min, fx.max, vis, eP, p.series));
   sincronizando = true;
+  poeEixoT(p, fx.min, fx.max);
   p.u.setData(dados, false);
   p.u.setScale("x", fx);
   if (!(p.avisoT > performance.now() - 1000)) { p.avisoT = performance.now(); avisaAmostragem(p); }   // ao vivo: no máximo 1 vez/s
@@ -608,8 +609,132 @@ function agenda(lista) {                       // redesenha no próximo quadro (
 }
 // zoom no tempo pedido no painel p: num painel ligado vale para todos os ligados; num painel solto, só para ele
 function mudaX(p, faixa) {
+  if (faixa && runVivo()) faixa = escalaRun(faixa[1] - faixa[0]);     // o Run: só a largura, terminando agora
   if (p.solto) { p.xZoom = faixa; agenda([p]); return; }
   xFaixa = faixa; agenda(paineis().filter((q) => !q.solto));
+  if (runVivo()) { gatNaEscala(faixa); marcaEscala(); }
+}
+// ---------------------------------------------------------------- a escala de tempo do Run (Marcelo, 21/12: "no modo run
+// não seria zoom, seria escala de tempo… num osciloscópio eu consigo ver alta frequência em modo run"). O Run anda (a tela é
+// uma janela que termina agora, ~1 s simulado por segundo): um zoom num trecho fixo saía da tela em menos de um quadro e o
+// gráfico ficava vazio; o Medir, com o t₀ fixo, dizia "sem amostras na janela". No Run (o Ao vivo de uma bancada, com a
+// página andando), o zoom no tempo guarda só a largura, nos passos 1-2-5 de um osciloscópio, e mostra sempre o fim; o Medir
+// pega os últimos n períodos; os cursores andam com o fim; com o Gatilho, a escala é a janela dele. Com o Pausar (o STOP de
+// um osciloscópio) ou numa gravação, tudo volta a ser um trecho fixo, para olhar com calma
+const runVivo = () => modo === "vivo" && ehBancada(A) && !pausado;
+const ESCALAS = [];                                       // ms: 1 µs … 50 s
+for (let e = -3; e <= 4; e++) for (const m of [1, 2, 5]) ESCALAS.push(Number((m * 10 ** e).toPrecision(2)));
+const fimTela = (F) => { const t = F && F.dados && F.dados.t; return t && t.length ? t[t.length - 1] * 1e3 : null; };   // ms
+const larguraTela = () => { const t = A && A.dados && A.dados.t; return t && t.length > 1 ? (t[t.length - 1] - t[0]) * 1e3 : 0; };
+const escalaPerto = (w) => ESCALAS.reduce((m, e) => (Math.abs(Math.log(e / w)) < Math.abs(Math.log(m / w)) ? e : m), ESCALAS[0]);
+function escalaVizinha(w, dir) {                          // a próxima escala (dir +1, mais larga) ou a anterior (−1)
+  const i = ESCALAS.indexOf(escalaPerto(w));
+  return ESCALAS[Math.max(0, Math.min(ESCALAS.length - 1, i + dir))];
+}
+function escalaRun(w) {                                   // a largura w (ms) na escala 1-2-5 mais perto, terminando agora; a tela toda: null
+  const e = escalaPerto(Math.abs(w) || 1), L = larguraTela();
+  if (L && e >= L) return null;
+  const fim = fimTela(A) || 0, f = [fim - e, fim];
+  f.fim = true;
+  return f;
+}
+function noFim(f) {                                       // a escala do Run: a mesma largura, terminando no fim da tela de agora
+  const fim = fimTela(A); if (fim == null) return f;
+  const g = [fim - (f[1] - f[0]), fim]; g.fim = true; return g;
+}
+const fimPainel = (p) => { const x = p.u && p.u.data && p.u.data[0]; return x && x.length ? x[x.length - 1] : fimTela(A); };   // ms: o fim desenhado
+const curDe = (p) => {                                    // os cursores t do painel: no Run, andam com o fim (o desenhado no painel)
+  const C = p.med.cur; if (C.fim == null || !runVivo()) return [C.a, C.b];
+  const d = (fimPainel(p) ?? C.fim) - C.fim; return [C.a + d, C.b + d];
+};
+function firmaCur(p) {                                    // antes de mexer nos cursores: os valores de agora, com o fim de agora
+  const C = p.med.cur, [a, b] = curDe(p);
+  C.a = a; C.b = b; C.fim = runVivo() ? fimPainel(p) : null;
+}
+// Pausar: o que andava com o fim fica onde está (o zoom, a janela do Medir e os cursores); de volta ao Run, a escala volta a
+// terminar agora, com a mesma largura
+function prendeEscala(parando) {
+  const visto = (p) => (p && p.u && p.u.scales.x.min != null ? [p.u.scales.x.min, p.u.scales.x.max] : null);   // o trecho desenhado
+  const ligado = paineis().find((q) => !q.solto && q.u && !q.xy && !gatOn(q) && !bancDe(q));
+  const prende = (f, p) => (!f ? f : parando ? (f.fim ? visto(p) || noFim(f).slice() : f) : escalaRun(f[1] - f[0]));
+  // de volta ao Run, os cursores ficam à mesma distância da borda direita da tela pausada (que passa a ser o agora)
+  const borda = (p) => { const f = p.solto ? p.xZoom : xFaixa; return f ? f[1] : (visto(p) || [0, fimPainel(p)])[1]; };
+  const bordas = new Map(parando ? [] : paineis().filter((p) => p.med && p.u).map((p) => [p, borda(p)]));
+  xFaixa = prende(xFaixa, ligado);
+  for (const p of paineis()) {
+    if (p.solto) p.xZoom = prende(p.xZoom, p);
+    if (!p.med) continue;
+    if (parando) { if (!gatOn(p)) p.med.t0 = Math.round((t0Run(p.med, A, fimPainel(p)) ?? p.med.t0) * 1e3) / 1e3;   // até o fim desenhado: já chegaram dados mais novos
+      firmaCur(p); p.med.cur.fim = null; }
+    else p.med.cur.fim = bordas.get(p) ?? fimPainel(p);
+  }
+}
+function gatNaEscala(f) {                                 // o Run: a escala é a janela do Gatilho dos painéis ligados
+  if (!f) return;
+  for (const p of paineis()) if (!p.solto && gatOn(p) && Math.abs(p.gat.janela * 1e3 - (f[1] - f[0])) > 1e-9) {
+    p.gat.janela = (f[1] - f[0]) / 1e3; p.gatZoom = null; guardaLayout(); marcaGat(p); criaGrafico(p);
+  }
+}
+// o tempo legível num Run de minutos ou horas (Marcelo, 21/12: o eixo dizia "1.048.479,2" ms; "tem que mostrar 1 min, 1
+// hora"): a partir de 10 s, as marcas do eixo contam do começo do trecho na tela (0 à esquerda, para a frente; Marcelo não
+// entendeu os negativos até o agora), na unidade que a largura pede (µs, ms, s), e o título diz quando é esse 0, em h, min e
+// s; a leitura do instante e os cursores também
+const T_GRANDE = 1e4;                                     // ms
+function fmtInstante(ms, res = 1) {                       // ms → "28,4806 s", "17 min 28,4806 s", "1 h 05 min 03,2 s" (as casas pela resolução res, em ms)
+  if (ms == null || !isFinite(ms)) return "–";
+  const d = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.max(1e-9, res) / 1e3) - 1e-9))), q = 10 ** d;
+  let n = Math.round(Math.abs(ms) / 1e3 * q);              // em 10^-d s, inteiro (a casa que sobe passa para o minuto)
+  const h = Math.floor(n / (3600 * q)); n -= h * 3600 * q;
+  const m = Math.floor(n / (60 * q)); n -= m * 60 * q;
+  const ss = maisimI18n.num(n / q, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+  const dois = (x) => (h || m ? x.padStart(d ? d + 3 : 2, "0") : x);
+  return (ms < 0 ? "−" : "") + (h ? `${h} h ${String(m).padStart(2, "0")} min ${dois(ss)} s` : m ? `${m} min ${dois(ss)} s` : `${ss} s`);
+}
+function eixoT(mn, mx) {                                  // a referência do eixo do tempo de um painel, ou null (o eixo de sempre)
+  if (!ehBancada(A) || !(mx >= T_GRANDE) || !(mx > mn)) return null;
+  const w = mx - mn, [u, k] = w < 0.999 ? ["µs", 1e3] : w < 999 ? ["ms", 1] : ["s", 1e-3];
+  return { base: mn, u, k, rot: tr("scope.p.eixo_desde", { u, t: fmtInstante(mn, w / 1000) }) };
+}
+function eixoTLegivel(p) {                                // depois de criar o gráfico do tempo: as marcas e os rótulos com a referência
+  const ax = p.u.axes[0], splits0 = ax.splits, values0 = ax.values;
+  ax.splits = (u, i, mn, mx, incr, ...r) => {
+    const E = p.eixoT; if (!E || !(incr > 0)) return splits0(u, i, mn, mx, incr, ...r);
+    const out = [], n0 = Math.ceil((mn - E.base) / incr - 1e-6), n1 = Math.floor((mx - E.base) / incr + 1e-6);
+    for (let n = n0; n <= n1 && out.length < 200; n++) out.push(E.base + n * incr);
+    return out;
+  };
+  ax.values = (u, vals, ...r) => {
+    const E = p.eixoT; if (!E) return values0(u, vals, ...r);
+    const passo = vals.length > 1 ? Math.abs(vals[1] - vals[0]) * E.k : 1, d = Math.max(0, Math.min(6, Math.ceil(-Math.log10(passo) - 1e-9)));
+    return vals.map((v) => (v == null ? "" : (Math.abs(v - E.base) * E.k < 1e-9 ? "0" : maisimI18n.num((v - E.base) * E.k, { minimumFractionDigits: d, maximumFractionDigits: d }))));
+  };
+}
+function poeEixoT(p, mn, mx) {                            // a cada atualização: a referência, o título do eixo e o nome da leitura
+  p.eixoT = eixoT(mn, mx);
+  p.u.axes[0].label = p.eixoT ? p.eixoT.rot : "t (ms)";
+  if (p.med && p.med.aberto) poeT0(p);
+  const lb = p.u.root.querySelector(".u-legend .u-series:first-child .u-label");
+  if (lb) lb.textContent = p.eixoT ? "t" : "t (ms)";
+}
+// um instante do painel (ms) para ler: em h/min/s com a referência; senão, em ms como antes
+const fmtTP = (p, ms) => (p && p.eixoT ? fmtInstante(ms, p.u ? (p.u.scales.x.max - p.u.scales.x.min) / 1000 : 1) : fmtT(ms));
+let escalaChave = "";
+function marcaEscala() {                                  // o seletor Escala do cabeçalho: só no Run; as escalas que cabem na tela
+  const lb = $("lb-escala"); if (!lb) return;
+  const run = modo === "vivo" && ehBancada(A);
+  lb.hidden = !run; if (!run) return;
+  const L = larguraTela(), dt = (intervalo(A) || 0) * 1e3, sel = $("sel-escala");
+  const lista = ESCALAS.filter((e) => e < L && (!dt || e >= 2 * dt * (1 - 1e-6)));
+  const chave = JSON.stringify([lista, +L.toPrecision(3), tr("scope.h.escala_tudo", { t: fmtT(L) })]);
+  if (chave !== escalaChave) {
+    escalaChave = chave;
+    sel.innerHTML = `<option value="">${escH(tr("scope.h.escala_tudo", { t: fmtT(L) }))}</option>` + lista.map((e) => `<option value="${e}">${escH(fmtT(e))}</option>`).join("");
+  }
+  const w = xFaixa ? xFaixa[1] - xFaixa[0] : null, v = w ? String(escalaPerto(w)) : "";
+  if (document.activeElement !== sel) sel.value = [...sel.options].some((o) => o.value === v) ? v : "";
+  // a escala mais fina que a amostra: poucas amostras na tela (num osciloscópio, a taxa de amostragem é o limite)
+  const n = w && dt ? Math.round(w / dt) : 0, av = $("escala-aviso");
+  av.textContent = n && n < 50 ? tr("scope.h.escala_poucas", { dt: fmtT(dt), n }) : "";
 }
 function reseta(p) { if (p.xy) { p.xyZoom = null; escalaXY(p); return; } if (rolOn(p)) { p.rolZoom = null; p.yZoom = null; atualizaRol(p); return; } if (gatOn(p)) { p.gatZoom = null; p.yZoom = null; p.pZoom = null; desenhaGat(p); return; } p.yZoom = null; p.pZoom = null; mudaX(p, null); }      // o enquadrar: vertical automática (ou o Y fixo) e o tempo todo
 
@@ -824,10 +949,14 @@ function disparoMed(p, F) {
   return r && r.status === 200 && r.cab.t.length && (r.cab.estado === "disparo" || r.cab.estado === "esperando") ? r.cab.t[r.cab.t.length - 1] : null;
 }
 function medDe(p, F) {
-  const M = p.med; if (!gatOn(p)) return M;
+  const M = p.med;
+  if (!gatOn(p) && runVivo()) { const t0 = t0Run(M, F); return t0 == null ? M : Object.assign({}, M, { t0 }); }
+  if (!gatOn(p)) return M;
   const td = disparoMed(p, F); return td == null ? null : Object.assign({}, M, { t0: td * 1e3 + M.tg });
 }
-const t0Med = (p) => (gatOn(p) ? p.med.tg : p.med.t0);   // o t₀ da tela: desde o disparo (gatilho) ou o tempo da rodada
+const t0Med = (p) => (gatOn(p) ? p.med.tg : runVivo() ? (t0Run(p.med, A) ?? p.med.t0) : p.med.t0);   // o t₀ da tela: desde o disparo (gatilho), os últimos períodos (o Run) ou o tempo da rodada
+// o Run: a janela do Medir são os últimos n períodos, terminando na amostra mais nova (meia amostra antes da primeira: as n/f₀·amostras inteiras)
+function t0Run(M, F, fim = fimTela(F)) { return fim == null ? null : fim - M.n * 1e3 / M.f0 + (intervalo(F) || 0) * 500; }
 const chaveGatMed = (p) => (gatOn(p) ? [p.med.tg, disparoMed(p, A), disparoMed(p, B)] : 0);
 function mede(p) {
   const M = p.med, box = p.el.querySelector(".medicao");
@@ -835,7 +964,7 @@ function mede(p) {
   const hs = hsDe(M);
   const chave = JSON.stringify([M.t0, M.n, M.f0, hs, M.esp.aberto && M.esp.hmax, M.comb, seriesMed(p).map((se) => [se.canal, se.F === A ? "A" : "B"]),
                                 marcaDados(A), marcaDados(B), A && A.meta.rotulo, B && B.meta.rotulo,
-                                A && A.ger, A && A.reduzida, [...p.espFora].sort(), chaveGatMed(p)]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ; o disparo
+                                A && A.ger, A && A.reduzida, runVivo(), [...p.espFora].sort(), chaveGatMed(p)]);   // A.ger: a rodada voltou inteira numa reconexão; espFora: o Σ; o disparo
   const tab = box.querySelector(".med-tab");
   if (tab.dataset.chave === chave) return;
   tab.dataset.chave = chave;
@@ -875,7 +1004,20 @@ function mede(p) {
 
 function poeJanela(p) {                               // o "= t₀ … t₁ ms" ao lado de t₀, n e f₀
   const M = p.med, t0 = t0Med(p), fim = t0 + M.n * 1e3 / M.f0, a = +t0.toFixed(3), b = +fim.toFixed(3);
-  p.el.querySelector(".medicao .med-jan").textContent = gatOn(p) ? tr("scope.med.jan_gat", { a, b }) : `= ${a} … ${b} ms`;
+  const run = !gatOn(p) && runVivo();
+  const [ta, tb] = p.eixoT ? [fmtInstante(t0, (fim - t0) / 1000), fmtInstante(fim, (fim - t0) / 1000)] : [`${a}`, `${b} ms`];   // o Run longo: h/min/s
+  p.el.querySelector(".medicao .med-jan").title = run ? tr("scope.med.t_t0_run") : "";
+  p.el.querySelector(".medicao .med-jan").textContent = gatOn(p) ? tr("scope.med.jan_gat", { a, b }) : run ? tr("scope.med.jan_run", { a: ta, b: tb }) : `= ${ta} … ${tb}`;
+  poeT0(p);
+}
+// o campo t₀: no Run andando some (são sempre os últimos períodos, e a janela ao lado diz quais); com o eixo contando do começo
+// do trecho (um Run longo pausado, ou a gravação dele), conta do mesmo 0 do eixo, não em ms corridos ("62478,605")
+const baseT0 = (p) => (p.eixoT && !gatOn(p) ? p.eixoT.base : 0);
+function poeT0(p, ja) {                               // ja: mesmo com o cursor no campo (o t₀ mudou por um gesto)
+  const el = p.el.querySelector(".medicao .m-t0"); if (!el) return;
+  el.parentElement.style.display = !gatOn(p) && runVivo() ? "none" : "";
+  el.title = baseT0(p) ? tr("scope.med.t_t0_trecho", { t: fmtInstante(baseT0(p), 0.001) }) : "";
+  if (ja || document.activeElement !== el) el.value = +(t0Med(p) - baseT0(p)).toFixed(3);
 }
 
 // ---- potência de cada par v/i na janela da medição (a mesma do Fourier: t₀, n períodos de f₀), com os valores reais:
@@ -956,7 +1098,7 @@ function medePot(p) {
   if (!el || !M.aberto || !M.pot.on) return;
   const pares = paresDe(p), nomes = nomesPot(pares), ss = sinaisPot(p), manual = Array.isArray(M.pot.pares);
   const chave = JSON.stringify([M.t0, M.n, M.f0, pares, manual, ss, marcaDados(A), marcaDados(B),
-                                A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, A && A.reduzida, temaAtual(), chaveGatMed(p)]);
+                                A && A.meta.rotulo, B && B.meta.rotulo, A && A.ger, A && A.reduzida, runVivo(), temaAtual(), chaveGatMed(p)]);
   if (el.dataset.chave === chave) return;
   el.dataset.chave = chave;
   poeJanela(p);
@@ -1085,7 +1227,7 @@ function mudaMed(p, guarda = true) {                   // depois de mudar t₀, 
   box.querySelectorAll(".m-modo").forEach((bt) => bt.classList.toggle("ativo", { fourier: M.fourier, ct: M.cur.on, cy: M.cur.yon, pot: M.pot.on }[bt.dataset.k]));
   if (M.aberto) { leituraCur(p); box.querySelector(".m-comb").value = M.comb || "nenhum"; marcaComb(p); }
   if (M.aberto && (M.fourier || M.pot.on)) {
-    box.querySelector(".m-t0").value = +t0Med(p).toFixed(3); box.querySelector(".m-n").value = M.n;
+    poeT0(p, true); box.querySelector(".m-n").value = M.n;
     box.querySelector(".m-f0").value = M.f0; box.querySelector(".m-hs").value = M.hs;
     for (const k of ["imp", "par"]) { box.querySelector(`.m-${k}`).checked = M[k].on; box.querySelector(`.m-${k}-n`).value = M[k].ate; }
   }
@@ -1141,7 +1283,7 @@ function caixaMed(p) {
   const cv = box.querySelector(".esp canvas");
   cv.addEventListener("mousemove", (e) => dicaEspectro(p, e));
   cv.addEventListener("mouseleave", () => { box.querySelector(".esp-dica").style.display = "none"; });
-  box.querySelector(".m-t0").onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) M[gatOn(p) ? "tg" : "t0"] = Math.round(v * 1e3) / 1e3; mudaMed(p); };
+  box.querySelector(".m-t0").onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) M[gatOn(p) ? "tg" : "t0"] = Math.round((v + baseT0(p)) * 1e3) / 1e3; mudaMed(p); };
   box.querySelector(".m-n").onchange = (e) => { const v = Math.round(+e.target.value); if (v >= 1) M.n = v; mudaMed(p); };
   box.querySelector(".m-f0").onchange = (e) => { const v = parseFloat(e.target.value); if (v > 0) M.f0 = v; mudaMed(p); };
   box.querySelector(".m-hs").onchange = (e) => { const v = e.target.value.trim(); if (!v || leHs(v)) M.hs = v; mudaMed(p); };
@@ -1158,7 +1300,7 @@ function caixaMed(p) {
     if (k === "pot") M.pot.on = !M.pot.on;
     // ao ligar: se a posição guardada está vazia ou fora do que está à vista (outra rodada, outro zoom), volta ao terço e aos dois terços
     const fora = (v, a, b) => v == null || !isFinite(v) || v < Math.min(a, b) || v > Math.max(a, b);
-    if (k === "ct") { C.on = !C.on; const [a, b] = visivel(p); if (C.on && (fora(C.a, a, b) || fora(C.b, a, b))) { C.a = a + (b - a) / 3; C.b = a + 2 * (b - a) / 3; } }
+    if (k === "ct") { C.on = !C.on; firmaCur(p); const [a, b] = visivel(p); if (C.on && (fora(C.a, a, b) || fora(C.b, a, b))) { C.a = a + (b - a) / 3; C.b = a + 2 * (b - a) / 3; } }
     if (k === "cy") { C.yon = !C.yon; const mn = p.u ? p.u.scales.y.min : null, mx = p.u ? p.u.scales.y.max : null;
       if (C.yon && mn != null && (fora(C.ya, mn, mx) || fora(C.yb, mn, mx))) { C.ya = mn + (mx - mn) / 3; C.yb = mn + 2 * (mx - mn) / 3; } }
     mudaMed(p); });
@@ -1236,7 +1378,7 @@ function cursoresMed(u, p) {                           // gancho draw: as linhas
     g.fillStyle = C.faixaBorda; g.fillRect(left, y - 7 * r, 16 * r, 14 * r);
     g.fillStyle = "#fff"; g.font = `600 ${10 * r}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(k, left + 8 * r, y);
   }
-  if (curLigados(p)) for (const [k, t] of [["A", M.a], ["B", M.b]]) {
+  if (curLigados(p)) for (const [k, t] of [["A", curDe(p)[0]], ["B", curDe(p)[1]]]) {
     if (t == null || !isFinite(t)) continue;
     const x = u.valToPos(t, "x", true); if (!(x >= left && x <= left + width)) continue;
     g.strokeStyle = C.faixaBorda; g.lineWidth = 1.2 * r; g.setLineDash([5 * r, 3 * r]);
@@ -1257,12 +1399,12 @@ function leituraCur(p) {                               // embaixo da tabela: t_A
     `<span>Δ<i>y</i> = <b>${fmtM(M.yb - M.ya)}</b> <span class="sutil">${escH(tr("scope.med.na_escala"))}</span></span></div>` : "";
   const poe = (h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };   // só quando muda (ao vivo, dá para selecionar e copiar)
   if (!curLigados(p)) { poe(yHtml); return; }
-  const dt = M.b - M.a, mat = (s) => htmlMat(s);
+  const [ca, cb] = curDe(p), dt = cb - ca, mat = (s) => htmlMat(s);
   const linhas = p.series.map((se, i) => { if (!p.u.series[i + 1].show) return "";
-    const ya = valorEm(p, i + 1, M.a), yb = valorEm(p, i + 1, M.b), dy = ya != null && yb != null ? yb - ya : null;
+    const ya = valorEm(p, i + 1, ca), yb = valorEm(p, i + 1, cb), dy = ya != null && yb != null ? yb - ya : null;
     return `<tr><td class="nome"><i style="background:${se.cor}"></i>${mat(se.rot)}</td><td>${fmtM(ya)}</td><td>${fmtM(yb)}</td><td><b>${fmtM(dy)}</b></td>` +
       `<td>${dy != null && dt ? fmtM(dy / dt) + " /ms" : "–"}</td></tr>`; }).join("");
-  poe(`<div class="cur-dt"><span><b>A</b> ${fmtT(M.a)}</span><span><b>B</b> ${fmtT(M.b)}</span>` +
+  poe(`<div class="cur-dt"><span><b>A</b> ${fmtTP(p, ca)}</span><span><b>B</b> ${fmtTP(p, cb)}</span>` +
     `<span>Δ<i>t</i> = <b>${fmtT(dt)}</b></span><span>1/Δ<i>t</i> = <b>${fmtF(dt ? 1e3 / Math.abs(dt) : NaN)}</b></span></div>` +
     `<table><thead><tr><th>${escH(tr("scope.med.sinal"))}</th><th>y(A)</th><th>y(B)</th><th>Δy</th><th>Δy/Δt</th></tr></thead><tbody>${linhas}</tbody></table>` + yHtml);
 }
@@ -1342,7 +1484,7 @@ function criaGrafico(p, manter) {
   const opts = {
     width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
     scales: Object.assign({ x: { time: false } }, temPot(p) ? { p: { auto: true } } : {}),
-    series: [{ label: "t (ms)", value: (u, v) => v == null ? "–" : v.toFixed(4) }].concat(p.series.map((se) => ({
+    series: [{ label: "t (ms)", value: (u, v) => v == null ? "–" : p.eixoT ? fmtInstante(v, (u.scales.x.max - u.scales.x.min) / 2000) : v.toFixed(4) }].concat(p.series.map((se) => ({
       label: se.rot, stroke: se.cor, width: se.largura || 1.3, dash: se.dash, points: { show: false }, spanGaps: !!uniao, scale: escalaDe(se),
       // um sinal escondido (na legenda ou com um clique no nome na tabela) fica fora do Σ, da x̄, do espectro e da escala:
       // a soma é a do que está à vista (Marcelo, 20/10: escondidos na legenda, o Σ somava os 20 sinais, os 600 V do V_dc junto)
@@ -1396,6 +1538,7 @@ function criaGrafico(p, manter) {
   };
   const iguais = manter && manter.dados && manter.dados.length === p.series.length + 1;   // pausado: os mesmos sinais, os dados de antes
   p.u = new uPlot(opts, iguais ? manter.dados : dadosPainel(p), p.area);
+  eixoTLegivel(p);
   legendaMat(p);
   p.u.over.addEventListener("wheel", (e) => {          // zoom só com Ctrl: a roda sozinha rola a página
     if (!e.ctrlKey) return;
@@ -1407,19 +1550,21 @@ function criaGrafico(p, manter) {
       agenda([p]);
     } else {
       const xv = p.u.posToVal(e.offsetX, "x"), mn = p.u.scales.x.min, mx = p.u.scales.x.max;
+      if (runVivo()) { const w = escalaVizinha(mx - mn, e.deltaY < 0 ? -1 : 1); mudaX(p, [0, w]); return; }   // o Run: a escala ao lado
       mudaX(p, [xv - (xv - mn) * f, xv + (mx - xv) * f]);
     }
   }, { passive: false });
   p.u.over.addEventListener("dblclick", (e) => { if (!perto(e)) reseta(p); });   // dois arrastos rápidos numa linha não resetam
   // os cursores: arrastar perto de uma linha (±6 px) a move (no lugar do zoom); perto, o ponteiro vira ↔
   const perto = (e) => { if (e.shiftKey) return null; const M = p.med.cur, ds = [];
-    if (curLigados(p)) ds.push(["a", Math.abs(p.u.valToPos(M.a, "x") - e.offsetX)], ["b", Math.abs(p.u.valToPos(M.b, "x") - e.offsetX)]);
+    if (curLigados(p)) { const [ca, cb] = curDe(p); ds.push(["a", Math.abs(p.u.valToPos(ca, "x") - e.offsetX)], ["b", Math.abs(p.u.valToPos(cb, "x") - e.offsetX)]); }
     if (curYLigados(p)) ds.push(["ya", Math.abs(p.u.valToPos(M.ya, "y") - e.offsetY)], ["yb", Math.abs(p.u.valToPos(M.yb, "y") - e.offsetY)]);
     const m = ds.sort((x, y) => x[1] - y[1])[0]; return m && m[1] <= 6 ? m[0] : null; };
   p.u.over.addEventListener("mousemove", (e) => { if (p.arrastaCur) return; const k = perto(e); p.u.over.style.cursor = !k ? "" : k[0] === "y" ? "ns-resize" : "ew-resize"; });
   p.u.over.addEventListener("mousedown", (e) => {
     const k = e.button === 0 && perto(e); if (!k) return;
     e.preventDefault(); e.stopImmediatePropagation(); p.arrastaCur = k;
+    if (k[0] !== "y") firmaCur(p);                     // o Run: os dois cursores com o fim de agora (o arrasto mexe num só)
     const caixa = p.u.over.getBoundingClientRect();
     const move = (ev) => { if (!p.u) return; p.med.cur[k] = k[0] === "y" ? p.u.posToVal(Math.max(0, Math.min(caixa.height, ev.clientY - caixa.top)), "y")
       : p.u.posToVal(Math.max(0, Math.min(caixa.width, ev.clientX - caixa.left)), "x"); p.u.redraw(false, false); };
@@ -2983,8 +3128,8 @@ function canvasPainel(p) {
     g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18 * r, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = C.titulo; textoMat(g, se.rot, x + 24 * r, y, 12 * r);
   });
-  if (comCur) { const M = p.med.cur, dt = M.b - M.a; g.fillStyle = C.titulo; g.font = `${12 * r}px system-ui, sans-serif`;
-    g.fillText(`A ${fmtT(M.a)} · B ${fmtT(M.b)} · Δt = ${fmtT(dt)} · 1/Δt = ${fmtF(dt ? 1e3 / Math.abs(dt) : NaN)}`, 8 * r, 30 * r + src.height + (linhas + 0.6) * 18 * r); }
+  if (comCur) { const [ca, cb] = curDe(p), dt = cb - ca; g.fillStyle = C.titulo; g.font = `${12 * r}px system-ui, sans-serif`;
+    g.fillText(`A ${fmtT(ca)} · B ${fmtT(cb)} · Δt = ${fmtT(dt)} · 1/Δt = ${fmtF(dt ? 1e3 / Math.abs(dt) : NaN)}`, 8 * r, 30 * r + src.height + (linhas + 0.6) * 18 * r); }
   if (txtGat) { g.fillStyle = C.titulo; g.font = `${12 * r}px system-ui, sans-serif`; g.fillText(txtGat, 8 * r, 30 * r + src.height + (linhas + 0.6) * 18 * r); }
   return c;
 }
@@ -3017,6 +3162,7 @@ function redesenha() {
   redesenhoPendente = true;
   setTimeout(() => {
     redesenhoPendente = false;
+    marcaEscala();
     if (!paineis().length || paineis().some((p) => !p.u && !bancDe(p) && p.sinais.length && !p.semDados)) { montaTudo(); return; }
     for (const p of paineis()) atualiza(p);
   }, 400);
@@ -3169,7 +3315,18 @@ poePorLinha();                                         // já na abertura: sem n
 
 // ---------------------------------------------------------------- barra de ferramentas
 $("ck-fixar").onchange = (e) => { fixar = e.target.checked; };
-$("ck-pausar").onchange = (e) => { pausado = e.target.checked; if (!pausado) redesenha(); };
+$("ck-pausar").onchange = (e) => {
+  const run = modo === "vivo" && ehBancada(A);
+  if (run && e.target.checked) prendeEscala(true);         // (antes de pausar: com o fim de agora)
+  pausado = e.target.checked;
+  if (run && !pausado) prendeEscala(false);
+  if (run) for (const p of paineis()) if (p.med && p.med.aberto) mudaMed(p, false);   // o t₀ some ou volta, a janela do Medir diz de quando
+  if (!pausado) redesenha();
+};
+$("sel-escala").onchange = (e) => {                        // a escala do Run (os painéis ligados; o Gatilho deles, a janela)
+  const w = +e.target.value, f = w > 0 && runVivo() ? escalaRun(w) : null;
+  xFaixa = f; agenda(paineis().filter((q) => !q.solto)); gatNaEscala(f); marcaEscala();
+};
 $("bt-painel").onclick = () => {                       // só a rodada: no fim da seção dela (o fim do layout é uma seção do MMC, escondida)
   const alvo = soDaRodada() ? grupos().reverse().find((g) => g.ps.some((p) => p.u)) : null;
   if (alvo) { abreSecaoDe(adicionaPainel({ titulo: tr("scope.novo_painel"), sinais: [] }, itens.indexOf(alvo.ps[alvo.ps.length - 1]) + 1)); indice.secao = alvo.k; }
