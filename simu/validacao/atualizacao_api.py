@@ -4,15 +4,11 @@ dados/releases_teste.json): a situação (a versão do VERSION, código-fonte, o
 página do MaiSim (o POST sem o X-MaiSim e o GET de outra origem: recusados). No fim, o canal volta ao de antes."""
 import json, re, urllib.request
 from pathlib import Path
+from _servidor import SIMU_URL  # noqa: E402
 R = Path(__file__).resolve().parents[2]
 
 
-def porta():                                             # a do simu no perfil de teste (config/teste.env)
-    m = re.search(r"^MAISIM_PORTA_SIMU=(\d+)", (R / "config/teste.env").read_text(), re.M)
-    return int(m.group(1)) if m else 7201
-
-
-B = f"http://127.0.0.1:{porta()}/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None, cab=None):

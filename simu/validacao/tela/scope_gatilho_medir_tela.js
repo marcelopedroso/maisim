@@ -1,4 +1,4 @@
-// o Medir num painel com gatilho (scope.js: disparoMed / medDe), na instância isolada (página 7210 → scope 7211;
+// o Medir num painel com gatilho (scope.js: disparoMed / medDe), na instância isolada (
 // ../sobe_fila.sh), com gravações feitas aqui e apagadas no fim: v = 5 + A·sen(2π·50·t) e i = 10·sen(2π·50·t − 30°), Δt = 10 µs
 // (2000 amostras por período, exatas), o disparo na subida de v pelo nível 5 (em múltiplos de 20 ms). Confere:
 // - o Medir aparece no gatilho (os cursores t/y dele não: o gatilho tem os seus) e mede desde o disparo na tela: com t₀ = 0,
@@ -12,17 +12,18 @@ const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const http = require("http");
 const fs = require("fs"), path = require("path");
+const { PORTA_PAGINA_ISOLADA, PORTA_SCOPE_ISOLADO } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_medir");
 const ARQ_A = path.join(PASTA, "scope_medir_a.npz"), ARQ_B = path.join(PASTA, "scope_medir_b.npz");
-const PAG = "http://localhost:7210/maisim/scope/";
+const PAG = `http://localhost:${PORTA_PAGINA_ISOLADA}/maisim/scope/`;
 const grava = (arq, amp, atraso = 0) => execFileSync(process.env.MAISIM_PYTHON || "python3", ["-c", `import numpy as np, json
 t = np.arange(0, 10001) * 1e-5
 meta = {"planta": "gecko-maisim", "rotulo": "medir_teste", "modelo": "medir_teste.ipes", "dt": 1e-5, "Ts": 1e-5, "n_fino": 1, "tfim": 0.1, "acionamentos": []}
 np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, v_a=5 + ${amp}*np.sin(2*np.pi*50*(t - ${atraso})), i_a=10*np.sin(2*np.pi*50*(t - ${atraso}) - np.pi/6))`]);
 const pub = (obj) => new Promise((feito, erro) => { const d = Buffer.from(JSON.stringify(obj));
-  const r = http.request({ host: "127.0.0.1", port: 7211, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
+  const r = http.request({ host: "127.0.0.1", port: PORTA_SCOPE_ISOLADO, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { res.resume(); res.on("end", feito); }); r.on("error", erro); r.end(d); });
 let tk = 0;
 const lote = (n) => { const t = [], v = [], i = []; for (let k = 0; k < n; k++, tk++) { const tt = tk * 1e-5;

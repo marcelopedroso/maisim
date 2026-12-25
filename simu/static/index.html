@@ -25,6 +25,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
 <script src="static/textos_simu.js"></script>  <!-- os textos do simu, do painel do controle e da conversa com a IA (pt e en) -->
 <script src="static/textos_controle.js"></script>
 <script src="static/textos_claude.js"></script>
+<script src="static/textos_relato.js"></script>
 <script src="static/textos_conta.js"></script>
 <style>
   /* tema (o trilho do MaiSim escolhe: sistema, claro ou escuro → <html data-tema>); as cores do desenho ficam no simu.js (TEMA_COR) */
@@ -117,6 +118,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #hist ol { list-style:none; margin:0; padding:0; font-size:12px; } #hist li { overflow-wrap:anywhere; padding:3px 0 3px 8px; border-left:3px solid var(--ok-borda); margin:3px 0; line-height:1.35; }
   #hist li.erro { border-left-color:var(--erro-borda); color:var(--erro); } #hist time { color:var(--fraco); font-size:11px; margin-right:6px; font-variant-numeric:tabular-nums; }
   #props .botoes { display:flex; gap:6px; margin:8px 0; } #props .aviso { color:var(--aviso2); font-size:11px; margin:4px 0; }
+  #props .em-curto { border-left:3px solid var(--erro); padding:4px 0 4px 8px; margin:8px 0; font-size:12px; } #props .em-curto > b { color:var(--erro); } #props .em-curto .botoes { margin:6px 0 2px; }
   /* a folha de dados de um CI (simu.js, folhaDeDados) */
   #props details.folha-ci { margin:8px 0; border:1px solid var(--borda); border-radius:6px; padding:4px 8px; }
   #props details.folha-ci summary { cursor:pointer; font-weight:600; font-size:12px; padding:2px 0; }
@@ -376,6 +378,8 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .cc-troca::before, .cc-troca::after { content:""; flex:1; border-top:1px solid var(--borda); }
   .cc-troca span { flex:none; max-width:80%; text-align:center; }
   .cc-dif-arqs button { font-size:12px; padding:2px 9px; } .cc-dif-arqs button.ativo { background:var(--acento-suave); color:var(--acento); border-color:var(--acento-borda); }
+  .cc-relata { display:block; margin-top:4px; padding:0; border:0; background:none; color:var(--fraco); font-size:10.5px; text-decoration:underline; cursor:pointer; } .cc-relata:hover { color:var(--texto); }
+  .cc-relato-msg { min-height:1.4em; margin:8px 0 0; }
   .cc-mud { margin-top:5px; font-size:11.5px; padding:1px 9px; border-radius:6px; } .cc-dif-sub { margin:4px 0 8px; color:var(--sutil); font-size:12.5px; }
   .cc-dica-t { color:var(--sutil); font-size:11.5px; }
   .cc-nota { font-size:11.5px; color:var(--aviso); padding:4px 10px 0; } .cc-nota:empty { display:none; }
@@ -895,7 +899,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   <span id="info"></span>
 </header>
 <div id="vivos" hidden role="group" aria-label="Controles ao vivo" data-tr-aria="simu.vv_titulo"></div>
-<div id="paleta"><button id="bt-fio" data-tr="simu.bt_fio" title="conexão: clique num terminal, ponha os cantos e termine noutro terminal ou conexão (W liga e desliga)" data-tr-title="simu.t_fio"><svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="14" r="1.8" fill="currentColor"/><path d="M4 14h9V4h13"/><circle cx="26" cy="4" r="1.8" fill="currentColor"/></svg>Fio<kbd>W</kbd></button><button id="bt-conector" data-tr="simu.conector" title="Conector (rótulo) · clique num borne ou num ponto de conexão e dê o nome: pontos com o mesmo nome ficam ligados (C) · sem ferramenta, Alt (Option no Mac) + clique num borne também põe um conector" data-tr-title="simu.t_conector_bt"><svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1 9h5"/><path d="M6 4h14l5 5-5 5H6z"/><path d="M9.5 9h7" stroke-width="1.3" stroke-linecap="round"/></svg>Conector<kbd>C</kbd></button><button id="bt-medicao" data-tr="simu.aba.Measure" title="os medidores: tensão, corrente, tag, máquina, temperatura e fluxo de calor" data-tr-title="simu.t_medicao"><svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="15" cy="9" r="7.2"/><path d="M11.6 6l3.4 7 3.4-7"/><path d="M1 9h6.8M22.2 9H29"/></svg>Medição</button><div id="abas"></div><input id="busca" type="text" placeholder="procurar componente…" data-tr-ph="simu.ph_busca"><div id="itens"></div>
+<div id="paleta"><button id="bt-fio" data-tr="simu.bt_fio" title="conexão: clique num terminal, ponha os cantos e termine noutro terminal ou conexão (W liga e desliga). Passada por cima de uma peça, ela é cortada ali, e a peça fica em série" data-tr-title="simu.t_fio"><svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="14" r="1.8" fill="currentColor"/><path d="M4 14h9V4h13"/><circle cx="26" cy="4" r="1.8" fill="currentColor"/></svg>Fio<kbd>W</kbd></button><button id="bt-conector" data-tr="simu.conector" title="Conector (rótulo) · clique num borne ou num ponto de conexão e dê o nome: pontos com o mesmo nome ficam ligados (C) · sem ferramenta, Alt (Option no Mac) + clique num borne também põe um conector" data-tr-title="simu.t_conector_bt"><svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1 9h5"/><path d="M6 4h14l5 5-5 5H6z"/><path d="M9.5 9h7" stroke-width="1.3" stroke-linecap="round"/></svg>Conector<kbd>C</kbd></button><button id="bt-medicao" data-tr="simu.aba.Measure" title="os medidores: tensão, corrente, tag, máquina, temperatura e fluxo de calor" data-tr-title="simu.t_medicao"><svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="15" cy="9" r="7.2"/><path d="M11.6 6l3.4 7 3.4-7"/><path d="M1 9h6.8M22.2 9H29"/></svg>Medição</button><div id="abas"></div><input id="busca" type="text" placeholder="procurar componente…" data-tr-ph="simu.ph_busca"><div id="itens"></div>
   <div class="dica-paleta" data-tr="simu.dica_paleta">clique num componente e depois na folha · Esc cancela · W: fio · C: conector</div></div>
 <button id="aba-paleta" data-tr-js class="aba-borda" title="recolher a paleta">‹</button>
 <button id="aba-props" data-tr-js class="aba-borda" title="recolher o painel da direita (componente e histórico)">›</button>
@@ -1019,6 +1023,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
 <script src="static/claude.js"></script>
 <script src="static/conta.js"></script>
 <script src="static/md_leve.js"></script>
+<script src="static/ia_relato.js"></script>
 <script src="static/claude_chat.js"></script>
 <script src="static/claude_contextos.js"></script>
 <script src="/maisim-nav.js" onerror="this.remove()"></script>

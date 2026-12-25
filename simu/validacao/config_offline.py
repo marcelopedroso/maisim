@@ -11,6 +11,7 @@ def ok(c, t):
 for k in [k for k in os.environ if k.startswith("MAISIM_")]:
     del os.environ[k]                                 # só os arquivos e o que o teste põe
 padrao = ler_config.carrega()
+TESTE = ler_config._le(ler_config.RAIZ / "config" / "teste.env")   # o que o config/teste.env escreve (a porta e as pastas dele)
 os.environ["MAISIM_PORTA"] = "8100"
 v = ler_config.carrega()
 ok([v[n] for n, _ in ler_config.PORTAS] == [str(8100 + d) for d in range(7)] and v["MAISIM_TELA_X"] == ":81", f"MAISIM_PORTA=8100: {[v[n] for n, _ in ler_config.PORTAS]}, tela {v['MAISIM_TELA_X']}")
@@ -20,7 +21,7 @@ ok(v["MAISIM_PORTA_SCOPE"] == "9999" and v["MAISIM_PORTA_SIMU"] == "8101", "uma 
 del os.environ["MAISIM_PORTA"], os.environ["MAISIM_PORTA_SCOPE"]
 v = ler_config.carrega()
 ok(v["MAISIM_PORTA_PAGINA"] == padrao["MAISIM_PORTA_PAGINA"], f"sem MAISIM_PORTA: o de antes ({v['MAISIM_PORTA_PAGINA']})")
-ok(ler_config.carrega("teste")["MAISIM_PORTA_PAGINA"] == "7200", "o perfil de teste continua na 7200")
+ok(ler_config.carrega("teste")["MAISIM_PORTA_PAGINA"] == TESTE["MAISIM_PORTA_PAGINA"], f"o perfil de teste continua na dele ({TESTE['MAISIM_PORTA_PAGINA']})")
 os.environ["MAISIM_PORTA"] = "80"
 try:
     ler_config.carrega(); ok(False, "MAISIM_PORTA=80 deveria ser recusada")
@@ -86,10 +87,10 @@ try:
     ok(v["MAISIM_CLAUDE_DIR"] == f"{h}/Roaming/MaiSim/claude" and v["MAISIM_CONFIG_PESSOAL"] == f"{h}/Roaming/MaiSim/maisim.env",
        f"produto no Windows: o login do Claude em %APPDATA%\\MaiSim\\claude ({v['MAISIM_CLAUDE_DIR']})")
     ok(v["MAISIM_DEEPSEEK_DIR"] == f"{h}/Roaming/MaiSim/deepseek", f"produto no Windows: a pasta da DeepSeek em %APPDATA%\\MaiSim\\deepseek ({v['MAISIM_DEEPSEEK_DIR']})")
-    ok(ler_config.carrega("teste")["MAISIM_CLAUDE_DIR"].endswith("maisim_teste/claude-maisim"), "no Windows, o perfil de teste continua com o dele")
-    ok(ler_config.carrega("teste")["MAISIM_DEEPSEEK_DIR"].endswith("maisim_teste/deepseek-maisim"), "no Windows, o perfil de teste continua com a pasta da DeepSeek dele")
+    ok(ler_config.carrega("teste")["MAISIM_CLAUDE_DIR"].endswith(TESTE["MAISIM_CLAUDE_DIR"].lstrip("~")), "no Windows, o perfil de teste continua com o dele")
+    ok(ler_config.carrega("teste")["MAISIM_DEEPSEEK_DIR"].endswith(TESTE["MAISIM_DEEPSEEK_DIR"].lstrip("~")), "no Windows, o perfil de teste continua com a pasta da DeepSeek dele")
     ok(v["MAISIM_CURSOR_DIR"] == f"{h}/Roaming/MaiSim/cursor", f"produto no Windows: a casa do Cursor em %APPDATA%\\MaiSim\\cursor ({v['MAISIM_CURSOR_DIR']})")
-    ok(ler_config.carrega("teste")["MAISIM_CURSOR_DIR"].endswith("maisim_teste/cursor-maisim"), "no Windows, o Cursor do perfil de teste continua com o dele")
+    ok(ler_config.carrega("teste")["MAISIM_CURSOR_DIR"].endswith(TESTE["MAISIM_CURSOR_DIR"].lstrip("~")), "no Windows, o Cursor do perfil de teste continua com o dele")
     os.environ["MAISIM_CLAUDE_DIR"] = f"{h}/Outra"
     ok(ler_config.carrega("produto")["MAISIM_CLAUDE_DIR"] == f"{h}/Outra", "produto no Windows: MAISIM_CLAUDE_DIR escrita vale mais")
 finally:
