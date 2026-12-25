@@ -118,7 +118,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     const mao2 = await viva(pg, "SW1", "g.classList.contains('mao')"); await pg.waitForTimeout(800); sw = Number(await noServidor("SW1"));
     if (mao2) { m = await meio(pg, "SW1"); await pg.mouse.click(m[0], m[1]); }
     ok(!(await pg.evaluate(() => !!dados.editor)) && mao2 && await chega("SW1", !sw), "com o cadeado fechado, a página ainda mexe na chave da rodada");
-    await p3.goto(B + "?modelo=" + encodeURIComponent(salvo)); await viva(p3, "SW1", "g.classList.contains('mao')", 20000); await p3.waitForTimeout(600); e3 = await lig();
+    await p3.goto(B + "?modelo=" + encodeURIComponent(salvo)); await viva(p3, "SW1", "g.classList.contains('mao')", 20000);   // (a chave já é da mão antes de a edição abrir)
+    await p3.waitForFunction(() => dados && dados.editor, null, { timeout: 20000 }).catch(() => {}); await p3.waitForTimeout(600); e3 = await lig();
     ok(e3.ligado && !e3.erro && await p3.evaluate(() => !!dados.editor), `e o salvo também: ${JSON.stringify(e3)}`); await cx3.close();
     ok(await pg.evaluate(() => { const c = sim.ultimaRodada.circuito, d = dados.chave_layout; dados.chave_layout = "outro.ipes"; const r = vivoDaPeca("0|SW1"); dados.chave_layout = d; return !r && !!vivoDaPeca("0|SW1") && c === d; }), "a peça de mesmo nome de outro circuito, não");
     await pg.evaluate(() => api("editor/parar", {})).catch(() => {}); await pg.waitForFunction(() => sim.estado === "parada", null, { timeout: 40000 }); await pg.waitForTimeout(500);

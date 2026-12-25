@@ -36,7 +36,11 @@ LINGUA = os.environ.get("MAISIM_LINGUA") or "pt"
 def Path_ok(d):
     return os.path.abspath(d) == os.path.dirname(os.path.abspath(__file__))
 
-saida = sys.stdout
+# o protocolo (no modo pipe, o do Windows: o stdout) fica num descritor só dele, e o fd 1 passa a ser o log (o stderr): o que
+# o código escreve direto na saída (um os.write(1, …), uma biblioteca em C, um programa que ele chama) vai para o
+# controle.log em vez de virar uma "resposta", que travava a rodada até o prazo; o mesmo do controle_worker_c.py
+saida = os.fdopen(os.dup(1), "w", buffering=1)
+os.dup2(2, 1)
 
 
 class Saida:

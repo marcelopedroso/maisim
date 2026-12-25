@@ -4609,10 +4609,12 @@ if (MOVEL) (() => {
     setTimeout(ajusta, 80);
     // o arquivo do circuito muda sem a casca pedir (Salvar como…, Novo, abrir outro aqui dentro): ela fica sabendo (o título,
     // o Exportar .msd e o Início usam o arquivo de agora)
-    let arq = "";                                          // o arquivo e, num circuito novo, o nome dele (de um novo para outro novo o arquivo não muda)
+    // (o arquivo e, num circuito novo, o nome dele: de um novo para outro novo o arquivo não muda). Parte do que o "aberto" acabou
+    // de contar: um nome dado antes da 1ª conferência também vai (o título ficava no circuito de antes)
+    const deAgora = () => { const a = $("sel-modelo").value || ""; return a + "|" + (a === NOVO ? ed.novo || "" : ""); }; let arq = deAgora();
     let nEls = dados.folhas[folhaAtual].elementos.length;   // as peças que o "aberto" já contou: a 1ª diferença já vai (Codex, #217)
-    setInterval(() => { const a = $("sel-modelo").value || "", k = a + "|" + (a === NOVO ? ed.novo || "" : "");
-      if (k !== arq) { const primeira = !arq; arq = k; if (!primeira) casca({ tipo: "arquivo", arq: a, nome: a === NOVO ? ed.novo : "" }); }
+    setInterval(() => { const a = $("sel-modelo").value || "", k = deAgora();
+      if (k !== arq) { arq = k; casca({ tipo: "arquivo", arq: a, nome: a === NOVO ? ed.novo : "" }); }
       const n = dados && dados.folhas[folhaAtual] ? dados.folhas[folhaAtual].elementos.length : -1;   // as peças da folha à vista
       if (n >= 0 && n !== nEls) { nEls = n; casca({ tipo: "elementos", n }); } }, 700);
   })();
