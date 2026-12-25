@@ -5,6 +5,7 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
+const { PORTA_PAGINA_ISOLADA } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_painel"), ARQ = path.join(PASTA, "scope_painel_teste.npz");
@@ -20,7 +21,7 @@ np.savez(${JSON.stringify(ARQ)}, meta=np.array(json.dumps(meta)), t=t, Va=180*np
     const rel = path.relative(SM, ARQ);
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
-    await pg.goto("http://localhost:7210/maisim/scope/?so=rodada&a=" + encodeURIComponent(rel));
+    await pg.goto(`http://localhost:${PORTA_PAGINA_ISOLADA}/maisim/scope/?so=rodada&a=` + encodeURIComponent(rel));
     await pg.waitForFunction(() => [...document.querySelectorAll(".cartao")].some((c) => c._painel && c._painel.u), null, { timeout: 30000 });
     const novos = () => pg.evaluate(() => [...document.querySelectorAll(".cartao")].filter((c) => c._painel.titulo === "Novo painel")
       .map((c) => ({ visivel: !c.classList.contains("oculto") && c.clientWidth > 0, grafico: c._painel.u ? Math.round(c._painel.u.width) : 0, sinais: c._painel.sinais.join() })));

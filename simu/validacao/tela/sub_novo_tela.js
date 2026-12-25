@@ -3,9 +3,10 @@
 // rotular os bornes de fora, ligar uma fonte e simular: a corrente tem de ser V/R. Depois, salvar na biblioteca.
 const { chromium } = require("playwright");
 const { entraNaEdicao } = require("./_edicao");
+const { PAGINA_URL, PASTA_BIBLIOTECA } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200/maisim/simu/";
+const B = PAGINA_URL + "/maisim/simu/";
 (async () => {
   let b;
   try {
@@ -72,7 +73,7 @@ const B = "http://localhost:7200/maisim/simu/";
     // salvar na biblioteca (o subcircuito novo vira reutilizável)
     const lib = await api("editor/biblioteca", { acao: "salvar", nome: "SUBCIRCUIT.1", nome_lib: "teste_sub_novo", sobrescrever: true });
     ok(!lib.erro, `salvo na biblioteca: ${lib.erro || "ok"}`);
-    require("fs").rmSync(require("path").join(require("os").homedir(), ".cache/maisim_teste/subcircuitos/teste_sub_novo.ipes"), { force: true });
+    require("fs").rmSync(require("path").join(PASTA_BIBLIOTECA, "teste_sub_novo.ipes"), { force: true });
     ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message}`); }
   finally { if (b) await b.close(); }

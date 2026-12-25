@@ -1,0 +1,60 @@
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/AbstractBlockInterface.java b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/AbstractBlockInterface.java
+index 0d497490..d9cb51ac 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/AbstractBlockInterface.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/AbstractBlockInterface.java
+@@ -557,25 +557,9 @@ public abstract class AbstractBlockInterface extends AbstractCircuitSheetCompone
+ 
+             verb.setzeStartKnoten(startPoint);
+ 
+-            int distX = startPoint.x - stopPoint.x;
+-            int distY = startPoint.y - stopPoint.y;
+-            int xPos = startPoint.x;
+-            int yPos = startPoint.y;
+-
+-            if (distX != 0) {
+-                for (int j = 0; j <= Math.abs(distX); j++) {
+-                    verb.setzeAktuellenPunktAufVerbindung(new Point(xPos, yPos));
+-                    xPos += distX / distX;
+-                }
+-            }
+-
+-            if (distY != 0) {
+-                for (int j = 0; j <= Math.abs(distY); j++) {
+-                    verb.setzeAktuellenPunktAufVerbindung(new Point(xPos, yPos));
+-                    yPos += distY / distY;
+-                }
+-            }
+-
++            // MaiSim: straight to the other end. It went "distX / distX" at a time, always to the right and down: in a part
++            // turned the other way, the short ran away from it and could touch a terminal beyond
++            verb.setzeAktuellenPunktAufVerbindung(stopPoint);
+             verb.setzeEndKnoten(stopPoint.x, stopPoint.y);
+             returnValue.add(verb);
+         }
+diff --git a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java
+index 52dbd6e7..ba3cc174 100644
+--- a/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java
++++ b/src/main/java/ch/technokrat/gecko/geckocircuits/circuit/PotentialArea.java
+@@ -76,10 +76,18 @@ public final class PotentialArea {
+         returnValue._potentialLabel = connector.getLabel();
+         returnValue._highesPriority = connector.getLabelPriority();
+ 
+-        final int minX = Math.min(connector.getStartPoint().x, connector.getEndPoint().x);
+-        final int maxX = Math.max(connector.getStartPoint().x, connector.getEndPoint().x);
+-        final int minY = Math.min(connector.getStartPoint().y, connector.getEndPoint().y);
+-        final int maxY = Math.max(connector.getStartPoint().y, connector.getEndPoint().y);
++        // MaiSim: the box covers every point of the connector, not only its two ends. geometricOnSamePotential() compares the
++        // boxes first, so a terminal touching a U-shaped connector outside the box of its ends was left out of the circuit
++        int minX = connector.getStartPoint().x;
++        int maxX = minX;
++        int minY = connector.getStartPoint().y;
++        int maxY = minY;
++        for (Point point : returnValue._pointsSchematic) {
++            minX = Math.min(minX, point.x);
++            maxX = Math.max(maxX, point.x);
++            minY = Math.min(minY, point.y);
++            maxY = Math.max(maxY, point.y);
++        }
+         returnValue._upperLeftCorner = new Point(minX, minY);
+         returnValue._lowerRightCorner = new Point(maxX, maxY);
+ 

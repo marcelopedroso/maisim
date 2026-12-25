@@ -1,4 +1,4 @@
-"""Da bancada para o artigo (F5b; instância de teste 7201). "Gravar daqui": os próximos segundos simulados da bancada em
+"""Da bancada para o artigo (F5b; instância de teste). "Gravar daqui": os próximos segundos simulados da bancada em
 resolução cheia, numa pasta de rodada à parte (<data>_<nome>_trecho<N>, com o circuito, o controle, os movimentos e o
 resumo): contíguos (a bancada não salta entre quadros enquanto grava), um de cada vez, com limite de amostras, e o Parar no
 meio grava o que veio, marcado incompleto. "Virar rodada": a posição de agora de cada controle ao vivo vira o valor do
@@ -7,19 +7,12 @@ trechos."""
 import json, os, re, shutil, threading, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import PASTA_RODADAS, PASTA_SALVOS, SCOPE_URL, SIMU_URL
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])
 
 
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    try:
-        m = re.search(rf"^{chave}=(\S+)", (Path(RAIZ_PROJ) / "config/teste.env").read_text(), re.M)
-        return m.group(1) if m else padrao
-    except OSError:
-        return padrao
-
-
-B = f"http://127.0.0.1:{config('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
-SC = f"http://127.0.0.1:{config('MAISIM_PORTA_SCOPE', '7202')}/maisim/scope/"
+B = SIMU_URL + "/maisim/simu/"
+SC = SCOPE_URL + "/maisim/scope/"
 
 
 def api(rota, corpo=None):
@@ -71,8 +64,8 @@ def espera_t(t, prazo=30):
 
 pastas = []
 tfim_circuito = None
-RODADAS = Path.home() / ".cache/maisim_teste/rodadas"
-CIRC = Path.home() / ".cache/maisim_teste/circuitos"
+RODADAS = PASTA_RODADAS
+CIRC = PASTA_SALVOS
 NOME = "bancada_artigo"
 
 

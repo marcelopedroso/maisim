@@ -6,6 +6,7 @@
 // chave,login (o campo da chave primeiro, o login como alternativa), salvar a chave (a página só vê os 4 últimos),
 // conectado pela conta (o e-mail) e sair (com a confirmação)
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const CHAVE = "crsr_" + "tela0123456789abcdef" + "WXYZ";   // de mentira
@@ -37,7 +38,7 @@ const CHAVE = "crsr_" + "tela0123456789abcdef" + "WXYZ";   // de mentira
     await pg.click("#bt-claude"); await pg.waitForSelector(".modal.cla #iac-cursor", { timeout: 15000 });
   };
   const redesenha = (cond) => pg.evaluate(() => atualizaIAs()).then(() => pg.waitForFunction(cond, null, { timeout: 10000 }));
-  await pg.goto("http://localhost:7201/maisim/simu/");
+  await pg.goto(SIMU_URL + "/maisim/simu/");
   await pg.waitForFunction(() => typeof cla !== "undefined" && cla.estado, null, { timeout: 30000 });
 
   await reabre();

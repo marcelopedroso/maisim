@@ -6,9 +6,10 @@ o token não serve duas vezes; abrir o _2 e rodar: a simulação termina."""
 import io, json, time, urllib.request, zipfile
 from pathlib import Path
 import numpy as np
-B = "http://127.0.0.1:7201/maisim/simu/"
-S = "http://127.0.0.1:7202/maisim/scope/"
-DADOS = Path.home() / ".cache/maisim_teste"
+from _servidor import SIMU_URL, SCOPE_URL, PASTA_DADOS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
+S = SCOPE_URL + "/maisim/scope/"
+DADOS = PASTA_DADOS
 CIRC, RODADAS = DADOS / "circuitos", DADOS / "rodadas"
 ORIG = CIRC / "exemplo_controle_pwm.ipes"
 NOVO = "exemplo_controle_pwm_2"

@@ -524,7 +524,8 @@ def confere_exemplos():
 
 def confere_pares():
     pares = [(RAIZ / "simu/GUIA_CONTROLE.md", RAIZ / "simu/GUIA_CONTROLE.en.md", "md", True),   # o guia: o par já existe (PR 12)
-             (RAIZ / "simu/ia/regras.pt.md", RAIZ / "simu/ia/regras.en.md", "md", False)]
+             (RAIZ / "simu/ia/regras.pt.md", RAIZ / "simu/ia/regras.en.md", "md", False),
+             (RAIZ / "simu/ia/limites.pt.md", RAIZ / "simu/ia/limites.en.md", "md", False)]
     pares += [(p, p.with_name(p.stem + ".en.py"), "py", False) for p in sorted((RAIZ / "simu").glob("*_modelo.py"))]
     for a, b, tipo, obrigatorio in pares:
         if obrigatorio and not (a.exists() and b.exists()):

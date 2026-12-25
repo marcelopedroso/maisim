@@ -5,16 +5,17 @@
 // "testar" com os dois; a proposta do Claude vai para o controle.py; uma rodada; renomear e apagar (levam o controlador).
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
+const { PAGINA_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const PI = caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_controle_pi.ipes");
+const PI = caminho(PASTA_SALVOS + "/exemplo_controle_pi.ipes");
 const AQ = 'def passo(t, m, p, e):\n    envia("controle", {"i": m["i_L"]})\n';
 (async () => {
   let b;
   try {
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(PI));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(PI));
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     await entraNaEdicao(pg, { ok: ".modal .m-extra, .modal .m-ok" });   // espera a pergunta das mudanças não salvas, que no Windows vem depois
     await pg.evaluate(async (pi) => { novoEstado(await api("editor/abrir", { arq: pi, modo: "descartar" }));   // o exemplo como está no arquivo (não o de trabalho)

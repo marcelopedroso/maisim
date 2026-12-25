@@ -1,13 +1,14 @@
-// instância de teste (7201): da bancada para o artigo pela página (F5b; Marcelo, 19/12/2026: "o scope já salva prints… para
+// instância de teste: da bancada para o artigo pela página (F5b; Marcelo, 19/12/2026: "o scope já salva prints… para
 // um resultado de artigo"). Com a bancada rodando, o cartão "Ao vivo" ganha "Gravar daqui…" e "Virar rodada…". Gravar daqui:
 // o diálogo pede os segundos simulados (com as amostras que dá), o cartão mostra o andamento e o botão espera o trecho
 // acabar; o trecho pronto vai para o histórico e a mensagem traz o link dele no Scope. Virar rodada: o diálogo mostra as
 // posições de agora e o fim da rodada; a bancada para, o circuito fica com os valores (o histórico diz) e roda uma rodada
 // com fim, de t = 0; o ⚙ continua na bancada (o próximo ▶ é bancada de novo). Em inglês
 const { chromium } = require("playwright");
-const fs = require("fs"), path = require("path"), os = require("os");
+const fs = require("fs"), path = require("path");
 const { entraNaEdicao, caminho } = require("./_edicao");
-const RODADAS = path.join(os.homedir(), ".cache/maisim_teste/rodadas"), NOME = "bancada_artigo_tela";
+const { PASTA_RODADAS, PASTA_SALVOS, SIMU_URL } = require("./_servidor.js");
+const RODADAS = PASTA_RODADAS, NOME = "bancada_artigo_tela";
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const minhas = () => (fs.existsSync(RODADAS) ? fs.readdirSync(RODADAS).filter((d) => d.includes(`_${NOME}`)) : []);
@@ -18,7 +19,7 @@ const minhas = () => (fs.existsSync(RODADAS) ? fs.readdirSync(RODADAS).filter((d
   try {
     pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); localStorage.setItem("maisim-simu-salvar-antes", "0"); } catch (e) { /* ok */ } });
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(caminho(os.homedir() + "/.cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes")));
+    await pg.goto(SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_cascata_hb.ipes")));
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     await entraNaEdicao(pg, { ok: ".modal .m-ok" });
     await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);

@@ -5,9 +5,10 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path"), os = require("os");
+const { PASTA_RODADAS, PORTA_PAGINA_ISOLADA } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const RODADAS = path.join(os.homedir(), ".cache/maisim_teste/rodadas"), FORA = path.join(__dirname, "..", "tmp_scope_apagar");
+const RODADAS = PASTA_RODADAS, FORA = path.join(__dirname, "..", "tmp_scope_apagar");
 const P = (n) => path.join(RODADAS, `2026-01-01_00000${n}_ap_teste_${n}`);
 const npz = (arq, rotulo) => execFileSync(process.env.MAISIM_PYTHON || "python3", ["-c", `import numpy as np, json
 t = np.arange(0, 0.01, 1e-4)
@@ -33,7 +34,7 @@ const ORFA = path.join(RODADAS, "2026-01-01_000009_ap_orfa");
     await pg.addInitScript(() => { new MutationObserver(() => { const m = document.querySelector(".sc-modal");
       if (m && !m.dataset.visto) { m.dataset.visto = 1; window.__pergunta(m.querySelector("p").textContent); setTimeout(() => m.querySelector(".sc-ok").click(), 50); } })
       .observe(document, { childList: true, subtree: true }); });
-    await pg.goto("http://localhost:7210/maisim/scope/"); await pg.waitForSelector("#bt-apagar");
+    await pg.goto(`http://localhost:${PORTA_PAGINA_ISOLADA}/maisim/scope/`); await pg.waitForSelector("#bt-apagar");
     // o servidor: a guardada só com o pedido explícito
     const rel3 = path.relative(path.resolve(__dirname, "../../.."), path.join(g2, "scope_ap_teste_3.npz"));
     const lista = await pg.evaluate(() => fetch("rodadas").then((r) => r.json()));

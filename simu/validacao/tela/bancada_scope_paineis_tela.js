@@ -1,4 +1,4 @@
-// os painéis da bancada no Scope (F5; instância isolada: página 7210 → scope 7211; subir com validacao/sobe_fila.sh), na
+// os painéis da bancada no Scope (F5; instância isolada; subir com validacao/sobe_fila.sh), na
 // página de verdade, com a bancada publicada direto no scope (como o simulador publica) e uma captura gravada pelo publicador
 // de verdade na pasta das rodadas de teste. Com a bancada ao vivo o painel ganha Bancada ▾ (Janela, Rolagem, Mostrador) e a
 // barra ganha "Capturar a tela"; a Rolagem desenha o mín/máx de cada coluna, do começo da primeira coluna ao fim da última
@@ -10,7 +10,8 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
-const B = "http://localhost:7210", SCOPE = "http://localhost:7211";
+const { PORTA_PAGINA_ISOLADA, PORTA_SCOPE_ISOLADO } = require("./_servidor.js");
+const B = "http://localhost:" + PORTA_PAGINA_ISOLADA, SCOPE = "http://localhost:" + PORTA_SCOPE_ISOLADO;
 const RAIZ = path.resolve(__dirname, "../../..");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
