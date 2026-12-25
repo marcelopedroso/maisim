@@ -19,6 +19,8 @@ T = {
     "scope_srv.gatilho_campo": {"pt": "gatilho: o campo {campo} está fora do esperado", "en": "trigger: the {campo} field is out of range"},
     "scope_srv.gatilho_sem_fonte": {"pt": "gatilho: a rodada não tem o sinal {fonte}", "en": "trigger: the run has no signal {fonte}"},
     "scope_srv.gatilho_outra_rodada": {"pt": "gatilho: a rodada ao vivo já é outra", "en": "trigger: the live run is another one now"},
+    "scope_srv.xy_campo": {"pt": "XY: o campo {campo} está fora do esperado", "en": "XY: the {campo} field is out of range"},
+    "scope_srv.xy_outra_rodada": {"pt": "XY: a rodada ao vivo já é outra", "en": "XY: the live run is another one now"},
     # o nome de uma rodada gravada na lista (planta · circuito · pasta · data e hora · intervalo)
     "scope_srv.planta_python": {"pt": "planta Python", "en": "Python plant"},
     "scope_srv.planta_script": {"pt": "MaiSim / script", "en": "MaiSim / script"},
