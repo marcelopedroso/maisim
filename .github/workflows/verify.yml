@@ -120,7 +120,7 @@ jobs:
       && !contains(github.event.pull_request.labels.*.name, 'do-not-merge')
       && !contains(github.event.pull_request.labels.*.name, 'nao-juntar')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 90
     permissions:
       contents: write
       pull-requests: write
@@ -131,7 +131,7 @@ jobs:
         with:
           sparse-checkout: .github/scripts
       - name: wait for the Codex review and check conversations
-        timeout-minutes: 15
+        timeout-minutes: 80  # normally under 10; the rest is for an API limit that is used up (back within the hour)
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}

@@ -27,13 +27,29 @@ STATE = re.compile(r"<!-- codex-review-state:v1 (\{.*?\}) -->", re.S)
 INTERVAL = 20
 NO_CODEX = 5 * 60
 LIMIT = 10 * 60
+RATE_LIMIT = 65 * 60  # the API limit of the Actions token comes back within the hour
 
 REPO = os.environ["GITHUB_REPOSITORY"]
 PR = os.environ["PR"]
 
 
 def gh(*args):
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+    """Runs gh and returns what it printed. With the API limit of the repository's Actions token used up, waits for it
+    to come back; any other failure shows GitHub's answer and stops."""
+    start = time.monotonic()
+    warned = False
+    while True:
+        r = subprocess.run(["gh", *args], capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout
+        message = " ".join(r.stderr.split()) or f"exit code {r.returncode}"
+        if "rate limit" not in message.lower() or time.monotonic() - start > RATE_LIMIT:
+            print(f"::error::gh {args[0]} failed: {message}")
+            sys.exit(1)
+        if not warned:
+            print(f"::warning::GitHub API limit used up, waiting for it to come back: {message}", flush=True)
+            warned = True
+        time.sleep(60)
 
 
 def codex_state():
