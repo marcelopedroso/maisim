@@ -79,11 +79,25 @@ def meta_do_scope():
     try:
         for ln in ev:
             if ln.startswith(b"data:") and b"_rodada_vivo" in ln:
-                return json.loads(ln[5:])
+                meta = json.loads(ln[5:]); break
             if time.time() > fim:
                 raise RuntimeError("a rodada não chegou ao Scope em 20 s")
     finally:
         ev.close()
+    while not ajuste(meta["_rodada_vivo"], meta["sinais"][0]["canal"]):   # (o meta vai antes das amostras: num computador lento, bem antes)
+        if time.time() > fim:
+            raise RuntimeError("as amostras não chegaram ao Scope em 20 s")
+        time.sleep(0.1)
+    return meta
+
+
+def ajuste(rodada, fonte):
+    """O que o Ajustar sugere para a fonte; None: o Scope ainda não tem (ou tem poucas) amostras dela."""
+    try:
+        return json.loads(urllib.request.urlopen(SC + "gatilho/ajuste?" + urllib.parse.urlencode({"rodada": rodada, "fonte": fonte}), timeout=20).read())["ajuste"]
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
 
 
 def gatilho(**q):
@@ -114,13 +128,14 @@ try:
         api("editor/controle", {"controle": dict(BASE, **ctl)})
         j = roda("gat_botao", tfim="0.02", amostras="2000", bancada="1", velocidade="1")
         alvo = next((v["alvo"] for v in j.get("vivos") or []), None); rod = meta_do_scope()["_rodada_vivo"]; pegos, cab, erros = 0, {}, []
-        aj = json.loads(urllib.request.urlopen(SC + "gatilho/ajuste?" + urllib.parse.urlencode({"rodada": rod, "fonte": "v_n"}), timeout=20).read())["ajuste"]
+        aj = ajuste(rod, "v_n")
         ok(aj and abs(aj.get("parado", 9)) < 0.01, f"{rot}: o Ajustar com o botão solto diz que a fonte está parada ({aj})")
         for i in range(4):
             q = dict(rodada=rod, fonte="v_n", canais="v_n", nivel=3, hist=0.1, janela=0.03, pre=0.2, modo="unico", desde=api("editor/rodada")["t"], pontos=300)
             c = ate(lambda c: c.get("vigiando"), 6, lambda: gatilho(**q), 0.4)
-            if i == 3:                                    # o último, com o pré-disparo inteiro depois de armado: as amostras em volta são conferidas
-                anda(api("editor/rodada")["t"] + 0.01)
+            # o Run avisa que vigia ainda no meio de um trecho começado antes, sem ela (até ~50 ms); o aperto que entra já na 1ª amostra que
+            # ela vê não tem subida, e não é visto. Dois trechos adiante, com o pré-disparo inteiro (as amostras do último são conferidas)
+            anda(api("editor/rodada")["t"] + 0.11)
             t0 = api("editor/rodada")["t"]
             api("editor/vivo", {"alvo": alvo, "valor": 1, "rodada": j["inicio"]}); time.sleep(0.03 * i)
             t1 = anda(t0 + 0.04)                          # apertado por mais que a janela, em tempo simulado (com carga o Run anda menos)
@@ -139,14 +154,14 @@ try:
             ok(False, f"{rot}: a captura veio da vigia: {cab}")
         para()
     api("editor/controle", {"controle": dict(BASE)})
-    # num Run lento, o aperto antes de haver o pré-disparo inteiro (aqui 6 ms = 1,2 s, com a tela já dizendo "armado")
+    # num Run lento, o aperto antes de haver o pré-disparo inteiro (aqui 9 ms = 1,8 s, com a tela já dizendo "armado")
     j = roda("gat_lento", tfim="0.02", amostras="2000", bancada="1", velocidade="0.005"); rod = meta_do_scope()["_rodada_vivo"]
     alvo = next((v["alvo"] for v in j.get("vivos") or []), None); de = api("editor/rodada")["t"]
-    q = dict(rodada=rod, fonte="v_n", canais="v_n", nivel=3, hist=0.1, janela=0.012, pre=0.5, modo="unico", desde=de, pontos=300)
-    c = ate(lambda c: c.get("vigiando"), 6, lambda: gatilho(**q), 0.2)
+    q = dict(rodada=rod, fonte="v_n", canais="v_n", nivel=3, hist=0.1, janela=0.018, pre=0.5, modo="unico", desde=de, pontos=300)
+    c = ate(lambda c: c.get("vigiando"), 6, lambda: gatilho(**q), 0.2); anda(api("editor/rodada")["t"] + 0.00055)   # (dois trechos, como acima)
     api("editor/vivo", {"alvo": alvo, "valor": 1, "rodada": j["inicio"]})
     cab = ate(lambda c: c["estado"] == "disparo", 12, lambda: gatilho(**q), 0.4); td = (cab.get("t") or [0])[0] - de
-    ok(c.get("vigiando") is True and cab["estado"] == "disparo" and 0 < td < 0.006, f"Run a 0.005 s/s: o aperto {td * 1e3:.1f} ms depois de armar, com 6 de pré-disparo, capturado ({cab['estado']})")
+    ok(c.get("vigiando") is True and cab["estado"] == "disparo" and 0 < td < 0.009, f"Run a 0.005 s/s: o aperto {td * 1e3:.1f} ms depois de armar, com 9 de pré-disparo, capturado ({cab['estado']})")
     para()
 
     # 2. as amostras são as da simulação, com as perdas
@@ -155,12 +170,17 @@ try:
     meta = meta_do_scope(); rod = meta["_rodada_vivo"]
     sinais = [s["canal"] for s in meta["sinais"]]; perdas = list(meta.get("media_intervalo") or [])
     fonte = next(s for s in sinais if s.startswith("i"))
-    aj = json.loads(urllib.request.urlopen(SC + "gatilho/ajuste?" + urllib.parse.urlencode({"rodada": rod, "fonte": fonte}), timeout=20).read())["ajuste"]
+    aj = ajuste(rod, fonte)
     q = dict(rodada=rod, fonte=fonte, canais=fonte, nivel=aj["nivel"], hist=aj["hist"], janela=0.0011, pre=0.3, modo="normal", n=1, pontos=300)
-    # armado para dali a 30 ms: a tela de agora ainda não tem o disparo, e a vigia o pega
-    q.update(modo="unico", desde=api("editor/rodada")["t"] + 0.03)
-    c = ate(lambda c: c["estado"] == "disparo", 12, lambda: gatilho(**q), 0.4)
-    ok(c["estado"] == "disparo" and c.get("captura"), f"o buck térmico: o Único armado para 30 ms adiante, capturado pela vigia ({c['estado']}, t = {c.get('t')})")
+    # armado para dali a 30 ms (0,6 s de relógio): a tela de agora ainda não tem o disparo, e a vigia o pega. Se o Run só começou a
+    # vigiar depois desse instante (um computador carregado), o disparo é o da tela, e vale: arma de novo, mais adiante
+    for folga in (0.03, 0.1, 0.3):
+        q.update(modo="unico", desde=api("editor/rodada")["t"] + folga)
+        c = ate(lambda c: c.get("vigiando") or c["t"], 6, lambda: gatilho(**q), 0.1); a_tempo = bool(c.get("captura")) or bool(c.get("vigiando")) and api("editor/rodada")["t"] < q["desde"]
+        c = ate(lambda c: c["estado"] == "disparo", 30, lambda: gatilho(**q), 0.4)
+        if a_tempo:
+            break
+    ok(a_tempo and c["estado"] == "disparo" and c.get("captura"), f"o buck térmico: o Único armado para {folga * 1e3:.0f} ms adiante, capturado pela vigia ({c['estado']}, a tempo: {a_tempo}, t = {c.get('t')})")
     a = amostras(c["vigia"], perdas + [s for s in sinais if s not in perdas]) if c.get("captura") else None   # (até 12 por pedido)
     para()
     if a:

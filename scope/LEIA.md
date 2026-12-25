@@ -144,9 +144,18 @@ continuam (quem publica rodadas de fora usa `/publicar`).
   sobrepostas, as de antes mais apagadas; na legenda, só a mais nova). O eixo vira t − t_disparo, com o instante do disparo
   interpolado entre duas amostras. **Ajustar**: o nível no meio da faixa (percentis 1 e 99), a histerese em 3 % dela e a
   janela de dois períodos (pelos disparos); com a fonte parada (um botão solto), avisa e não muda nada: um nível igual ao
-  valor dela nunca dispararia. O passo a passo, com o exemplo de um botão, está no próprio menu, em **Como usar**. Numa gravação, ◀ ▶ ▶| andam de um disparo a outro (mudar o nível fica no mesmo
-  ponto da rodada); ao vivo, **Auto** (sem disparo, desenha o fim), **Normal** (só com disparo; senão fica a última) e
-  **Único** (arma, captura o 1º disparo e congela a tela com a rodada andando). Cursores A e B (Δt, 1/Δt); o nível se arrasta
+  valor dela nunca dispararia. O passo a passo, com o exemplo de um botão, está no próprio menu, em **Como usar**. A borda **Mudança** dispensa o nível: dispara quando a fonte sai do valor em que estava parada, ou
+  da faixa em que se repetia, por uma janela ou mais (numa onda, de duas a quatro janelas, cada uma com um período ou mais). A folga é
+  0,1 % do valor, um quarto da faixa e o que a fonte, pelo que vinha andando, ainda pode andar (cresce com a distância, no sentido em que ela vai): assim a crista de
+  uma onda lenta não dispara, nem a achatada (a rede, a referência com 3ª harmônica), e um degrau em cima de um sinal que já anda depressa
+  precisa ser bem maior que esse andar. Enquanto ela varia demais, não arma, e a tela diz isso. A regra é a classe `Mudanca`, a mesma numa gravação (tudo de uma vez) e no Run (aos blocos, na
+  vigia, que começa pelo que a tela já tem). Ao vivo só há o Único e o Normal. Ligar o gatilho pela primeira vez com a fonte parada
+  (ou escolher logo depois uma fonte parada) já traz a Mudança, armada. Um PWM que muda de largura fica na mesma faixa e não dispara, nem uma mudança do tamanho da ondulação e mais lenta que a janela. Numa gravação, ◀ ▶ ▶| andam de um disparo a outro (mudar o nível fica no mesmo
+  ponto da rodada); no Run, tirar o gatilho devolve a escala de antes (a **Escala** muda também a janela dele) e ligar de novo arma na hora, sem a captura da vez passada (depois do Parar, em que nada mais dispara, vale a última); ao vivo, **Auto** (sem disparo, desenha o fim), **Normal** (só com disparo; senão fica a última) e
+  **Único** (arma, captura o 1º disparo e trava, com a rodada andando). À espera do disparo (o Único armado, o Normal antes do 1º), o painel
+  segue ao vivo, como os sem gatilho (`esperaGat`, `telaGat`): as amostras são as que a página já tem, a largura é a da janela do gatilho
+  (ou a tela toda, se ela for menor), o eixo é o do Run e, nas bordas com nível, a linha dele aparece por cima; o zoom de então muda só a
+  largura, em volta de onde o disparo vai aparecer (com a tela parada, abre o trecho escolhido). Cursores A e B (Δt, 1/Δt); o nível se arrasta
   pela linha tracejada com o T; arrastar = zoom; duplo clique volta. A conta é no servidor do scope (`gatilho.py`, numpy;
   `GET /gatilho` e `/gatilho/ajuste`), sobre todas as amostras: com mais amostras que pontos na tela, cada ponto leva o mínimo
   e o máximo delas (a envoltória: um pulso de uma amostra não some), e a resposta é binária (float32, com um cabeçalho em
@@ -157,7 +166,7 @@ continuam (quem publica rodadas de fora usa `/publicar`).
   varredura mais nova; comparando, cada rodada do seu), sobre todas as amostras. O PNG leva uma linha com o gatilho e os cursores. No layout, nas visões
   exportadas e no padrão do circuito (`gat` no item): o `exemplo_tca785_ponte` abre com um ciclo disparado na subida da rede
   (a rampa e os pulsos parados na tela; o cursor B no pulso Q2: 2,812 ms = 60,7°). Testes: `gatilho_offline` (a conta e as
-  rotas), `scope_gatilho_tela` (gravação, comparação e ao vivo).
+  rotas), `scope_gatilho_tela` (gravação, comparação e ao vivo), `scope_gatilho_mudanca_tela` (a Mudança num Run, com um botão), `scope_gatilho_rearme_tela` (armar de novo num Run).
 
 - **Run (sem fim)**: cada painel do tempo ganha **Run ▾**, com três modos: **Janela** (os últimos segundos, a do ⚙),
   **Rolagem** (a sessão inteira, em mínimo e máximo) e **Mostrador** (o valor de agora, a média e o eficaz). **Capturar a

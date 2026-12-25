@@ -27,9 +27,9 @@ const pub = (obj) => new Promise((feito, erro) => { const d = Buffer.from(JSON.s
   const r = http.request({ host: "127.0.0.1", port: PORTA_SCOPE_ISOLADO, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { res.resume(); res.on("end", feito); }); r.on("error", erro); r.end(d); });
 let tk = 0;
-const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < n; i++, tk++) { const tt = tk * 1e-5, h = ((2 * Math.PI * 60 * tt) % (2 * Math.PI)) % Math.PI;
-  t.push(+tt.toFixed(8)); r.push(parado ? 0 : 10 * h / Math.PI); p.push(!parado && h > 0.35 * Math.PI && h < 0.35 * Math.PI + 0.15 ? 1 : 0); }
-  return { tipo: "dados", lote: { t, v_rampa: r, pulso: p } }; };
+const lote = (n, parado, solto = 1.8) => { const t = [], r = [], p = []; for (let i = 0; i < n; i++, tk++) { const tt = tk * 1e-5, h = ((2 * Math.PI * 60 * tt) % (2 * Math.PI)) % Math.PI;
+  t.push(+tt.toFixed(8)); r.push(parado ? (parado === true ? 0 : parado) : 10 * h / Math.PI); p.push(!parado && h > 0.35 * Math.PI && h < 0.35 * Math.PI + 0.15 ? 1 : 0); }
+  return { tipo: "dados", lote: { t, v_rampa: r, pulso: p, v_solto: t.map(() => solto) } }; };
 
 (async () => {
   let b;
@@ -143,6 +143,21 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     ok(mn.como && mn.h4 === 6 && mn.passos === 5 && mn.cabe && mn.rola === 200 && /3,4 V/.test(mn.texto), `Como usar: ${mn.h4} partes, ${mn.passos} passos para pegar o aperto; continua aberto, no mesmo ponto, depois de uma mudança`);
     await (await pg.$(".menu-gat")).screenshot({ path: "scope_gatilho_como.png" });
     await pg.evaluate(() => document.querySelector('.menu-gat [data-borda="subida"]').click()); await pg.keyboard.press("Escape"); await pg.mouse.click(5, 5);
+    // 9c. a Mudança numa gravação: sem nível nem Ajustar, o disparo onde a fonte sai de 1,8 V; onde ela não muda, diz isso
+    await pg.evaluate(`${P}.querySelector(".b-gat").click()`); await pg.click('.menu-gat [data-borda="mudanca"]');
+    await espera("p.gat.borda === 'mudanca' && !p.gatPedindo && p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gatRes.A.cab.t.length === 1").catch(() => {}); v = await vista();
+    const m9 = await pg.evaluate(() => { const m = document.querySelector(".menu-gat"), vis = (s) => { const q = m.querySelector(s); return !!(q && q.offsetParent); }; return [vis(".g-nivel"), vis(".g-ajusta"), vis(".g-mud")]; });
+    ok(v.cab && Math.abs(v.cab.t[0] - 0.05) < 3e-5 && v.cab.disparos === 1 && /disparo 1 de 1/.test(v.estado) && !m9[0] && !m9[1] && m9[2] && await pg.evaluate(`${P}._painel.gatNivelPx == null`),
+       `a Mudança numa gravação: o aperto em ${v.cab && (v.cab.t[0] * 1e3).toFixed(2)} ms ("${v.estado}"), sem nível no menu nem linha no gráfico`);
+    await pg.selectOption(".menu-gat .g-fonte", "v_solto"); await pg.waitForTimeout(700); mn = await menu(pg); v = await vista();
+    ok(/nenhuma mudança nesta gravação/.test(v.estado) && !mn.aviso, `na fonte parada: "${v.estado}"`);
+    // a mudança existe e a janela não cabe depois dela: diz isso, e não que o sinal não muda; e a volta à subida não mexe no modo
+    await pg.selectOption(".menu-gat .g-fonte", "v_aperto"); const j9 = (await menu(pg)).janela; await pg.fill(".menu-gat .g-janela", "5000"); await pg.press(".menu-gat .g-janela", "Tab"); await pg.waitForTimeout(700); v = await vista();
+    ok(/há uma mudança em t = 50\.0\d* ms, mas a janela não cabe/.test(v.estado), `a mudança que há, com uma janela longa demais: "${v.estado}"`);
+    await pg.fill(".menu-gat .g-janela", String(j9)); await pg.press(".menu-gat .g-janela", "Tab");
+    await pg.evaluate(() => document.querySelector('.menu-gat [data-borda="subida"]').click()); await pg.waitForTimeout(500);
+    ok(await pg.evaluate(`${P}._painel.gat.modo === "auto"`), "experimentar a Mudança numa gravação e voltar à subida: o modo guardado segue o Auto");
+    await pg.keyboard.press("Escape"); await pg.mouse.click(5, 5);
     // 10. ao vivo
     const pv = await ctx.newPage(); pv.on("pageerror", (e) => erros.push(e.message));
     let pedVivo = 0; pv.on("request", (q) => { if (/\/gatilho\?/.test(q.url())) pedVivo++; });
@@ -197,7 +212,41 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     for (let i = 0; i < 5; i++) { await pub(lote(1000)); await pv.waitForTimeout(120); }
     await pv.waitForTimeout(900); const e3 = await est(), t3 = +((e3.match(/t = ([\d.]+) ms/) || [])[1]);
     ok(/capturado em t = /.test(e3) && t3 < 20, `Único armado e uma rodada nova: captura o 1º disparo dela ("${e3}")`);
-    await pub({ tipo: "fim" });
+    // a Mudança numa rodada com fim, ao vivo: a rampa que se repete, e a que para dentro da mesma faixa, não disparam; ir a 15, sim
+    await pv.evaluate(`(() => { const p = ${P}._painel; p.gat.borda = "mudanca"; armaGat(p); p.gatRes = null; criaGrafico(p); })()`);
+    for (let i = 0; i < 6; i++) { await pub(lote(1000)); await pv.waitForTimeout(60); }
+    await pv.waitForTimeout(700); const e4 = await est(); const tp = tk * 1e-5 * 1e3;
+    for (let i = 0; i < 8; i++) { await pub(lote(1000, true)); await pv.waitForTimeout(60); }
+    await pv.waitForTimeout(700); const e5 = await est(), tq = tk * 1e-5 * 1e3;
+    for (let i = 0; i < 4; i++) { await pub(lote(1000, 15)); await pv.waitForTimeout(60); }
+    await pv.waitForTimeout(900); const e6 = await est(), t6 = +((e6.match(/t = ([\d.]+) ms/) || [])[1]);
+    ok(/armado: esperando uma mudança/.test(e4) && /armado: esperando uma mudança/.test(e5) && /capturado em t = /.test(e6) && Math.abs(t6 - tq) < 0.05,
+       `Mudança ao vivo, numa rodada com fim: com a rampa se repetindo (e parada na mesma faixa desde ${tp.toFixed(0)} ms), armado; ao sair da faixa, em ${tq.toFixed(0)} ms, "${e6}"`);
+    // ao vivo: o Auto volta com a outra borda; a 1ª vez com o sinal variando e, depois, uma fonte parada; e a Mudança escolhida antes de ligar
+    const mv = () => pv.evaluate(() => { const m = document.querySelector(".menu-gat"), q = m.querySelector(".g-parado"), p = [...document.querySelectorAll(".cartao")].map((c) => c._painel).find((x) => x.u && x.gat);
+      return { borda: p.gat.borda, modo: p.gat.modo, ativo: (p.area.querySelector(".g-modos .ativo") || { dataset: {} }).dataset.m, aviso: q ? q.textContent : "" }; });
+    const anda = async (n = 3) => { for (let i = 0; i < n; i++) { await pub(lote(1000)); await pv.waitForTimeout(150); } await pv.waitForTimeout(500); };
+    const abre = () => pv.evaluate(`(() => { if (!document.querySelector(".menu-gat")) ${P}.querySelector(".b-gat").click(); })()`);
+    await abre(); await pv.click('.menu-gat [data-borda="subida"]'); await modoV("auto"); await abre(); await pv.click('.menu-gat [data-borda="mudanca"]'); await pv.waitForTimeout(300); const a1 = await mv();
+    await pv.click('.menu-gat [data-borda="subida"]'); await pv.waitForTimeout(300); const a2 = await mv();
+    ok(a1.ativo === "unico" && a2.ativo === "auto" && a2.modo === "auto", `ao vivo, no Auto: a Mudança usa o ${a1.ativo}, e voltar à subida volta ao ${a2.ativo}`);
+    const zera = (b) => pv.evaluate(`(() => { const m = document.querySelector(".menu-gat"); if (m) m.remove(); const p = ${P}._painel; p.gat = novoGat(${b}); p.gatRes = null; p.gatNovo = false; marcaGat(p); criaGrafico(p); ${P}.querySelector(".b-gat").click(); })()`);
+    await zera("null"); await pv.click(".menu-gat .g-on"); await anda(); const b1 = await mv(); await pv.selectOption(".menu-gat .g-fonte", "v_solto"); await anda(); const b2 = await mv(), e7 = await est();
+    ok(b1.borda === "subida" && b1.modo === "auto" && b2.borda === "mudanca" && b2.ativo === "unico" && /escolhi a borda mudança/.test(b2.aviso) && /armado: esperando uma mudança/.test(e7), `a 1ª vez, com o sinal variando: ${b1.borda}; ao escolher uma fonte parada, a ${b2.borda}, já armada ("${e7}")`);
+    await zera('{ borda: "mudanca" }'); await pv.evaluate(`${P}._painel.sinais = ["v_solto"]`); await pv.click(".menu-gat .g-on"); await anda(); const c1 = await mv(), e8 = await est();
+    ok(c1.borda === "mudanca" && !c1.aviso && /armado: esperando uma mudança/.test(e8), `a Mudança escolhida antes de ligar: armada, sem o aviso do nível ("${e8}")`);
+    // a rodada acaba 4 ms depois da mudança, com a janela de 20 ms: diz que ela não coube (e não "armado", numa rodada que já não manda nada)
+    await zera('{ borda: "mudanca" }'); await pv.evaluate(`${P}._painel.sinais = ["v_solto"]`); await pv.click(".menu-gat .g-on"); await anda();
+    await pub(lote(400, false, 5)); await pub({ tipo: "fim" }); await pv.waitForTimeout(300); await pv.evaluate(`pedeGat(${P}._painel)`); await pv.waitForTimeout(900); const e9 = await est();
+    ok(/a rodada acabou com uma mudança em t = .*não cabe depois dela: diminua a janela(?! \(mostra)/.test(e9), `a rodada que acabou logo depois da mudança: "${e9}"`);
+    // no Normal, com a varredura de antes ainda na tela (o Run já não a tem): o aviso é o mesmo
+    await pv.evaluate(`(() => { const p = ${P}._painel, A = p.gatRes.A; p.gat.modo = "normal"; p.gatRes = { A: Object.assign({}, A, { cab: Object.assign({}, A.cab, { estado: "disparo", t: [0.1], disparos: 1, fora: undefined }) }) }; pedeGat(p); })()`); await pv.waitForTimeout(900);
+    const e13 = await pv.evaluate(`(() => { const p = ${P}._painel; return [p.gatRes.A.cab.t.join(), p.gatRes.A.cab.estado, p.gatTexto]; })()`);
+    ok(e13[0] === "0.1" && e13[1] === "esperando" && /a rodada acabou com uma mudança em t = 349[.,]990 ms/.test(e13[2]), `no Normal, com a última captura na tela (${e13[1]}): "${e13[2]}"`);
+    const barra = (cab) => pv.evaluate((c) => { const p = [...document.querySelectorAll(".cartao")].find((q) => q._painel.titulo === "gatilho")._painel; p.gatMede = 1; p.gatRes = { A: { status: 200, cab: Object.assign({ t: [], disparos: 0, demais: true }, c) } }; barraGat(p); return p.gatTexto; }, cab);
+    const e10 = await barra({ estado: "medindo", medindo: true, nunca: true }), e11 = await barra({ estado: "medindo", medindo: true }), e12 = await barra({ estado: "disparo", medindo: true, t: [0.3], disparos: 1 });
+    ok(/a janela é grande demais para o Run esperar uma mudança: diminua/.test(e10) && !/estável/.test(e10), `a janela que o Run não consegue vigiar: "${e10}"`);
+    ok(/ficar estável.*grande demais para o Run vigiar todas/.test(e11) && /300[.,]000 ms.*ficar estável/.test(e12), `e a que a tela dele ainda alcança: "${e11}"; com uma captura: "${e12}"`);
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message}`); }
   finally { if (b) await b.close(); fs.rmSync(PASTA, { recursive: true, force: true }); }

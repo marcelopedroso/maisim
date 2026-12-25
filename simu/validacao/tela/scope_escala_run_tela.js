@@ -7,7 +7,8 @@
 // Escala do cabeçalho (só no Run) tem as que cabem na tela e muda os painéis; numa escala com poucas amostras, o aviso de
 // diminuir a amostra; o Medir mede os últimos períodos (h1 = 100) mesmo com o t₀ antigo, e o t₀ fica travado; os cursores
 // andam com o fim; o Pausar prende tudo onde está (o trecho fixo, o t₀ livre) e, desmarcado, volta a andar; com o Gatilho, a
-// escala é a janela dele; fora do Run (uma rodada com fim), o zoom continua um trecho fixo e o seletor some; em inglês, o aviso.
+// escala é a janela dele, e tirar o gatilho devolve a de antes (Marcelo, 22/12: "quando tiro o gatilho deve voltar pro tempo que
+// tava"); fora do Run (uma rodada com fim), o zoom continua um trecho fixo e o seletor some; em inglês, o aviso.
 // O Run começa em 17 min 28 s (Marcelo, 21/12: o eixo dizia "1.048.479,2" ms; "tem que mostrar 1 min, 1 hora"): as marcas
 // contam do agora (… −1, 0) na unidade da largura, o título diz o agora em min e s, a leitura do instante, o Medir e os
 // cursores também; pausado, do começo do trecho (0, 1 …); em inglês, com ponto.
@@ -144,7 +145,82 @@ const estado = (pg) => pg.evaluate(() => {
     await espera(600);
     await pg.selectOption("#sel-escala", "2"); await espera(600); e = await estado(pg);
     ok(e.janelaGat === 0.002, `com o Gatilho, a escala de 2 ms vira a janela dele (${e.janelaGat} s)`);
-    await pg.evaluate(() => { const p = paineis().find((q) => q.titulo === "escala"); p.gat = novoGat({ on: false }); marcaGat(p); guardaLayout(); criaGrafico(p); });
+    // tirar o gatilho, pelo menu: os painéis voltam à escala que havia quando ele entrou, e a janela dele, à que a pessoa pôs
+    await pg.evaluate(() => { adicionaPainel({ titulo: "livre", sinais: ["v_a"] }); guardaLayout(); });
+    let pgE = pg;                                         // a página das próximas checagens
+    const largs = () => pgE.evaluate(() => { const f = (t) => { const p = paineis().find((q) => q.titulo === t), s = p && p.u && p.u.scales.x; return s ? +(s.max - s.min).toPrecision(4) : null; };
+      const p = paineis().find((q) => q.titulo === "escala"); return { p: f("escala"), l: f("livre"), sel: $("sel-escala").value, jan: p.gat.janela, on: gatOn(p), pausa: pausado, fixo: !!(xFaixa && !xFaixa.fim), xf: xFaixa && xFaixa.slice() }; });
+    const gat = async (v, t = "escala") => { await pgE.evaluate((q) => paineis().find((p) => p.titulo === q).el.querySelector(".b-gat").click(), t); await pgE.setChecked(".menu-gat .g-on", v); await pgE.click(".menu-gat .menu-fecha"); await espera(500); };
+    const esc = async (v) => { await pgE.selectOption("#sel-escala", v); await espera(500); };
+    const diz = (w) => `${w.p} e ${w.l} ms, a Escala em "${w.sel || "toda a tela"}", a janela ${w.jan * 1e3} ms`;
+    let w0, w1, w2;
+    await gat(false); w0 = await largs();
+    ok(!w0.on && w0.p === 5 && w0.l === 5 && w0.sel === "5" && w0.jan === 0.01, `tirar o gatilho devolve a escala de 5 ms aos dois painéis, e a janela dele: ${diz(w0)}`);
+    await esc(""); await gat(true); w0 = await largs(); await esc("1"); w1 = await largs(); await gat(false); w2 = await largs();
+    ok(w0.p === 10 && w0.l > 19 && w1.p === 1 && w1.l === 1 && w2.p > 19 && w2.l > 19 && w2.sel === "" && w2.jan === 0.01, `de toda a tela: com o gatilho, 1 ms nos dois; sem ele, ${diz(w2)}`);
+    await gat(true); await esc("1"); await esc(""); w1 = await largs(); await gat(false); w2 = await largs();
+    ok(w1.p === 20 && w1.l > 19 && w2.p > 19 && w2.jan === 0.01, `com o gatilho, "toda a tela" também vale para a janela dele (${diz(w1)}); sem ele, a janela é a de antes (${w2.jan * 1e3} ms)`);
+    await esc("5"); await gat(true); w1 = await largs(); await gat(false); w2 = await largs();
+    ok(w1.p === 10 && w1.l === 5 && w2.p === 5 && w2.l === 5, `sem mexer na Escala, tirar o gatilho volta à dela: ${diz(w2)}`);
+    // dois gatilhos: a escala volta quando o último sai; e a janela posta no menu é da pessoa, não muda
+    await gat(true); await gat(true, "livre"); await esc("2"); await gat(false); w1 = await largs();
+    await pg.evaluate(() => { const p = paineis().find((q) => q.titulo === "livre"); p.el.querySelector(".b-gat").click(); }); await pg.fill(".menu-gat .g-janela", "7"); await pg.press(".menu-gat .g-janela", "Tab"); await pg.click(".menu-gat .menu-fecha");
+    await gat(false, "livre"); w2 = await largs(); const jl = await pg.evaluate(() => paineis().find((q) => q.titulo === "livre").gat.janela);
+    ok(w1.p === 2 && w1.l === 2 && w2.p === 5 && w2.l === 5 && Math.abs(jl - 0.007) < 1e-9, `dois gatilhos: com um ainda ligado, fica em ${w1.p} ms; sem nenhum, ${diz(w2)}; a janela posta no menu fica (${jl * 1e3} ms)`);
+    // com o Pausar: a tela parada volta a mostrar 5 ms, e o Run segue nela; um trecho escolhido à mão, não
+    const pausa = async () => { await pg.evaluate(() => $("ck-pausar").click()); await espera(500); };
+    await gat(true); await esc("1"); await pausa(); await gat(false); w1 = await largs(); await pausa(); w2 = await largs();
+    ok(w1.pausa && w1.fixo && w1.p === 5 && w1.l === 5 && !w2.pausa && !w2.fixo && w2.p === 5 && w2.l === 5, `pausado, tirar o gatilho mostra ${w1.p} ms da tela parada; desmarcado, ${diz(w2)}`);
+    await gat(true); await esc("1"); await pausa(); await pg.evaluate(() => { const l = paineis().find((q) => q.titulo === "livre"), f = l.u.scales.x.max; mudaX(l, [f - 0.6, f - 0.2]); }); await espera(300);
+    w0 = await largs(); await gat(false); w1 = await largs(); await pausa(); await esc("5");
+    ok(w1.l === 0.4 && w1.p === 0.4 && w1.xf[0] === w0.xf[0], `pausado num trecho escolhido à mão (${w0.l} ms), tirar o gatilho fica nele`);
+    // o trecho escolhido na pausa vira a escala ao continuar, mas não é a de antes do gatilho
+    const arrasta = () => pg.evaluate(() => { const l = paineis().find((q) => q.titulo === "livre"), f = l.u.scales.x.max; mudaX(l, [f - 0.5, f]); });
+    await gat(true); await pausa(); await arrasta(); await pausa(); w0 = await largs(); await gat(false); w1 = await largs();
+    await gat(true); await pausa(); await arrasta(); await pausa(); await esc("5"); await gat(false); w2 = await largs();
+    ok(w0.l === 0.5 && w1.p === 5 && w1.l === 5 && w2.p === 5 && w2.l === 5, `um trecho de ${w0.l} ms escolhido na pausa: ao tirar o gatilho, a escala de antes dele (${w1.l} ms), também depois de escolher outra (${w2.l} ms)`);
+    // pausado, com a tela toda pedida à mão (duplo clique): tirar o gatilho fica nela
+    await gat(true); await esc("1"); await pausa(); await pg.evaluate(() => reseta(paineis().find((q) => q.titulo === "livre"))); await espera(300); w0 = await largs(); await gat(false); w1 = await largs(); await pausa(); await esc("5");
+    ok(w0.l > 19 && w1.l > 19 && w1.p > 19, `pausado com a tela toda pedida à mão, tirar o gatilho fica nela (${w1.p} e ${w1.l} ms)`);
+    // Fixar eixos com o Pausar: os dois painéis voltam juntos à tela toda
+    const fixa = () => pg.evaluate(() => $("ck-fixar").click());
+    await esc(""); await fixa(); await gat(true); await esc("1"); await pausa(); await gat(false); w1 = await largs(); await pausa(); await fixa(); await esc("5");
+    ok(w1.p > 19 && w1.l > 19 && w1.sel === "", `com Fixar eixos e Pausar, tirar o gatilho devolve a tela toda aos dois (${w1.p} e ${w1.l} ms)`);
+    // Fixar eixos com o Pausar, e o duplo clique num painel sem gatilho: a tela toda, e ela fica ao tirar o gatilho
+    await esc(""); await fixa(); await gat(true); await esc("1"); await pausa(); await pg.evaluate(() => reseta(paineis().find((q) => q.titulo === "livre"))); await espera(300); w0 = await largs(); await gat(false); w1 = await largs(); await pausa(); await fixa(); await esc("5");
+    ok(w0.l > 19 && w1.l > 19 && w1.p > 19, `com Fixar eixos e Pausar, o duplo clique mostra a tela toda (${w0.l} ms), e tirar o gatilho fica nela (${w1.p} e ${w1.l} ms)`);
+    // a tela de 20 ms com 2 001 amostras: a conta dá 19,999… ou 20,000…1, e "20 ms" não entra e sai da lista
+    const cabe = await pg.evaluate(() => [19.99999999999, 20, 20.00000000001].map((L) => [cabeEscala(20, L), cabeEscala(10, L)]));
+    ok(cabe.every(([v, d]) => !v && d), `20 ms é a tela toda, com qualquer arredondamento (${JSON.stringify(cabe)})`);
+    // solto (o seu próprio tempo) com o gatilho ligado: os outros voltam à escala de antes, e ele também, ao desligar
+    const solta = async () => { await pg.evaluate(() => paineis().find((q) => q.titulo === "escala").el.querySelector(".b-solto").click()); await espera(500); };
+    await gat(true); await esc("1"); await solta(); w1 = await largs(); await gat(false); w2 = await largs(); await solta();
+    ok(w1.p === 1 && w1.l === 5 && w2.p === 5 && w2.l === 5, `soltar o painel com gatilho: o outro volta a ${w1.l} ms, e ele, ao desligar, a ${w2.p} ms`);
+    // apagar o painel com gatilho, ou passá-lo para a Rolagem
+    await gat(true, "livre"); await esc("1"); await pg.evaluate(() => { const l = paineis().find((q) => q.titulo === "livre"); l.sinais = []; l.el.querySelector(".b-rem").click(); }); await espera(500); w1 = await largs();
+    await gat(true); await esc("2"); await pg.evaluate(() => paineis().find((q) => q.titulo === "escala").el.querySelector(".b-banc").click()); await pg.click('.menu-banc [data-b="rolagem"]'); await espera(300);
+    await pg.evaluate(() => paineis().find((q) => q.titulo === "escala").el.querySelector(".b-banc").click()); await pg.click('.menu-banc [data-b="janela"]'); await espera(500); w2 = await largs();
+    ok(w1.p === 5 && w1.sel === "5" && w2.p === 5 && w2.jan === 0.01 && !w2.on, `apagado o painel com gatilho, ou trocado o modo dele: de volta a ${w1.p} e a ${w2.p} ms`);
+
+    // um painel escondido (a rodada não tem os sinais dele) com o gatilho ligado não segura a escala; e no Comparar, ainda sem gravação escolhida
+    pgE = await (await b.newContext({ viewport: { width: 1400, height: 1000 } })).newPage(); pgE.on("pageerror", (x) => erros.push(x.message));
+    await pgE.goto(`http://localhost:${PORTA}/maisim/scope/?so=rodada`); await pgE.waitForFunction(() => A && A.dados.t && A.dados.t.length && paineis().some((q) => q.u), null, { timeout: 15000 });
+    await pgE.evaluate(() => { const p = paineis().find((q) => q.u); p.titulo = "escala"; p.sinais = ["v_a"]; p.gat = novoGat({ on: false, fonte: "v_a", nivel: 5, janela: 0.01 }); criaGrafico(p);
+      adicionaPainel({ titulo: "livre", sinais: ["v_a"] }); adicionaPainel({ titulo: "antigo", sinais: ["v_que_saiu"], gat: { on: true, fonte: "v_que_saiu", janela: 0.02 } }); guardaLayout(); aplicaVisibilidade(); });
+    await espera(400); await esc("5"); await gat(true); await esc("1"); await gat(false); w1 = await largs();
+    const velho = await pgE.evaluate(() => { const p = paineis().find((q) => q.titulo === "antigo"); return { on: gatOn(p), visto: !!p.el.offsetParent, jan: p.gat.janela }; });
+    // um gatilho ligado noutra seção, com uma seção por vez: também não segura, nem muda
+    const w3 = await pgE.evaluate(async () => { const quadro_ = () => new Promise((r) => setTimeout(r, 400)), acha = (t) => paineis().find((q) => q.titulo === t), larg = (p) => +(p.u.scales.x.max - p.u.scales.x.min).toFixed(3);
+      const era = localStorage.getItem(chaveLayout()), G = { on: false, fonte: "v_a", nivel: 5, janela: 0.01 };
+      localStorage.setItem(chaveLayout(), JSON.stringify({ colunas: 2, indice: { aberto: true, unica: true, secao: 1 }, itens: [{ secao: "S1" }, { titulo: "outra", sinais: ["v_a"], gat: Object.assign({}, G, { on: true }) }, { secao: "S2" }, { titulo: "daqui", sinais: ["v_a"], gat: G }, { titulo: "livre", sinais: ["v_a"] }] })); montaTudo();
+      indice.secao = grupos().find((g) => g.s && g.s.titulo === "S2").k; desenhaIndice(); aplicaVisibilidade(); await quadro_();
+      const esc_ = (v) => { const e = $("sel-escala"); e.value = v; e.onchange({ target: e }); }, gat_ = (v) => { acha("daqui").el.querySelector(".b-gat").click(); const e = document.querySelector(".menu-gat .g-on"); e.checked = v; e.onchange({ target: e }); document.querySelector(".menu-gat .menu-fecha").click(); };
+      esc_("5"); await quadro_(); gat_(true); await quadro_(); esc_("1"); await quadro_(); const com = larg(acha("livre")); gat_(false); await quadro_();
+      const r = { com, sem: larg(acha("livre")), outra: acha("outra").gat.janela, oculta: acha("outra").el.classList.contains("oculto") }; localStorage.setItem(chaveLayout(), era); montaTudo(); await quadro_(); return r; });
+    ok(w3.oculta && w3.com === 1 && w3.sem === 5 && w3.outra === 0.01, `um gatilho ligado noutra seção não segura a escala (${w3.com} → ${w3.sem} ms) nem muda (${w3.outra * 1e3} ms)`);
+    await esc("5"); await gat(true); await esc("1"); await pgE.click("#bt-comparar"); await espera(500); await gat(false); w2 = await largs(); await pgE.context().close(); pgE = pg;
+    ok(w1.p === 5 && w1.l === 5 && velho.on && !velho.visto && velho.jan === 0.02, `um painel escondido, com o gatilho ligado, não segura a escala (${w1.p} ms) nem muda (${velho.jan * 1e3} ms)`);
+    ok(w2.p === 5 && w2.l === 5, `no Comparar, ainda sem gravação escolhida, também volta (${w2.p} e ${w2.l} ms)`);
 
     // em inglês, o aviso
     await pg.evaluate(() => maisimI18n.muda("en"));
@@ -152,7 +228,7 @@ const estado = (pg) => pg.evaluate(() => {
     await pg.evaluate(() => { const p = paineis().find((q) => q.u); p.titulo = "escala"; p.sinais = ["v_a", "i_a"]; guardaLayout(); criaGrafico(p); });
     await espera(600);
     await pg.selectOption("#sel-escala", "0.2"); await espera(500); e = await estado(pg);
-    ok(/^µs from t = 17 min 2\d\.\d{6} s$/.test(e.eixo), `em inglês, o eixo: ${e.eixo}`);
+    ok(/^µs from t = 17 min \d\d\.\d{6} s$/.test(e.eixo), `em inglês, o eixo: ${e.eixo}`);
     ok(e.aviso === "10 µs sampling: only 20 samples at this scale; for more detail, lower \"Scope sample every\" in the simulation parameters" && e.opcoes[0].startsWith("the whole screen"),
        `em inglês: ${e.aviso}`);
     await pg.evaluate(() => maisimI18n.muda("pt"));
