@@ -191,6 +191,9 @@ with tempfile.TemporaryDirectory() as t:
         ficam = [os.path.join(c, n) for n in ("maisim", "maisim-run", "maisim_fila_teste", "maisim_teste-b", "maisim_teste_7.6",
                                               "maisim_teste_", "maisim_testes", "Maisim_teste", "maisim_teste_76.bak")]
         ficam += [os.path.join(t, ".local", "share", "maisim"), os.path.join(t, "MaiSim")]
+        os.makedirs(aceitas[0])
+        if os.path.exists(os.path.join(c, "Maisim_teste")):   # um disco que não distingue maiúsculas (o Windows): é a mesma pasta da aceita
+            ficam.remove(os.path.join(c, "Maisim_teste"))
         sub = os.path.join(aceitas[0], "bateria")
         for d in aceitas + ficam + [sub]:
             os.makedirs(d, exist_ok=True)

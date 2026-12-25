@@ -90,7 +90,8 @@ const pede = (pg, rota, corpo) => pg.evaluate(async ([r, c]) => (await fetch(`sc
     ok(m && m.tit === "Apagar o script?" && m.perigo && m.foco.includes("m-cancela"), `Apagar: a janela de perigo (${JSON.stringify(m)})`);
     await pg.click(".modal .m-cancela"); await pg.waitForTimeout(300);
     ok(!!(await pg.$(`#lista-meus button[data-nome="${PASTA}/um"]`)), "Cancelar não apaga");
-    await pg.click("#bt-apagar"); await pg.click(".modal .m-ok"); await pg.waitForTimeout(600);
+    await pg.click("#bt-apagar"); await pg.click(".modal .m-ok");
+    await pg.waitForSelector(`#lista-meus button[data-nome="${PASTA}/um"]`, { state: "detached", timeout: 15000 }).catch(() => {});   // (600 ms fixos: numa máquina ocupada a lista ainda não tinha voltado)
     ok(!(await pg.$(`#lista-meus button[data-nome="${PASTA}/um"]`)), "Apagar apaga");
     // mover: arrastar o script aberto para a raiz ("Meus scripts") e, pelo teclado, Mover… de volta para a pasta
     await pede(pg, "/salvar", { nome: `${PASTA}/mv`, codigo: "print('mv')\n" }); await pg.goto(`${B}?nome=${PASTA}/mv`);
