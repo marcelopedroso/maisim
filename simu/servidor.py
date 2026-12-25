@@ -5133,6 +5133,69 @@ def ocupado():
         raise ErroMotor(lingua.tr("rodada.ocupado"))
 
 
+# o Run no MaiSim online (F6 do plano): uma rodada sem fim gasta as horas do plano da pessoa e a CPU da máquina dela. Lá
+# ele tem um teto de minutos seguidos (o gateway manda o do plano em /online/limites; sem ele, o menor), pausa sozinho
+# quando ninguém está olhando (nem a página do simu nem um Scope abertos) e usa no máximo uma parte da CPU, para o editor
+# seguir leve. Continuar dá outro teto inteiro. No desktop, nada disso: o Run anda até o Parar.
+RUN_SEM_NINGUEM_S = float(os.environ.get("MAISIM_RUN_SEM_NINGUEM_S") or 60)   # sem a página do simu e sem um Scope abertos
+                                                    # por tanto tempo: pausa (a variável: só os testes encurtam)
+RUN_MAX_MIN_PADRAO = 10                             # o teto online quando o gateway não mandou o do plano
+run_online = {"max_min": None, "visto": 0.0, "andou": 0.0, "pub": None}
+
+
+def online():
+    return os.environ.get("MAISIM_ONLINE") == "1"
+
+
+def run_max_min():
+    """O teto do Run online, em minutos seguidos rodando: o do plano (gateway, de 1 a 1440), o de MAISIM_RUN_MAX_MIN (a
+    imagem; os testes põem frações de minuto) ou o padrão."""
+    if not online():
+        return None
+    if run_online["max_min"]:
+        return float(run_online["max_min"])
+    try:
+        v = float(os.environ.get("MAISIM_RUN_MAX_MIN") or 0)
+    except ValueError:
+        v = 0
+    return v if 0.01 <= v <= 24 * 60 else float(RUN_MAX_MIN_PADRAO)
+
+
+def run_cpu_teto():
+    """A fração de um núcleo que o Run online pode usar (MAISIM_RUN_CPU, padrão 0,5); no desktop, sem freio (None)."""
+    if not online():
+        return None
+    try:
+        v = float(os.environ.get("MAISIM_RUN_CPU") or 0.5)
+    except ValueError:
+        v = 0.5
+    return v if 0.05 <= v < 1 else None
+
+
+def vigia_run_online(inicio):
+    """Online, enquanto o Run desta partida anda: pausa no teto (minutos seguidos rodando; a pausa não conta) e quando
+    ninguém olha por RUN_SEM_NINGUEM_S (a página do simu pergunta pela rodada com ?vista=1; o Scope aberto chega pela
+    resposta do publicador). A pausa vem com o motivo (pausa_motivo), para a página dizer por quê."""
+    run_online.update(visto=time.monotonic(), andou=0.0)
+    ultimo = time.monotonic()
+    while rodada.get("inicio") == inicio and rodada.get("estado") in ("rodando", "pausada"):
+        time.sleep(1)
+        agora = time.monotonic()
+        passo_, ultimo = agora - ultimo, agora
+        if rodada.get("estado") != "rodando" or controle_rodada["pausa"].is_set() or controle_rodada["parar"].is_set():
+            continue
+        run_online["andou"] += passo_
+        pub = run_online.get("pub")
+        visto = max(run_online["visto"], getattr(pub, "visto", 0.0) or 0.0)
+        teto = run_max_min()
+        motivo = "teto" if teto and run_online["andou"] >= teto * 60 else \
+            "sem_ninguem" if agora - visto >= RUN_SEM_NINGUEM_S else None
+        if motivo:
+            rodada.update(pausa_motivo=motivo, pausa_teto_min=teto)
+            controle_rodada["pausa"].set()
+            print(f"o Run pausou sozinho ({motivo}): {run_online['andou'] / 60:.1f} min rodando")   # i18n-ok (log)
+
+
 def passos_max():
     """O teto de passos por rodada: só onde a máquina é dividida (o MaiSim online põe MAISIM_PASSOS_MAX); no desktop, sem teto."""
     try:
@@ -5331,12 +5394,12 @@ def _rodar(c, ctl_de_fora=None):
     bancada = str(c.get("bancada", "")).lower() in ("1", "true", "sim")
     if bancada and ctl_de_fora:
         raise ErroMotor(lingua.tr("rodada.bancada_ia"))
-    if bancada and passos_max():
+    if bancada and passos_max() and not online():     # o teto de passos sem o MaiSim online (outra máquina dividida): sem Run
         raise ErroMotor(lingua.tr("rodada.bancada_online"))
     n_tela = arred(tfim / dt)                       # os passos da janela (numa rodada com fim, os da rodada inteira)
     n = math.inf if bancada else n_tela
     teto = passos_max()
-    if teto and n > teto:
+    if teto and n_tela > teto:                       # no Run (online), a janela: quem limita o Run é o teto de minutos (run_max_min)
         mil = "." if lingua.atual() == "pt" else ","        # 10.000.000 / 10,000,000
         raise ErroMotor(lingua.tr("rodada.passos_demais", n=f"{n:,}".replace(",", mil), max=f"{teto:,}".replace(",", mil)))
     solver = c.get("solver")                        # o método de integração do ⚙ (solverType); sem ele, o que o Gecko já tem
@@ -5710,6 +5773,9 @@ def _rodar(c, ctl_de_fora=None):
                   vivos=[dict({k: x for k, x in v.items() if k != "bloco"}, valor=valores_vivos[a]) for a, v in vivos_def.items()])
     for q in repetidos:
         anota_vivo(q["passo"], q["alvo"], q["valor"])
+    run_online["pub"] = None
+    if bancada and online():
+        lingua.thread(vigia_run_online, inicio, nome="vigia_run_online").start()
     eventos, eventos_set = sorted(escritas_ev), set(escritas_ev)   # os passos com escrita de CONST: o bloco para antes
     pulso_ate = {}                                       # o pulso em andamento: até que passo (outro clique antes disso não vale)
 
@@ -5747,7 +5813,35 @@ def _rodar(c, ctl_de_fora=None):
             rodada["ritmo"] = (tt - ritmo["mt"]) / (agora - ritmo["mr"])
             ritmo.update(mt=tt, mr=agora)
 
+    teto_cpu = run_cpu_teto() if bancada else None
+
+    def freia_cpu():
+        """Online, o Run usa no máximo teto_cpu de um núcleo: o tempo trabalhado desde a última marca vira uma dívida de
+        espera (trabalho × (1/teto − 1)), paga em pedaços de 20 ms ou mais. A pausa, o parar e um controle ao vivo acordam."""
+        agora = time.perf_counter()
+        if ritmo.get("cpu_t") is None:
+            ritmo["cpu_t"], ritmo["cpu_divida"] = agora, 0.0
+            return
+        ritmo["cpu_divida"] = ritmo.get("cpu_divida", 0.0) + (agora - ritmo["cpu_t"]) * (1 / teto_cpu - 1)
+        ritmo["cpu_t"] = agora
+        if ritmo["cpu_divida"] < 0.02:
+            return
+        fim = agora + min(ritmo["cpu_divida"], 1.0)
+        ritmo["cpu_divida"] = 0.0
+        while not (controle_rodada["parar"].is_set() or controle_rodada["pausa"].is_set() or vivos_fila["pend"]):
+            falta = fim - time.perf_counter()
+            if falta <= 0:
+                break
+            time.sleep(min(falta, 0.05))
+
     def compassa(tt):
+        if teto_cpu:
+            freia_cpu()
+        compassa_ritmo(tt)
+        if teto_cpu:
+            ritmo["cpu_t"] = time.perf_counter()       # a espera do limite de velocidade não conta como trabalho
+
+    def compassa_ritmo(tt):
         """O limite de velocidade: espera até o relógio alcançar o tempo simulado tt (a âncora é o primeiro bloco depois de
         começar, de continuar ou de trocar a velocidade). Atrasado mais de 0,5 s (o computador não acompanha, ou o laptop
         dormiu), ancora de novo em vez de correr para alcançar. Um valor de controle ao vivo que chega, a pausa, o parar e a
@@ -5775,7 +5869,7 @@ def _rodar(c, ctl_de_fora=None):
     def pausado():
         """A pausa: o ritmo recomeça de onde estiver ao continuar (não corre para alcançar o tempo parado)."""
         rodada["estado"] = "pausada"
-        ritmo.update(t0=None, mt=None)
+        ritmo.update(t0=None, mt=None, cpu_t=None)      # a pausa não conta como trabalho nem como atraso
         time.sleep(0.1)
 
     def anda(k0, npassos, escritas):
@@ -6173,6 +6267,8 @@ def _rodar(c, ctl_de_fora=None):
             meta["bancada"] = {"janela": janela}
             quadro["janela"] = janela
         pub = PublicadorScope(SCOPE, meta, janela=janela)
+        if bancada:
+            run_online["pub"] = pub                      # o Scope aberto conta como alguém olhando (vigia_run_online)
         if bancada:                                      # outra rodada no Scope ao vivo (um run.py com --scope): a bancada
             cedeu, voltou = lingua.tr("rodada.scope_cedido"), lingua.tr("rodada.scope_retomado")   # cede, e volta quando
             pub.ao_ceder = lambda c: avisos_rodada.append(cedeu if c else voltou)   # ela terminar; o aviso diz
@@ -8913,6 +9009,22 @@ def compartilhados_rota(acao, corpo=None):
         return status, {"erro": e.codigo, "extra": {k: v for k, v in e.extra.items() if k in ("atual",)}}
 
 
+def online_rota(rota, corpo):
+    """/online/limites {run_max_min}: o teto do Run do plano da pessoa, que o gateway manda ao ligar a máquina (o
+    maisim.io fecha esta rota para o navegador). Fora do MaiSim online, 404."""
+    if not online() or rota != "/online/limites":
+        return 404, {"erro": lingua.tr("servidor.rota_desconhecida")}
+    v = corpo.get("run_max_min")
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return 400, {"erro": lingua.tr("rodada.run_teto_invalido")}
+    if not 1 <= v <= 24 * 60:
+        return 400, {"erro": lingua.tr("rodada.run_teto_invalido")}
+    run_online["max_min"] = v
+    return 200, {"run_max_min": v}
+
+
 def nuvem_rota(rota, corpo):
     """As rotas da nuvem. /nuvem/ligar: só o gateway chega nela (o maisim.io a fecha para o navegador)."""
     if os.environ.get("MAISIM_ONLINE") != "1":
@@ -9133,6 +9245,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if rota == "/ci":
             return self._resposta(200, lista_cis())
         if rota == "/editor/rodada":
+            if parse_qs(u.query).get("vista"):           # a página do simu acompanhando (o gateway pergunta sem isso)
+                run_online["visto"] = time.monotonic()
             r = dict(rodada)
             if not r.get("arquivo"):              # servidor recém-aberto: a última rodada gravada (o scope abre nela)
                 ult = max(RODADAS.glob("*/scope_*.npz"), key=lambda f: f.stat().st_mtime, default=None)
@@ -9273,6 +9387,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._resposta(*compartilhados_rota(rota.rsplit("/", 1)[1], corpo))
         if rota.startswith("/nuvem/"):                 # a nuvem (online): o gateway liga e pede para sincronizar
             return self._resposta(*nuvem_rota(rota, corpo))
+        if rota.startswith("/online/"):                # o MaiSim online: o gateway manda o teto do Run do plano
+            return self._resposta(*online_rota(rota, corpo))
         if rota.startswith("/scripts/ia/"):              # a IA do script: pedir, nova conversa, aplicar, descartar
             if not pedido_local(self, True):
                 return self._resposta(403, {"erro": lingua.tr("servidor.so_pagina_local")})
@@ -9824,6 +9940,9 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     raise ErroMotor(lingua.tr("rodada.nenhuma_rodando"))
                 if rota == "/editor/continuar" and rodada.get("erro_pausa"):
                     raise ErroMotor(lingua.tr("rodada.bancada_erro_continuar"))
+                if rota == "/editor/continuar":              # o Run online: outro teto inteiro, e quem continuou está olhando
+                    rodada.pop("pausa_motivo", None); rodada.pop("pausa_teto_min", None)
+                    run_online.update(andou=0.0, visto=time.monotonic())
                 {"/editor/pausar": controle_rodada["pausa"].set, "/editor/continuar": controle_rodada["pausa"].clear,
                  "/editor/parar": controle_rodada["parar"].set}[rota]()
                 return dict(rodada)

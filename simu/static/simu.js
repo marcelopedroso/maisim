@@ -3449,13 +3449,18 @@ function acompanha(j) {
     pg.querySelector(".sim-t").textContent = tr("simu.bancada_t", { icone: j.estado === "pausada" ? "⏸" : "▶", t: duracao(j.t || 0), janela: si(j.tfim, "s") });
   } else if (j.tfim) { pg.classList.remove("bancada"); pg.querySelector("i").style.width = `${Math.min(100, 100 * (j.t || 0) / j.tfim)}%`;
     pg.querySelector(".sim-t").textContent = `${j.estado === "pausada" ? "⏸" : "▶"} ${si(j.t || 0, "s")} / ${si(j.tfim, "s")}`; }
+  // o Run online pausou sozinho (o teto do plano, ninguém olhando): o porquê na linha de baixo e, uma vez, no histórico
+  const motivo = j.estado === "pausada" && j.pausa_motivo ? `${j.inicio}:${j.pausa_motivo}` : "";
+  const txtMotivo = motivo ? (j.pausa_motivo === "teto" ? tr("simu.run_pausa_teto", { min: Math.round(j.pausa_teto_min || 0) }) : tr("simu.run_pausa_sem_ninguem")) : "";
+  if (motivo && sim.pausaMotivo !== motivo) { sim.pausaMotivo = motivo; anota(txtMotivo, "erro"); }
+  else if (!motivo) sim.pausaMotivo = "";
   if (j.erro_pausa && sim.erroPausa !== j.inicio) {        // a bancada pausou num erro do código: a linha, uma vez
     sim.erroPausa = j.inicio; anota(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro");
     if (typeof mostraErroControle === "function") mostraErroControle({ ...j.erro_pausa, saida_controle: "" });
   }
-  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa) msg(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro"); else msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
+  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa) msg(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro"); else if (txtMotivo) msg(txtMotivo, "erro"); else msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
     sim.timer = setTimeout(async () => {
-      try { const r = await api("editor/rodada"); sim.falhas = 0; acompanha(r); }
+      try { const r = await api("editor/rodada?vista=1"); sim.falhas = 0; acompanha(r); }   // vista: esta página está olhando (o Run online pausa sem ninguém)
       catch (e) {
         sim.falhas = (sim.falhas || 0) + 1;
         if (sim.falhas <= 10) { msg(tr("simu.sim_sem_resposta", { erro: e.message }), "erro"); sim.timer = setTimeout(() => acompanha(j), 500 * sim.falhas); }
