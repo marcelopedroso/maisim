@@ -1,7 +1,8 @@
-"""A rodada devolve o circuito como estava (instância de teste 7201), achado de Marcelo em 24/12: um resistor posto em série
+"""A rodada devolve o circuito como estava (instância de teste), achado de Marcelo em 24/12: um resistor posto em série
 media corrente zero. Ao simular, o Gecko escreve em cada borne e em cada fio o nome do nó, e nomes iguais ligam: apagado o fio
 "a", a fonte e a carga continuavam as duas em "a", sem nada à vista, e o resistor posto no lugar do fio ficava em curto.
-Confere, com 12 V e 10 Ω: nenhum nome novo depois da rodada (também na que troca o método de integração e na segunda seguida),
+Confere, com 12 V e 10 Ω: nenhum nome novo depois da rodada (também na que troca o método de integração, na segunda seguida e
+na sem fim, parada no ⏹),
 o circuito salvo continua salvo e guarda o Δt e o tempo final da rodada, o resistor no lugar do fio conduz (0,6 A), o desfazer volta ao de antes, e o que alguém
 digitou fica: peças ligadas só pelo nome continuam ligadas, e o nome dado a um borne continua nele."""
 import json, time, urllib.request
@@ -41,6 +42,14 @@ def roda(**mais):
     if j.get("estado") != "fim": return {"erro": j.get("erro") or j.get("estado")}
     z = np.load(j["arquivo"]); return {k: round(float(z[k][-1]), 4) for k in z.files if k.startswith("i_")}
 
+def roda_sem_fim():
+    """A bancada: anda um pouco e para no ⏹. Volta o erro, se houve."""
+    j = api("editor/rodar", {"dt": "1e-6", "tfim": "1e-3", "nome": "nomes_apos", "amostras": "100", "bancada": "1"}); fim = time.time() + 60
+    while j.get("estado") in ("preparando", "rodando") and not (j.get("t") or 0) > 0 and time.time() < fim: time.sleep(0.2); j = api("editor/rodada")
+    andou = j.get("bancada") is True and (j.get("t") or 0) > 0; api("editor/parar", {})
+    while j.get("estado") in ("preparando", "rodando", "pausada") and time.time() < fim: time.sleep(0.2); j = api("editor/rodada")
+    return j.get("erro") or (None if andou and j.get("estado") not in ("preparando", "rodando", "pausada") else f"não andou ou não parou: {j.get('estado')}")
+
 ALTO, BAIXO = ((4, 8), (4, 6), (12, 6), (12, 8)), ((4, 12), (4, 14), (12, 14), (12, 12))
 def malha():
     """U.1 (12 V) e R.1 (10 Ω), ligados por dois fios com nome; os bornes, sem."""
@@ -53,7 +62,11 @@ malha(); SALVO = api("editor/salvar", {"nome": "nomes_apos_rodada", "pasta": "ci
 antes = nomes(); r = roda(); ok(r.get("i_R1") == 1.2 and nomes() == antes, f"depois de rodar, os nomes são os de antes: {antes} → {nomes()} ({r})")
 r = roda(); ok(r.get("i_R1") == 1.2 and nomes() == antes, f"e depois da segunda também ({r})")
 ok(api("editor/pendente").get("pendente") is False, "o circuito salvo continua salvo")
+e = roda_sem_fim(); ok(e is None and nomes() == antes and api("editor/pendente").get("pendente") is False, f"a rodada sem fim, parada no ⏹, também não: os nomes são os de antes e o circuito continua salvo ({e or nomes()[0]})")
 r = roda(solver=1); ok(r.get("i_R1") == 1.2 and nomes() == antes, f"a rodada com outro método de integração também não deixa nome ({r}; {nomes()[0]})")
+
+malha(); e = roda_sem_fim(); apaga(ALTO); r = roda()
+ok(e is None and "erro" not in r and abs(r["i_R1"]) < 1e-6, f"e, apagado o fio depois dela, a carga não conduz ({e or r})")
 
 # o Δt e o tempo final da rodada continuam indo para o arquivo salvo (a página os usa ao abrir)
 malha(); r = roda(dt="2e-6", tfim="3e-3"); SALVO = api("editor/salvar", {"nome": "nomes_apos_rodada", "pasta": "circuitos", "sobrescrever": True})["salvo"]

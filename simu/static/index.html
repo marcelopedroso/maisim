@@ -673,6 +673,11 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #progresso.ativo { display:flex; } #progresso .barra { width:90px; height:6px; background:var(--suave); border-radius:3px; overflow:hidden; }
   #progresso .barra i { display:block; height:100%; width:0; background:linear-gradient(90deg, #6d5ae6, #3b82f6); transition:width .3s; }
   #progresso.pausada .barra i { background:#e8a33d; }
+  /* a bancada (sem fim): listras que andam em vez do %; paradas na pausa */
+  #progresso.bancada .barra i { background:repeating-linear-gradient(90deg, #6d5ae6 0 8px, #3b82f6 8px 16px); animation:bancada-anda .8s linear infinite; }
+  #progresso.bancada.pausada .barra i { background:#e8a33d; animation:none; }
+  @keyframes bancada-anda { to { background-position:16px 0; } }
+  @media (prefers-reduced-motion: reduce) { #progresso.bancada .barra i { animation:none; } }
   /* os controles ao vivo: o cartão embaixo do desenho com a rodada andando (o botão, a chave, o pulso e a velocidade) */
   #vivos { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:62; max-width:min(900px, calc(100vw - 32px)); display:flex; flex-direction:column; gap:6px;
     background:var(--cartao); border:1px solid var(--borda); border-radius:12px; padding:8px 12px; box-shadow:0 4px 18px rgba(0,0,0,.12); font-size:12px; }

@@ -52,7 +52,7 @@ class ErroMotor(Exception):
 
 
 # os comandos que não mudam o circuito: as leituras e os da rodada (o SETM escreve só o que ela devolve no fim)
-NAO_MEXEM = {"PING", "PARAMS", "GETP", "GETM", "POS", "SAVEAS", "INICIAL", "INIT", "PREP", "STEP", "STEPS", "STEPA", "STEPC", "STEPCS", "SETM", "END"}
+NAO_MEXEM = {"PING", "PARAMS", "GETP", "GETM", "POS", "SAVEAS", "INICIAL", "INIT", "INITB", "PREP", "STEP", "STEPS", "STEPA", "STEPC", "STEPCS", "SETM", "END"}
 
 
 class Motor:

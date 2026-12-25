@@ -83,6 +83,7 @@ maisimI18n.add({
   "scope.st.padrao_circuito": { pt: "o layout padrão do circuito {c}", en: "the default layout of circuit {c}" },
   "scope.st.vivo_aguardando": { pt: "ao vivo: {nome} — aguardando dados", en: "live: {nome} — waiting for data" },
   "scope.st.vivo_t": { pt: "ao vivo: {nome} — t = {t} ms ({n} amostras)", en: "live: {nome} — t = {t} ms ({n} samples)" },
+  "scope.st.bancada_t": { pt: "bancada: {nome} — t = {t} (a tela guarda as últimas {n} amostras)", en: "bench: {nome} — t = {t} (the screen keeps the last {n} samples)" },
   "scope.st.terminou": { pt: "terminou: {nome} — {n} amostras", en: "finished: {nome} — {n} samples" },
   "scope.st.sem_conexao": { pt: "sem conexão com o servidor do scope (tentando de novo…)", en: "no connection to the scope server (trying again…)" },
   "scope.st.nao_abriu": { pt: "não consegui abrir {arq}: {erro}", en: "could not open {arq}: {erro}" },

@@ -306,7 +306,7 @@ try:
 
     # 8. o motor.py conta o que muda o circuito, e só isso; e diz quando ninguém respondeu
     g = cena("parada"); m = srv.MOTOR
-    for linha in ("PING", f"SAVEAS {copia}", "INIT 1 2", "PREP a", "STEPA 5", "STEPCS 1", "SETM a:const:1", "GETM a", "INICIAL a", "END"):
+    for linha in ("PING", f"SAVEAS {copia}", "INIT 1 2", "INITB 1", "PREP a", "STEPA 5", "STEPCS 1", "SETM a:const:1", "GETM a", "INICIAL a", "END"):
         m.cmd(linha)
     n0 = m.mexidas
     for linha in ("INNODE R.1 0 x", "OUTNODE R.1 0 x", "SETP R.1 R 5", "CREATE R.2 1 1 R", "MOVE R.2 2 2", "DELETE R.2", "RENAME a b", "OPEN x", "CLEAR"):
