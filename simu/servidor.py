@@ -5165,6 +5165,10 @@ LOG_OLHA = 0.1                                         # s de relógio entre dua
 QUADRO_PERIODO = 0.25                                  # s de relógio: a bancada em quadros mostra um quadro novo a cada ~0,25 s
 SALTO_AMOSTRAS = 2000                                  # por s de relógio, no máximo, no salto entre os quadros (só a tendência)
 VIVOS_ARQ = "vivos.jsonl"                              # na pasta da rodada: o cabeçalho e um movimento por linha
+TRECHO_MAX = 1_000_000                                 # "Gravar daqui" (a bancada): amostras de um trecho, no máximo (8 bytes
+                                                       # por valor na memória enquanto grava: 10 sinais, ~80 MB)
+TRECHO_COPIA = (".ipes", ".py", ".c", ".h")            # o que vai da pasta da bancada para a do trecho (com o controle.json e
+                                                       # o vivos.jsonl): o circuito, o controle e os movimentos até ali
 VIVOS_META = 500                                       # os primeiros movimentos também no meta do .npz (o resumo, a IA)
 
 
@@ -5235,6 +5239,39 @@ def vivo_recebe(corpo):
         if v["tipo"] != "pulso":                         # a página mostra já o valor pedido (o pulso volta sozinho)
             vivos_fila["valores"][alvo] = x
         return {"ok": True, "valor": x, "valores": dict(vivos_fila["valores"])}
+
+
+def virar_rodada():
+    """POST /editor/virar_rodada (a bancada): as posições de agora dos controles ao vivo viram os valores do circuito (o
+    CONST de cada botão e chave; a posição de cada potenciômetro), numa edição que o Ctrl+Z desfaz, e a bancada para. A
+    página começa então uma rodada normal, com fim, de t = 0: o resultado se refaz só com o .ipes (o que vai para o artigo).
+    A ordem importa: a foto das posições antes do Parar (no fim, os valores dos controles somem e os CONST voltam ao de
+    antes), e a escrita depois do fim (com a rodada andando, o circuito não muda)."""
+    f = controle_rodada.get("posicoes")
+    if rodada.get("estado") not in ("rodando", "pausada") or f is None:
+        raise ErroMotor(lingua.tr("rodada.virar_sem_bancada"))
+    pos = f()
+    controle_rodada["parar"].set()
+    prazo = time.time() + 60
+    while rodada.get("estado") in RODANDO and time.time() < prazo:
+        time.sleep(0.05)
+    if rodada.get("estado") in RODANDO:
+        raise ErroMotor(lingua.tr("rodada.virar_nao_parou"))
+    lista = [{"alvo": q["alvo"], "valor": q["valor"]} for q in pos]
+
+    def escreve():
+        for q in pos:
+            if q["pot"]:
+                pot_muda(q["elemento"], q["folha"], None, q["valor"])
+            else:
+                executa("SETP", [q["bloco"], "const", q["valor"]])
+        return dict(estado(), posicoes=lista, rodada=dict(rodada))
+    with trava_edicao:
+        ocupado()                                        # o ▶ de outra janela pode ter vindo logo depois do fim
+        if not pos:                                      # sem controle ao vivo: só para (a rodada nova é a de sempre)
+            return dict(estado(), posicoes=lista, rodada=dict(rodada))
+        return com_desfazer(escreve, lingua.tr("rodada.virar_descr", lista=", ".join(f"{q['alvo']} = {q['valor']:g}" for q in pos)),
+                            manter_se_falhar=True)()     # (parte das posições pode já ter sido escrita)
 
 
 def rodar(c, ctl_de_fora=None):
@@ -6062,6 +6099,9 @@ def _rodar(c, ctl_de_fora=None):
         """True no salto entre dois quadros; acabado o período, começa a captura do quadro seguinte."""
         if quadro["ate"] is None:
             return False
+        if pub.trecho_gravando():                        # "Gravar daqui": resolução cheia até o fim do trecho (a tela rola)
+            quadro.update(ate=None, n=0, t0=time.monotonic())
+            return False
         if time.monotonic() < quadro["ate"]:
             return True
         quadro.update(ate=None, n=0, t0=time.monotonic())
@@ -6150,6 +6190,99 @@ def _rodar(c, ctl_de_fora=None):
                                           else {"captura": capturas["n"]})
                 return {"ok": True, "arq": relativo(f), "t": t, "amostras": n_am, "captura": capturas["n"]}
             controle_rodada["captura"] = captura
+            trechos = {"n": 0, "trava": threading.Lock()}
+
+            def trecho_pronto(tr, completo, n_tr, segundos, vivos_ini):
+                """O trecho do "Gravar daqui" fechado: uma pasta de rodada à parte (<data>_<nome>_trecho<N>, que o "por cima"
+                de uma rodada de mesmo nome não confunde com a anterior), com a gravação em resolução cheia, o circuito, o
+                controle e os movimentos da bancada até ali, e o resumo; o Comparar e o Figuras a abrem como uma rodada."""
+                import numpy as np                       # só aqui (como no substitui_anteriores)
+                tt = tr["dados"]["t"]
+                t0_, t1_ = float(tt[0]), float(tt[-1])
+                agora = time.time()
+                for k_ in range(120):
+                    d = RODADAS / f"{time.strftime('%Y-%m-%d_%H%M%S', time.localtime(agora + k_))}_{nome}_trecho{n_tr}"
+                    try:
+                        d.mkdir(parents=True)
+                        break
+                    except FileExistsError:
+                        continue
+                else:
+                    raise ErroMotor(lingua.tr("rodada.sem_pasta", nome=nome))
+                m_ = json.loads(json.dumps(pub.meta))    # o meta da bancada, sem a janela (esta gravação é inteira)
+                m_.pop("bancada", None); m_.pop("origem", None)
+                m_.update(origem="trecho", trecho=dict(n=n_tr, t0=t0_, t1=t1_, pedido=segundos, completo=completo,
+                                                       bancada=pasta.name), vivos_agora=vivos_ini)
+                npz = d / f"scope_{nome}.npz"
+                np.savez_compressed(npz, meta=np.array(json.dumps(m_, ensure_ascii=False)),
+                                    **{k_: np.frombuffer(v_, dtype=float) for k_, v_ in tr["dados"].items()})
+                for f_ in pasta.iterdir():
+                    if f_.is_file() and (f_.suffix in TRECHO_COPIA or f_.name in ("controle.json", VIVOS_ARQ)):
+                        shutil.copy2(f_, d / f_.name)
+                try:
+                    resumo_rodada.escreve(npz, d, estado={"estado": "fim" if completo else "parada"})
+                except Exception as e:
+                    print(f"{time.strftime('%H:%M:%S')} resumo do trecho {n_tr} de {nome}: {e}", flush=True)  # i18n-ok (log)
+                if rodada.get("inicio") == inicio:       # (a bancada já acabou e outra rodada começou: não é dela)
+                    rodada.setdefault("trechos", []).append(dict(n=n_tr, arq=relativo(npz), t0=t0_, t1=t1_, completo=completo))
+                    if (rodada.get("gravando") or {}).get("n") == n_tr:
+                        rodada.pop("gravando", None)
+
+            def trecho_falhou(n_tr, e):
+                if rodada.get("inicio") == inicio:
+                    avisos_rodada.append(lingua.tr("rodada.trecho_falhou", n=n_tr, erro=e))
+                    if (rodada.get("gravando") or {}).get("n") == n_tr:
+                        rodada.pop("gravando", None)
+
+            def gravar_daqui(segundos):
+                """"Gravar daqui": os próximos segundos simulados em resolução cheia, numa pasta de rodada à parte."""
+                try:
+                    segundos = float(segundos)
+                except (TypeError, ValueError):
+                    segundos = float("nan")
+                if not (math.isfinite(segundos) and segundos > 0):
+                    raise ErroMotor(lingua.tr("rodada.trecho_segundos"))
+                n_am = math.floor(segundos / meta["dt"] + 1e-9) + 1
+                if n_am > TRECHO_MAX:
+                    raise ErroMotor(lingua.tr("rodada.trecho_demais", s=f"{segundos:g}", n=n_am, max=TRECHO_MAX,
+                                              s_max=f"{(TRECHO_MAX - 1) * meta['dt']:.4g}"))
+                with trechos["trava"]:
+                    n_tr = trechos["n"] + 1
+                    vivos_ini = [dict(x) for x in rodada.get("vivos") or []]
+
+                    def ao_fim(tr, completo):
+                        try:
+                            trecho_pronto(tr, completo, n_tr, segundos, vivos_ini)
+                        except Exception as e:
+                            trecho_falhou(n_tr, e)
+                            raise
+                    if pub.trecho_gravando():
+                        raise ErroMotor(lingua.tr("rodada.trecho_ja"))
+                    antes_g = rodada.get("gravando")     # antes do pedido: um trecho curto pode fechar (e tirar a marca)
+                    rodada["gravando"] = prog = dict(n=n_tr, segundos=segundos, amostras=n_am, feito=0.0)   # antes desta linha voltar
+                    if not pub.grava_trecho(segundos, n_am, ao_fim, prog):
+                        rodada["gravando"] = antes_g
+                        raise ErroMotor(lingua.tr("rodada.trecho_ja"))
+                    trechos["n"] = n_tr
+                return {"ok": True, "trecho": n_tr, "segundos": segundos, "amostras": n_am}
+            controle_rodada["gravar_daqui"] = gravar_daqui
+
+            def posicoes():
+                """"Virar rodada": a posição de agora de cada controle ao vivo (o pulso não: ele volta sozinho ao mínimo)."""
+                with vivos_fila["trava"]:
+                    vals = dict(vivos_fila["valores"])
+                out = []
+                for a_, v_ in sorted(vivos_def.items()):
+                    if v_["tipo"] == "pulso":
+                        continue
+                    q_ = dict(alvo=a_, valor=float(vals.get(a_, valores_vivos[a_])), pot=bool(v_.get("pot")))
+                    if v_.get("pot"):
+                        q_.update(elemento=pots[a_]["elemento"], folha=pots[a_]["folha"])
+                    else:
+                        q_["bloco"] = v_["bloco"]
+                    out.append(q_)
+                return out
+            controle_rodada["posicoes"] = posicoes
         try:
             if erro_prep is not None:
                 raise erro_prep
@@ -6162,7 +6295,8 @@ def _rodar(c, ctl_de_fora=None):
         except Exception as e:                                   # simulação que o Gecko recusa (ex.: circuito sem referência)
             final = dict(estado="erro", erro=str(e))
         finally:
-            controle_rodada.pop("captura", None)         # a bancada acabou: uma captura pedida agora é recusada
+            for k_ in ("captura", "gravar_daqui", "posicoes"):   # a bancada acabou: um pedido destes agora é recusado
+                controle_rodada.pop(k_, None)
             with vivos_fila["trava"]:                    # a rodada acabou: um valor que chegar agora é recusado (não vale
                 vivos_fila.update(rodada=None, pend={}, seq={}, valores={}, **{"def": {}})   # para a próxima)
             if log_vivos is not None:
@@ -9666,6 +9800,15 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     raise ErroMotor(lingua.tr("rodada.captura_sem_bancada"))
                 return f()
             return self._editor(captura_pede)
+        if rota == "/editor/gravar_daqui":             # {segundos}: "Gravar daqui" da bancada, numa pasta de rodada à parte
+            def gravar_pede():
+                f = controle_rodada.get("gravar_daqui")
+                if rodada.get("estado") not in ("rodando", "pausada") or f is None:
+                    raise ErroMotor(lingua.tr("rodada.trecho_sem_bancada"))
+                return f(corpo.get("segundos"))
+            return self._editor(gravar_pede)
+        if rota == "/editor/virar_rodada":             # "Virar rodada": os controles viram o circuito e a bancada para
+            return self._editor(virar_rodada)
         if rota == "/editor/ritmo":                    # {velocidade}: o limite de velocidade da rodada em andamento
             def ritmo_muda():
                 vel = velocidade_do_pedido(corpo.get("velocidade"))

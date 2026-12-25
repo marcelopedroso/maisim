@@ -392,6 +392,12 @@ def origem_rodada(meta):
     b = meta.get("bancada") if isinstance(meta.get("bancada"), dict) else {}
     t0, t1 = b.get("t0"), b.get("t1")
     jan = figura.fmt_dur(t1 - t0) if isinstance(t0, (int, float)) and isinstance(t1, (int, float)) else "–"
+    tc = meta.get("trecho") if isinstance(meta.get("trecho"), dict) else None
+    if meta.get("origem") == "trecho" and tc:            # "Gravar daqui": um trecho inteiro, em resolução cheia
+        a, b = tc.get("t0"), tc.get("t1")
+        dur = figura.fmt_dur(b - a) if isinstance(a, (int, float)) and isinstance(b, (int, float)) else "–"
+        return lingua.tr("scope_srv.origem_trecho", n=tc.get("n") or "", dur=dur, t0=figura.fmt_dur(a)) + \
+            ("" if tc.get("completo", True) else lingua.tr("scope_srv.origem_trecho_parado"))
     if meta.get("origem") == "captura":
         return lingua.tr("scope_srv.origem_captura", n=meta.get("captura") or "", t=figura.fmt_dur(meta.get("t_captura")), jan=jan, t0=figura.fmt_dur(t0))
     if meta.get("origem") == "bancada" or t1 is not None:

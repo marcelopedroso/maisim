@@ -4,6 +4,7 @@ Se o servidor não estiver de pé, a simulação segue e só o arquivo é gravad
 import json
 import math
 import threading
+from array import array
 import time
 import urllib.error
 import urllib.request
@@ -168,6 +169,7 @@ class PublicadorScope:
         self.cedida = False                # bancada: outra rodada está no ao vivo; esta tenta voltar a cada RETOMA_S
         self.prox_retoma = 0.0
         self.ao_ceder = None               # bancada: chamado com True ao ceder o ao vivo e False ao voltar (o aviso do simu)
+        self.trecho = None                 # bancada: o "Gravar daqui" em andamento (grava_trecho), ou None
         self._inicio()
         self.th = threading.Thread(target=self._laco, daemon=True)   # i18n-ok (sem texto; o run.py de fora importa este arquivo sem o config/)
         self.th.start()
@@ -263,10 +265,60 @@ class PublicadorScope:
             self.tendencia.amostra(cv.get("t", 0.0), cv)
             self.novo = True
 
+    def grava_trecho(self, segundos, n_max, ao_fim, progresso=None):
+        """Gravar daqui (a bancada): as próximas amostras em resolução cheia, por segundos simulados (no máximo n_max
+        amostras), guardadas à parte (array de float: 8 bytes por valor). O trecho fecha sozinho e ao_fim(trecho, completo)
+        é chamado noutra linha (o laço não espera o disco); o Parar no meio o fecha no fecha(), com completo=False. Quem o
+        pede não deixa a bancada saltar entre quadros enquanto ele grava (o simu: trecho_gravando). progresso: um dict que
+        recebe os segundos já gravados ("feito"; a página mostra o andamento por ele: o trecho começa na próxima amostra
+        lida, que numa bancada rápida pode vir bem depois do pedido). False: já há um."""
+        if not self.janela:
+            raise ValueError("grava_trecho: só na bancada")   # i18n-ok (erro de programação: o simu só chama na bancada)
+        with self.trava:
+            if self.trecho is not None:
+                return False
+            self.trecho = {"segundos": float(segundos), "n_max": int(n_max), "t0": None, "t": None, "n": 0, "canais": None,
+                           "dados": {}, "ao_fim": ao_fim, "progresso": progresso}
+            return True
+
+    def trecho_gravando(self):
+        """Há um trecho sendo gravado (o simu não salta entre quadros enquanto isso)."""
+        return self.trecho is not None
+
+    def _no_trecho(self, cv):
+        """Uma amostra em resolução cheia no trecho em gravação (com a trava). Os canais são os da 1ª amostra; um que falte
+        numa amostra vai como NaN (os vetores ficam do mesmo tamanho)."""
+        tr = self.trecho
+        t = cv.get("t")
+        if t is None:
+            return
+        if tr["canais"] is None:
+            tr["canais"], tr["t0"] = list(cv), t
+            tr["dados"] = {k: array("d") for k in tr["canais"]}
+        for k in tr["canais"]:
+            tr["dados"][k].append(cv.get(k, math.nan))
+        tr["n"] += 1
+        tr["t"] = t
+        if tr["progresso"] is not None:
+            tr["progresso"]["feito"] = t - tr["t0"]
+        meio = 0.5 * float(self.meta.get("dt") or 0)    # os segundos pedidos inteiros: de t0 a t0 + segundos, as duas pontas
+        if t - tr["t0"] >= tr["segundos"] - meio or tr["n"] >= tr["n_max"]:
+            self.trecho = None
+            threading.Thread(target=self._fecha_trecho, args=(tr, True), daemon=True).start()   # i18n-ok (sem texto)
+
+    @staticmethod
+    def _fecha_trecho(tr, completo):
+        try:
+            tr["ao_fim"](tr, completo)
+        except Exception as e:             # o trecho não gravou: o simu avisa (ao_fim); aqui, só o registro
+            print(f"scope: o trecho da bancada não foi gravado: {e}")   # i18n-ok (log)
+
     def _amostra_bancada(self, canais):
         j = self.janela
         cv = {k: float(v) for k, v in canais.items()}
         self.novo = True
+        if self.trecho is not None:        # "Gravar daqui": a amostra vai também para o trecho
+            self._no_trecho(cv)
         if self.enchendo is not None:      # capturando um quadro
             q = self.enchendo
             for k, v in cv.items():
@@ -369,6 +421,10 @@ class PublicadorScope:
         self._envia(final=True)
         if not self.cedida:                # cedida, o ao vivo é de outra rodada: o fim desta não vai
             self._post({"tipo": "fim"})
+        with self.trava:                   # o Parar no meio de um "Gravar daqui": o que foi gravado vai, marcado incompleto
+            tr, self.trecho = self.trecho, None
+        if tr is not None and tr["n"]:
+            self._fecha_trecho(tr, False)
         if arquivo is not None:
             if self.janela:                # a bancada: a gravação é a última janela (o meta diz de quando a quando), com o
                 self.meta["origem"] = "bancada"   # mostrador e a tendência da sessão

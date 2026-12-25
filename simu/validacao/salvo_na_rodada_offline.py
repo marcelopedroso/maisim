@@ -319,6 +319,31 @@ try:
         except srv.ErroMotor as e:
             respostas.append(e.sem_resposta)
     ok(respostas == [False, True], f"um erro do Gecko é uma resposta; a conexão que cai, não ({respostas})")
+
+    # 9. "Virar rodada": as posições só entram no circuito com nada andando
+    def vira(gancho=None, outra_janela=False, n=2):
+        """O pedido, com a rodada que acaba enquanto ele espera. outra_janela: o ▶ dela chega logo depois do fim."""
+        g = cena("rodando"); srv.esquece(tudo=True); g.pedidos.clear(); g.gancho = gancho
+        srv.controle_rodada.update(parar=threading.Event(), posicoes=lambda: [{"alvo": f"CONST.{i}", "valor": i, "bloco": f"CONST.{i}", "pot": False} for i in range(1, n + 1)])
+        r = []
+
+        def pede():
+            try:
+                srv.virar_rodada(); r.append("virou")
+            except srv.ErroMotor as e:
+                r.append(str(e))
+        t = threading.Thread(target=pede, daemon=True); t.start(); srv.controle_rodada["parar"].wait(5)
+        with srv.trava_edicao:
+            srv.rodada["estado"] = "parada"
+            if outra_janela:
+                time.sleep(0.3); srv.rodada["estado"] = "preparando"         # (o que o rodar faz, com a trava)
+        t.join(10); g.gancho = None; srv.controle_rodada["posicoes"] = None
+        return r[0] if r else "sem resposta", g.pedidos.count("SETP"), len(srv.pilha)
+    r = vira(); ok(r == ("virou", 2, 1), f"virar rodada: as duas posições escritas, num passo do desfazer {r}")
+    esperado = srv.lingua.tr("rodada.ocupado")
+    r = vira(outra_janela=True); ok(r == (esperado, 0, 0), f"com o ▶ de outra janela logo depois do fim, nada é escrito na rodada dela {r}")
+    r = vira(outra_janela=True, n=0); ok(r == (esperado, 0, 0), f"e, sem nenhuma posição, o circuito também não é lido no meio dela {r}")
+    r = vira(lambda c, linha: "ERR nao" if c == "SETP" and "CONST.2" in linha else None); ok(r[1:] == (2, 1), f"a segunda posição recusada: o passo do desfazer fica, para a primeira poder voltar {r}")
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

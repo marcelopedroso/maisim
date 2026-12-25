@@ -108,6 +108,9 @@ def escreve(npz, destino=None, estado=None, saida_controle=""):
          *([tr("resumo.media_intervalo", lista=", ".join(meta["media_intervalo"]))] if meta.get("media_intervalo") else []),
          *_linhas_vivos(meta.get("vivos"), meta.get("dt_gecko")),
          *([tr("resumo.bancada", t0=_fmt(t0), t1=_fmt(t1))] if meta.get("bancada") else []),
+         *([tr("resumo.trecho", n=meta["trecho"].get("n", ""), pasta=meta["trecho"].get("bancada", ""), t0=_fmt(t0), t1=_fmt(t1),
+               incompleto="" if meta["trecho"].get("completo", True) else tr("resumo.trecho_incompleto", s=_fmt(meta["trecho"].get("pedido"))))]
+           if isinstance(meta.get("trecho"), dict) else []),
          tr("resumo.fasores", f=f"{f0:g}", origem=tr(f"resumo.fasores_origem.{origem}")),
          tr("resumo.janelas", lista="; ".join(f"J{i + 1} = [{_fmt(a)}, {_fmt(b)}) s" for i, (a, b) in enumerate(js))), "",
          tr("resumo.regime"), "",
