@@ -133,8 +133,9 @@ try:
         for i in range(4):
             q = dict(rodada=rod, fonte="v_n", canais="v_n", nivel=3, hist=0.1, janela=0.03, pre=0.2, modo="unico", desde=api("editor/rodada")["t"], pontos=300)
             c = ate(lambda c: c.get("vigiando"), 6, lambda: gatilho(**q), 0.4)
-            if i == 3:                                    # o último, com o pré-disparo inteiro depois de armado: as amostras em volta são conferidas
-                anda(api("editor/rodada")["t"] + 0.01)
+            # o Run avisa que vigia ainda no meio de um trecho começado antes, sem ela (até ~50 ms); o aperto que entra já na 1ª amostra que
+            # ela vê não tem subida, e não é visto. Dois trechos adiante, com o pré-disparo inteiro (as amostras do último são conferidas)
+            anda(api("editor/rodada")["t"] + 0.11)
             t0 = api("editor/rodada")["t"]
             api("editor/vivo", {"alvo": alvo, "valor": 1, "rodada": j["inicio"]}); time.sleep(0.03 * i)
             t1 = anda(t0 + 0.04)                          # apertado por mais que a janela, em tempo simulado (com carga o Run anda menos)
@@ -153,14 +154,14 @@ try:
             ok(False, f"{rot}: a captura veio da vigia: {cab}")
         para()
     api("editor/controle", {"controle": dict(BASE)})
-    # num Run lento, o aperto antes de haver o pré-disparo inteiro (aqui 6 ms = 1,2 s, com a tela já dizendo "armado")
+    # num Run lento, o aperto antes de haver o pré-disparo inteiro (aqui 9 ms = 1,8 s, com a tela já dizendo "armado")
     j = roda("gat_lento", tfim="0.02", amostras="2000", bancada="1", velocidade="0.005"); rod = meta_do_scope()["_rodada_vivo"]
     alvo = next((v["alvo"] for v in j.get("vivos") or []), None); de = api("editor/rodada")["t"]
-    q = dict(rodada=rod, fonte="v_n", canais="v_n", nivel=3, hist=0.1, janela=0.012, pre=0.5, modo="unico", desde=de, pontos=300)
-    c = ate(lambda c: c.get("vigiando"), 6, lambda: gatilho(**q), 0.2)
+    q = dict(rodada=rod, fonte="v_n", canais="v_n", nivel=3, hist=0.1, janela=0.018, pre=0.5, modo="unico", desde=de, pontos=300)
+    c = ate(lambda c: c.get("vigiando"), 6, lambda: gatilho(**q), 0.2); anda(api("editor/rodada")["t"] + 0.00055)   # (dois trechos, como acima)
     api("editor/vivo", {"alvo": alvo, "valor": 1, "rodada": j["inicio"]})
     cab = ate(lambda c: c["estado"] == "disparo", 12, lambda: gatilho(**q), 0.4); td = (cab.get("t") or [0])[0] - de
-    ok(c.get("vigiando") is True and cab["estado"] == "disparo" and 0 < td < 0.006, f"Run a 0.005 s/s: o aperto {td * 1e3:.1f} ms depois de armar, com 6 de pré-disparo, capturado ({cab['estado']})")
+    ok(c.get("vigiando") is True and cab["estado"] == "disparo" and 0 < td < 0.009, f"Run a 0.005 s/s: o aperto {td * 1e3:.1f} ms depois de armar, com 9 de pré-disparo, capturado ({cab['estado']})")
     para()
 
     # 2. as amostras são as da simulação, com as perdas
