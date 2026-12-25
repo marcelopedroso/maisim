@@ -7,9 +7,10 @@ maisim_envia para quem não existe é erro, com o arquivo; a proposta da IA comp
 import io, json, os, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL, PASTA_DADOS  # noqa: E402
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])
-B = "http://127.0.0.1:7201/maisim/simu/"
-T = os.path.expanduser("~/.cache/maisim_teste")
+B = SIMU_URL + "/maisim/simu/"
+T = str(PASTA_DADOS)
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())

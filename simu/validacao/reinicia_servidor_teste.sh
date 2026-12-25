@@ -5,7 +5,7 @@
 # pasta). A página de teste (MAISIM_PORTA_PAGINA do perfil) é a origem aceita nos POST, além da porta do próprio servidor.
 AQUI="$(cd "$(dirname "$0")" && pwd)"; R="$(cd "$AQUI/../.." && pwd)"
 # só o perfil de teste (config/teste.env), nada do ambiente: um MAISIM_* exportado no terminal não vaza para cá
-EXTRA="${MAISIM_TESTE_EXTRA:-}"                # só um teste põe (ex.: o MaiSim online do run_online_api): VAR=valor separados por espaço
+EXTRA="${MAISIM_TESTE_EXTRA:-}"                # só um teste põe (ex.: publicar no Scope, o scope_recarregar_tela; o MaiSim online, o run_online_api): VAR=valor separados por espaço
 unset $(compgen -v MAISIM_); eval "$(python3 "$R/config/ler_config.py" --shell teste)"; T=$MAISIM_DADOS
 pid=$(ss -ltnp | grep ":$MAISIM_PORTA_SIMU " | grep -o 'pid=[0-9]*' | cut -d= -f2 | head -1); [ -n "$pid" ] && kill "$pid"
 for _ in $(seq 1 20); do ss -ltn | grep -q ":$MAISIM_PORTA_SIMU " || break; sleep 0.3; done

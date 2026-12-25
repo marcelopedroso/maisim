@@ -86,11 +86,10 @@ corrente dele num integrador (INT_q), de onde sai a média do brilho.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
+from _servidor import PASTA_BIBLIOTECA, SIMU_URL  # noqa: E402
 
-_CONF = Path(__file__).resolve().parents[2] / "config/teste.env"
-_PORTA = re.search(r"(?m)^MAISIM_PORTA_SIMU=(\d+)", _CONF.read_text()) if _CONF.exists() else None
-B = f"http://127.0.0.1:{_PORTA.group(1) if _PORTA else 7201}/maisim/simu/"
-LIB = Path.home() / ".cache/maisim_teste/subcircuitos"
+B = SIMU_URL + "/maisim/simu/"
+LIB = PASTA_BIBLIOTECA
 CI = Path(__file__).resolve().parents[2] / "ci"
 SUB = "SUBCIRCUIT.1"
 

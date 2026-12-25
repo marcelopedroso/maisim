@@ -6,8 +6,9 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
+const { PORTA_PAGINA_ISOLADA } = require("./_servidor.js");
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_cores");
-const B7210 = "http://localhost:7210";
+const B7210 = `http://localhost:${PORTA_PAGINA_ISOLADA}`;   // a página isolada (7210 no perfil de teste)
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {

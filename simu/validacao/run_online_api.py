@@ -1,4 +1,4 @@
-"""O Run no MaiSim online (F6 do plano; instância de teste 7201): sobe o simu de teste com MAISIM_ONLINE=1 e o teto de
+"""O Run no MaiSim online (F6 do plano; instância de teste): sobe o simu de teste com MAISIM_ONLINE=1 e o teto de
 passos da máquina dividida, com os tempos encurtados (o teto do Run em 0,2 min, "ninguém olhando" em 4 s), confere e o
 devolve como era. Confere: o Run começa online (antes era recusado); pausa sozinho no teto, com o motivo; parado no teto,
 o tempo simulado não anda; Continuar dá outro teto inteiro; a página que acompanha (?vista=1) conta como alguém olhando, o
@@ -8,6 +8,7 @@ pausa seguinte; e o Run usa no máximo ~metade de um núcleo (o simu e o motor s
 outros testes da bancada rodam sem MAISIM_ONLINE)."""
 import json, os, re, subprocess, threading, time, urllib.error, urllib.request
 from pathlib import Path
+from _servidor import PORTA_GECKO, PORTA_MOTOR, PORTA_SIMU, SCOPE_URL, SIMU_URL
 
 AQUI = Path(__file__).resolve().parent
 RAIZ_PROJ = AQUI.parents[1]
@@ -20,17 +21,8 @@ def ok(c, t):
     falhas += 0 if c else 1
 
 
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    try:
-        m = re.search(rf"^{chave}=(\S+)", (RAIZ_PROJ / "config/teste.env").read_text(), re.M)
-        return m.group(1) if m else padrao
-    except OSError:
-        return padrao
-
-
-PS = config("MAISIM_PORTA_SIMU", "7201")
-B = f"http://127.0.0.1:{PS}/maisim/simu/"
-SC = f"http://127.0.0.1:{config('MAISIM_PORTA_SCOPE', '7202')}/maisim/scope/"
+B = SIMU_URL + "/maisim/simu/"
+SC = SCOPE_URL + "/maisim/scope/"
 TETO_MIN, NINGUEM_S = 0.2, 4
 
 
@@ -105,7 +97,7 @@ try:
     ok(j.get("estado") == "rodando" and j.get("bancada") is True, f"o Run começa no MaiSim online: {j.get('estado')} {j.get('erro', '')}")
 
     # 2. o freio de CPU: o simu e o motor juntos usam no máximo ~metade de um núcleo
-    pids = [pid_na_porta(p) for p in (PS, config("MAISIM_PORTA_GECKO", "7203"), config("MAISIM_PORTA_MOTOR", "7204"))]
+    pids = [pid_na_porta(p) for p in (PORTA_SIMU, PORTA_GECKO, PORTA_MOTOR)]
     c0 = [cpu_s(p) for p in pids]
     w0 = time.time()
     espera(lambda r: False, 5)

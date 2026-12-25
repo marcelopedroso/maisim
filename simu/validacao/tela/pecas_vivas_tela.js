@@ -1,11 +1,12 @@
-// instância de teste (MAISIM_TESTE_SIMU troca a porta 7201): a chave, o botão de apertar e o LED no desenho. A aba "Interativos" da
+// instância de teste: a chave, o botão de apertar e o LED no desenho. A aba "Interativos" da
 // paleta com as quatro peças; os símbolos próprios (sem a caixa de CI nem número de pino); parada, um clique seleciona, dois
 // cliques fecham a chave (com desfazer), as propriedades mudam a posição e a cor; com a rodada andando, um clique na chave e o
 // botão segurado mudam o circuito e o LED acende, sem arrastar nem selecionar a peça; o brilho segue a corrente média; no fim,
 // o LED apaga e a chave volta; o cartão "segure"; em inglês; o tema escuro; o toque
 const { chromium } = require("playwright");
 const { esperaNovo, ate } = require("./_edicao");
-const B = `http://localhost:${process.env.MAISIM_TESTE_SIMU || "7201"}/maisim/simu/`;
+const { SIMU_URL } = require("./_servidor.js");
+const B = SIMU_URL + "/maisim/simu/";
 let falhas = 0, n = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; if (!c) falhas++; };
 (async () => {

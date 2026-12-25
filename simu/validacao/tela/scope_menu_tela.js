@@ -3,6 +3,7 @@
 // sinais ou uma seção com painéis pede confirmação (cancelar não apaga); um painel vazio sai direto; o traço da linha
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const PASTA = path.join(__dirname, "..", "tmp_scope_menu"), RAIZ = path.resolve(__dirname, "../../..");
@@ -12,7 +13,7 @@ require("child_process").execFileSync(process.env.MAISIM_PYTHON || "python3", ["
 t = np.arange(0, 0.01, 1e-4)
 meta = {"planta": "gecko-maisim", "rotulo": "menu", "modelo": "x/circuito_menu.ipes", "dt": 1e-4, "Ts": 1e-4, "tfim": 0.01, "sinais": [], "acionamentos": []}
 np.savez(${JSON.stringify(NPZ)}, meta=np.array(json.dumps(meta)), t=t, v_o=np.sin(t), i_L=np.cos(t))`]);
-const URL = "http://localhost:7200/maisim/scope/?a=" + encodeURIComponent(path.relative(RAIZ, NPZ));
+const URL = PAGINA_URL + "/maisim/scope/?a=" + encodeURIComponent(path.relative(RAIZ, NPZ));
 (async () => {
   let b;
   try {

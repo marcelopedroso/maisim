@@ -1,4 +1,4 @@
-// a bancada no scope ao vivo (instância isolada: página 7210 → scope 7211; subir com validacao/sobe_fila.sh), na página de
+// a bancada no scope ao vivo (instância isolada; subir com validacao/sobe_fila.sh), na página de
 // verdade, com a bancada publicada direto no scope (como o simulador publica): a janela rola e a página guarda só ela; na
 // janela curta, o quadro substitui a tela inteira de uma vez (nunca dois pedaços de tempo emendados); a tendência chega por
 // pedaços e a página os emenda (a mesma tendência que a inteira); quem abre o scope no meio recebe a foto: a última tela, o
@@ -9,7 +9,8 @@
 // bancada; a medição recalcula a cada quadro; e sem erro na página
 const { chromium } = require("playwright");
 const net = require("net");
-const B = "http://localhost:7210", SCOPE = "http://localhost:7211";
+const { PORTA_PAGINA_ISOLADA, PORTA_SCOPE_ISOLADO } = require("./_servidor.js");
+const B = "http://localhost:" + PORTA_PAGINA_ISOLADA, SCOPE = "http://localhost:" + PORTA_SCOPE_ISOLADO;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const busca = (url, op) => fetch(url, op).then(async (r) => { await r.arrayBuffer(); return r; });
@@ -73,7 +74,7 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     // a tela atual (sem cair: antes, ele era desligado, reconectava e caía de novo); quando volta a ler, recebe o quadro mais
     // novo e o mostrador de agora, sem os ~40 MB que ficaram para trás; e a página que lê segue recebendo
     const atras = { bufs: [], tam: 0, lidos: 0, fim: false };
-    const so = net.connect(7210, "127.0.0.1", () => so.write("GET /maisim/scope/eventos HTTP/1.1\r\nHost: localhost:7210\r\n\r\n"));
+    const so = net.connect(PORTA_PAGINA_ISOLADA, "127.0.0.1", () => so.write("GET /maisim/scope/eventos HTTP/1.1\r\nHost: localhost:" + PORTA_PAGINA_ISOLADA + "\r\n\r\n"));
     so.on("data", (d) => { atras.bufs.push(d); atras.tam += d.length; atras.lidos += d.length;
       if (atras.tam > (2 << 20)) { const r = Buffer.concat(atras.bufs).subarray(-(1 << 20)); atras.bufs = [r]; atras.tam = r.length; } });   // só o fim
     for (const ev of ["end", "close", "error"]) so.on(ev, () => { atras.fim = true; });
@@ -101,9 +102,9 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     // os pedaços seguintes da tendência e as amostras emendam nela; e o fim da bancada que chegou com ela para trás chega
     const ups = [];
     const prox = net.createServer((c) => {
-      const up = net.connect(7210, "127.0.0.1"); ups.push(up);
+      const up = net.connect(PORTA_PAGINA_ISOLADA, "127.0.0.1"); ups.push(up);
       // o Host do pedido vira o da página (ela só aceita o dela: a defesa contra o DNS rebinding)
-      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:7210"), "latin1")));
+      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:" + PORTA_PAGINA_ISOLADA), "latin1")));
       up.on("data", (d) => c.write(d));
       for (const [x, y] of [[c, up], [up, c]]) { x.on("error", () => y.destroy()); x.on("close", () => y.destroy()); }
     });
@@ -157,8 +158,8 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     const urlAntes = await p3.evaluate(() => fonteEventos && fonteEventos.url);
     let recusa = true;                               // o proxy recusa conexões novas: a página fica sem conexão um tempo
     prox.removeAllListeners("connection");
-    prox.on("connection", (c) => { if (recusa) return c.destroy(); const up = net.connect(7210, "127.0.0.1"); ups.push(up);
-      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:7210"), "latin1")));
+    prox.on("connection", (c) => { if (recusa) return c.destroy(); const up = net.connect(PORTA_PAGINA_ISOLADA, "127.0.0.1"); ups.push(up);
+      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:" + PORTA_PAGINA_ISOLADA), "latin1")));
       up.on("data", (d) => c.write(d)); for (const [x, y] of [[c, up], [up, c]]) { x.on("error", () => y.destroy()); x.on("close", () => y.destroy()); } });
     for (const u of ups) u.destroy();
     await p3.waitForTimeout(1500);
@@ -180,7 +181,7 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     ok(semNumero === 409 && v3 && !/terminou|finished/.test(v3.st) && v3.y0 === 30000, `o fim sem número não termina a bancada (${semNumero}; "${v3 && v3.st}")`);
     prox.close(); for (const u of ups) u.destroy();
     // 9. a medição (o Fourier) na bancada: com a janela cheia, o número de amostras não muda mais; um quadro novo (outros
-    // instantes) recalcula a tabela (antes ela ficava com os números do quadro de quando abriu)
+    // instantes) recalcula a tabela (antes ela ficava com os números do quadro de quando abriu), sempre com os últimos períodos
     ok(await publica({ tipo: "inicio", meta: { ...META, rotulo: "bancada_med" } }) === 200, "uma bancada nova, para a medição");
     const seno = (i0, i1, amp) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(6)), y: faixa(i0, i1).map((i) => amp * Math.sin(2 * Math.PI * 1000 * i * 1e-4)) });
     await publica({ tipo: "quadro", lote: seno(0, 50, 1) });
@@ -189,21 +190,15 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     const tabela = () => sc.evaluate(() => { const p = paineis().find((x) => x.u), el = p.el.querySelector(".med-tab tbody"); return el ? el.textContent : ""; });   // as linhas
     await sc.waitForTimeout(600);
     const tab1 = await tabela();
-    await publica({ tipo: "quadro", lote: seno(50, 100, 2) });   // o quadro seguinte: 5 a 10 ms, fora do intervalo medido
+    await publica({ tipo: "quadro", lote: seno(50, 100, 2) });   // o quadro seguinte: 5 a 10 ms, com o dobro da amplitude
     let tab2 = "";
     for (let i = 0; i < 30; i++) { await sc.waitForTimeout(150); tab2 = await tabela(); if (tab2 !== tab1) break; }
-    const semAm = await sc.evaluate(() => tr("scope.med.e_sem_amostras"));
-    ok(/^y\S*1 ∠ -90/.test(tab1) && tab2.includes(semAm),
-       `a tabela recalcula a cada quadro: com o 1º, o pico 1 ("${tab1.slice(0, 60)}…"); com o seguinte, fora do intervalo: "${tab2.slice(0, 60)}…"`);
-    await sc.evaluate(() => { const p = paineis().find((x) => x.u); intervaloMed(p, 5, 10); });
-    await sc.waitForTimeout(400);
-    const tab3 = await tabela();
-    await publica({ tipo: "dados", lote: seno(100, 110, 3) });   // a janela rola 1 ms: o intervalo de 5 a 10 ms perde o 1º ms
-    let tab4 = "";
-    for (let i = 0; i < 30; i++) { await sc.waitForTimeout(150); tab4 = await tabela(); if (tab4 !== tab3) break; }
-    const incompleta = await sc.evaluate(() => tr("scope.med.e_incompleta", { N: 40, Nesp: 50 }));
-    ok(/^y\S*2 ∠ -90/.test(tab3) && tab4.includes(incompleta),
-       `e com as amostras que rolam: o pico 2 no intervalo de 5 a 10 ms ("${tab3.slice(0, 50)}…"); rolado 1 ms, "${tab4.slice(0, 60)}…"`);
+    ok(/^y\S*1 ∠ -90/.test(tab1) && /^y\S*2 ∠ -90/.test(tab2),
+       `a tabela recalcula a cada quadro: com o 1º, o pico 1 ("${tab1.slice(0, 60)}…"); com o seguinte, o pico 2: "${tab2.slice(0, 60)}…"`);
+    await publica({ tipo: "dados", lote: seno(100, 110, 3) });   // a janela rola 1 ms: 4 ms com pico 2 e 1 ms com pico 3
+    let tab3 = "";
+    for (let i = 0; i < 30; i++) { await sc.waitForTimeout(150); tab3 = await tabela(); if (tab3 !== tab2) break; }
+    ok(/^y\S*2\.2 ∠ -90/.test(tab3), `e com as amostras que rolam: 1 ms adiante, os últimos 5 períodos dão o pico 2,2 ("${tab3.slice(0, 60)}…")`);
     ok(erros.length === 0, `sem erro na página${erros.length ? ": " + erros.join(" | ") : ""}`);
   } catch (e) { ok(false, "exceção: " + e.message); } finally { await b.close(); }
   console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTUDO OK");

@@ -8,6 +8,7 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
+const { PORTA_PAGINA_ISOLADA } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_recolher"), ARQ = path.join(PASTA, "scope_recolher_teste.npz");
@@ -24,7 +25,7 @@ t = np.arange(0, 0.06, 1e-4); w = 2 * np.pi * 50
 meta = {"planta": "gecko-maisim", "rotulo": "recolher_teste", "dt": 1e-4, "Ts": 1e-4, "n_fino": 1, "dt_gecko": 1e-6, "tfim": 0.06,
         "sinais": [{"canal": "Va", "elemento": "VOLT.1"}, {"canal": "Vb", "elemento": "VOLT.2"}], "acionamentos": []}
 np.savez(${JSON.stringify(ARQ)}, meta=np.array(json.dumps(meta)), t=t, Va=180*np.cos(w*t), Vb=180*np.cos(w*t - 2*np.pi/3), theta=(w*t) % (2*np.pi))`]);
-    const url = "http://localhost:7210/maisim/scope/?so=rodada&a=" + encodeURIComponent(path.relative(SM, ARQ));
+    const url = `http://localhost:${PORTA_PAGINA_ISOLADA}/maisim/scope/?so=rodada&a=` + encodeURIComponent(path.relative(SM, ARQ));
     b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1400, height: 1300 } });
     await ctx.addInitScript((L) => { try { if (!sessionStorage.getItem("ja")) { localStorage.setItem("maisim-scope-layout-v3", L); sessionStorage.setItem("ja", "1"); } } catch (e) { /* ok */ } }, JSON.stringify(LAYOUT));
     const pg = await ctx.newPage(); const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
@@ -101,7 +102,7 @@ np.savez(${JSON.stringify(ARQ)}, meta=np.array(json.dumps(meta)), t=t, Va=180*np
     await pg.click("#bt-indice");
     // 7. o painel pela ⠿ dentro de um iframe (como na doca do simu): P_Vb para antes do P_Va
     const pf = await ctx.newPage(); pf.on("pageerror", (x) => erros.push(x.message));
-    await pf.goto("http://localhost:7210/");
+    await pf.goto(`http://localhost:${PORTA_PAGINA_ISOLADA}/`);
     await pf.evaluate((u) => { document.body.innerHTML = `<iframe src="${u}" style="position:fixed;left:0;top:0;width:1100px;height:1250px;border:0"></iframe>`; }, url);
     const fr = await (await pf.waitForSelector("iframe")).contentFrame();
     await fr.waitForFunction(() => [...document.querySelectorAll(".cartao")].filter((c) => c._painel && c._painel.u).length === 3, null, { timeout: 30000 });

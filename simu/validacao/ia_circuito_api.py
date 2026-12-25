@@ -6,9 +6,9 @@ não é número, parâmetro ligado a uma variável $ e variável que não existe
 aplicar (como a página: um lote do editor) muda os valores, vai para o histórico da conversa, e o desfazer do editor volta."""
 import json, subprocess, time, urllib.parse, urllib.request
 from pathlib import Path
+from _servidor import ambiente, SIMU_URL  # noqa: E402
 
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com o claude de mentira (reinicia_servidor_teste.sh)"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])
@@ -102,6 +102,7 @@ ok("Edit(./circuito.json)" in cli["args"], "o CLI pode editar ./circuito.json")
 ctx = (Path(cli["cwd"]) / "CONTEXTO.md").read_text()
 ok('"peca": "C.1"' in ctx and "`C` = 0.0001" in ctx and '"peca": "SUBCIRCUIT.1#C.5"' in ctx and "`$Rl`" in ctx and "`$Vg` = 5" in ctx,
    "CONTEXTO.md: os parâmetros do painel de cada componente (com o nome do subcircuito e a variável que dá o valor) e as variáveis $")
+ok("`uK` =" not in ctx and "k_on·|i|" not in ctx, "sem semicondutor, o CONTEXTO.md não traz a nota do uK")
 ok(valor("C.1", "C") == 1e-4 and ativo("R.1") is True and api("editor/estado")["globais"].get("$Vg") == 5, "nada muda antes de aplicar")
 
 # 2. aplicar como a página: um lote do editor (uma linha no histórico) e a marca na conversa
@@ -139,6 +140,19 @@ c("SETP", "C.1", "C", 1e-4)
 (CONF / "falso_circuito.json").write_text('{"pecas": {"C.1": 1}}')
 p = pede("circuito").get("proposta") or {}
 ok(not p.get("circuito") and not p.get("globais") and any("circuito.json" in a for a in p.get("avisos") or []), f"fora do formato: nada do circuito, com aviso ({p.get('avisos')})")
+
+# 6. com um diodo (uK = 400 V de fábrica), a nota do que o uK é: a tensão das perdas de chaveamento, não a que a peça aguenta
+# (a IA tinha lido "os 400 V do uK bastam" num retificador); uma vez só, depois do circuito e antes das variáveis $
+c("CREATE", "D.1", 60, 10, "D"); c("INNODE", "D.1", 0, "a"); c("OUTNODE", "D.1", 0, "gnd")
+c("CREATE", "D.2", 70, 10, "D"); c("INNODE", "D.2", 0, "a"); c("OUTNODE", "D.2", 0, "gnd")
+(CONF / "falso_circuito.json").write_text(json.dumps({"pecas": [], "globais": {}}))
+pede("circuito")
+cli = [json.loads(x) for x in (CONF / "falso_chamadas.jsonl").read_text().splitlines() if "--allowedTools" in x][-1]
+ctx = (Path(cli["cwd"]) / "CONTEXTO.md").read_text()
+nota = [x for x in ctx.splitlines() if x.startswith("- `uK`, `k_on` e `k_off`")]
+ok('"peca": "D.1"' in ctx and "`uK` = 400 V" in ctx and len(nota) == 1 and "ruptura" in nota[0] and "|v|/uK" in nota[0]
+   and ctx.index('"peca": "D.2"') < ctx.index(nota[0]) < ctx.index("`$Vg` ="),
+   f"com dois diodos, uma nota só: o uK é a tensão da perda de chaveamento (k·|i|·|v|/uK), não a de ruptura ({nota})")
 
 api("editor/novo", {"modo": "descartar"}); api("claude/nova", {})
 for k in set(api("editor/estado")["globais"]) - set(g0):   # o "novo" não apaga as variáveis: tira as do teste

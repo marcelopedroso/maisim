@@ -7,9 +7,10 @@
 //     iframe engolia o arraste da IA); recarregar guarda as larguras;
 //   - ligar o Scope (o fim de uma rodada) não desliga o Controle.
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const URL = "http://localhost:7201/maisim/simu/";
+const URL = SIMU_URL + "/maisim/simu/";
 const BTS = { circuito: "#bt-circ", scope: "#bt-scope", controle: "#bt-ctl", ia: "#bt-ia" };
 const medidas = (pg) => pg.evaluate(() => {
   const q = (id) => { const e = document.getElementById(id); if (!e || e.hidden || getComputedStyle(e).display === "none") return null;
