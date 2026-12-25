@@ -57,10 +57,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento", "exemplo_ina240_meia_ponte", "exemplo_mc34063_buck"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_chave_botao_led", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento", "exemplo_ina240_meia_ponte", "exemplo_mc34063_buck"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 46 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 46 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 47 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 47 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -95,6 +95,9 @@ try:
         # os 74HC: o 74HC14 oscila entre os limiares (RC = 0,1 ms; 1/(RC·(ln(0,69/0,47) + ln(0,53/0,31))) ≈ 10,9 kHz) e o 74HC74
         # divide por 2
         ("74hc_logica", "frequência v_q", 5433, 0.03),
+        # a chave, o botão e o LED: ninguém mexe, e o cursor do potenciômetro (1 kΩ, em 50 %) alimenta o LED vermelho:
+        # 2,5 V atrás de 250 Ω, menos a corrente (2,5 − 1,8) / (250 + 330 + 10); os movimentos ficam no pecas_vivas_api.py
+        ("chave_botao_led", "v_w", 2.5 - 250 * (2.5 - 1.8) / (250 + 330 + 10), 0.005),
         # o TLP250 no chopper: 100 V · 0,6 / 10 Ω de corrente média na carga (o IGBT conduz 60 % do ciclo)
         ("tlp250_igbt", "i_carga", 6.0, 0.02),
         # o IR2104: 48 V · 0,5 (o tempo morto de dentro tira ~1 %)

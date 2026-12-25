@@ -1778,10 +1778,42 @@ def ci_moc_triac():
     return dict(dt=1e-6, tfim=0.05, amostras=10000)
 
 
+def chave_botao_led():
+    """As peças que se mexem com a simulação andando (aba Interativos): a chave SW1 E o botão BT1 (um 74HC08) acendem o LED1, e o
+    potenciômetro U1 muda o brilho do LED2. Para brincar no Run: a chave abre e fecha com um clique, o botão vale enquanto se
+    segura. 10 kΩ de cada entrada ao GND (no CMOS nenhuma entrada fica solta); 330 Ω em série com cada LED."""
+    # desenhado com fios: os 5 V numa coluna à esquerda, que alimenta a chave, o botão e o potenciômetro; a porta no meio e
+    # os LEDs à direita; o VCC e o GND do CI e as entradas que sobram pelo rótulo, como se desenha um esquema de lógica
+    sw = ci("CHAVE", 8, 4); bt = ci("BOTAO", 8, 12); pot = ci("POT", 8, 26)
+    p = ci("74HC08", 28, 8, {"VCC": "vcc", "GND": "gnd", "2A": "gnd", "2B": "gnd", "3A": "gnd", "3B": "gnd", "4A": "gnd", "4B": "gnd"})
+    l1 = ci("LED", 45, 17); l2 = ci("LED", 45, 23)
+    assert (sw["1"], sw["2"], bt["1"], bt["2"]) == ((7, 5), (12, 5), (7, 13), (12, 13)), (sw, bt)
+    assert (pot["A"], pot["W"], pot["B"]) == ((7, 28), (10, 25), (12, 28)), pot
+    assert (p["1A"], p["1B"], p["1Y"]) == ((27, 9), (27, 10), (27, 11)), p
+    assert (l1["A"], l1["K"], l2["A"], l2["K"]) == ((44, 18), (49, 18), (44, 24), (49, 24)), (l1, l2)
+    ok(api("editor/pot", {"nome": "U1", "folha": "0", "R": 1e3, "pos": 50}), "U1")
+    ok(api("editor/peca", {"nome": "LED1", "folha": "0", "cor": "verde"}), "LED1")
+    poe("U.1", 3, 32, "U", 503, type=401, uDC=5.0)
+    poe("R.1", 18, 7, "R", 503, R=10e3); poe("R.2", 18, 15, "R", 503, R=10e3)
+    poe("R.3", 38, 18, "R", 502, R=330.0); poe("R.4", 38, 24, "R", 502, R=330.0)
+    fio("vcc", (3, 5), (7, 5)); fio("", (3, 5), (3, 13)); fio("", (3, 13), (7, 13)); fio("", (3, 13), (3, 28))
+    fio("", (3, 28), (7, 28)); fio("", (3, 28), (3, 30)); fio("gnd", (3, 34), (3, 35))
+    fio("a", (12, 5), (18, 5)); fio("", (18, 5), (22, 5), (22, 9), (27, 9)); fio("gnd", (18, 9), (18, 10))
+    fio("b", (12, 13), (18, 13)); fio("", (18, 13), (23, 13), (23, 10), (27, 10)); fio("gnd", (18, 17), (18, 18))
+    # (o fio da saída começa embaixo: a etiqueta do medidor fica no canto dele, fora dos pinos do CI)
+    fio("y", (25, 18), (36, 18)); fio("", (25, 18), (25, 11), (27, 11)); fio("k1", (40, 18), (44, 18)); fio("gnd", (49, 18), (51, 18), (51, 19))
+    fio("w", (10, 25), (10, 24), (36, 24)); fio("k2", (40, 24), (44, 24)); fio("gnd", (49, 24), (51, 24), (51, 25))
+    fio("gnd", (12, 28), (14, 28), (14, 29))
+    mede("VOLT.1", 58, 4, "v_a", no1="a", no2="gnd"); mede("VOLT.2", 58, 8, "v_b", no1="b", no2="gnd")
+    mede("VOLT.3", 58, 12, "v_y", no1="y", no2="gnd"); mede("VOLT.4", 58, 16, "v_w", no1="w", no2="gnd")
+    mede("AMP.1", 58, 20, "i_led1", componente="R.3"); mede("AMP.2", 58, 24, "i_led2", componente="R.4")
+    return dict(dt=1e-4, tfim=2.0, amostras=20000)       # nada rápido aqui: com 100 µs o Run anda em tempo real
+
+
 MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
-         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "inversor_svm": inversor_svm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento, "ina240_meia_ponte": ci_ina240_meia_ponte, "mc34063_buck": ci_mc34063_buck}
+         "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "inversor_svm": inversor_svm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "chave_botao_led": chave_botao_led, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento, "ina240_meia_ponte": ci_ina240_meia_ponte, "mc34063_buck": ci_mc34063_buck}
 
 
 def monta(nome):

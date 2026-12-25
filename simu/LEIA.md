@@ -115,6 +115,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_ina240_meia_ponte.ipes`: o CI INA240A2 da paleta lendo um shunt no nó chaveado de uma meia ponte com SPWM (24 V, 60 Hz, portadora de 20 kHz); a saída em torno de 2,5 V segue a corrente nos dois sentidos.
 - `exemplo_mc34063_buck.ipes`: o CI MC34063 da paleta no abaixador da folha de dados (25 V → 5 V com 500 mA), com o limite de corrente pelo shunt de 0,33 Ω.
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
+- `exemplo_chave_botao_led.ipes`: as peças da aba Interativos (5 V): a chave E o botão, num 74HC08, acendem o LED verde; o potenciômetro muda o brilho do vermelho. Para mexer com a simulação andando (modo Run).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 
 Os CIs da paleta (aba **CI**) ficam em `ci/<id>.ipes` (o número de cada pino em `ci/ci.json`), montados por

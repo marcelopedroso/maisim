@@ -1025,6 +1025,8 @@ function desenha() {
       if (pt && pt.junto) no("circle", { class: "junto", cx: e.x * G, cy: e.y * G, r: 0.75 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
     } else if (e.tipo === "SUBCIRCUIT") {
       const [bx, by] = e.tamanho;
+      if (PECAS[e.ci]) { desenhaPeca(e, g, { rotulo: (t, x, y, at, lado) => { if (mostrar.rotulos && t.rotulo) rotBorne(e, i, t, t.rotulo, x, y, at, lado); } }); }
+      else {
       no("rect", { class: "caixa corpo", x: (e.x - 0.5) * G, y: (e.y - 0.5) * G, width: bx * G, height: by * G, fill: COR.subFundo, stroke: COR.sub, "stroke-width": 1.6, rx: 3 }, g);
       // o nome do bloco: no meio, ou na linha livre de nomes de borne mais perto do meio (linha k: y = e.y + k)
       const linhaDe = (t) => t.lado === "e" || t.lado === "d" ? t.y - e.y : t.lado === "c" ? 0 : by - 1;
@@ -1061,6 +1063,7 @@ function desenha() {
           const po = t.lado === "e" ? [t.x - 0.3, t.y - 0.45] : t.lado === "b" ? [t.x + 0.3, t.y + 0.9] : [t.x + 0.3, t.y - 0.45];   // embaixo: abaixo do borne, fora do bloco
           rotBorne(e, i, t, t.rotulo, po[0], po[1], { "text-anchor": t.lado === "e" ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, ["e", "d", "c"].includes(t.lado) ? t.lado : "b");
         }
+      }
       }
     } else if (e.dom !== "CONTROL") {                                   // tipo sem símbolo próprio: caixa com o nome curto
       no("rect", { class: "corpo", x: (e.x - 1) * G, y: (e.y - 1) * G, width: 2 * G, height: 2 * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.4, rx: 3 }, g);
@@ -1167,7 +1170,7 @@ function desenha() {
   $("trilha").innerHTML = folhaAtual === "0" ? `<span class="topo" title="${escT(tr("simu.t_topo"))}">${ICONE_TOPO}</span>`
     : `<a id="volta" title="${escT(tr("simu.t_volta"))}">${ICONE_TOPO}</a> › ${escT(nomeSub(f.nome))}${nomeSub(f.nome) !== f.nome ? ` (${escT(f.nome)})` : ""}`;
   if ($("volta")) $("volta").onclick = () => abre("0");
-  previaFio(); faixaSM();
+  previaFio(); faixaSM(); pintaPecas();
   aplicaVer();
 }
 function ajusta() {
@@ -1369,6 +1372,8 @@ function dica(ev, e) {
     const g = ev.target.closest && ev.target.closest(".el");
     const e = g ? dados.folhas[folhaAtual].elementos[+g.dataset.i] : null;
     const ja = e && ed.sel === e.nome && !ed.multi.size;              // clicar de novo no selecionado: abre o painel da direita
+    // parada, dois cliques na chave a abrem ou fecham (pelo detail: o 1º clique refaz o desenho, e um dblclick cairia fora da peça)
+    if (ed.ligado && e && e.ci === "CHAVE" && ev.detail === 2 && !simulando()) { mudaPeca(e, { ligada: !ligadaParada(e) }); return; }
     if (ed.ligado) { seleciona(e); if (ja && !(e.tipo === "SUBCIRCUIT" && !e.ci && ev.detail >= 2)) mostraPainelProps();
       if (!e || e.tipo !== "SUBCIRCUIT" || e.ci) return; if (!ev.detail || ev.detail < 2) return; }   // editando: duplo clique abre o SM (o CI não abre)
     if (e && e.tipo === "SUBCIRCUIT" && !e.ci && dados.folhas[e.uid]) abre(e.uid);
@@ -1829,8 +1834,14 @@ const tituloItem = (i) => tr("simu.t_item", { nome: i.gecko && i.gecko !== i.nom
   + (i.dom === "CONTROL" && ajudaTipo(i.id) ? "\n" + ajudaTipo(i.id) : "");
 // a aba dos medidores vira o botão "Medição", fixo na linha toda embaixo do Conector (Marcelo 14/12): fora da fileira das abas
 const ABA_MEDICAO = "Measure";
+// o que se mexe (ou acende) com a simulação rodando, numa aba só: a chave, o botão, o LED e o potenciômetro (Marcelo, 21/12: "vc
+// não criou o potenciômetro e as chaves?" — o potenciômetro estava no meio dos chips, na aba CI)
+const ABA_AO_VIVO = "ao_vivo", AO_VIVO = ["CHAVE", "BOTAO", "LED", "POT"];
+// o nome de uma peça para mostrar: o dos chips é o número deles; o da chave, do botão, do LED e do potenciômetro, no idioma
+const nomeCI = (id) => (maisimI18n.tem(`simu.ci.${id}.nome`) ? tr(`simu.ci.${id}.nome`) : id);
 function desenhaPaleta() {
-  const c = { abas: ed.catalogo.abas.concat([{ aba: "CI", itens: ed.cis || [] }, { aba: tr("simu.aba_biblioteca"), itens: ed.lib }]) }, q = $("busca").value.trim().toLowerCase();
+  const c = { abas: ed.catalogo.abas.concat([{ aba: ABA_AO_VIVO, itens: (ed.cis || []).filter((i) => AO_VIVO.includes(i.ci)) },
+    { aba: "CI", itens: (ed.cis || []).filter((i) => !AO_VIVO.includes(i.ci)) }, { aba: tr("simu.aba_biblioteca"), itens: ed.lib }]) }, q = $("busca").value.trim().toLowerCase();
   // a aba com tudo "oculto" (a Reluctance) não aparece; o índice das outras fica o mesmo (ed.aba)
   const vazia = (a) => a.itens.length && a.itens.every((i) => i.oculto);
   if (vazia(c.abas[ed.aba] || { itens: [] })) ed.aba = 0;
@@ -1840,12 +1851,12 @@ function desenhaPaleta() {
   $("bt-medicao").onclick = () => { ed.aba = kMed; $("busca").value = ""; desenhaPaleta(); };
   $("abas").innerHTML = c.abas.map((a, k) => vazia(a) || k === kMed ? "" : `<button data-k="${k}" data-aba="${escT(a.aba)}" class="${k === ed.aba && !q ? "ativo" : ""}">${escT(nomeAba(a.aba))}</button>`).join("");
   $("abas").querySelectorAll("button").forEach((b) => b.onclick = () => { ed.aba = +b.dataset.k; $("busca").value = ""; desenhaPaleta(); });
-  const itens = (q ? c.abas.flatMap((a) => a.itens.map((i) => Object.assign({ aba: a.aba }, i))).filter((i) => `${i.nome} ${i.gecko || ""} ${i.id}`.toLowerCase().includes(q))
+  const itens = (q ? c.abas.flatMap((a) => a.itens.map((i) => Object.assign({ aba: a.aba }, i))).filter((i) => `${i.nome} ${i.gecko || ""} ${i.id} ${PECAS[i.ci] ? i.info : ""}`.toLowerCase().includes(q))
                     : c.abas[ed.aba].itens).filter((i) => i.id !== "SCOPE" && !i.oculto);   // regra do MaiSim: medidor vai para o
   // /maisim/scope; "oculto": o que o MaiSim não oferece (catalogo_gecko.py, ESCONDIDOS) — um circuito que já o tem abre e roda
   $("itens").innerHTML = itens.map((i) => `<div class="item${ed.colocar && ed.colocar.id === i.id ? " ativo" : ""}${i.lib || i.ci ? " lib" : ""}" data-id="${escT(i.id)}" draggable="true"
     title="${escT(i.lib ? tr("simu.t_item_lib", { nome: i.nome, info: i.info }) : i.ci ? tr("simu.t_item_ci", { nome: i.nome, info: i.info }) : tituloItem(i))}">
-    ${icone(i)}<span>${escT(i.nome)}</span>${i.lib || i.ci ? `<small>${escT(i.info)}</small>` : ""}</div>`).join("") ||
+    ${icone(i)}<span>${escT(i.nome)}</span>${(i.lib || i.ci) && i.info !== i.nome ? `<small>${escT(i.info)}</small>` : ""}</div>`).join("") ||
     (ed.aba === c.abas.length - 1 && !q ? `<div class="dica-paleta">${escT(tr("simu.lib_vazia"))}</div>` : `<i>${escT(tr("simu.nada"))}</i>`);
   const acha = (id) => c.abas.flatMap((a) => a.itens).find((i) => i.id === id);
   $("itens").querySelectorAll(".item").forEach((d) => {
@@ -1879,7 +1890,7 @@ function folhaDeDados(id) {
   const lista = (s) => `<ul>${tr(k(s)).split("\n").map((l) => `<li>${escT(l)}</li>`).join("")}</ul>`;
   const pinos = Object.entries(info.pinos || {}).sort((a, b) => a[1] - b[1]);
   return `${tem("resumo") ? `<div class="aviso descr-bloco">${escT(tr(k("resumo")))}</div>` : ""}
-    <details class="folha-ci" id="p-folha-ci"${ed.folhaCiAberta ? " open" : ""}><summary>${escT(tr("simu.ci.folha", { id }))}</summary>
+    <details class="folha-ci" id="p-folha-ci"${ed.folhaCiAberta ? " open" : ""}><summary>${escT(tr("simu.ci.folha", { id: nomeCI(id) }))}</summary>
     <h5>${escT(tr("simu.ci.h_pinos"))}</h5><table class="pinos-ci"><thead><tr><th>${escT(tr("simu.ci.col_pino"))}</th><th>${escT(tr("simu.ci.col_nome"))}</th><th>${escT(tr("simu.ci.col_funcao"))}</th></tr></thead>
     <tbody>${pinos.map(([n, num]) => `<tr><td>${num}</td><td>${escT(n)}</td><td>${tem("pino." + n) ? escT(tr(k("pino." + n))) : ""}</td></tr>`).join("")}</tbody></table>
     ${SECOES_CI.filter(tem).map((s) => `<h5>${escT(tr("simu.ci.h_" + s))}</h5>${lista(s)}`).join("")}</details>
@@ -1919,7 +1930,7 @@ async function carregaCIs() {
     try {
       const lst = (await (await fetch("ci")).json()).filter((c) => !c.erro);
       ed.ciInfo = Object.fromEntries(lst.map((c) => [c.id, c]));
-      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, nome: c.id, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
+      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, get nome() { return nomeCI(c.id); }, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
     } catch (e) { ed.cis = []; ed.ciInfo = {}; ed.ciCarga = null; }   // (sem resposta: tenta de novo no próximo pedido)
     if (dados && dados.folhas && dados.folhas[folhaAtual]) desenha();
   })();
@@ -1949,9 +1960,9 @@ async function coloca(ev) {
   }
   if (ed.colocar.ci) {                                  // um CI do MaiSim: o servidor copia o subcircuito dele (nome U1, U2…)
     const it = ed.colocar; escolhe(null);
-    const descr = tr("simu.d_ci", { id: it.ci, x, y }) + (naFolhaPrincipal() ? "" : " " + tr("simu.so_no", { sm: nomeSM(folhaAtual) }));
+    const descr = (AO_VIVO.includes(it.ci) ? tr("simu.d_peca", { nome: it.nome, x, y }) : tr("simu.d_ci", { id: it.ci, x, y })) + (naFolhaPrincipal() ? "" : " " + tr("simu.so_no", { sm: nomeSM(folhaAtual) }));
     try { const j = await api("editor/ci", { acao: "inserir", id: it.ci, x, y, folha: folhaAtual, descr });
-      ed.sel = j.inserido; novoEstado(j); msg(`${descr}: ${j.inserido} · ${tr("simu.ci_ligue")}`, "ok"); }
+      ed.sel = j.inserido; novoEstado(j); msg(AO_VIVO.includes(it.ci) ? `${j.inserido}: ${tr(`simu.ci.${it.ci}.descr`)}` : `${descr}: ${j.inserido} · ${tr("simu.ci_ligue")}`, "ok"); }
     catch (e) { msg(e.message, "erro"); }
     return;
   }
@@ -2162,13 +2173,22 @@ async function montaProps() {
   const e = selecionado();
   if (!e) { P.innerHTML = `<div class="t">${tr("simu.props_vazio_html")}</div>${caixaHist()}`; return; }
   const vars = Object.keys(e.par).filter((k) => k.endsWith("_var")).map((k) => e.par[k]);
-  P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : e.ci ? escT(tr("simu.ci_tipo", { id: e.ci, descr: tr(`simu.ci.${e.ci}.descr`) })) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
+  P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : e.ci ? escT(PECAS[e.ci] ? tr(`simu.ci.${e.ci}.descr`) : tr("simu.ci_tipo", { id: e.ci, descr: tr(`simu.ci.${e.ci}.descr`) })) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
     ${curtoDe(e) ? `<div class="em-curto"><b>${escT(tr("simu.em_curto"))}</b>: ${escT(textoCurto(curtoDe(e)))}${curtoDe(e).corta ? `<div class="botoes"><button id="p-separa">${escT(tr(curtoDe(e).causa === "nome" ? "simu.bt_separa" : "simu.bt_corta"))}</button></div>` : ""}</div>` : ""}
     <label><span>${escT(tr("simu.p_nome"))}</span><input id="p-nome" value="${escT(e.nome)}"></label>
     <label><span>${escT(tr("simu.p_pos"))}</span><input id="p-pos" value="${e.x}, ${e.y}"></label>
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
     ${e.tipo !== "TERM" ? `<label class="p-desat" title="${escT(tr(e.tipo === "SUBCIRCUIT" ? "simu.t_desat_sub" : "simu.t_desat"))}"><input type="checkbox" id="p-desat" ${e.ativo === false ? "checked" : ""}> ${escT(tr("simu.desativado"))}${e.curto ? ` <small>${escT(tr("simu.curto_gecko"))}</small>` : ""}</label>` : ""}
     ${e.ci ? folhaDeDados(e.ci) : ""}
+    ${e.ci === "CHAVE" ? `<h4>${escT(tr("simu.peca.h_chave"))}</h4>
+      <label title="${escT(tr("simu.peca.t_posicao"))}"><span>${escT(tr("simu.peca.posicao"))}</span><select id="p-peca-chave"${simulando() ? " disabled" : ""}>
+        ${[false, true].map((x) => `<option value="${x ? 1 : 0}"${ligadaParada(e) === x ? " selected" : ""}>${escT(tr(x ? "simu.peca.fechada" : "simu.peca.aberta"))}</option>`).join("")}</select></label>
+      <div class="aviso">${escT(tr("simu.peca.aviso_chave"))}</div>` : ""}
+    ${e.ci === "BOTAO" ? `<div class="aviso">${escT(tr("simu.peca.aviso_botao"))}</div>` : ""}
+    ${e.ci === "LED" ? `<h4>${escT(tr("simu.peca.h_led"))}</h4>
+      <label title="${escT(tr("simu.peca.t_cor"))}"><span>${escT(tr("simu.peca.cor"))}</span><select id="p-peca-cor"${simulando() ? " disabled" : ""}>
+        ${Object.keys(COR_LED).map((c) => `<option value="${c}"${corLed(e) === c ? " selected" : ""}>${escT(tr("simu.peca.cor_" + c))}</option>`).join("")}</select></label>
+      <div class="aviso">${escT(tr("simu.peca.aviso_led"))}</div>` : ""}
     ${e.ci === "POT" ? `<h4>${escT(tr("simu.pot.h"))}</h4>
       <label title="${escT(tr("simu.pot.t_r"))}"><span>${escT(tr("simu.pot.r"))} [Ω]</span><input id="p-pot-r" autocomplete="off" disabled></label>
       <label title="${escT(tr("simu.pot.t_pos"))}"><span>${escT(tr("simu.pot.pos"))} [%]</span><input id="p-pot-pos" autocomplete="off" disabled></label>
@@ -2257,6 +2277,8 @@ async function montaProps() {
   if (v("#p-lib")) v("#p-lib").onclick = () => salvaNaBiblioteca(e);
   if (v("#p-folha-ci")) v("#p-folha-ci").ontoggle = (ev) => { ed.folhaCiAberta = ev.target.open; };   // fica aberta de um CI para outro
   if (v("#p-ci-exemplo")) v("#p-ci-exemplo").onclick = (ev) => abreExemploCI(ev.currentTarget.dataset.exemplo);
+  if (v("#p-peca-chave")) v("#p-peca-chave").onchange = (ev) => mudaPeca(e, { ligada: ev.target.value === "1" });
+  if (v("#p-peca-cor")) v("#p-peca-cor").onchange = (ev) => mudaPeca(e, { cor: ev.target.value });
   if (v("#p-pot-r")) camposPot(e, v("#p-pot-r"), v("#p-pot-pos"), vez);
   // o rótulo de fora de cada borne do subcircuito (Marcelo, 19/10: um "+Vcc" ficou preso no borne depois de apagar o fio — era
   // a ligação por rótulo, que a tela não deixava tirar): o Gecko guarda no terminal de dentro (OUTNODE no SM#terminal)
@@ -3428,7 +3450,7 @@ $("bt-guardar").onclick = () => guardaRodada(sim.guardarJ);
 $("bt-parar").onclick = () => controlaSim("parar");
 function acompanha(j) {
   sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso");
-  sim.ultimaRodada = j; desenhaVivos(j); avisaTrechos(j);
+  sim.ultimaRodada = j; desenhaVivos(j); pintaPecas(); avisaTrechos(j);
   if (typeof travaControle === "function") travaControle(j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando");
   if (j.avisos && j.avisos.length) {
     let vistos = {}; try { vistos = JSON.parse(sessionStorage.getItem("maisim-simu-avisos") || "{}"); } catch (e) { /* ok */ }
@@ -3464,7 +3486,7 @@ function acompanha(j) {
       catch (e) {
         sim.falhas = (sim.falhas || 0) + 1;
         if (sim.falhas <= 10) { msg(tr("simu.sim_sem_resposta", { erro: e.message }), "erro"); sim.timer = setTimeout(() => acompanha(j), 500 * sim.falhas); }
-        else { msg(tr("simu.sim_perdi"), "erro"); sim.estado = "desconhecido"; estadoBotoesSim();
+        else { msg(tr("simu.sim_perdi"), "erro"); sim.estado = "desconhecido"; estadoBotoesSim(); pintaPecas();
           $("progresso").classList.remove("ativo"); if (typeof travaControle === "function") travaControle(false); }
       }
     }, 400); return; }
@@ -3515,6 +3537,7 @@ function desenhaVivos(j) {
         if (v.tipo === "botao") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<input type="range" min="${v.min}" max="${v.max}" step="${v.passo > 0 ? v.passo : (v.max - v.min) / 1000}"
           value="${v.valor}" title="${escT(tr("simu.t_vv_botao", fx))}" aria-label="${escT(v.alvo)}"><output></output></div>`;
         if (v.tipo === "chave") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-chave" aria-pressed="false" title="${escT(tr("simu.t_vv_chave", fx))}"></button><output></output></div>`;
+        if (v.tipo === "aperta") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-aperta" title="${escT(tr("simu.t_vv_aperta"))}">${escT(tr("simu.vv_aperta"))}</button></div>`;
         return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-pulso" title="${escT(tr("simu.t_vv_pulso", { ...fx, largura: si(v.largura, "s") }))}">⏵ ${escT(tr("simu.vv_pulso"))}</button></div>`; };
       box.innerHTML = `<div class="vv-cab"><b>${escT(tr("simu.vv_titulo"))}</b>
         <label title="${escT(tr("simu.t_vv_velocidade"))}">${escT(tr("simu.vv_velocidade"))} <select class="vv-vel"><option value="">${escT(tr("simu.vv_sem_limite"))}</option>${opts.map((v) =>
@@ -3543,8 +3566,8 @@ function desenhaVivos(j) {
 }
 function mostraVivo(lin, v) {                            // o valor ao lado do controle (o do campo: o que a mão pôs)
   const out = lin.querySelector("output"), rg = lin.querySelector("input[type=range]"), ch = lin.querySelector(".vv-chave");
-  if (ch) ch.textContent = tr(ch.getAttribute("aria-pressed") === "true" ? "simu.vv_ligado" : "simu.vv_desligado");
-  if (out) out.textContent = si(rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min, v.unidade || "");
+  if (ch) ch.textContent = tr(ch.getAttribute("aria-pressed") === "true" ? (v.elemento ? "simu.peca.fechada" : "simu.vv_ligado") : v.elemento ? "simu.peca.aberta" : "simu.vv_desligado");
+  if (out && !v.elemento) out.textContent = si(rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min, v.unidade || "");
 }
 function mandaVivo(alvo, valor) {                       // o último valor de cada controle; um pedido por vez, com ~80 ms entre eles
   vivosUi.mexeu[alvo] = Date.now(); vivosUi.fila[alvo] = valor;
@@ -3562,6 +3585,107 @@ function mandaVivo(alvo, valor) {                       // o último valor de ca
     } finally { vivosUi.indo[alvo] = false; }
   })();
 }
+// ---------------------------------------------------------------- a chave, o botão de apertar e o LED no desenho (Marcelo, 21/12:
+// "leds também, para eletrônica digital, muito útil ele acender e apagar"). São CIs de dois pinos (ci/CHAVE, BOTAO e LED) com
+// símbolo próprio. Com a rodada andando, um clique na chave a abre ou fecha e o botão fica fechado enquanto a mão segura (pelo
+// caminho dos controles ao vivo, sem nada no painel Controle); o LED mostra a corrente média que o servidor mede entre duas
+// consultas. Parada, a chave muda com dois cliques ou nas propriedades (um clique só a seleciona, como as outras peças)
+const PECAS = { CHAVE: "chave", BOTAO: "aperta", LED: "led" };
+const COR_LED = { vermelho: "#ff3b30", amarelo: "#ffc400", verde: "#22d65b", azul: "#2f8bff", branco: "#f4f7ff" };
+const LED_CHEIO = 0.01, LED_DEMAIS = 0.05;               // A: brilho cheio e corrente que queimaria um LED comum
+const pecasMao = {};                                     // o que a mão pôs há pouco (até o servidor responder igual)
+const ligadaParada = (e) => !!(e.peca && e.peca.ligada), corLed = (e) => (e.peca && COR_LED[e.peca.cor] ? e.peca.cor : "vermelho");
+function desenhaPeca(e, g, op) {
+  const [bx, by] = e.tamanho, cx = e.x - 0.5 + bx / 2, cy = (e.terminais[0] || { y: e.y + 1 }).y, L = { stroke: COR.lk, "stroke-width": 1.8, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  const q = (x, y) => `${(cx + x) * G},${(cy + y) * G}`, titulo = (txt) => { const t = no("title", {}, g); t.textContent = txt; };
+  no("rect", { class: "caixa corpo caixa-peca", x: (e.x - 0.5) * G, y: (e.y - 0.5) * G, width: bx * G, height: by * G, fill: "transparent", stroke: "transparent", "stroke-width": 1.6, rx: 4 }, g);
+  g.classList.add("peca", `peca-${e.ci}`); g.dataset.peca = `${folhaAtual}|${e.nome}`;
+  const ab = e.ci === "LED" ? 0.62 : 0.85;               // meia abertura do símbolo
+  for (const t of e.terminais) {
+    const s = t.lado === "d" ? 1 : -1;
+    no("line", { x1: t.x * G, y1: t.y * G, x2: (cx + s * ab) * G, y2: cy * G, ...L }, g);
+    op.rotulo(t, t.x + 0.3 * s, t.y - 0.45, { "text-anchor": s < 0 ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, s < 0 ? "e" : "d");
+    if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
+  }
+  if (e.ci === "LED") {
+    no("circle", { class: "led-halo", cx: cx * G, cy: cy * G, r: 1.45 * G, fill: COR_LED[corLed(e)], opacity: 0 }, g);
+    no("circle", { class: "led-lente", cx: cx * G, cy: cy * G, r: 0.92 * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.4 }, g);
+    no("circle", { class: "led-luz", cx: cx * G, cy: cy * G, r: 0.86 * G, fill: COR_LED[corLed(e)], opacity: 0.16 }, g);
+    no("polygon", { points: `${q(-0.42, -0.46)} ${q(-0.42, 0.46)} ${q(0.4, 0)}`, ...L, fill: COR.lk }, g);
+    no("polyline", { points: `${q(0.4, -0.48)} ${q(0.4, 0.48)}`, ...L }, g);
+    no("polyline", { points: `${q(-0.62, 0)} ${q(-0.42, 0)}`, ...L }, g); no("polyline", { points: `${q(0.4, 0)} ${q(0.62, 0)}`, ...L }, g);
+    for (const dx of [0.75, 1.15]) no("polyline", { points: `${q(dx, -0.8 + (dx - 0.75) * 0.9)} ${q(dx + 0.42, -1.22 + (dx - 0.75) * 0.9)} ${q(dx + 0.16, -1.2 + (dx - 0.75) * 0.9)} ${q(dx + 0.42, -1.22 + (dx - 0.75) * 0.9)} ${q(dx + 0.4, -0.96 + (dx - 0.75) * 0.9)}`, ...L, "stroke-width": 1.2 }, g);
+    titulo("");
+  } else {
+    if (e.ci === "CHAVE") no("line", { class: "peca-braco", x1: (cx - ab) * G, y1: cy * G, x2: (cx + ab) * G, y2: cy * G, ...L, "stroke-width": 3 }, g);
+    else {
+      const gb = no("g", { class: "peca-embolo" }, g);
+      no("line", { x1: (cx - ab - 0.2) * G, y1: cy * G, x2: (cx + ab + 0.2) * G, y2: cy * G, ...L, "stroke-width": 3 }, gb);
+      no("line", { x1: cx * G, y1: cy * G, x2: cx * G, y2: (cy - 0.55) * G, ...L, "stroke-width": 3 }, gb);
+      no("rect", { class: "peca-tampa", x: (cx - 0.55) * G, y: (cy - 0.85) * G, width: 1.1 * G, height: 0.4 * G, rx: 3, fill: "#d64545", stroke: COR.lk, "stroke-width": 1 }, gb);
+    }
+    for (const s of [-1, 1]) no("circle", { cx: (cx + s * ab) * G, cy: cy * G, r: 0.17 * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.8 }, g);
+    titulo("");
+  }
+  texto(g, cx, e.y + by - 0.5 + 0.1, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });
+}
+// o controle ao vivo de uma peça na rodada em andamento (null: nenhuma rodada, ou a peça não é dela)
+const vivoDaPeca = (chave) => (dados && dados.editor && ["rodando", "pausada"].includes(sim.estado) && ((sim.ultimaRodada || {}).vivos || []).find((v) => v.elemento && `${v.folha}|${v.elemento}` === chave)) || null;
+function pintaPecas() {                                  // a posição das chaves e o brilho dos LEDs, sem refazer o desenho
+  const gs = $("svg").querySelectorAll(".el.peca"); if (!gs.length || !dados || !dados.folhas[folhaAtual]) return;
+  const andando = ["rodando", "pausada"].includes(sim.estado) && !!dados.editor, leds = new Map(((andando && (sim.ultimaRodada || {}).leds) || []).map((l) => [`${l.folha}|${l.elemento}`, l.i]));
+  for (const g of gs) {
+    const e = dados.folhas[folhaAtual].elementos[+g.dataset.i]; if (!e) continue;
+    const dica = g.querySelector("title");
+    if (e.ci === "LED") {
+      const i = leds.get(g.dataset.peca), b = i > 2e-5 ? Math.min(1, i / LED_CHEIO) ** 0.45 : 0, demais = i > LED_DEMAIS;   // o olho: a raiz, e não a corrente
+      g.dataset.brilho = b.toFixed(3); g.classList.toggle("led-demais", demais);
+      g.querySelector(".led-luz").setAttribute("opacity", (0.16 + 0.84 * b).toFixed(3)); g.querySelector(".led-halo").setAttribute("opacity", (0.38 * b).toFixed(3));
+      dica.textContent = i === undefined ? tr("simu.peca.dica_led", { nome: e.nome }) : tr(demais ? "simu.peca.dica_led_demais" : "simu.peca.dica_led_i", { nome: e.nome, i: si(Math.abs(i) < 1e-6 ? 0 : i, "A") });
+      continue;
+    }
+    const v = vivoDaPeca(g.dataset.peca), mao = v && pecasMao[v.alvo], ligada = v ? (mao && Date.now() - mao.t < 1500 ? mao.ligada : v.valor === v.max) : ligadaParada(e);
+    g.classList.toggle("ligada", ligada); g.classList.toggle("mao", !!v);
+    const cx = e.x - 0.5 + e.tamanho[0] / 2, cy = (e.terminais[0] || { y: e.y + 1 }).y;
+    if (e.ci === "CHAVE") { const br = g.querySelector(".peca-braco"); br.setAttribute("x2", (cx + (ligada ? 0.85 : 0.6)) * G); br.setAttribute("y2", (cy - (ligada ? 0 : 0.85)) * G); }
+    else g.querySelector(".peca-embolo").setAttribute("transform", `translate(0,${(ligada ? 0 : -0.45) * G})`);
+    dica.textContent = tr(e.ci === "BOTAO" ? (v ? "simu.peca.dica_botao_viva" : "simu.peca.dica_botao") : v ? "simu.peca.dica_chave_viva" : "simu.peca.dica_chave", { nome: e.nome });
+  }
+}
+async function mudaPeca(e, muda) {                        // parada: a posição da chave ou a cor do LED (com desfazer)
+  const descr = "cor" in muda ? tr("simu.peca.d_cor", { nome: e.nome, cor: tr("simu.peca.cor_" + muda.cor) }) : tr(muda.ligada ? "simu.peca.d_fechada" : "simu.peca.d_aberta", { nome: e.nome });
+  try { const r = await api("editor/peca", { nome: e.nome, folha: folhaAtual, ...muda, descr }); novoEstado(r); msg(descr, "ok"); }
+  catch (er) { msg(er.message, "erro"); }
+}
+// o botão de apertar: cada aperto e cada soltura vão ao servidor, na ordem (o último valor sozinho perderia um clique rápido)
+let filaAperta = Promise.resolve();
+function mandaAperta(alvo, ligada) {
+  const rodada = vivosUi.rodada; if (rodada == null) return;
+  vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now()); const seq = vivosUi.seq;
+  pecasMao[alvo] = { ligada, t: Date.now() }; pintaPecas();
+  filaAperta = filaAperta.then(() => api("editor/vivo", { alvo, valor: ligada, rodada, seq })).catch((e) => { if (vivosUi.rodada === rodada) msg(e.message, "erro"); });
+}
+let apertado = null;                                     // o alvo que a mão (ou o teclado) segura agora
+const aperta = (alvo) => { if (apertado) solta(); apertado = alvo; mandaAperta(alvo, true); };
+const solta = () => { if (!apertado) return; const a = apertado; apertado = null; mandaAperta(a, false); };
+for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, solta);
+document.addEventListener("visibilitychange", () => { if (document.hidden) solta(); });
+{ // a mão numa peça do desenho, com a rodada andando: antes do resto (não arrasta a folha, não seleciona, nem o toque do celular)
+  const daMao = (ev) => { const g = ev.target.closest && ev.target.closest("#svg .el.peca.mao"); return g && ev.button !== 1 && ev.button !== 2 && !ev.shiftKey ? g : null; };
+  addEventListener("pointerdown", (ev) => {
+    const g = daMao(ev), v = g && vivoDaPeca(g.dataset.peca); if (!v) return;
+    ev.stopPropagation(); esconde();
+    if (v.tipo === "aperta") { aperta(v.alvo); return; }
+    const liga = !g.classList.contains("ligada"), ch = $("vivos").querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"] .vv-chave`);
+    pecasMao[v.alvo] = { ligada: liga, t: Date.now() }; pintaPecas(); mandaVivo(v.alvo, liga);
+    if (ch) { ch.setAttribute("aria-pressed", String(liga)); mostraVivo(ch.closest(".vv"), v); }   // o cartão acompanha na hora
+  }, true);
+  for (const t of ["mousedown", "click", "dblclick", "touchstart", "contextmenu"]) addEventListener(t, (ev) => { if (daMao(ev)) { ev.stopPropagation(); if (ev.cancelable && t !== "touchstart") ev.preventDefault(); } }, { capture: true, passive: t === "touchstart" });
+}
+$("vivos").addEventListener("pointerdown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (b && ev.button === 0) aperta(b.closest(".vv").dataset.alvo); });
+$("vivos").addEventListener("keydown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (!b || (ev.key !== " " && ev.key !== "Enter")) return;
+  ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) aperta(b.closest(".vv").dataset.alvo); });
+$("vivos").addEventListener("keyup", (ev) => { if (ev.target.closest(".vv-aperta") && (ev.key === " " || ev.key === "Enter")) { ev.preventDefault(); solta(); } });
 const vivoDe = (lin) => ((sim.ultimaRodada && sim.ultimaRodada.vivos) || []).find((v) => v.alvo === lin.dataset.alvo);
 $("vivos").addEventListener("input", (ev) => {
   const rg = ev.target.closest("input[type=range]"), lin = rg && rg.closest(".vv"); if (!lin) return;
@@ -3574,6 +3698,7 @@ $("vivos").addEventListener("click", (ev) => {
   if (b.classList.contains("vv-chave")) {
     const liga = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(liga));
     const v = vivoDe(lin); if (v) mostraVivo(lin, v);
+    pecasMao[lin.dataset.alvo] = { ligada: liga, t: Date.now() }; pintaPecas();
     mandaVivo(lin.dataset.alvo, liga);
   } else if (b.classList.contains("vv-pulso")) {
     b.classList.add("vv-aceso"); setTimeout(() => b.classList.remove("vv-aceso"), 300);
@@ -3749,9 +3874,16 @@ const IC = {
   SUBCIRCUIT: '<rect x="6" y="3" width="18" height="12" rx="2"/><path d="M2 7h4M2 11h4M24 7h4M24 11h4"/>',
   SIGNAL: '<rect x="4" y="3" width="22" height="12" rx="2"/><path d="M7 9q2-5 4 0t4 0t4 0t4 0"/>',
 };
+const IC_PECA = {
+  CHAVE: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M10.7 11.2l8.6-6"/>',
+  BOTAO: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M8 7.5h14M15 7.5v-4M12 3h6"/>',
+  POT: '<path d="M1 11h7M22 11h7"/><rect x="8" y="7.5" width="14" height="7" rx="1"/><path d="M15 1v5M13 4l2 2.2 2-2.2"/>',
+  LED: '<path d="M1 10h9M18 10h11"/><path d="M10 5v10l8-5z" fill="currentColor"/><path d="M18 5v10M19.5 5l3-3M22.5 7l3-3"/>',
+};
 function icone(it) {
   // a cor própria (SM roxo, controle verde) vai em --ic e o desenho usa currentColor: segue o tema e fica branca no item selecionado
   if (it.lib) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.sub}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC.SUBCIRCUIT}<circle cx="15" cy="9" r="1.6" fill="currentColor"/></svg>`;
+  if (IC_PECA[it.ci]) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC_PECA[it.ci]}</svg>`;
   if (it.ci) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.sub}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="12" height="14" rx="1.5"/><path d="M13.5 2a1.5 1.5 0 0 0 3 0M5 5h4M5 9h4M5 13h4M21 5h4M21 9h4M21 13h4"/></svg>`;
   if (it.id === "TAG") return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.ct}" stroke-width="1.4" stroke-linejoin="round"><path d="M1 9h4"/><path d="M5 3.5h15.5L27 9l-6.5 5.5H5z"/><circle cx="20.5" cy="9" r="1.5" fill="currentColor"/></svg>`;
   if (IC[it.id]) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC[it.id]}</svg>`;

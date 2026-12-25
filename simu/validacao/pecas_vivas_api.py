@@ -1,0 +1,292 @@
+"""A chave, o botão de apertar e o LED do desenho (instância de teste): os CIs CHAVE e
+BOTAO (um contato comandado pelo CONST CMD de dentro) e LED (um diodo com a corrente num integrador). Confere: o catálogo e os
+nomes (SW1, BT1, LED1); a posição da chave e a cor do LED com a simulação parada, com o desfazer e os erros; na rodada, sem
+nada configurado no painel Controle, a chave e o botão como controles ao vivo, a corrente média do LED (uma chave fechada, um
+PWM de 25 %, um LED sem resistor), um clique inteiro dentro de um bloco que não se perde, dois cliques seguidos, vivos.jsonl, a
+posição de antes de volta no fim, repetir com o mesmo .npz; com controle em Python; dentro de um subcircuito; no Run (sem fim),
+o LED e a chave, e o Virar rodada levando a posição da chave para o circuito."""
+import json, os, shutil, sys, time, urllib.request
+from pathlib import Path
+import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _servidor import SIMU_URL, ambiente  # noqa: E402
+RAIZ = Path(__file__).resolve().parents[2]
+B = SIMU_URL + "/maisim/simu/"
+
+
+def api(rota, corpo=None):
+    q = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None,
+                               headers={"Content-Type": "application/json", "X-MaiSim": "1"})   # como a página (a IA só atende a ela)
+    try:
+        return json.loads(urllib.request.urlopen(q, timeout=300).read())
+    except urllib.error.HTTPError as e:
+        return {"ERRO": e.code, **json.loads(e.read() or b"{}")}
+
+
+falhas, total = 0, 0
+
+
+def ok(c, t):
+    global falhas, total
+    print(("OK   " if c else "FALHA"), t, flush=True)
+    falhas += (not c); total += 1
+
+
+def cmd(op, *a):
+    r = api("editor/cmd", {"op": op, "args": list(a)})
+    if r.get("erro") or "ERRO" in r:
+        ok(False, f"{op} {a}: {r}")
+    return r
+
+
+def espera(j, seg=60):
+    fim = time.time() + seg
+    while j.get("estado") in ("rodando", "pausada", "preparando") and time.time() < fim:
+        time.sleep(0.05)
+        j = api("editor/rodada")
+    return j
+
+
+def ate(cond, seg=10):
+    """Espera a rodada chegar num estado (o relógio da máquina não é confiável: nada de contar segundos)."""
+    fim = time.time() + seg
+    while time.time() < fim:
+        j = api("editor/rodada")
+        if cond(j):
+            return j
+        time.sleep(0.03)
+    return j
+
+
+def pasta_de(j):
+    p = Path(j["arquivo"] if os.path.isabs(j["arquivo"]) else RAIZ / j["arquivo"])
+    if p.parent not in pastas:
+        pastas.append(p.parent)
+    return p
+
+
+def carrega(j):
+    z = np.load(pasta_de(j))
+    return {k: z[k] for k in z.files if k != "meta"}
+
+
+def movimentos(j):
+    return [json.loads(x) for x in (pasta_de(j).parent / "vivos.jsonl").read_text().splitlines()][1:]
+
+
+def poe(ident, x, y, nos, folha="0"):
+    r = api("editor/ci", {"acao": "inserir", "id": ident, "x": x, "y": y, "folha": folha})
+    u = r.get("inserido")
+    if not u:
+        ok(False, f"pôr {ident}: {r}"); return None
+    es = {e["nome"]: e for e in r["folhas"][folha]["elementos"]}
+    for k, t in enumerate(es[u]["terminais"]):
+        cmd("INNODE", u if folha == "0" else f"SM1#{u}", k, nos[t["interno"]])
+    return u
+
+
+def peca(nome, x, y, tipo, a, b, **par):
+    cmd("CREATE", nome, x, y, tipo)
+    for k, v in par.items():
+        cmd("SETP", nome, k, v)
+    cmd("INNODE", nome, 0, a); cmd("OUTNODE", nome, 0, b)
+
+
+def volt(nome, x, y, rot, a, b="gnd"):
+    cmd("CREATE", nome, x, y, "VOLT"); cmd("OUTNODE", nome, 0, rot)
+    api("editor/mede", {"nome": nome, "tipo": "V", "no1": a, "no2": b})
+
+
+def peca_de(r, nome):
+    """O que a página desenha da peça <nome>: {"ligada": …} ou {"cor": …}."""
+    return next(e for e in r["folhas"]["0"]["elementos"] if e["nome"] == nome).get("peca")
+
+
+def i_led(j, nome):
+    return next((q["i"] for q in j.get("leds") or [] if q["elemento"] == nome), None)
+
+
+pastas = []
+BASE = {"ativo": False, "Ts": 1e-4, "atuacoes": [], "parametros": [], "acionamentos": [], "controladores": [],
+        "atraso": {"modo": "logo", "tempo": 0}}
+I1 = (5 - 1.8) / (330 + 10 + 0.01)                      # o LED vermelho com 330 Ω em 5 V, pela chave: 9,4 mA
+try:
+    api("editor/novo", {"modo": "descartar"}); api("editor/controle", {"controle": dict(BASE)})
+    # 1. o catálogo e as peças paradas
+    cat = {c["id"]: c for c in api("ci")}
+    ok(all(not cat.get(c, {"erro": 1}).get("erro") for c in ("CHAVE", "BOTAO", "LED")) and sorted(cat["LED"]["terminais"]) == ["A", "K"]
+       and sorted(cat["CHAVE"]["terminais"]) == ["1", "2"], "/ci: a chave, o botão (1 e 2) e o LED (A e K)")
+    peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=5.0)
+    sw = poe("CHAVE", 10, 4, {"1": "vcc", "2": "x"}); bt = poe("BOTAO", 10, 12, {"1": "vcc", "2": "b"})
+    l1 = poe("LED", 30, 4, {"A": "a", "K": "gnd"}); l2 = poe("LED", 30, 12, {"A": "p", "K": "gnd"}); l3 = poe("LED", 30, 20, {"A": "vcc", "K": "gnd"})
+    ok((sw, bt, l1, l2, l3) == ("SW1", "BT1", "LED1", "LED2", "LED3"), f"os nomes na placa: {sw}, {bt}, {l1}, {l2}, {l3}")
+    peca("R.1", 20, 30, "R", "x", "a", R=330.0); peca("R.2", 24, 30, "R", "b", "gnd", R=10e3); peca("R.3", 28, 30, "R", "pw", "p", R=330.0)
+    cmd("CREATE", "SIG.1", 40, 40, "SIGNAL"); cmd("OUTNODE", "SIG.1", 0, "s_pw")   # 0 a 5 V, 1 kHz, 25 %
+    for k, v in (("type", 404), ("amplMAX", 5.0), ("offset", 0.0), ("f", 1000.0), ("d", 0.25)):
+        cmd("SETP", "SIG.1", k, v)
+    cmd("CREATE", "U.2", 8, 30, "U"); cmd("INNODE", "U.2", 0, "pw"); cmd("OUTNODE", "U.2", 0, "gnd")
+    api("editor/fonte_sinal", {"nome": "U.2", "sinal": "s_pw", "folhas": ["0"]})
+    volt("VOLT.1", 4, 40, "v_x", "x"); volt("VOLT.2", 10, 40, "v_b", "b"); volt("VOLT.3", 16, 40, "v_pw", "pw")
+    r = api("editor/peca", {"nome": sw, "folha": "0", "ligada": True})
+    ok(peca_de(r, sw) == {"ligada": True}, f"parada, a chave fecha e fica no circuito: {peca_de(r, sw)}")
+    r = api("editor/desfazer", {})
+    ok(peca_de(r, sw) == {"ligada": False}, "e o desfazer a abre")
+    r = api("editor/peca", {"nome": l2, "folha": "0", "cor": "azul"})
+    ok(peca_de(r, l2) == {"cor": "azul"}, f"a cor do LED: {peca_de(r, l2)}")
+    api("editor/peca", {"nome": l2, "folha": "0", "cor": "vermelho"})
+    for corpo, porque in (({"nome": bt, "ligada": True}, "o botão não fica apertado"), ({"nome": l1, "cor": "rosa"}, "cor que não existe"),
+                          ({"nome": sw, "ligada": "x"}, "posição que não é verdadeiro nem falso"), ({"nome": "R.1", "ligada": True}, "um resistor")):
+        r = api("editor/peca", dict(corpo, folha="0"))
+        ok(r.get("ERRO") == 409 and corpo["nome"] in r.get("erro", ""), f"recusado ({porque}): {r.get('erro')!r}")
+
+    d_ = api("editor/controle")
+    ok("atuadores" in d_ and not d_["atuadores"], f"o CMD de dentro das peças não vira atuador do controle: {d_.get('atuadores')}")
+
+    # 2. na rodada, sem nada no painel Controle
+    PAR = {"dt": "1e-05", "tfim": "2", "amostras": "20000", "velocidade": "0.5"}
+    j = api("editor/rodar", dict(PAR, nome="pecas"))
+    ok(sorted((v["alvo"], v["tipo"], v["valor"]) for v in j.get("vivos", [])) == [("BT1", "aperta", 0.0), ("SW1", "chave", 0.0)],
+       f"a chave e o botão valem sozinhos: {[(v['alvo'], v['tipo'], v['valor']) for v in j.get('vivos', [])]} {j.get('erro', '')}")
+    rid = j.get("inicio")
+    ok(api("editor/peca", {"nome": sw, "folha": "0", "ligada": True}).get("ERRO") == 409, "andando, a posição de repouso fica travada")
+    j = ate(lambda j: j.get("leds") and j["t"] > 0.2)
+    ok(abs(i_led(j, "LED1") or 0) < 1e-6, f"chave aberta: LED1 apagado ({i_led(j, 'LED1')} A)")
+    ip = 0.25 * (5 - 1.8) / 340                       # (a onda de 0 a 5 V: quando em 0, o LED não conduz)
+    ok(abs(i_led(j, "LED2") - ip) < 0.02 * ip, f"PWM de 25 %: LED2 com a média, {1e3 * i_led(j, 'LED2'):.2f} mA (conta: {1e3 * ip:.2f})")
+    ok(abs(i_led(j, "LED3") - 0.32) < 1e-3, f"sem resistor: LED3 com {1e3 * i_led(j, 'LED3'):.0f} mA (a página avisa)")
+    api("editor/vivo", {"alvo": "SW1", "valor": True, "rodada": rid, "seq": 1})
+    j = ate(lambda j: abs((i_led(j, "LED1") or 0) - I1) < 1e-6)
+    ok(abs(i_led(j, "LED1") - I1) < 1e-6, f"a chave fecha: LED1 com {1e3 * i_led(j, 'LED1'):.3f} mA (conta: {1e3 * I1:.3f})")
+    # um clique inteiro de uma vez (cabe num bloco só), e dois cliques seguidos
+    for k, x in enumerate((True, False)):
+        api("editor/vivo", {"alvo": "BT1", "valor": x, "rodada": rid, "seq": k + 1})
+    t1 = ate(lambda j: j["t"] > 0.5)["t"]
+    for k, x in enumerate((True, False, True, False)):
+        api("editor/vivo", {"alvo": "BT1", "valor": x, "rodada": rid, "seq": k + 3})
+    api("editor/vivo", {"alvo": "SW1", "valor": False, "rodada": rid, "seq": 2})
+    j = espera(api("editor/rodada"))
+    ok(j.get("estado") == "fim", f"a rodada até o fim ({j.get('estado')} {j.get('erro', '')})")
+    mv = movimentos(j); mb = [(m["passo"], m["valor"]) for m in mv if m["alvo"] == "BT1"]
+    ok([v for _, v in mb] == [1.0, 0.0] * 3 and all(a[0] < b[0] for a, b in zip(mb, mb[1:])), f"três cliques, seis movimentos, cada um no seu passo: {mb}")
+    d = carrega(j)
+    alto = d["v_b"] > 2.5
+    esperado = sum(any(p * 1e-5 <= t < q * 1e-5 for t in d["t"]) for (p, _), (q, _) in zip(mb[::2], mb[1::2]))
+    subidas = int(np.sum(alto[1:] & ~alto[:-1]))
+    ok(1 <= subidas <= 3 and abs(subidas - esperado) <= 1, f"e o v_b sobe a cada clique que uma amostra pega ({subidas} de 3)")
+    ok(alto.any() and float(np.abs(d["v_b"][alto] - 5.0).max()) < 1e-3, "o botão apertado leva os 5 V ao nó")
+    r = api("editor/estado")
+    ok(peca_de(r, sw) == {"ligada": False}, "no fim, a chave como antes")
+    j2 = espera(api("editor/rodar", dict(PAR, nome="pecas_rep", velocidade="", vivos_de=j["arquivo"])))
+    d2 = carrega(j2)
+    dif = {k: np.flatnonzero(~((d[k] == d2[k]) | (np.isnan(d[k]) & np.isnan(d2[k])))) if d[k].shape == d2[k].shape else d2[k].shape for k in d}
+    ruim = {k: (len(x), [int(y) for y in x[:3]], [float(d[k][y]) for y in x[:3]], [float(d2[k][y]) for y in x[:3]]) if isinstance(x, np.ndarray) else x for k, x in dif.items() if len(x)}
+    ok(not ruim, f"repetir os movimentos dá o mesmo .npz, número por número {ruim or ''}")
+
+    # 3. com controle em Python
+    cmd("CREATE", "CONST.1", 10, 50, "CONST"); cmd("OUTNODE", "CONST.1", 0, "k_ref")
+    COD = "def iniciar(p, e):\n    pass\n\n\ndef passo(t, m, p, e):\n    return {'k_ref': m['v_x']}\n"
+    api("editor/controle", {"controle": dict(BASE, ativo=True, atuacoes=["k_ref"], codigo=COD)})
+    j = api("editor/rodar", dict(PAR, nome="pecas_ctl", tfim="1"))
+    api("editor/vivo", {"alvo": "SW1", "valor": True, "rodada": j.get("inicio"), "seq": 1})
+    j = ate(lambda j: abs((i_led(j, "LED1") or 0) - I1) < 1e-6)
+    ok(abs((i_led(j, "LED1") or 0) - I1) < 1e-6, f"com controle em Python, a chave e o LED iguais ({i_led(j, 'LED1')} A) {j.get('erro', '')}")
+    api("editor/parar", {}); j = espera(j); d = carrega(j)
+    ok(abs(float(d["k_ref"][-1]) - 5.0) < 1e-3, f"e o código lê o nó da chave: {float(d['k_ref'][-1]):.4f} V")
+    api("editor/controle", {"controle": dict(BASE)})
+
+    # 4. no Run (sem fim): a chave, o LED, e o Virar rodada
+    j = api("editor/rodar", {"dt": "1e-05", "tfim": "0.02", "nome": "pecas_run", "amostras": "2000", "bancada": "1"})
+    api("editor/vivo", {"alvo": "SW1", "valor": True, "rodada": j.get("inicio"), "seq": 1})
+    j = ate(lambda j: abs((i_led(j, "LED1") or 0) - I1) < 1e-5)
+    ok(abs((i_led(j, "LED1") or 0) - I1) < 1e-5 and j.get("bancada"), f"no Run, o LED acende com a chave ({i_led(j, 'LED1')} A, t = {j.get('t')} s)")
+    j = ate(lambda j: j["t"] > 60, 20); a = i_led(j, "LED2")
+    ok(j["t"] > 60 and abs(a - ip) < 0.02 * ip, f"e depois de {j['t']:.0f} s simulados a média do PWM continua certa ({1e3 * a:.2f} mA)")
+    r = api("editor/virar_rodada", {}); espera(api("editor/rodada")); pasta_de(api("editor/rodada"))
+    ok(peca_de(api("editor/estado"), sw) == {"ligada": True}, f"Virar rodada: a chave fica fechada no circuito {r.get('erro', '')}")
+
+    # 5. copiar e colar, e dentro de um subcircuito
+    api("editor/copiar", {"nomes": [l1, sw], "fios": [], "folha": "0"})
+    r = api("editor/colar", {"x": 10, "y": 54, "folha": "0"})
+    nomes = sorted(e["nome"] for e in r.get("folhas", {}).get("0", {}).get("elementos", []) if e.get("ci"))
+    ok(nomes == ["BT1", "LED1", "LED2", "LED3", "LED4", "SW1", "SW2"], f"copiar e colar: {nomes} {r.get('erro', '')}")
+    api("editor/novo", {"modo": "descartar"}); api("editor/controle", {"controle": dict(BASE)})
+    cmd("CREATE", "SM1", 20, 10, "SUBCIRCUIT")
+    fid = next(e for e in api("editor/estado")["folhas"]["0"]["elementos"] if e["nome"] == "SM1")["uid"]
+    peca("SM1#U.1", 4, 20, "U", "vcc", "gnd", type=401, uDC=5.0); peca("SM1#R.1", 20, 20, "R", "x", "a", R=330.0)
+    poe("CHAVE", 6, 4, {"1": "vcc", "2": "x"}, fid); poe("LED", 20, 4, {"A": "a", "K": "gnd"}, fid)
+    peca("U.9", 4, 30, "U", "z", "gnd", type=401, uDC=1.0); peca("R.9", 8, 30, "R", "z", "gnd", R=1e3); volt("VOLT.9", 4, 40, "v_z", "z")
+    j = api("editor/rodar", dict(PAR, nome="pecas_sm"))
+    ok([(v["alvo"], v["folha"], v["elemento"]) for v in j.get("vivos", [])] == [("SM1_SW1", fid, "SW1")], f"dentro de um subcircuito: {j.get('vivos')} {j.get('erro', '')}")
+    api("editor/vivo", {"alvo": "SM1_SW1", "valor": True, "rodada": j.get("inicio"), "seq": 1})
+    j = ate(lambda j: abs((i_led(j, "LED1") or 0) - I1) < 1e-6)
+    ok(abs((i_led(j, "LED1") or 0) - I1) < 1e-6, f"e o LED de dentro acende ({i_led(j, 'LED1')} A)")
+    api("editor/parar", {}); pasta_de(espera(j))
+
+    # 6. o potenciômetro também vale sozinho: de 0 a 100 %, sem nada no painel Controle, e volta no fim
+    api("editor/novo", {"modo": "descartar"})
+    peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=10.0); pt = poe("POT", 12, 6, {"A": "vcc", "W": "w", "B": "gnd"}); peca("R.1", 20, 30, "R", "w", "gnd", R=1e6)
+    volt("VOLT.1", 4, 40, "v_w", "w"); antes = api(f"editor/pot?nome={pt}&folha=0")
+    j = api("editor/rodar", {"dt": "1e-05", "tfim": "2", "nome": "pecas_pot", "velocidade": "1"})
+    ok([(v["alvo"], v["tipo"], v["min"], v["max"], v["valor"]) for v in j.get("vivos", [])] == [(pt, "botao", 0.0, 100.0, 50.0)], f"o potenciômetro sozinho: {j.get('vivos')} {j.get('erro', '')}")
+    ate(lambda j: j["t"] > 0.05); api("editor/vivo", {"alvo": pt, "valor": 20, "rodada": j.get("inicio"), "seq": 1})
+    ate(lambda j: j.get("vivos_n") and j["t"] > 0.3); api("editor/parar", {}); d = carrega(espera(api("editor/rodada")))
+    ok(abs(float(d["v_w"][-1]) - 8.0) < 0.05 and api(f"editor/pot?nome={pt}&folha=0") == antes, f"em 20 % o cursor dá {float(d['v_w'][-1]):.3f} V, e no fim volta")
+
+    # 7. sem medidor nenhum: com um LED a rodada anda e grava a corrente dele; sem LED, o aviso de sempre
+    api("editor/novo", {"modo": "descartar"})
+    peca("U.1", 4, 30, "U", "vcc", "gnd", type=401, uDC=5.0); poe("CHAVE", 10, 4, {"1": "vcc", "2": "x"}); peca("R.1", 20, 30, "R", "x", "gnd", R=330.0)
+    r = api("editor/rodar", {"dt": "1e-05", "tfim": "0.01", "nome": "pecas_sem"})
+    ok("ERRO" in r and "medir" in r.get("erro", ""), f"sem medidor e sem LED: {r.get('erro')}")
+    cmd("OUTNODE", "R.1", 0, "a"); poe("LED", 30, 4, {"A": "a", "K": "gnd"}); api("editor/peca", {"nome": "SW1", "folha": "0", "ligada": True})
+    j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "0.01", "nome": "pecas_sem"})); d = carrega(j) if j.get("arquivo") else {}
+    ok(j.get("estado") == "fim" and j.get("sinais") == ["i_LED1"] and abs(float(d["i_LED1"][-1]) - I1) < 1e-6,
+       f"só com um LED, a rodada anda e grava a corrente dele: {j.get('sinais')} {j.get('erro', '')}")
+
+    # 8. as peças desativadas ficam fora da rodada (o Gecko não as monta, e a leitura delas daria o valor de outro bloco)
+    cmd("INNODE", "SW1", 0, "vcc"); poe("CHAVE", 10, 14, {"1": "vcc", "2": "x2"}); poe("BOTAO", 10, 24, {"1": "vcc", "2": "x3"}); poe("LED", 30, 14, {"A": "a", "K": "gnd"})
+    poe("POT", 40, 14, {"A": "x3", "W": "w", "B": "gnd"})
+    for q in ("SW2", "BT1", "LED2", "U1"):
+        cmd("SETP", q, "enabled", 0)
+    j = espera(api("editor/rodar", {"dt": "1e-05", "tfim": "1", "nome": "pecas_desat"})); carrega(j)
+    ok(j.get("estado") == "fim" and [v["alvo"] for v in j["vivos"]] == ["SW1"] and [q["elemento"] for q in j.get("leds") or []] == ["LED1"] and j["sinais"] == ["i_LED1"],
+       f"as desativadas ficam de fora: {[v['alvo'] for v in j.get('vivos', [])]} {j.get('leds')} {j.get('sinais')} {j.get('erro', '')}")
+
+    # 9. o que a IA lê das peças (a IA de mentira guarda a pasta do pedido, com o CONTEXTO.md)
+    env = ambiente(); conf = Path(env.get("MAISIM_CLAUDE_DIR", "")); reg = conf / "falso_chamadas.jsonl"
+    if env.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"):
+        cmd("SETP", "BT1", "enabled", 1)
+        conf.mkdir(parents=True, exist_ok=True); (conf / "falso_cenario").write_text("ganho"); (conf / "falso_logado").write_text("")
+        n0 = len(reg.read_text().splitlines()) if reg.exists() else 0
+        api("claude/pedir", {"texto": "o que é a SW1?", "dt": 1e-5, "tfim": 0.01})
+        fim = time.time() + 40
+        while api("claude/pedido").get("andamento") and time.time() < fim:
+            time.sleep(0.2)
+        pastas_ia = [Path(json.loads(x)["cwd"]) / "CONTEXTO.md" for x in (reg.read_text().splitlines()[n0:] if reg.exists() else [])]
+        txt = next((f.read_text() for f in reversed(pastas_ia) if f.exists()), "")
+        linhas = [x for x in txt.splitlines() if x.startswith(("- SW1 ", "- BT1 ", "- LED1 "))]
+        ok(len(linhas) == 3 and "começa fechada" in linhas[0] + linhas[1] + linhas[2] and "1.8 V" in " ".join(linhas) and "CMD" not in txt, f"o CONTEXTO.md da IA explica as peças: {linhas}")
+    # 10. o exemplo das peças, em tempo real: a chave E o botão acendem o LED verde; o potenciômetro muda o vermelho
+    r = api("editor/abrir", {"arq": "exemplos/exemplo_chave_botao_led.ipes", "modo": "descartar"})
+    ok("ERRO" not in r, f"o exemplo abre {r.get('erro', '')}")
+    j = api("editor/rodar", {"dt": "0.0001", "tfim": "2", "nome": "pecas_ex", "amostras": "2000", "bancada": "1", "velocidade": "1"}); rid = j.get("inicio"); seq = 0
+    ok(sorted(v["alvo"] for v in j.get("vivos", [])) == ["BT1", "SW1", "U1"], f"no exemplo, as três peças mexem: {[v['alvo'] for v in j.get('vivos', [])]} {j.get('erro', '')}")
+
+    def poe_ai(alvo, valor):
+        global seq
+        seq += 1; api("editor/vivo", {"alvo": alvo, "valor": valor, "rodada": rid, "seq": seq})
+        t0 = api("editor/rodada")["t"]; ate(lambda j: j["t"] > t0 + 0.45)      # o bloco da vez e mais uma média do LED inteira
+        j = api("editor/rodada"); return [round(1e3 * (i_led(j, q) or 0), 2) for q in ("LED1", "LED2")]
+    passos = [poe_ai("SW1", True), poe_ai("BT1", True), poe_ai("U1", 0), poe_ai("SW1", False)]   # pos 0 %: o cursor em A (5 V)
+    j = api("editor/rodada")
+    ok(passos[0][0] < 0.01 and passos[1][0] > 5 and passos[2][0] > 5 and passos[3][0] < 0.01, f"o LED1 só com a chave E o botão (mA): {[p[0] for p in passos]}")
+    ok(1.0 < passos[1][1] < 1.4 and passos[2][1] > 8, f"e o potenciômetro muda o LED2 (mA): {[p[1] for p in passos]}")
+    ok(j.get("ritmo", 0) > 0.8, f"em tempo real ({j.get('ritmo')} s por segundo)")
+    api("editor/parar", {}); pasta_de(espera(j))
+finally:
+    if api("editor/rodada").get("estado") in ("rodando", "pausada"):
+        api("editor/parar", {}); espera(api("editor/rodada"))
+    api("editor/novo", {"modo": "descartar"}); api("editor/controle", {"controle": dict(BASE)})
+    for p in pastas:
+        shutil.rmtree(p, ignore_errors=True)
+print("todos OK" if not falhas else f"{falhas} FALHA(S)", f"({total} checagens)")
+raise SystemExit(1 if falhas else 0)
