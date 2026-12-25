@@ -2604,6 +2604,7 @@ async function novoCircuitoJa() {
   const nome = r && r.nome.trim(); if (!nome) return;
   if (!/^[A-Za-z0-9_\-]{1,60}$/.test(nome)) { msg(tr("simu.nome_circuito_erro"), "erro"); return; }
   try { let j;
+    if (ed.ligando) await ed.ligando.catch(() => {});    // a página ainda abria o circuito de antes: sem esperar, ele chegava depois e tomava o lugar do novo
     try { j = await api("editor/novo", {}); }
     catch (e) {                                          // mudanças não salvas: salvar e criar, salvar como… e criar, ou descartar e criar
       const modo = await perguntaNaoSalvo(e, "criar"); if (!modo) { msg(tr("simu.novo_cancelado"), ""); return; }

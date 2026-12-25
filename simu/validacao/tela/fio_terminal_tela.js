@@ -177,6 +177,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // um circuito novo, pela página (Marcelo, 22/12: "não está aparecendo automático o fio aqui"): a folha vazia abria fora da proporção
   // da janela, o navegador a centralizava e a conta mouse → quadrado errava. A peça cai onde se clica e o borne dela acende
   const pn = await (await b.newContext({ viewport: { width: 1500, height: 900 }, locale: "pt-BR" })).newPage(); pn.on("pageerror", (e) => erros.push(e.message));
+  // com a abertura do circuito de antes demorando (o Windows do CI): o Novo espera por ela, e a peça não vai parar no de antes
+  await pn.route("**/editor/abrir", async (r) => { await new Promise((s) => setTimeout(s, 1500)); await r.continue(); }, { times: 1 });
   await post("editor/novo", { modo: "descartar" }); await pn.goto(S); await pn.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && ed.catalogo, null, { timeout: 30000 });
   const prop = () => pn.evaluate(() => { const r = $("svg").getBoundingClientRect(); return (ver.w / ver.h) / (r.width / r.height); });
   await pn.click("#bt-novo"); await pn.waitForSelector(".modal .m-ok"); await pn.waitForTimeout(200); await pn.click(".modal .m-ok");
