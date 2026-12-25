@@ -520,10 +520,11 @@ function desenhaLigacoes() {
         <td><input data-k="valor" value="${escT(q.valor)}" placeholder="${escT(tr("ctl.ph_valor"))}"></td><td class="dest${escrito ? " alerta" : ""}">${escT(obs)}</td><td><button class="rm" data-rm-ac="${i}" title="${escT(tr("ctl.t_tirar"))}">×</button></td></tr>` }; });
   $("ctl-ac").innerHTML = ordenaLinhas(lAc, "ac").map((x) => x.html).join("") || vazio(5, escT(tr("ctl.sem_ac")));
   // os controles ao vivo: um bloco CONST que se mexe com a rodada andando (o botão, a chave, o pulso; o cartão embaixo do desenho)
-  const nomesAtu = d.atuadores.map((a) => [a.nome, `${a.nome} (${a.bloco})`]);
-  const lVivo = (c.vivos || []).map((q, i) => { const existe = nomesAtu.some(([v]) => v === q.alvo);
+  // e os potenciômetros (o CI POT): o controle ao vivo mexe na posição do cursor, em % (0 a 100)
+  const nomesAtu = d.atuadores.map((a) => [a.nome, `${a.nome} (${a.bloco})`]).concat((d.pots || []).map((n) => [n, tr("ctl.vivo_pot", { nome: n })]));
+  const lVivo = (c.vivos || []).map((q, i) => { const existe = nomesAtu.some(([v]) => v === q.alvo), pot = (d.pots || []).includes(q.alvo);
     const conflito = c.ativo && c.atuacoes.includes(q.alvo), rot = existe ? q.alvo : tr("ctl.nao_existe", { alvo: q.alvo });
-    const obs = conflito ? tr("ctl.vivo_obs_atuacao") : !existe && d.circuito ? tr("ctl.vivo_obs_fora") : q.tipo === "pulso" ? tr("ctl.vivo_obs_pulso") : tr("ctl.vivo_obs");
+    const obs = conflito ? tr("ctl.vivo_obs_atuacao") : !existe && d.circuito ? tr("ctl.vivo_obs_fora") : pot ? tr("ctl.vivo_obs_pot") : q.tipo === "pulso" ? tr("ctl.vivo_obs_pulso") : tr("ctl.vivo_obs");
     const extra = q.tipo === "botao" ? q.passo || 0 : q.tipo === "pulso" ? q.largura : "";
     return { s: { alvo: q.alvo, tipo: q.tipo, min: Number(q.min), max: Number(q.max), extra: Number(extra) || 0, unidade: q.unidade || "", obs },
       html: `<tr class="ctl-vivo" data-i="${i}" data-busca="${escT(String(q.alvo).toLowerCase())}">
@@ -554,8 +555,13 @@ function notasDasTabelas() {
   for (const r of document.querySelectorAll("#ctl-vivo .ctl-vivo")) {
     const un = r.querySelector('[data-k="unidade"]'), tipo = r.querySelector('[data-k="tipo"]'), x = r.querySelector('[data-k="extra"]');
     const campos = [r.querySelector('[data-k="min"]'), r.querySelector('[data-k="max"]')];
-    for (const f of campos) campoNumero(f, { un: () => un.value.trim() });
-    campoNumero(x, { un: () => (tipo.value === "pulso" ? "s" : un.value.trim()) });
+    const unSI = () => (un.value.trim() === "%" ? "" : un.value.trim());   // o % não leva prefixo (0,5 % não é "500 m%")
+    r.querySelector('[data-k="alvo"]').addEventListener("change", (ev) => {   // um potenciômetro: a posição em %, de 0 a 100
+      if (!((ctl.dados && ctl.dados.pots) || []).includes(ev.target.value)) return;
+      campos[0].value = "0"; campos[1].value = "100"; un.value = "%"; if (tipo.value === "botao") x.value = "0.5";
+      campos.forEach((f) => f._confere()); x._confere(); });
+    for (const f of campos) campoNumero(f, { un: unSI });
+    campoNumero(x, { un: () => (tipo.value === "pulso" ? "s" : unSI()) });
     un.oninput = () => { campos.forEach((f) => f._confere()); x._confere(); };
     // o tipo novo: o campo do lado ganha o valor que vale para ele (o passo 0 de um botão seria um pulso de largura 0); antes de guardar
     tipo.addEventListener("change", () => { x.disabled = tipo.value === "chave"; x.value = tipo.value === "pulso" ? "1m" : tipo.value === "botao" ? "0" : "";
@@ -569,7 +575,7 @@ function desenhaIndice() {
   const naoMarcada = (d.conferencia || []).some((x) => x.codigo === "atuacao_nao_marcada");
   const semUso = c.parametros.filter((q) => q.nome && !usoPar(q.nome).length).length;
   const conflito = (c.acionamentos || []).filter((q) => /^CONST:/.test(q.alvo) && c.atuacoes.includes(q.alvo.slice(6))).length;
-  const vivosFora = (c.vivos || []).filter((q) => (c.ativo && c.atuacoes.includes(q.alvo)) || (d.circuito && !d.atuadores.some((a) => a.nome === q.alvo)));
+  const vivosFora = (c.vivos || []).filter((q) => (c.ativo && c.atuacoes.includes(q.alvo)) || (d.circuito && !d.atuadores.some((a) => a.nome === q.alvo) && !(d.pots || []).includes(q.alvo)));
   const vivosOk = (c.vivos || []).length - vivosFora.length;
   const itens = [["ent", String(d.entradas.length), false, tr("ctl.vi_medidas", { n: d.entradas.length })],
     ["par", String(c.parametros.length), false, semUso ? tr("ctl.vi_sem_uso", { n: semUso }) : tr("ctl.vi_parametros", { n: c.parametros.length })],
@@ -1643,9 +1649,10 @@ function tagAtuador(g, x, y, nome, centrada = false) {   // centrada: x é o mei
     c.acionamentos.push({ t: 0, alvo, valor: 0 }); Object.assign(ctl.dados.controle, c); ctl.filtro.ac = ""; $("ct-filtro").value = ""; desenhaLigacoes();
     const nova = document.querySelector(`#ctl-ac .ctl-ac[data-i="${c.acionamentos.length - 1}"]`); if (nova) { nova.scrollIntoView({ block: "nearest" }); nova.querySelector('[data-k="t"]').select(); } guardaControle(); };
   $("ctl-vivo-novo").onclick = () => { if (!ctl.dados) return; const c = coleta(), d = ctl.dados; if (c.invalido) return;
-    const livre = d.atuadores.find((a) => !c.vivos.some((q) => q.alvo === a.nome) && !(c.ativo && c.atuacoes.includes(a.nome))) || d.atuadores.find((a) => !c.vivos.some((q) => q.alvo === a.nome));
-    if (!livre) { saidaControle(() => (d.circuito ? tr(d.atuadores.length ? "ctl.vivo_todos" : "ctl.vivo_sem_alvo") : tr("ctl.ac_sem_alvo_edicao")), "aviso"); return; }
-    c.vivos.push({ alvo: livre.nome, tipo: "botao", min: 0, max: 1, passo: 0, unidade: "" }); Object.assign(ctl.dados.controle, c); ctl.filtro.vivo = ""; $("ct-filtro").value = ""; desenhaLigacoes();
+    const alvos = d.atuadores.concat((d.pots || []).map((n) => ({ nome: n, pot: true })));
+    const livre = alvos.find((a) => !c.vivos.some((q) => q.alvo === a.nome) && !(c.ativo && c.atuacoes.includes(a.nome))) || alvos.find((a) => !c.vivos.some((q) => q.alvo === a.nome));
+    if (!livre) { saidaControle(() => (d.circuito ? tr(alvos.length ? "ctl.vivo_todos" : "ctl.vivo_sem_alvo") : tr("ctl.ac_sem_alvo_edicao")), "aviso"); return; }
+    c.vivos.push(livre.pot ? { alvo: livre.nome, tipo: "botao", min: 0, max: 100, passo: 0.5, unidade: "%" } : { alvo: livre.nome, tipo: "botao", min: 0, max: 1, passo: 0, unidade: "" }); Object.assign(ctl.dados.controle, c); ctl.filtro.vivo = ""; $("ct-filtro").value = ""; desenhaLigacoes();
     const nova = document.querySelector(`#ctl-vivo .ctl-vivo[data-i="${c.vivos.length - 1}"]`); if (nova) { nova.scrollIntoView({ block: "nearest" }); nova.querySelector('[data-k="max"]').select(); } guardaControle(); };
   $("ctl-abas").addEventListener("click", (ev) => {
     const f = ev.target.closest("[data-fecha-aba]"); if (f) { ev.stopPropagation(); fechaAba(f.dataset.fechaAba); return; }   // fecha a aba (não apaga)

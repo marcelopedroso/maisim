@@ -1523,6 +1523,82 @@ def insere_ci(ident, x, y, folha="0"):
     return r
 
 
+# ---------------------------------------------------------------- o potenciômetro (o CI POT da paleta; a F3 dos controles ao vivo)
+# Duas chaves S sempre ligadas (ci_monta.ci_pot; o GATE num SIGNAL constante, como as referências dos outros CIs): rON = R·k entre o A e o cursor W (S_aw) e R·(1 − k) entre o W e o B (S_wb),
+# no mínimo POT_R_MIN cada. A posição vai em % (0 a 100), em degraus de POT_PASSO: cada posição nova é uma matriz nova no
+# Gecko (a decomposição LU vai para o cache dele, até 1000), e o degrau limita quantas (201 por combinação das outras chaves).
+# R e a posição mudam pelas propriedades do bloco (POST /editor/pot) e, com a rodada andando, pelo controle ao vivo (o rON das
+# duas no mesmo passo; checkForSwitchAction refaz a matriz quando o rON muda) — é a única coisa fora de um CONST que a rodada
+# escreve (confere_escritas). O R vai de 1 Ω a 1 GΩ: com o degrau de 0,5 %, só as pontas (0 e 100 %) ficam no mínimo de 1 mΩ
+POT_R_MIN, POT_PASSO, POT_R_LIM = 1e-3, 0.5, (1.0, 1e9)
+
+
+def pot_pos(x):
+    """A posição (%) no degrau, de 0 a 100."""
+    return float(min(100.0, max(0.0, round(float(x) / POT_PASSO) * POT_PASSO)))
+
+
+def pot_rons(R, pos):
+    """(rON de S_aw, rON de S_wb) do potenciômetro de R ohms na posição pos (%)."""
+    k = pot_pos(pos) / 100.0
+    return max(POT_R_MIN, R * k), max(POT_R_MIN, R * (1.0 - k))
+
+
+def potenciometros(r):
+    """Os potenciômetros do circuito: o nome (como o de um atuador: dentro de um subcircuito, com o prefixo dele) →
+    {bloco, folha, elemento, aw, wb} (aw e wb: as chaves de dentro, com o nome que o SETM e o GETP usam)."""
+    out = {}
+    for fid, fl in r["folhas"].items():
+        if fl.get("ci"):
+            continue
+        for e in fl["elementos"]:
+            if e.get("ci") != "POT" or e.get("uid") not in r["folhas"]:
+                continue
+            bloco = e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}"      # o Gecko quer o caminho: SM1#U1#S_aw
+            nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
+            out[nome] = {"bloco": bloco, "folha": fid, "elemento": e["nome"], "aw": f"{bloco}#S_aw", "wb": f"{bloco}#S_wb"}
+    return out
+
+
+def pot_le(p):
+    """(R em ohms, posição em %) de um potenciômetro, pelo rON das duas chaves (numa ponta, a metade no mínimo de 1 mΩ não
+    conta no R)."""
+    a, b = (float(MOTOR.cmd(f"GETP {p[x]} rON")) for x in ("aw", "wb"))
+    if a <= POT_R_MIN * 1.000001 < b:
+        return b, 0.0
+    if b <= POT_R_MIN * 1.000001 < a:
+        return a, 100.0
+    return a + b, (pot_pos(100.0 * a / (a + b)) if a + b > 0 else 50.0)
+
+
+def pot_do_elemento(nome, folha):
+    """O potenciômetro de um bloco (o nome dele na folha), ou ErroMotor. Com a rodada andando, pelo estado guardado (o do Gecko
+    não é lido no meio da rodada)."""
+    r = editor.get("ultimo") if rodada.get("estado") in RODANDO and editor.get("ultimo") else estado()
+    for p in potenciometros(r).values():
+        if p["elemento"] == nome and p["folha"] == folha:
+            return p
+    raise ErroMotor(lingua.tr("pot.nao_e", nome=nome))
+
+
+def pot_muda(nome, folha, R, pos):
+    """As propriedades do potenciômetro: R (ohms) e a posição do cursor (%). Volta {R, pos} como ficaram."""
+    p = pot_do_elemento(nome, folha)
+    R0, pos0 = pot_le(p)
+    try:
+        R = R0 if R in (None, "") else float(R)
+        pos = pos0 if pos in (None, "") else float(pos)
+    except (TypeError, ValueError):
+        raise ErroMotor(lingua.tr("pot.valor_invalido")) from None
+    if not (math.isfinite(R) and POT_R_LIM[0] <= R <= POT_R_LIM[1]):
+        raise ErroMotor(lingua.tr("pot.r_faixa", min=f"{POT_R_LIM[0]:g}", max=f"{POT_R_LIM[1]:g}"))
+    if not (math.isfinite(pos) and 0 <= pos <= 100):
+        raise ErroMotor(lingua.tr("pot.pos_faixa"))
+    a, b = pot_rons(R, pos)
+    MOTOR.cmd(comando("SETP", [p["aw"], "rON", a])); MOTOR.cmd(comando("SETP", [p["wb"], "rON", b]))
+    return dict(estado(), pot=dict(zip(("R", "pos"), pot_le(p))))
+
+
 # ---------------------------------------------------------------- copiar, recortar e colar (Ctrl+C, Ctrl+X, Ctrl+V na tela)
 # O Gecko não copia pela interface remota: como na biblioteca, o servidor guarda o bloco do componente (de um subcircuito,
 # o bloco e tudo o que está dentro, com as conexões de dentro) e colar o insere com nome e identificadores novos, na folha
@@ -4569,9 +4645,10 @@ def painel_controle(c=None):
     entradas = [k for _, k in sinais_da_rodada(ult, "controle")] if ult else []
     atu = atuadores_disponiveis(ult) if ult else []
     nomes = {a["nome"] for a in atu}
+    pots = sorted(potenciometros(ult)) if ult else []    # os potenciômetros (o controle ao vivo também mexe neles)
     avisos += [lingua.tr("controle.atuador_nao_existe", a=a) for a in c["atuacoes"] if ult and a not in nomes]
     for v in c.get("vivos") or []:                       # os controles ao vivo que a rodada vai deixar de fora (a página avisa antes)
-        if ult and v["alvo"] not in nomes:
+        if ult and v["alvo"] not in nomes and v["alvo"] not in pots:
             avisos.append(lingua.tr("rodada.vivo_sem_const", alvo=v["alvo"]))
         elif c.get("ativo") and v["alvo"] in c["atuacoes"]:
             avisos.append(lingua.tr("rodada.vivo_e_atuacao", alvo=v["alvo"]))
@@ -4591,7 +4668,7 @@ def painel_controle(c=None):
                                                                     so_scope=so_scope_de(ult))]
     return dict(modelo_c=modelo_c(), controle=c, erros=erros, avisos=erros_ctl + avisos + avisos_ctl, erros_controladores=erros_ctl, conferencia=conferencia,
                 compartilhados=com_codigo(avisos + avisos_ctl, "importado_compartilhado"),
-                entradas=entradas, atuadores=atu, modelo=modelo_codigo("controle"), circuito=bool(ult),
+                entradas=entradas, atuadores=atu, pots=pots, modelo=modelo_codigo("controle"), circuito=bool(ult),
                 modelos={**modelos_arquivos(), "modulo": modelo_codigo("modulo"), "outro": modelo_codigo("outro")}, lingua=lingua.atual(),
                 modulos=sorted(modulos_de(c)), sem_esquema=variaveis_sem_esquema(c, ult), do_codigo=do_codigo, mensagens_vistas=vistas_do_circuito(c),
                 instancias=[{"nome": i["nome"], "arquivo": i["arquivo"], "controlador": (i.get("p") or {}).get("controlador"),
@@ -5003,11 +5080,32 @@ def recupera_rodada_interrompida(no_comeco=False):
         except ErroMotor:
             pass
         if valores:
-            MOTOR.cmd("SETM " + " ".join(f"{b}:const:{v}" for b, v in valores.items()))
+            MOTOR.cmd(setm_devolve(valores))
         DEVOLVER_ANTES.unlink(missing_ok=True)
         print(f"rodada interrompida: devolvi {len(valores)} CONST ao valor de antes", flush=True)  # i18n-ok (log)
     except (ErroMotor, ValueError, OSError) as e:
         print(f"rodada interrompida: não consegui devolver os CONST ({e}); fica para a próxima partida", flush=True)  # i18n-ok (log)
+
+
+def escritas_da_rodada(blocos_const, pots):
+    """O que uma rodada pode escrever no Gecko ("bloco:parâmetro"): o const de um CONST do circuito e o rON das duas chaves de
+    um potenciômetro (potenciometros())."""
+    return {f"{b}:const" for b in blocos_const.values()} | {f"{q[x]}:rON" for q in pots.values() for x in ("aw", "wb")}
+
+
+def confere_escritas(lista, permitidas):
+    """As escritas de um SETM ("bloco:parâmetro:valor"), conferidas contra a lista do que a rodada pode escrever: uma de fora
+    (um C, um parâmetro de fonte, o que fica dentro de um CI) levanta ErroMotor e nada vai para o Gecko."""
+    for e in lista:
+        alvo = e.rsplit(":", 1)[0]
+        if alvo not in permitidas:
+            raise ErroMotor(lingua.tr("rodada.escrita_proibida", escrita=alvo))
+    return lista
+
+
+def setm_devolve(valores):
+    """O SETM que devolve o que a rodada escreveu: a chave é o nome do CONST, ou "nome:parâmetro" (o rON de um potenciômetro)."""
+    return "SETM " + " ".join(f"{b}:{v}" if ":" in b else f"{b}:const:{v}" for b, v in valores.items())
 
 
 def ocupado():
@@ -5283,9 +5381,26 @@ def _rodar(c, ctl_de_fora=None):
     # os controles ao vivo: o CONST de cada um (um que o código do controle também escreve não vale: o código o cobriria a
     # cada Ts) e, ao repetir uma rodada, os movimentos dela nos mesmos passos (vivos_de: a pasta ou o .npz da rodada)
     escritos_ctl = set(ctl["atuacoes"]) if ctl["ativo"] else set()
+    # os potenciômetros (o CI POT): o controle ao vivo de um deles escreve o rON das duas chaves de dentro (a posição em %,
+    # no degrau de POT_PASSO; o R é o do circuito, lido agora)
+    pots = potenciometros(r)
+    pots_r = {a: pot_le(q)[0] for a, q in pots.items()}
+
+    def escritas_do_alvo(alvo, x):
+        """As escritas (o texto do SETM) que levam o alvo de um controle ao vivo ao valor x: o CONST, ou as duas chaves do
+        potenciômetro."""
+        if alvo in blocos_const:
+            return [f"{blocos_const[alvo]}:const:{x!r}"]
+        a, b = pot_rons(pots_r[alvo], x)
+        return [f"{pots[alvo]['aw']}:rON:{a!r}", f"{pots[alvo]['wb']}:rON:{b!r}"]
     vivos_def = {}
     for v in [] if ctl_de_fora else ctl.get("vivos") or []:   # a rodada do modo autônomo da IA: sem controle ao vivo (um
-        if v["alvo"] not in blocos_const:                         # movimento mudaria o resultado dela sem ela saber)
+        if v["alvo"] in pots and v["alvo"] not in blocos_const:   # movimento mudaria o resultado dela sem ela saber)
+            lo, hi = sorted((pot_pos(v["min"]), pot_pos(v["max"])))
+            vivos_def[v["alvo"]] = dict(v, min=lo, max=hi, passo=max(1, round((v.get("passo") or 0) / POT_PASSO)) * POT_PASSO, unidade="%", pot=True)
+            if lo == hi and v["tipo"] == "botao":
+                vivos_def[v["alvo"]]["max"] = min(100.0, lo + POT_PASSO)
+        elif v["alvo"] not in blocos_const:
             avisos_rodada.append(lingua.tr("rodada.vivo_sem_const", alvo=v["alvo"]))
         elif v["alvo"] in escritos_ctl:
             avisos_rodada.append(lingua.tr("rodada.vivo_e_atuacao", alvo=v["alvo"]))
@@ -5294,19 +5409,31 @@ def _rodar(c, ctl_de_fora=None):
     repetidos = movimentos_da_rodada(str(c["vivos_de"]), dt) if c.get("vivos_de") and not ctl_de_fora else []
     depois_do_fim = 0
     for q in repetidos:
-        if q["alvo"] not in blocos_const:
+        if q["alvo"] not in blocos_const and q["alvo"] not in pots:
             raise ErroMotor(lingua.tr("rodada.vivo_repetir_sem_const", alvo=q["alvo"]))
         if q["passo"] >= n:
             depois_do_fim += 1
             continue
-        escritas_ev.setdefault(q["passo"], []).append(f"{blocos_const[q['alvo']]}:const:{q['valor']!r}")
+        escritas_ev.setdefault(q["passo"], []).extend(escritas_do_alvo(q["alvo"], q["valor"]))
     if depois_do_fim:
         avisos_rodada.append(lingua.tr("rodada.vivo_repetir_depois", n=depois_do_fim))
     repetidos = [q for q in repetidos if q["passo"] < n]
     # os CONST que a rodada escreve voltam ao valor de antes no fim (senão a próxima rodada começa de outro estado)
     escritos = sorted({blocos_const[x] for x in (ctl["atuacoes"] if ctl["ativo"] else []) if x in blocos_const} |
-                      {e.split(":")[0] for v in escritas_ev.values() for e in v} | {v["bloco"] for v in vivos_def.values()})
+                      {e.split(":")[0] for v in escritas_ev.values() for e in v if e.split(":")[1] == "const"} |
+                      {v["bloco"] for v in vivos_def.values() if not v.get("pot")})
     valores_antes = {b: MOTOR.cmd(f"GETP {b} const") for b in escritos}
+    # e o rON das chaves dos potenciômetros que a rodada pode mexer (a chave "nome:rON"; os CONST ficam só com o nome)
+    pots_usados = {q["alvo"] for q in repetidos if q["alvo"] in pots and q["alvo"] not in blocos_const} | {a for a, v in vivos_def.items() if v.get("pot")}
+    for a in sorted(pots_usados):
+        for x in ("aw", "wb"):
+            valores_antes[f"{pots[a][x]}:rON"] = MOTOR.cmd(f"GETP {pots[a][x]} rON")
+    # o que a rodada pode escrever no Gecko (Marcelo, 20/12: "poucas coisas serão interativas durante a simulação"): o valor
+    # de um CONST do circuito (as atuações do código, os acionamentos, os controles ao vivo) e o rON das chaves de um
+    # potenciômetro. C, L, R, os parâmetros das fontes e o que fica dentro de um CI não mudam com a rodada andando (§1e do
+    # plano: C e Cth mudados no meio deixam a matriz A com o valor velho); qualquer outra escrita é recusada (escrita_ok)
+    permitidas = escritas_da_rodada(blocos_const, pots)
+    escrita_ok = lambda lista: confere_escritas(lista, permitidas)
     vez_gecko = gecko["vez"]                             # um Gecko novo no meio: os CONST de antes não vão para o arquivo reaberto
     t0 = time.time()                                     # uma pasta só desta rodada: duas no mesmo segundo, a 2ª vai para o
     for k in range(120):                                 # segundo seguinte (o nome continua data_hora_nome; "por cima" a reconhece)
@@ -5483,7 +5610,12 @@ def _rodar(c, ctl_de_fora=None):
             movs.append([passo_, alvo, valor])
         rodada["vivos_n"] = rodada.get("vivos_n", 0) + 1
     inicio = time.time()
-    valores_vivos = {a: float(valores_antes[v["bloco"]]) for a, v in vivos_def.items()}
+    def antes_do_vivo(a, v):
+        if not v.get("pot"):
+            return float(valores_antes[v["bloco"]])
+        ra, rb = (float(valores_antes[f"{pots[a][x]}:rON"]) for x in ("aw", "wb"))
+        return pot_pos(100.0 * ra / (ra + rb))
+    valores_vivos = {a: antes_do_vivo(a, v) for a, v in vivos_def.items()}
     with vivos_fila["trava"]:                            # daqui em diante a página pode mexer nos controles
         vivos_fila.update(rodada=inicio, pend={}, seq={}, valores=dict(valores_vivos),
                           **{"def": {a: {k: x for k, x in v.items() if k != "bloco"} for a, v in vivos_def.items()}})
@@ -5499,7 +5631,7 @@ def _rodar(c, ctl_de_fora=None):
     pulso_ate = {}                                       # o pulso em andamento: até que passo (outro clique antes disso não vale)
 
     def agenda_vivo(kk, alvo, x):
-        escritas_ev.setdefault(kk, []).append(f"{vivos_def[alvo]['bloco']}:const:{x!r}")
+        escritas_ev.setdefault(kk, []).extend(escritas_do_alvo(alvo, x))
         if kk not in eventos_set:
             eventos_set.add(kk)
             bisect.insort(eventos, kk)
@@ -5569,7 +5701,7 @@ def _rodar(c, ctl_de_fora=None):
         for o in sorted(x for x in escritas if 0 <= x < npassos):
             if o > feito:
                 tt = passos(o - feito); feito = o
-            MOTOR.cmd("SETM " + " ".join(escritas[o]))
+            MOTOR.cmd("SETM " + " ".join(escrita_ok(escritas[o])))
         if npassos > feito:
             tt = passos(npassos - feito)
         return tt
@@ -5624,6 +5756,12 @@ def _rodar(c, ctl_de_fora=None):
         passo dela, na ordem da lista (o controle, depois o acionamento: o último prevalece); as médias das perdas pela mesma
         conta (soma_trecho, trecho a trecho). Devolve (o tempo no fim, os valores), ou None se o Gecko não tem o patch."""
         offs = sorted(x for x in escritas if 0 <= x < npassos)
+        fora = {o: [e_ for e_ in escrita_ok(escritas[o]) if e_.split(":")[1] != "const"] for o in offs}
+        if any(fora[o] for o in offs if o > 0):
+            return None                                  # o caminho de antes (anda) faz a escrita no passo certo
+        if fora.get(0):
+            MOTOR.cmd("SETM " + " ".join(fora[0]))
+            escritas = {**escritas, 0: [e_ for e_ in escritas[0] if e_.split(":")[1] == "const"]}
         ws, qs, feito = [], [], 0
         for o in offs:
             if o > feito:                                # os trechos do anda(): até cada escrita e o resto
@@ -5847,7 +5985,7 @@ def _rodar(c, ctl_de_fora=None):
                 responde = not e.sem_resposta
             try:                                         # os CONST escritos pela rodada voltam ao valor de antes
                 if valores_antes and gecko["vez"] == vez_gecko:
-                    MOTOR.cmd("SETM " + " ".join(f"{b}:const:{v}" for b, v in valores_antes.items()))
+                    MOTOR.cmd(setm_devolve(valores_antes))
                 DEVOLVER.unlink(missing_ok=True)
             except ErroMotor as e:
                 rodada.setdefault("avisos", []).append(lingua.tr("rodada.nao_devolveu_const", erro=e))
@@ -8673,6 +8811,12 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                         return editor["ultimo"]
                     return estado()
             return self._editor(le)
+        if rota == "/editor/pot":                      # ?nome=&folha=: o R e a posição de um potenciômetro (as propriedades)
+            q = parse_qs(u.query)
+            def le_pot():                              # (lê o circuito do Gecko: também não no meio de uma edição)
+                with trava_edicao:
+                    return dict(zip(("R", "pos"), pot_le(pot_do_elemento(q.get("nome", [""])[0], q.get("folha", ["0"])[0]))))
+            return self._editor(le_pot)
         if rota == "/editor/params":
             q = parse_qs(u.query)
             nome, dom, typ = q.get("nome", [""])[0], q.get("dom", [""])[0], q.get("typ", [""])[0]
@@ -8889,7 +9033,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if rota in ("/editor/abrir", "/editor/cmd", "/editor/cmds", "/editor/novo", "/editor/mede", "/editor/salvar", "/editor/fio", "/editor/desfazer",
                     "/editor/biblioteca", "/editor/ci", "/editor/fonte_sinal", "/editor/copiar", "/editor/colar", "/editor/grupo", "/editor/variavel",
                     "/editor/ponta", "/editor/fora", "/editor/destino", "/editor/cor", "/editor/apagar_arquivo", "/editor/fechar",
-                    "/editor/solver", "/editor/separar"):
+                    "/editor/solver", "/editor/separar", "/editor/pot"):
             try:
                 ocupado()
             except ErroMotor as e:
@@ -9307,6 +9451,9 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._editor(lambda: scope_padrao_grava(corpo.get("modelo"), corpo.get("layout"), str(corpo.get("rodada") or "")))
         if rota == "/editor/rodada/guardar":          # {arq: o scope_*.npz, guardar: true|false}: "por cima" não a substitui
             return self._editor(lambda: guarda_rodada(str(corpo.get("arq", "")), corpo.get("guardar", True) is not False))
+        if rota == "/editor/pot":                      # {nome, folha, R, pos}: as propriedades de um potenciômetro
+            return self._editor(com_desfazer(lambda: pot_muda(str(corpo.get("nome", "")), str(corpo.get("folha", "0")), corpo.get("R"), corpo.get("pos")),
+                                             corpo.get("descr") or lingua.tr("pot.descr", nome=str(corpo.get("nome", "")))))
         if rota == "/editor/vivo":                     # um controle ao vivo mexido: o laço o escreve no bloco seguinte
             return self._editor(lambda: vivo_recebe(corpo))
         if rota == "/editor/ritmo":                    # {velocidade}: o limite de velocidade da rodada em andamento

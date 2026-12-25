@@ -76,6 +76,10 @@ chegar a 2,5 V; I, L, Q1N, Q2N, QU e QZ em blocos; Q1 e Q2 por 2 Ω de VS − 2 
 O MOC3021 e o MOC3041 (moc30xx(); DIP-6: 1 A, 2 K, 4 MT1, 6 MT2): LED de 1,15 ou 1,25 V; o TRIAC em dois tiristores
 antiparalelos (1,0 V + 8 Ω, 10 MΩ desligado), com a porta liberada pela corrente do LED acima de 8 mA; o MOC3041 só com
 menos de 5 V entre MT2 e MT1 (o detector de zero); 5·10¹⁰ Ω de isolamento.
+O POT (potenciômetro; 1 A, 2 W, 3 B): duas chaves S sempre ligadas (o GATE num SIGNAL de amplitude 0 e offset 1), com
+rON = R·k entre o A e o cursor W e R·(1 − k) entre o W e o B (no mínimo 1 mΩ cada); R e k mudam pelas propriedades do bloco
+(POST /editor/pot) e, com a rodada andando, pelo controle ao vivo (o servidor escreve o rON das duas no mesmo passo).
+Montado com 10 kΩ e k = 0,5. Sem perdas de chaveamento: as chaves nunca chaveiam.
 As medidas internas (os voltímetros) não vão para o Scope nem para o controle: o servidor pula a folha de um CI."""
 import gzip, json, math, re, shutil, sys, urllib.request
 from pathlib import Path
@@ -391,6 +395,22 @@ def ci_tl431():
     # K não desce mais de ~0,7 V abaixo do A
     peca("D_k", 30, 12, "D", ("k", "o"), 503, uF=0.0, rON=200.0, rOFF=1e8)
     peca("D_inv", 34, 12, "D", ("a", "k"), 503, uF=0.7, rON=1.0, rOFF=1e8)
+    confere_rotulos()
+
+
+def ci_pot():
+    """O POT (1 A, 2 W, 3 B): o potenciômetro. Bloco 4 × 4, folha 40 × 40: o A à esquerda, o B à direita e o cursor W em
+    cima, como no símbolo. As chaves S_aw e S_wb são as que o servidor procura (potenciometros())."""
+    sub_grande(4, 4, 40, 40)
+    P = dict(sx=40, sy=40)
+    pino("A", 3, 20, "a", **P); pino("W", 20, 3, "w", **P); pino("B", 37, 20, "b", **P)
+    peca("S_aw", 12, 20, "S", ("a", "w"), 503, rON=5e3, rOFF=1e9)
+    peca("S_wb", 28, 20, "S", ("w", "b"), 503, rON=5e3, rOFF=1e9)
+    bloco("ON", 12, 30, "SIGNAL", saida="on", type=402, amplMAX=0.0, offset=1.0, f=50.0)
+    bloco("GATE_aw", 18, 30, "GATE", entradas=("on",))
+    ok(api("editor/mede", {"nome": "GATE_aw", "tipo": "G", "componente": "S_aw", "folhas": [folha()]}), "GATE_aw")
+    bloco("GATE_wb", 26, 30, "GATE", entradas=("on",))
+    ok(api("editor/mede", {"nome": "GATE_wb", "tipo": "G", "componente": "S_wb", "folhas": [folha()]}), "GATE_wb")
     confere_rotulos()
 
 
@@ -1774,7 +1794,7 @@ def ci_lm339():
     confere_rotulos()
 
 
-CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137, "INA240A1": ci_ina240a1, "INA240A2": ci_ina240a2, "INA240A3": ci_ina240a3, "INA240A4": ci_ina240a4, "MC34063": ci_mc34063}
+CIS = {"555": ci_555, "SG3525": ci_sg3525, "PC817": ci_pc817, "TL431": ci_tl431, "UC3843": ci_uc3843, "IR2110": ci_ir2110, "LM317": ci_lm317, "7805": ci_7805, "74HC00": ci_74hc00, "74HC02": ci_74hc02, "74HC04": ci_74hc04, "74HC08": ci_74hc08, "74HC14": ci_74hc14, "74HC32": ci_74hc32, "74HC86": ci_74hc86, "74HC74": ci_74hc74, "TLP250": ci_tlp250, "IR2104": ci_ir2104, "TC4420": ci_tc4420, "LM358": ci_lm358, "LM393": ci_lm393, "ACS712-05B": ci_acs712_05b, "ACS712-20A": ci_acs712_20a, "ACS712-30A": ci_acs712_30a, "AMC1301": ci_amc1301, "TCA785": ci_tca785, "MOC3021": ci_moc3021, "MOC3041": ci_moc3041, "TL494": ci_tl494, "LM2596-ADJ": ci_lm2596_adj, "LM2596-3V3": ci_lm2596_33, "LM2596-5V": ci_lm2596_50, "LM2596-12V": ci_lm2596_12, "IRS2153D": ci_irs2153d, "IRS21531D": ci_irs21531d, "TL072": ci_tl072, "TL082": ci_tl082, "LM324": ci_lm324, "LM339": ci_lm339, "7812": ci_7812, "7815": ci_7815, "7905": ci_7905, "LM337": ci_lm337, "UC3842": ci_uc3842, "UC3844": ci_uc3844, "UC3845": ci_uc3845, "HCPL-3120": ci_hcpl3120, "4N35": ci_4n35, "6N137": ci_6n137, "INA240A1": ci_ina240a1, "INA240A2": ci_ina240a2, "INA240A3": ci_ina240a3, "INA240A4": ci_ina240a4, "MC34063": ci_mc34063, "POT": ci_pot}
 
 
 def marca(caminho, ident):
