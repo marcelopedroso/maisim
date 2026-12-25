@@ -8,9 +8,10 @@
 //  - em inglês, os textos trocam e a figura sai com "Time"; no tema escuro, a página escura e a prévia continua branca
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200", PASTA = path.join(__dirname, "..", "tmp_figuras_tela"), RAIZ = path.resolve(__dirname, "../../..");
+const B = PAGINA_URL, PASTA = path.join(__dirname, "..", "tmp_figuras_tela"), RAIZ = path.resolve(__dirname, "../../..");
 fs.mkdirSync(PASTA, { recursive: true });
 const ARQ = path.join(PASTA, "scope_figuras_tela.npz");
 execFileSync(process.env.MAISIM_PYTHON || "python3", ["-c", `

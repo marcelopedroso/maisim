@@ -2,7 +2,8 @@
 // scope 7202), apontado pelo Codex no #178: o título "novo (sem arquivo)" ficava no idioma em que nasceu. Grava uma rodada de
 // um circuito novo, abre o scope sem layout guardado (o automático) em português e troca para inglês
 const { chromium } = require("playwright");
-const B = "http://localhost:7200", S = "http://localhost:7201/maisim/simu/";
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
+const B = PAGINA_URL, S = SIMU_URL + "/maisim/simu/";
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const api = async (rota, corpo) => (await fetch(S + rota, { method: corpo ? "POST" : "GET", headers: { "Content-Type": "application/json", Cookie: "maisim-lingua=pt" },

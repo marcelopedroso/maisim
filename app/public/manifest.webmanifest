@@ -1,7 +1,7 @@
 {
   "name": "MaiSim",
   "short_name": "MaiSim",
-  "description": "Open-source power electronics simulation and control platform",
+  "description": "Open-source circuit simulator with AI: power, analog and digital circuits, analog and digital control",
   "id": "/",
   "start_url": "/",
   "scope": "/",

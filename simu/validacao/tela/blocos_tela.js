@@ -8,6 +8,7 @@
 // "Importada (arquivo)" fora da lista do SIGNAL; as abas da paleta em pt e en. Fotos: blocos_pt.png e blocos_en.png.
 const { chromium } = require("playwright");
 const { esperaNovo } = require("./_edicao");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ABAS = ["Control", "Digital", "Math", "Source/Sink", "Special"];
@@ -30,7 +31,7 @@ const SIMB = { INT: "∫", PI: "PI", PD: "d/dt", PT1: "PT1", PT2: "PT2", TF: "H(
   try {
     b = await chromium.launch(); pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/?novo=1");
+    await pg.goto(PAGINA_URL + "/maisim/simu/?novo=1");
     // o nome do novo (e, antes, a pergunta das mudanças não salvas) respondidos quando aparecem, até o circuito novo estar aberto
     // (no Windows a janela do nome vinha depois do laço que a procurava e ficava por cima da paleta)
     await esperaNovo(pg);

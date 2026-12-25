@@ -5,8 +5,8 @@ o POST recusa sem rodar nada. O fluxo inteiro (começa, acompanha, termina, acha
 claude novo) roda com um instalador de mentira em claude_instala_offline.py."""
 import json, os, subprocess, sys, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+from _servidor import ambiente, SIMU_URL, PORTA_SIMU  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_IA_TESTE") == "1" and not ENV.get("MAISIM_INSTALA_CLAUDE_CMD"), "suba o servidor de teste (reinicia_servidor_teste.sh)"
 falhas = 0
@@ -22,10 +22,10 @@ def pede(rota, corpo=None, **cab):
         return e.code, json.loads(e.read() or b"{}")
 
 for nome, cab in (("sem X-MaiSim", dict(X_MaiSim=None)), ("Origin de fora", dict(Origin="https://evil.example", Sec_Fetch_Site="cross-site")),
-                  ("outra porta de localhost", dict(Origin="http://localhost:3000")), ("Host de fora (DNS rebinding)", dict(Host="evil.example:7201"))):
+                  ("outra porta de localhost", dict(Origin="http://localhost:3000")), ("Host de fora (DNS rebinding)", dict(Host=f"evil.example:{PORTA_SIMU}"))):
     c, j = pede("claude/instalar", {}, **cab)
     ok(c == (421 if "Host" in cab else 403), f"POST claude/instalar, {nome}: {c} ({j.get('erro')})")   # o Host de fora: 421, antes de tudo
-for nome, cab in (("Origin de fora", dict(Origin="https://evil.example", Sec_Fetch_Site="cross-site")), ("Host de fora", dict(Host="evil.example:7201"))):
+for nome, cab in (("Origin de fora", dict(Origin="https://evil.example", Sec_Fetch_Site="cross-site")), ("Host de fora", dict(Host=f"evil.example:{PORTA_SIMU}"))):
     c, j = pede("claude/instalacao", **cab)
     ok(c == (421 if "Host" in cab else 403), f"GET claude/instalacao, {nome}: {c}")
 # o servidor de teste roda nesta mesma máquina: o sistema dele é o deste processo (o nome que o servidor usa, SISTEMA)

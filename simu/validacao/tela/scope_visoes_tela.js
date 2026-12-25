@@ -3,10 +3,11 @@
 // que não é (Marcelo, 21/10: "exportar scopes e daí importar, pra ter as mesmas views")
 const { chromium } = require("playwright");
 const fs = require("fs"), os = require("os"), path = require("path");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "visoes_"));
-const URL = "http://localhost:7200/maisim/scope/";
+const URL = PAGINA_URL + "/maisim/scope/";
 // uma gravação própria, do circuito "circuito_visoes" (a pasta do teste está em MAISIM_SCOPE_PASTAS; apagada no fim)
 const PASTA = path.join(__dirname, "..", "tmp_scope_visoes"), RAIZ = path.resolve(__dirname, "../../..");
 fs.mkdirSync(PASTA, { recursive: true });

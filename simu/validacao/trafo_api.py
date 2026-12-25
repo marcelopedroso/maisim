@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exemplos_monta import api, poe, fio, mede, els   # noqa: E402
+from _servidor import SIMU_URL  # noqa: E402
 
 falhas = 0
 def ok(c, t):
@@ -85,7 +86,7 @@ try:
     env = ambiente()
     import urllib.request as _ur
     def api_ia(rota, corpo=None):                          # as rotas da IA só aceitam a página do MaiSim (o X-MaiSim)
-        q = _ur.Request(f"http://127.0.0.1:7201/maisim/simu/{rota}", data=_json.dumps(corpo).encode() if corpo is not None else None,
+        q = _ur.Request(f"{SIMU_URL}/maisim/simu/{rota}", data=_json.dumps(corpo).encode() if corpo is not None else None,
                         headers={"Content-Type": "application/json", "X-MaiSim": "1"})
         return _json.loads(_ur.urlopen(q, timeout=120).read())
     if env.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"):

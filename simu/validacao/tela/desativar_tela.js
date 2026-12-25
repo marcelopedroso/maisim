@@ -3,6 +3,7 @@
 // enabled = 0 ao Gecko; o desenho fica cinza, com a dica; desmarcar volta; Ctrl+Z volta; vale para bloco de controle;
 // no terminal de subcircuito não aparece
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const S = process.argv[2];
@@ -11,7 +12,7 @@ const S = process.argv[2];
   try {
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1600, height: 900 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/");
+    await pg.goto(PAGINA_URL + "/maisim/simu/");
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     await pg.evaluate(async () => { const j = await api("editor/novo", { modo: "descartar" }); dados = j; folhaAtual = "0"; seleciona(null); novoEstado(j);
       for (const [n, x, t] of [["R.1", 8, "R"], ["GAIN.1", 18, "GAIN"]]) novoEstado(await api("editor/cmd", { op: "CREATE", args: [n, x, 8, t] })); ajusta(); });

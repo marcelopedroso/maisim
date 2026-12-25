@@ -3,6 +3,7 @@
 // nenhum), o painel mostrava o controle errado e, ao mexer, "nenhum circuito aberto". Agora o painel fica coberto, com o
 // botão "Abrir a edição"; com o mesmo circuito aberto no editor (travou depois de abrir), o painel continua à vista
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const EX = "exemplos/exemplo_controle_pwm.ipes", OUTRO = "exemplos/exemplo_buck.ipes";
@@ -16,10 +17,10 @@ const EX = "exemplos/exemplo_controle_pwm.ipes", OUTRO = "exemplos/exemplo_buck.
     // aberto (a promessa cancelada dele, sem efeito na tela): não é um erro da página
     const erros = []; pg.on("pageerror", (e) => { if (e.message !== "Canceled") erros.push(e.message); }); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     // o editor fechado no servidor; a página abre o exemplo com o cadeado fechado
-    await pg.goto("http://localhost:7200/maisim/simu/");
+    await pg.goto(PAGINA_URL + "/maisim/simu/");
     await pg.waitForFunction(() => typeof api === "function" && typeof maisimI18n !== "undefined");
     await pg.evaluate(async () => { maisimI18n.lingua() !== "pt" && maisimI18n.muda("pt"); await api("editor/fechar", { modo: "descartar" }); });
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(EX));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(EX));
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"].elementos.length > 0, null, { timeout: 30000 });
     await pg.evaluate(() => mostraDoca("controle")); await pg.waitForTimeout(1500);
     const ve = () => pg.evaluate(async () => ({ coberto: getComputedStyle($("ctl-de-outro")).display !== "none", texto: $("ctl-de-outro").innerText.replace(/\s+/g, " ").trim(),
@@ -54,7 +55,7 @@ const EX = "exemplos/exemplo_controle_pwm.ipes", OUTRO = "exemplos/exemplo_buck.
     // 4b. o cadeado ABERTO neste navegador e outro circuito no editor: a página abre a edição ao carregar; a conferência
     // (que responde depois) não pode cobrir o painel
     await pg.evaluate(() => localStorage.setItem("maisim-simu-travado", "0"));
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(EX));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(EX));
     await pg.waitForFunction(() => typeof ed !== "undefined" && ed.ligado && dados && dados.editor, null, { timeout: 60000 });
     await pg.evaluate(() => mostraDoca("controle")); await pg.waitForTimeout(2000);
     v = await ve();

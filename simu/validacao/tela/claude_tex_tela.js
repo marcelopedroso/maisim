@@ -3,6 +3,7 @@
 // conversa — $$…$$ e \[…\] em destaque, $…$ e \(…\) na linha; código, "$Ra e $Rf" (parâmetros do Gecko) e "$5 e $10" não
 // viram equação; TeX inválido não quebra; sem javascript: (trust desligado); as fontes do KaTeX carregam. Sem fotos.
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -10,7 +11,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   try {
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/");
+    await pg.goto(PAGINA_URL + "/maisim/simu/");
     await pg.waitForFunction(() => typeof mdLeve === "function" && typeof katex !== "undefined", null, { timeout: 30000 });
     // o KaTeX vem antes do controle.js (que carrega o Monaco): com o AMD (define) do Monaco já no ar, o KaTeX vira módulo e
     // some a global katex — as equações saíam cruas, às vezes (uma corrida); a ordem garante
