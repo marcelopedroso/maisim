@@ -101,6 +101,9 @@ const estado = (pg) => pg.evaluate(() => {
     await pg.selectOption("#sel-escala", "2"); await espera(400); e = await estado(pg);
     ok(/^ms desde t = 17 min 2\d,\d+ s$/.test(e.eixo) && e.marcas[0] === "0" && e.marcas.includes("1,0") && e.marcas.includes("2,0"),
        `2 ms: em ms, de 0 a 2,0: ${e.eixo} | ${e.marcas.join(" ")}`);
+    // entre 1 s e 10 s também: "5.990 … 6.010" ms se lia 5,99 ms (o ponto é de milhar)
+    const cedo = await pg.evaluate(() => [eixoT(5990, 6010), eixoT(480, 500), fmtTL(5990, 1)].map((x) => (x && x.rot ? x.rot : x)));
+    ok(/^ms desde t = 5,990+ s$/.test(cedo[0]) && cedo[1] === null && cedo[2] === "5,990 s", `no segundo 6, o 0 à esquerda e "desde"; antes de 1 s, os ms de sempre: ${JSON.stringify(cedo)}`);
     await pg.mouse.move(caixa.x + caixa.w / 2, caixa.y + caixa.h / 2); await espera(200); e = await estado(pg);
     ok(e.leg[0] === "t" && /^17 min 2\d,\d{6} s$/.test(e.leg[1] || ""), `a leitura do instante em min e s: ${e.leg.slice(0, 2).join(" = ")}`);
     await pg.selectOption("#sel-escala", ""); await espera(400); e = await estado(pg);

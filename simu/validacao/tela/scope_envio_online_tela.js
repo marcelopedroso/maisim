@@ -77,7 +77,7 @@ const estadoXY = (pg) => pg.evaluate(() => {
     let e = await estado(pg);
     ok(e.red && e.n > 0 && e.n < J && e.kib === 32, `andando, a tela chega reduzida: ${e.n} pontos (de ${J} amostras), orçamento ${e.kib} KiB/s`);
     ok(e.st.includes("a tela chega reduzida enquanto roda"), `a linha de estado diz que está reduzida: ${e.st.slice(0, 140)}`);
-    ok(e.erro === "online, o Run rodando chega reduzido (mín. e máx. por coluna): pause para medir; na pausa a tela inteira chega", `o Medir diz para pausar: ${e.erro}`);
+    ok(e.erro === "online, o Run rodando chega reduzido (mín. e máx. por coluna): pause a simulação para medir; na pausa dela a tela inteira chega", `o Medir diz para pausar: ${e.erro}`);
 
     // o painel XY andando: as amostras de verdade do trecho (/xy), não o mín. e o máx. de colunas
     await pg.evaluate(() => { adicionaPainel({ titulo: "xy", xy: { modo: "livre", x: "v_a", y: "i_a", jan: { tipo: "tudo", n: 2, f0: 50 } } }); guardaLayout(); });
@@ -94,6 +94,14 @@ const estadoXY = (pg) => pg.evaluate(() => {
     await espera(2500);
     x = await estadoXY(pg);
     ok(x.red && x.n >= 900 && x.desvio < 1e-3 && x.span > 39 && x.span < 41, `os últimos 2 períodos: ${x.n} pontos em ${x.span.toFixed(2)} ms (a tela reduzida tinha ~${Math.round(x.nRed * 40 / 200)})`);
+    // um trecho sem dados: diz que não há o que desenhar, sem um pedido atrás do outro nem remontar a página a cada tela
+    await pg.evaluate(() => { const p = paineis().find((q) => q.xy); p.xy.jan = { tipo: "faixa", n: 2, f0: 50, t0: 9e8, t1: 9e8 + 1 }; p.xyVivo = null; window._pxy = p; criaGrafico(p); });
+    await espera(1200); const nv = xyp.length; await espera(3000);
+    const vz = await pg.evaluate(() => ({ mesmo: paineis().find((q) => q.xy) === window._pxy, txt: window._pxy.area.textContent, t: tr("scope.p.nao_existem") }));
+    ok(vz.mesmo && vz.txt === vz.t && xyp.length - nv <= 9, `o XY sem dados no trecho: "${vz.txt}", ${xyp.length - nv} pedidos em 3 s e a página no lugar (${vz.mesmo})`);
+    await pg.evaluate(() => { const p = paineis().find((q) => q.xy); p.xy.jan = { tipo: "ultimos", n: 2, f0: 50, t0: 0, t1: 10 }; criaGrafico(p); });
+    await pg.waitForFunction(() => (paineis().find((q) => q.xy).curvas || []).length, null, { timeout: 8000 }).catch(() => {});
+    ok((await estadoXY(pg)).n >= 900, "e volta a desenhar quando o trecho tem dados");
 
     // parada: a tela inteira chega; o Medir mede
     publicando = false; await pubs;

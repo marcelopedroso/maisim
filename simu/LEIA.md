@@ -40,6 +40,12 @@ As portas e as pastas ficam em [`config/padrao.env`](../config/padrao.env).
 - Os sinais são as saídas dos medidores e dos blocos de controle (nome = rótulo da saída; dentro de um subcircuito, com
   o nome dele na frente; um bloco de várias saídas, como abc>>dq, DEMUX ou Java, dá um sinal por saída, sem rótulo
   `<bloco>_<saída>`, e as caixinhas → Scope/→ Controle valem para o bloco inteiro). Eles aparecem ao vivo no scope, que abre ao lado ou embaixo, na mesma janela.
+- **∞ Run**, ao lado do ▶: ligado, a simulação anda até o **Parar**, sem tempo final (o tempo final do ⚙ vira a janela do
+  Scope). As peças da aba **Interativos** (chave, botão de apertar, resistor variável, potenciômetro, LED) e os CONST da tabela
+  **Ao vivo** se mexem com a rodada andando, no desenho ou no cartão; também numa rodada com fim. O limite de velocidade (⚙ ou
+  o cartão) dá tempo para isso. **● Gravar daqui…** grava um trecho em resolução cheia, e **Virar rodada** passa as posições
+  de agora para o circuito. Os movimentos ficam em `vivos.jsonl`, na pasta da rodada, e **↻ repetir** roda de novo com eles.
+  Ver `GUIA_CONTROLE.md`.
 - Cada rodada fica em `~/.local/share/maisim/rodadas/<data>_<nome>/`, com o circuito exato, o `.npz` do scope e um
   `resumo.md` (média, pico a pico, eficaz, fasor de cada canal). No scope, o **Comparar** põe duas rodadas lado a lado.
 

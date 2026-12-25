@@ -140,6 +140,7 @@ function siPartes(v, dig = 4) {                       // [número, prefixo]: 0.0
 }
 function si(v, u, dig = 4) {
   if (v == null || !isFinite(v)) return "–";
+  if (u === "%") return `${+v.toPrecision(dig)} %`;       // 0,5 %, não "500 m%"
   const [x, p] = siPartes(v, dig);
   return `${x} ${p}${u || ""}`.trim();
 }
@@ -1766,6 +1767,13 @@ async function perguntaNaoSalvo(e, acao) {
 function poeCadeado(on) { $("bt-editar").classList.toggle("ativo", on); $("bt-editar").title = tr(on ? "simu.t_cadeado_aberto" : "simu.t_cadeado_fechado"); }
 // a edição sendo ligada ou desligada (o abrir no servidor ainda indo): quem só pode seguir com o circuito aberto de verdade no
 // editor do servidor espera por ela (o celular conta o circuito como aberto; uma peça posta antes ia para o circuito de antes)
+// a página recarregada no meio da simulação deste circuito: abrir seria recusado (a rodada anda), e o editor já está com ele
+async function jaRodando(alvo) {
+  try {
+    if (!["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado) || (await api("editor/aberto")).aberto !== alvo) return null;
+    const j = await api("editor/estado"); return j && j.editor && j.arq === alvo ? Object.assign(j, { mantido: (await api("editor/pendente")).pendente }) : null;
+  } catch (e) { return null; }                           // o abrir diz o que houve
+}
 function liga(on) { const p = ligaJa(on); ed.ligando = p; return p; }
 async function ligaJa(on) {
   ed.ligado = on; document.body.classList.toggle("editando", on); poeCadeado(on);
@@ -1789,7 +1797,7 @@ async function ligaJa(on) {
   msg(tr("simu.abrindo"));
   try {
     let j; const alvo = $("sel-modelo").value;
-    try { j = await api("editor/abrir", { arq: alvo }); }
+    try { j = await jaRodando(alvo) || await api("editor/abrir", { arq: alvo }); }
     catch (e) {
       const modo = await perguntaNaoSalvo(e, "abrir");
       if (!modo) {                                       // cancelou: tudo fica como estava (o Gecko e a lista no modelo aberto)
@@ -1800,7 +1808,8 @@ async function ligaJa(on) {
       if (modo === "salvou") { $("sel-modelo").value = alvo; mostraModelo(); }
       j = await api("editor/abrir", modo === "salvou" ? { arq: alvo } : { arq: alvo, modo });
     }
-    ed.abertoSel = alvo;
+    if (ed.abertoSel !== alvo) esqueceVivos();
+    ed.abertoSel = alvo; lembraModelo(alvo);
     folhaAtual = "0"; dados = j; marcaSujo(!!j.mantido); desenha(); ajusta();
     const sm = usaSimulacaoDoArquivo(j);
     msg(tr("simu.aberto", { arq: j.arq }) + (sm ? ` · ${sm}` : ""), "ok");
@@ -2599,7 +2608,7 @@ async function novoCircuitoJa() {
     catch (e) {                                          // mudanças não salvas: salvar e criar, salvar como… e criar, ou descartar e criar
       const modo = await perguntaNaoSalvo(e, "criar"); if (!modo) { msg(tr("simu.novo_cancelado"), ""); return; }
       j = await api("editor/novo", modo === "salvou" ? {} : { modo }); }
-    ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
+    esqueceVivos(); ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
     folhaAtual = "0"; seleciona(null); novoEstado(j); folhaVazia();
     if (typeof recarregaControle === "function") recarregaControle();
     preencheModelos(null, NOVO);
@@ -3268,7 +3277,7 @@ async function fechaCircuito() {
   } catch (e) { msg(e.message, "erro"); }
 }
 function mostraFechado(j) {
-  ed.novo = null; ed.abertoSel = null; $("sel-modelo").value = ""; mostraModelo();
+  esqueceVivos(); ed.novo = null; ed.abertoSel = null; $("sel-modelo").value = ""; mostraModelo();
   dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); folhaVazia();
   try { localStorage.removeItem("maisim-simu-modelo"); } catch (e) { /* ok */ }
   const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
@@ -3476,7 +3485,7 @@ $("bt-pausa").onclick = () => controlaSim("pausar");
 $("bt-guardar").onclick = () => guardaRodada(sim.guardarJ);
 $("bt-parar").onclick = () => controlaSim("parar");
 function acompanha(j) {
-  sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso");
+  sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso"), deAntes = sim.ultimaRodada;
   sim.ultimaRodada = j; mostraRun(); desenhaVivos(j); pintaPecas(); avisaTrechos(j);
   if (typeof travaControle === "function") travaControle(j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando");
   if (j.avisos && j.avisos.length) {
@@ -3507,16 +3516,22 @@ function acompanha(j) {
     sim.erroPausa = j.inicio; anota(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro");
     if (typeof mostraErroControle === "function") mostraErroControle({ ...j.erro_pausa, saida_controle: "" });
   }
-  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa) msg(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro"); else if (txtMotivo) msg(txtMotivo, "erro"); else msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
-    sim.timer = setTimeout(async () => {
+  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa || txtMotivo) { $("msg").textContent = j.erro_pausa ? tr("simu.bancada_erro", { erro: j.erro_pausa.erro }) : txtMotivo; $("msg").className = "erro"; } else if (j.nome) msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
+    const pergunta = async () => {
       try { const r = await api("editor/rodada?vista=1"); sim.falhas = 0; acompanha(r); }   // vista: esta página está olhando (o Run online pausa sem ninguém)
       catch (e) {
         sim.falhas = (sim.falhas || 0) + 1;
         if (sim.falhas <= 10) { msg(tr("simu.sim_sem_resposta", { erro: e.message }), "erro"); sim.timer = setTimeout(() => acompanha(j), 500 * sim.falhas); }
-        else { msg(tr("simu.sim_perdi"), "erro"); sim.estado = "desconhecido"; estadoBotoesSim(); pintaPecas();
+        else {                                           // 35 s sem resposta: diz, e continua perguntando de 5 em 5 s (o Run pode estar andando lá)
+          if (sim.falhas === 11) msg(tr("simu.sim_perdi"), "erro");
+          sim.estado = "desconhecido"; estadoBotoesSim(); mostraRun(); pintaPecas(); $("vivos").hidden = true; sim.timer = setTimeout(pergunta, 5000);
           $("progresso").classList.remove("ativo"); if (typeof travaControle === "function") travaControle(false); }
       }
-    }, 400); return; }
+    };
+    sim.timer = setTimeout(pergunta, 400); return; }
+  // o servidor reiniciou no meio: ele responde só "parada", sem a rodada (dizia "rodada undefined: undefined amostras")
+  // (sem o "inicio" de antes também: uma rodada recusada ainda no preparo, vista de outra página; nada a dizer)
+  if (estavaViva && !j.inicio) { if (deAntes && deAntes.inicio) msg(tr("simu.sim_reiniciou"), "erro"); return; }
   if ((j.estado === "fim" || j.estado === "parada") && estavaViva && typeof atualizaVistas === "function") atualizaVistas();   // o que foi nas mensagens
   if (j.estado === "fim" || j.estado === "parada") {
     const subst = (j.substituidas || []).reduce((a, x) => a + x.tamanho, 0);
@@ -3542,12 +3557,13 @@ function acompanha(j) {
 // com os mesmos valores nos mesmos passos (o resultado sai igual). Arrastar manda no máximo ~12 valores por segundo (o último
 // sempre vai); o seq põe em ordem um pedido que a rede atrasou. O valor que o servidor devolve não passa por cima do que a
 // mão está mexendo (1,5 s depois da última mexida)
-const vivosUi = { rodada: null, seq: 0, mexeu: {}, fila: {}, indo: {}, fechado: null, ultimo: null };
+const vivosUi = { rodada: null, quem: Math.random().toString(36).slice(2, 12), seq: 0, mexeu: {}, fila: {}, indo: {}, fechado: null, ultimo: null };
 const RITMOS = [1, 0.1, 0.01, 1e-3, 1e-4, 1e-5];
 const textoRitmo = (v) => (v === 1 ? tr("simu.vv_tempo_real") : tr("simu.vv_vel_op", { t: si(v, "s") }));
 function desenhaVivos(j) {
   const box = $("vivos"), viva = j.estado === "rodando" || j.estado === "pausada", lista = (viva && j.vivos) || [];
-  const repetir = !viva && (j.estado === "fim" || j.estado === "parada") && j.vivos_n > 0 && !!j.arquivo && vivosUi.fechado !== j.inicio;
+  const repetir = !viva && (j.estado === "fim" || j.estado === "parada") && j.vivos_n > 0 && !!j.arquivo && vivosUi.fechado !== j.inicio
+    && (j.circuito === undefined || !dados || !dados.chave_layout || j.circuito === dados.chave_layout);   // o "repetir" de outro circuito rodaria neste os movimentos dele
   if (!(viva && (lista.length || j.velocidade || j.bancada)) && !repetir) { box.hidden = true; if (!viva) vivosUi.rodada = null; return; }
   const chave = `${j.inicio}|${viva ? "rodando" : "fim"}|${tr("simu.vv_titulo")}`;   // monta uma vez por rodada (e no fim; e no idioma novo)
   if (box.dataset.chave !== chave) {
@@ -3571,7 +3587,7 @@ function desenhaVivos(j) {
           `<option value="${v}"${v === vel ? " selected" : ""}>${escT(textoRitmo(v))}</option>`).join("")}</select></label><span class="vv-medido"></span></div>
         ${lista.length ? `<div class="vv-lista">${lista.map(linha).join("")}</div>` : ""}
         ${j.bancada ? `<div class="vv-banc"><button type="button" class="vv-gravar" title="${escT(tr("simu.t_vv_gravar"))}">${escT(tr("simu.vv_gravar"))}</button>
-          <button type="button" class="vv-virar" title="${escT(tr("simu.t_vv_virar"))}">${escT(tr("simu.vv_virar"))}</button><span class="vv-trecho" role="status"></span></div>` : ""}`;
+          <button type="button" class="vv-virar" title="${escT(tr("simu.t_vv_virar"))}">${escT(tr("simu.vv_virar"))}</button><button type="button" class="vv-continuar" hidden title="${escT(tr("simu.t_vv_continuar"))}">▶ ${escT(tr("simu.vv_continuar"))}</button><span class="vv-trecho" role="status"></span></div>` : ""}`;
     }
   }
   box.hidden = false;
@@ -3581,22 +3597,39 @@ function desenhaVivos(j) {
     gt.textContent = g ? tr("simu.vv_gravando", { n: g.n, feito: duracao(Math.max(0, Math.min(g.segundos, g.feito || 0))), total: duracao(g.segundos) }) : "";
     box.querySelector(".vv-gravar").disabled = !!g;
   }
+  const bc = box.querySelector(".vv-continuar"); if (bc) bc.hidden = !(j.estado === "pausada" && !j.erro_pausa);   // o Run online que pausou sozinho, no celular (sem o ▶ do cabeçalho)
   if (med) { const lento = j.velocidade && j.ritmo && j.ritmo < 0.7 * j.velocidade;
     med.innerHTML = j.estado === "rodando" && j.ritmo ? `${escT(tr("simu.vv_medido", { t: si(j.ritmo, "s") }))}${lento ? ` · <span class="vv-lento">${escT(tr("simu.vv_lento"))}</span>` : ""}` : ""; }
   for (const v of lista) {
     const lin = box.querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"]`); if (!lin) continue;
     const mexendo = agora - (vivosUi.mexeu[v.alvo] || 0) < 1500, rg = lin.querySelector("input[type=range]"), ch = lin.querySelector(".vv-chave");
-    if (rg && !mexendo && document.activeElement !== rg) rg.value = v.valor;
+    if (rg && !mexendo) rg.value = v.valor;                // (com o foco também: girado no desenho ou noutra página, o cartão acompanha)
     if (ch && !mexendo) ch.setAttribute("aria-pressed", String(v.valor === v.max));
-    mostraVivo(lin, v);
+    mostraVivo(lin, v, mexendo ? undefined : v.valor);
   }
 }
-function mostraVivo(lin, v) {                            // o valor ao lado do controle (o do campo: o que a mão pôs)
+// outro circuito na página (aberto, novo, fechado): o "repetir os movimentos" era do anterior
+function esqueceVivos() { if (simulando()) return; vivosUi.fechado = (vivosUi.ultimo || {}).inicio ?? vivosUi.fechado; vivosUi.ultimo = null; $("vivos").hidden = true; }
+function mostraVivo(lin, v, real) {                      // o valor ao lado do controle: o real (do servidor: o do circuito pode estar fora da faixa do botão) ou o do campo, que a mão pôs
   const out = lin.querySelector("output"), rg = lin.querySelector("input[type=range]"), ch = lin.querySelector(".vv-chave"), contato = v.elemento && !v.pot;
   if (ch) ch.textContent = tr(ch.getAttribute("aria-pressed") === "true" ? (contato ? "simu.peca.fechada" : "simu.vv_ligado") : contato ? "simu.peca.aberta" : "simu.vv_desligado");
   if (!out || contato) return;
-  const x = rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min;
+  const x = real !== undefined ? Number(real) : rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min;
   out.textContent = GIRA.includes(v.ci) && v.r ? `${si(potAgora(v.r, x, cursorDe(v, v.folha)), "Ω")} · ${si(x, "%")}` : si(x, v.unidade || "");
+}
+// um movimento ao servidor. A rede que falha (sem resposta, ou a de erro de um proxy) repete o mesmo pedido enquanto for a mesma
+// rodada: a soltura de um botão perdida deixava o contato fechado no circuito. A recusa do servidor vai para quem chamou.
+// desiste(): já há um valor mais novo do mesmo controle
+async function enviaVivo(corpo, desiste) {
+  for (let k = 0; ; k++) {
+    try { return await api("editor/vivo", { ...corpo, quem: vivosUi.quem }); }
+    catch (e) {
+      if (e.dados || k >= 20 || vivosUi.rodada !== corpo.rodada) throw e;
+      if (desiste && desiste()) return null;
+      vivosUi.mexeu[corpo.alvo] = Date.now(); if (pecasMao[corpo.alvo]) pecasMao[corpo.alvo].t = Date.now();   // o desenho espera com o valor da mão
+      await new Promise((ok) => setTimeout(ok, Math.min(3000, 300 * (k + 1))));
+    }
+  }
 }
 function mandaVivo(alvo, valor) {                       // o último valor de cada controle; um pedido por vez, com ~80 ms entre eles
   vivosUi.mexeu[alvo] = Date.now(); vivosUi.fila[alvo] = valor;
@@ -3605,10 +3638,13 @@ function mandaVivo(alvo, valor) {                       // o último valor de ca
   (async () => {
     try {
       while (alvo in vivosUi.fila && vivosUi.rodada != null) {
-        const x = vivosUi.fila[alvo]; delete vivosUi.fila[alvo];
-        vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now());   // pelo relógio: uma página recarregada (ou outra aba) não fica para trás
-        try { await api("editor/vivo", { alvo, valor: x, rodada: vivosUi.rodada, seq: vivosUi.seq }); }
-        catch (e) { msg(e.message, "erro"); break; }
+        const x = vivosUi.fila[alvo], rodada = vivosUi.rodada; delete vivosUi.fila[alvo];
+        const seq = vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now());   // a ordem entre os pedidos desta página (quem)
+        try { await enviaVivo({ alvo, valor: x, rodada, seq }, () => alvo in vivosUi.fila); }
+        catch (e) {
+          if (vivosUi.rodada !== rodada) continue;       // o pedido era da rodada que acabou: o que a mão mexeu nesta ainda vai
+          msg(e.message, "erro"); break;
+        }
         await new Promise((ok) => setTimeout(ok, 80));
       }
     } finally { vivosUi.indo[alvo] = false; }
@@ -3731,10 +3767,13 @@ function desenhaPeca(e, g, op) {
   texto(g, cx, e.y + by - 0.5 + 0.1, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });
 }
 // o controle ao vivo de uma peça na rodada em andamento (null: nenhuma rodada, ou a peça não é dela)
-const vivoDaPeca = (chave) => (dados && dados.editor && ["rodando", "pausada"].includes(sim.estado) && ((sim.ultimaRodada || {}).vivos || []).find((v) => v.elemento && `${v.folha}|${v.elemento}` === chave)) || null;
+// (com o cadeado fechado também: recarregar a página no meio do Run, a segunda página e o celular mostram o mesmo circuito, e as
+// peças dele continuam vivas; a rodada diz de qual circuito é)
+const daRodada = () => !!dados && ["rodando", "pausada"].includes(sim.estado) && (!!dados.editor || (!!dados.do_editor && (sim.ultimaRodada || {}).circuito === dados.chave_layout));
+const vivoDaPeca = (chave) => (daRodada() && ((sim.ultimaRodada || {}).vivos || []).find((v) => v.elemento && `${v.folha}|${v.elemento}` === chave)) || null;
 function pintaPecas() {                                  // a posição das chaves e o brilho dos LEDs, sem refazer o desenho
   const gs = $("svg").querySelectorAll(".el.peca"); if (!gs.length || !dados || !dados.folhas[folhaAtual]) return;
-  const andando = ["rodando", "pausada"].includes(sim.estado) && !!dados.editor, leds = new Map(((andando && (sim.ultimaRodada || {}).leds) || []).map((l) => [`${l.folha}|${l.elemento}`, l.i]));
+  const leds = new Map(((daRodada() && (sim.ultimaRodada || {}).leds) || []).map((l) => [`${l.folha}|${l.elemento}`, l.i]));
   for (const g of gs) {
     const e = dados.folhas[folhaAtual].elementos[+g.dataset.i]; if (!e) continue;
     if (GIRA.includes(e.ci)) { pintaGira(e, g); continue; }
@@ -3755,30 +3794,36 @@ function pintaPecas() {                                  // a posição das chav
   }
 }
 async function mudaPeca(e, muda) {                        // parada: a posição da chave ou a cor do LED (com desfazer)
-  const descr = "cor" in muda ? tr("simu.peca.d_cor", { nome: e.nome, cor: tr("simu.peca.cor_" + muda.cor) }) : tr(muda.ligada ? "simu.peca.d_fechada" : "simu.peca.d_aberta", { nome: e.nome });
-  try { const r = await api("editor/peca", { nome: e.nome, folha: folhaAtual, ...muda, descr }); novoEstado(r); msg(descr, "ok"); }
+  const fs = alvos(), descr = ("cor" in muda ? tr("simu.peca.d_cor", { nome: e.nome, cor: tr("simu.peca.cor_" + muda.cor) }) : tr(muda.ligada ? "simu.peca.d_fechada" : "simu.peca.d_aberta", { nome: e.nome })) + nosSMs(fs);
+  try { const r = await api("editor/peca", { nome: e.nome, folha: folhaAtual, folhas: fs, ...muda, descr }); novoEstado(r); msg(descr, "ok"); }
   catch (er) { msg(er.message, "erro"); }
 }
 // o botão de apertar: cada aperto e cada soltura vão ao servidor, na ordem (o último valor sozinho perderia um clique rápido)
 let filaAperta = Promise.resolve();
 function mandaAperta(alvo, ligada) {
   const rodada = vivosUi.rodada; if (rodada == null) return;
-  vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now()); const seq = vivosUi.seq;
+  const seq = vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now());
   pecasMao[alvo] = { ligada, t: Date.now() }; pintaPecas();
-  filaAperta = filaAperta.then(() => api("editor/vivo", { alvo, valor: ligada, rodada, seq })).catch((e) => { if (vivosUi.rodada === rodada) msg(e.message, "erro"); });
+  filaAperta = filaAperta.then(() => enviaVivo({ alvo, valor: ligada, rodada, seq })).catch((e) => { if (vivosUi.rodada === rodada) msg(e.message, "erro"); });
 }
-let apertado = null;                                     // o alvo que a mão (ou o teclado) segura agora
-const aperta = (alvo) => { if (apertado) solta(); apertado = alvo; mandaAperta(alvo, true); };
-const solta = () => { if (!apertado) return; const a = apertado; apertado = null; mandaAperta(a, false); };
-for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, solta);
-document.addEventListener("visibilitychange", () => { if (document.hidden) solta(); });
-let girando = null;                                      // a seta de um potenciômetro na mão, com a rodada andando: anda junto com o ponteiro
+// quem segura cada botão agora: o ponteiro (cada dedo tem o seu número) ou "tecla". O dedo que solta é o que apertou: outro dedo
+// na tela não abre o contato
+const apertados = new Map();
+const aperta = (alvo, quem) => { solta(quem); const ja = [...apertados.values()].includes(alvo); apertados.set(quem, alvo); if (!ja) mandaAperta(alvo, true); };
+const solta = (quem) => { if (!apertados.has(quem)) return; const a = apertados.get(quem); apertados.delete(quem); if (![...apertados.values()].includes(a)) mandaAperta(a, false); };
+const soltaTudo = () => { for (const q of [...apertados.keys()]) solta(q); girando.clear(); };
+const girando = new Map();                               // a seta de um potenciômetro na mão, com a rodada andando: anda junto com o ponteiro (cada dedo com a sua)
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (ev) => { solta(ev.pointerId); girando.delete(ev.pointerId); }, true);
+addEventListener("blur", soltaTudo);
+document.addEventListener("visibilitychange", () => { if (document.hidden) soltaTudo(); });
+addEventListener("keyup", (ev) => { if (ev.key === " " || ev.key === "Enter") solta("tecla"); }, true);   // onde quer que o foco esteja
 addEventListener("pointermove", (ev) => {
-  if (!girando || ev.pointerId !== girando.id) return;
-  const v = ((sim.ultimaRodada || {}).vivos || []).find((q) => q.alvo === girando.alvo); if (!v || !["rodando", "pausada"].includes(sim.estado)) { girando = null; return; }
-  if (ev.clientX !== girando.x || girando.moveu) { girando.moveu = true; poeGiro(v, girando.pos + (ev.clientX - girando.x) / girando.px * 100); }
+  // solto fora do alcance da página (sobre o Scope, que é outra página, ou outra janela): o movimento seguinte já vem sem o botão
+  if (!(ev.buttons & 1) && (apertados.has(ev.pointerId) || girando.has(ev.pointerId))) { solta(ev.pointerId); girando.delete(ev.pointerId); return; }
+  const g = girando.get(ev.pointerId); if (!g) return;
+  const v = ((sim.ultimaRodada || {}).vivos || []).find((q) => q.alvo === g.alvo); if (!v || !["rodando", "pausada"].includes(sim.estado)) { girando.delete(ev.pointerId); return; }
+  if (ev.clientX !== g.x || g.moveu) { g.moveu = true; poeGiro(v, g.pos + (ev.clientX - g.x) / g.px * 100); }
 }, true);
-for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, (ev) => { if (t !== "blur" || ev.target === window) girando = null; }, true);   // (o blur de um campo também passa aqui)
 // a roda do mouse sobre a peça move a seta dela, em vez de dar zoom (Shift: de 0,5 em 0,5 %; o navegador manda o Shift no deltaX)
 addEventListener("wheel", (ev) => {
   const g = ev.target.closest && ev.target.closest("#svg .el.peca.gira"), v = g && !ev.ctrlKey && !ev.metaKey && vivoDaPeca(g.dataset.peca); if (!v) return;
@@ -3788,16 +3833,21 @@ addEventListener("wheel", (ev) => {
 }, { capture: true, passive: false });
 { // a mão numa peça do desenho, com a rodada andando: antes do resto (não arrasta a folha, não seleciona, nem o toque do celular)
   const daMao = (ev) => { const g = ev.target.closest && ev.target.closest("#svg .el.peca.mao"); return g && ev.button !== 1 && ev.button !== 2 && !ev.shiftKey ? g : null; };
+  // enquanto a mão segura, os eventos do ponteiro vêm para o desenho (o Scope ao lado é outra página: solto em cima dele, o botão
+  // ficava apertado); o clique do fim vem então do próprio desenho, e não é um clique na folha
+  let cliqueNosso = false;
+  const segura = (ev) => { cliqueNosso = true; try { $("svg").setPointerCapture(ev.pointerId); } catch (e) { /* o ponteiro já se foi */ } };
   addEventListener("pointerdown", (ev) => {
+    cliqueNosso = false;
     const g = daMao(ev), v = g && vivoDaPeca(g.dataset.peca); if (!v) return;
     ev.stopPropagation(); esconde();
-    if (v.tipo === "aperta") { aperta(v.alvo); return; }
-    if (v.pot) { girando = { alvo: v.alvo, x: ev.clientX, pos: +g.dataset.pos, px: cursoPx(g), id: ev.pointerId }; if (ev.cancelable) ev.preventDefault(); return; }
+    if (v.tipo === "aperta") { segura(ev); aperta(v.alvo, ev.pointerId); return; }
+    if (v.pot) { segura(ev); girando.set(ev.pointerId, { alvo: v.alvo, x: ev.clientX, pos: +g.dataset.pos, px: cursoPx(g) }); if (ev.cancelable) ev.preventDefault(); return; }
     const liga = !g.classList.contains("ligada"), ch = $("vivos").querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"] .vv-chave`);
     pecasMao[v.alvo] = { ligada: liga, t: Date.now() }; pintaPecas(); mandaVivo(v.alvo, liga);
     if (ch) { ch.setAttribute("aria-pressed", String(liga)); mostraVivo(ch.closest(".vv"), v); }   // o cartão acompanha na hora
   }, true);
-  for (const t of ["mousedown", "click", "dblclick", "touchstart", "contextmenu"]) addEventListener(t, (ev) => { if (daMao(ev)) { ev.stopPropagation(); if (ev.cancelable && t !== "touchstart") ev.preventDefault(); } }, { capture: true, passive: t === "touchstart" });
+  for (const t of ["mousedown", "click", "dblclick", "touchstart", "contextmenu"]) addEventListener(t, (ev) => { if (daMao(ev) || (cliqueNosso && ev.target === $("svg"))) { ev.stopPropagation(); if (ev.cancelable && t !== "touchstart") ev.preventDefault(); } }, { capture: true, passive: t === "touchstart" });
 }
 let setaMao = null;                                       // a seta de um potenciômetro na mão, com a simulação parada
 { // arrastá-la muda a posição no circuito (ao soltar, um passo do desfazer); o resto da peça continua a selecionar e a mudar de lugar.
@@ -3842,10 +3892,10 @@ let setaMao = null;                                       // a seta de um potenc
   for (const t of ["pointercancel", "blur"]) addEventListener(t, (ev) => { if (t !== "blur" || ev.target === window) larga(); }, true);   // (o blur de um campo também passa aqui)
   addEventListener("keydown", (ev) => { if (ev.key === "Escape" && setaMao) { ev.stopPropagation(); larga(); } }, true);
 }
-$("vivos").addEventListener("pointerdown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (b && ev.button === 0) aperta(b.closest(".vv").dataset.alvo); });
+$("vivos").addEventListener("pointerdown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (b && ev.button === 0) { try { b.setPointerCapture(ev.pointerId); } catch (e) { /* ok */ } aperta(b.closest(".vv").dataset.alvo, ev.pointerId); } });
 $("vivos").addEventListener("keydown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (!b || (ev.key !== " " && ev.key !== "Enter")) return;
-  ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) aperta(b.closest(".vv").dataset.alvo); });
-$("vivos").addEventListener("keyup", (ev) => { if (ev.target.closest(".vv-aperta") && (ev.key === " " || ev.key === "Enter")) { ev.preventDefault(); solta(); } });
+  ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) aperta(b.closest(".vv").dataset.alvo, "tecla"); });
+$("vivos").addEventListener("keyup", (ev) => { if (ev.target.closest(".vv-aperta") && (ev.key === " " || ev.key === "Enter")) ev.preventDefault(); });
 const vivoDe = (lin) => ((sim.ultimaRodada && sim.ultimaRodada.vivos) || []).find((v) => v.alvo === lin.dataset.alvo);
 $("vivos").addEventListener("input", (ev) => {
   const rg = ev.target.closest("input[type=range]"), lin = rg && rg.closest(".vv"); if (!lin) return;
@@ -3866,6 +3916,8 @@ $("vivos").addEventListener("click", (ev) => {
     mandaVivo(lin.dataset.alvo, true);
   } else if (b.classList.contains("vv-gravar")) {
     gravaDaqui();
+  } else if (b.classList.contains("vv-continuar")) {
+    controlaSim("continuar");
   } else if (b.classList.contains("vv-virar")) {
     viraRodada();
   } else if (b.classList.contains("vv-repetir")) {
@@ -3911,7 +3963,7 @@ function avisaTrechos(j) {
 }
 async function viraRodada() {
   const j = sim.ultimaRodada; if (!j || !j.bancada) return;
-  const pos = (j.vivos || []).filter((v) => v.tipo !== "pulso"), I = intervaloAmostra(); let conf = null;
+  const pos = (j.vivos || []).filter((v) => v.tipo !== "pulso" && v.tipo !== "aperta"), I = intervaloAmostra(); let conf = null;
   const tfim0 = Number(dados && dados.simulacao && dados.simulacao.tfim) > 0 ? Number(dados.simulacao.tfim) : 10 * (j.tfim || I * 100);
   const lista = pos.length ? `<ul class="m-virar">${pos.map((v) => `<li>${htmlMat(v.alvo)} = ${escT(si(v.valor, v.unidade || ""))}</li>`).join("")}</ul>`
     : `<p class="sutil">${escT(tr("simu.virar_sem_controles"))}</p>`;
@@ -4004,6 +4056,7 @@ function listaGlobais(caixa, travada = false) {       // a aba "variáveis globa
 }
 addEventListener("keydown", (ev) => {      // atalhos que o navegador não usa: Ctrl+Enter inicia; Espaço pausa e continua
   if (document.querySelector(".modal-fundo") || (ev.target.closest && ev.target.closest("input, select, textarea, [contenteditable], #ctl-editor"))) return;
+  if (ev.key === " " && ev.target.closest && ev.target.closest("#vivos button")) return;   // o espaço num botão do cartão é dele (não pausa)
   if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); iniciaSim(); }
   else if (((ev.key === "s" || ev.key === "S") || (ev.key === "z" || ev.key === "Z") && ed.ligado) && (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && simulando()) { ev.preventDefault(); avisaTrava(); }
   else if ((ev.key === "s" || ev.key === "S") && (ev.ctrlKey || ev.metaKey) && !ev.shiftKey) { ev.preventDefault(); if (ed.ligado) salvar(); }
@@ -4073,17 +4126,23 @@ async function leCircuito(arq) {
   try { const e = await api("editor/aberto");
     if (e && !e.fechado && e.aberto === arq) { const j = await api("editor/estado");
       // (o mesmo circuito ainda: outra janela pode ter aberto outro entre as duas perguntas)
-      if (j && j.editor && j.folhas && j.arq === arq) { delete j.editor; return j; } }   // (dados.editor continua querendo dizer "editando")
+      if (j && j.editor && j.folhas && j.arq === arq) { delete j.editor; j.do_editor = true; return j; } }   // (dados.editor continua querendo dizer "editando"; do_editor: é o circuito do editor)
   } catch (er) { /* sem o editor: o arquivo */ }
   return api("circuito?arq=" + encodeURIComponent(arq));
+}
+// o circuito à vista, na URL e neste navegador: recarregar a página volta nele (abrir pela lista com o cadeado aberto não
+// escrevia, e recarregar no meio da simulação mostrava o circuito de antes, com o cartão deste)
+function lembraModelo(arq) {
+  try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
+  const q = new URLSearchParams(location.search); q.set("modelo", arq); history.replaceState(null, "", "?" + q.toString());
 }
 async function carrega(arq) {
   $("erro").textContent = ""; $("svg").innerHTML = ""; $("info").textContent = tr("simu.lendo_modelo");
   let j; try { j = await leCircuito(arq); }   // leitura: repete uma vez se a conexão cair
   catch (e) { $("erro").textContent = e.message || tr("simu.erro_ler_modelo"); $("info").textContent = ""; return; }
+  if (dados && dados.arq !== arq) esqueceVivos();         // (o "repetir os movimentos" era do outro)
   dados = j; folhaAtual = "0"; desenha(); ajusta();
-  try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
-  const q = new URLSearchParams(location.search); q.set("modelo", arq); history.replaceState(null, "", "?" + q.toString());
+  lembraModelo(arq);
   confereControleDoCircuito();
 }
 $("bt-ajustar").onclick = ajusta;
@@ -4236,7 +4295,10 @@ $("sel-modelo").onchange = async (e) => {
   // pelas mudanças não salvas (abrir o último deste navegador, se for outro, perguntaria antes)
   // Um circuito novo sem nome aberto no servidor: o "+ Novo" não abre nada antes (abrir perguntaria): mostra aquele
   const pedeNovo = !VISTA_CODIGO && new URLSearchParams(location.search).has("novo");
-  const continua = !VISTA_CODIGO && new URLSearchParams(location.search).has("continua");   // (o celular: o circuito novo sem nome do servidor, como está)
+  let continua = !VISTA_CODIGO && new URLSearchParams(location.search).has("continua");   // (o celular: o circuito novo sem nome do servidor, como está)
+  // com uma simulação andando, a página recarregada (sem um arquivo no endereço) mostra o circuito dela, e não o último arquivo
+  // deste navegador: um circuito novo, ainda sem nome, sumia da tela no meio do Run
+  if (!VISTA_CODIGO && !pedeNovo && !continua && !quer) try { continua = ["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado); } catch (e) { /* o de sempre */ }
   let semNome = null;
   if (VISTA_CODIGO || pedeNovo || continua) {
     try { const e = await api("editor/estado"); if (e && arqs.includes(e.arq)) quer = e.arq; else if ((pedeNovo || continua) && e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; }
@@ -4254,7 +4316,7 @@ $("sel-modelo").onchange = async (e) => {
   // o cadeado começa aberto (editando), a não ser que tenha sido fechado neste navegador: assim o servidor conhece o circuito
   // (as medidas e atuações do controle) sem precisar lembrar de abrir a edição
   let travado = false; try { travado = localStorage.getItem("maisim-simu-travado") === "1"; } catch (e) { /* ok */ }
-  if ((arq || fechado) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
+  if ((arq || fechado || (semNome && continua)) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("contas")) {   // a IA do trilho, de outra página: as contas abertas
     const q = new URLSearchParams(location.search); q.delete("contas"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof abreJanelaClaude === "function") abreJanelaClaude();
@@ -4323,6 +4385,8 @@ async function circuitoMudou(m) {                       // a outra janela mudou 
     const j = await api("editor/estado"), outro = !!(m.outro && m.arq && m.arq !== ed.abertoSel);   // a mesma janela reabrindo o mesmo: nada a refazer
     if (j.fechado) { mostraFechado(j); return; }                                        // a outra janela fechou o circuito
     if (outro && m.arq !== $("sel-modelo").value && [...$("sel-modelo").options].some((o) => o.value === m.arq)) { $("sel-modelo").value = m.arq; mostraModelo(); }
+    if (outro) esqueceVivos();
+    if (outro && $("sel-modelo").value === m.arq) lembraModelo(m.arq);
     if (m.arq) ed.abertoSel = m.arq;
     const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0";
     if (m.sujo !== undefined) marcaSujo(m.sujo);
@@ -4342,12 +4406,14 @@ if (canal) canal.onmessage = async (ev) => {
 addEventListener("storage", (ev) => {                   // Δt e tempo final mudados na outra janela (o Ts do controle depende deles)
   if (ev.key !== "maisim-simu-sim") return;
   try { Object.assign(sim.par, JSON.parse(ev.newValue || "{}")); } catch (e) { /* ok */ }
+  mostraRun(); tituloPlay();                             // o botão Run e o ▶ desta janela também
   if (typeof infoTs === "function" && $("ctl-ts")) { infoTs(); infoAtraso(); }
 });
 // o idioma mudou (o PT/EN do trilho, nesta janela ou noutra): o que este arquivo escreve na página volta no idioma novo (o HTML
 // estático o aplica() já trocou). A linha de mensagens e o histórico ficam como foram escritos
 maisimI18n.aoMudar(() => {
   titulosCabecalho(); titulosPaineis(); estadoVer(); textosRede(); mostraRun();
+  if (sim.ultimaRodada && !$("vivos").hidden) desenhaVivos(sim.ultimaRodada);   // o cartão (com a rodada parada, ninguém mais o redesenha)
   document.querySelectorAll(".num-lido").forEach((n) => { if (n._campo && n._campo._confere) n._campo._confere(); });   // as notas dos números
   if (typeof marcaColunas === "function") marcaColunas();   // os títulos do ⇔ da IA
   const op = $("sel-modelo").querySelector(`option[value="${NOVO}"]`);   // o circuito novo, na lista escondida e no botão do modelo
@@ -4543,10 +4609,12 @@ if (MOVEL) (() => {
     setTimeout(ajusta, 80);
     // o arquivo do circuito muda sem a casca pedir (Salvar como…, Novo, abrir outro aqui dentro): ela fica sabendo (o título,
     // o Exportar .msd e o Início usam o arquivo de agora)
-    let arq = "";                                          // o arquivo e, num circuito novo, o nome dele (de um novo para outro novo o arquivo não muda)
+    // (o arquivo e, num circuito novo, o nome dele: de um novo para outro novo o arquivo não muda). Parte do que o "aberto" acabou
+    // de contar: um nome dado antes da 1ª conferência também vai (o título ficava no circuito de antes)
+    const deAgora = () => { const a = $("sel-modelo").value || ""; return a + "|" + (a === NOVO ? ed.novo || "" : ""); }; let arq = deAgora();
     let nEls = dados.folhas[folhaAtual].elementos.length;   // as peças que o "aberto" já contou: a 1ª diferença já vai (Codex, #217)
-    setInterval(() => { const a = $("sel-modelo").value || "", k = a + "|" + (a === NOVO ? ed.novo || "" : "");
-      if (k !== arq) { const primeira = !arq; arq = k; if (!primeira) casca({ tipo: "arquivo", arq: a, nome: a === NOVO ? ed.novo : "" }); }
+    setInterval(() => { const a = $("sel-modelo").value || "", k = deAgora();
+      if (k !== arq) { arq = k; casca({ tipo: "arquivo", arq: a, nome: a === NOVO ? ed.novo : "" }); }
       const n = dados && dados.folhas[folhaAtual] ? dados.folhas[folhaAtual].elementos.length : -1;   // as peças da folha à vista
       if (n >= 0 && n !== nEls) { nEls = n; casca({ tipo: "elementos", n }); } }, 700);
   })();

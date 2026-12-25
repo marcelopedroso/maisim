@@ -691,7 +691,8 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #vivos .vv-cab { display:flex; align-items:center; gap:10px; flex-wrap:wrap; color:var(--sutil); }
   #vivos .vv-cab b { color:var(--texto); font-weight:600; } #vivos .vv-cab .vv-lento { color:var(--erro); }
   #vivos .vv-cab select { font-size:12px; } #vivos .vv-fecha { margin-left:auto; border:0; background:none; cursor:pointer; color:var(--sutil); font-size:14px; padding:0 2px; }
-  #vivos .vv-lista { display:flex; flex-wrap:wrap; gap:8px 18px; }
+  #vivos .vv-lista { display:flex; flex-wrap:wrap; gap:8px 18px; max-height:30vh; overflow:auto; }   /* muitas peças: o cartão não cobre o desenho */
+  body.vista-codigo #vivos { display:none; }             /* a janela só do código não tem o circuito */
   #vivos .vv { display:flex; align-items:center; gap:8px; white-space:nowrap; }
   #vivos .vv input[type=range] { width:180px; } #vivos .vv output { min-width:64px; font-variant-numeric:tabular-nums; } #vivos .vv output.vv-pot { min-width:118px; }
   #vivos .vv button { font-size:12px; padding:3px 10px; border-radius:6px; border:1px solid var(--borda); background:var(--suave); cursor:pointer; }
@@ -700,7 +701,9 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   #vivos .vv-banc button:disabled { opacity:.5; cursor:default; } #vivos .vv-trecho { color:var(--sutil); font-variant-numeric:tabular-nums; }
   .modal ul.m-virar { margin:4px 0 10px; padding-left:20px; font-variant-numeric:tabular-nums; }
   #vivos .vv button[aria-pressed="true"] { background:var(--acento); color:#fff; border-color:var(--acento); }
+  #vivos .vv-aperta { touch-action:none; -webkit-user-select:none; user-select:none; }   /* segurar com o dedo: nem rola nem seleciona */
   #vivos .vv button.vv-aceso { background:#e8a33d; color:#fff; border-color:#e8a33d; }
+  body.movel:is(.mv-props, .mv-paleta, .vm-controle, .vm-ia) #vivos { display:none; }   /* no celular, só com o desenho à vista (cobria o fim das propriedades e do código) */
   body.movel #vivos { bottom:76px; } body.movel #vivos .vv input[type=range] { width:140px; }
   /* simulando, o circuito só para ver (Marcelo, 22/10): o aviso no painel do componente; a paleta apagada */
   #props .trava-circ { background:var(--aviso-bg); border:1px solid var(--aviso-borda); color:var(--aviso2); border-radius:6px; padding:6px 10px; font-size:12px; margin-bottom:8px; }

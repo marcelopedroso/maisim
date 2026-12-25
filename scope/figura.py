@@ -232,9 +232,11 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
     t1 = float(pedido["t1"]) if pedido.get("t1") is not None else t_fim
     if not t1 > t0:
         raise ErroFigura(lingua.tr("figura.janela"))
-    # um trecho longe do zero (a janela de uma bancada aos 37 min, uma captura): o eixo conta desde o começo do trecho
-    # ("Tempo desde 37 min 12 s (ms)"), não 2232,0001… s, em que os números do eixo nem se distinguem
-    ref = t0 if t0 > 0 and t0 >= 10 * (t1 - t0) else 0.0
+    # um trecho longe do zero de um Run (a janela dos 37 min, uma captura, um "Gravar daqui"): o eixo conta desde o começo do
+    # trecho ("Tempo desde 37 min 12 s (ms)"), não 2232,0001… s, em que os números do eixo nem se distinguem. A rodada com
+    # fim fica como sempre: refazer a figura de um artigo dá o mesmo eixo
+    do_run = isinstance(meta, dict) and bool(meta.get("bancada") or meta.get("origem"))
+    ref = t0 if do_run and t0 > 0 and t0 >= 10 * (t1 - t0) else 0.0
     esc, ut = _unidade_tempo(t0 - ref, t1 - ref)
     largura = float(est["largura"])
     n = len(paineis)

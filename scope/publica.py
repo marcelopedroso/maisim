@@ -1,6 +1,8 @@
 """Publicador do scope: o run.py (com --scope URL) entrega uma amostra por passo de controle; uma thread envia em lotes
 ao servidor (POST /publicar), para não atrasar a simulação; ao fim grava tudo em scope_<tag>.npz (modo Comparar).
 Se o servidor não estiver de pé, a simulação segue e só o arquivo é gravado."""
+import base64
+import contextvars
 import json
 import math
 import threading
@@ -12,7 +14,13 @@ from collections import deque
 
 import numpy as np
 
+import gatilho
+
 TWO_PI = 2 * np.pi
+TENTA_S = 1.0                          # a bancada cujo envio falhou: a tela inteira de novo, no máximo a cada segundo
+VIGIA_PERGUNTA_S = 1.0                 # sem nada a enviar (o Run pausado), pergunta ao scope se alguém armou um gatilho
+DISPAROS_MAX = 8                       # capturas à espera do envio (o scope fora do ar, ou outra rodada no ao vivo)
+ATENTO_S = 10.0                        # os envios falham há tanto tempo: o scope caiu, e a vigia para
 RETOMA_S = 2.0                         # a bancada que cedeu o ao vivo a outra rodada tenta voltar a cada 2 s (só volta com ele livre)
 
 
@@ -169,8 +177,14 @@ class PublicadorScope:
         self.rodada = None                 # o número que o scope deu a esta rodada (vai em cada mensagem: a de outra é recusada)
         self.cedida = False                # bancada: outra rodada está no ao vivo; esta tenta voltar a cada RETOMA_S
         self.prox_retoma = 0.0
+        self.prox_tenta = 0.0              # bancada: depois de um envio que falhou, só tenta de novo a partir daqui
         self.ao_ceder = None               # bancada: chamado com True ao ceder o ao vivo e False ao voltar (o aviso do simu)
         self.trecho = None                 # bancada: o "Gravar daqui" em andamento (grava_trecho), ou None
+        # bancada: os gatilhos armados nas páginas do Scope (vêm na resposta de cada envio): com um deles, a rodada não pula
+        # amostra, e o disparo vai inteiro ao scope ("disparo"), por mais curta que seja a tela
+        self.vigia = gatilho.Vigia((float(meta.get("dt") or 0) or 1e-6) * self.janela) if self.janela else None
+        self.prox_pergunta = self.mexeu = 0.0      # mexeu: quando veio a última amostra
+        self.sem_scope, self.disparos = None, []   # sem_scope: desde quando os envios falham (pausado, não há envio: segue armado)
         self._inicio()
         self.th = threading.Thread(target=self._laco, daemon=True)   # i18n-ok (sem texto; o run.py de fora importa este arquivo sem o config/)
         self.th.start()
@@ -211,11 +225,15 @@ class PublicadorScope:
                 j = json.loads(resp or b"null")
             except ValueError:
                 return None
+            if self.vigia is not None and isinstance(j, dict) and isinstance(j.get("atentos"), list):
+                with self.trava:
+                    self.vigia.poe(j["atentos"], self.ultimo if time.monotonic() - self.mexeu > 0.8 else None)
+                    self.sem_scope = None
             if isinstance(j, dict) and j.get("vendo"):   # uma página do Scope aberta: alguém olhando (o Run online pausa sem ninguém)
                 self.visto = time.monotonic()
             return j
         except Exception as e:             # o scope é opcional: avisa uma vez e segue
-            codigo = None
+            codigo, self.sem_scope = None, self.sem_scope or time.monotonic()
             if isinstance(e, urllib.error.HTTPError) and e.code == 409:
                 try:                       # sem o código (um scope antigo), o 409 era só o sem_inicio
                     codigo = json.loads(e.read() or b"{}").get("codigo") or "sem_inicio"
@@ -261,13 +279,38 @@ class PublicadorScope:
         with self.trava:
             self.enchendo = {}
 
-    def salto(self, canais):
-        """Uma amostra do trecho que a rodada anda sem ler (entre um quadro e outro): só a tendência e o valor atual."""
+    def atento(self):
+        """Alguém espera um disparo (o gatilho no Único ou no Normal de um painel): a rodada passa por aqui todas as amostras."""
+        if self.vigia is None or not self.vigia.ativa:
+            return False
+        if self.sem_scope is not None and time.monotonic() - self.sem_scope > ATENTO_S:
+            with self.trava:
+                self.vigia.poe([])
+            return False
+        return True
+
+    def bloco_atento(self, cols):
+        """Um bloco do salto em resolução cheia ({canal: vetor}), com um gatilho armado: só a vigia o vê."""
+        with self.trava:
+            self.vigia.bloco(cols)
+
+    def salto(self, canais, densa=False):
+        """Uma amostra do trecho que a rodada anda sem ler (entre um quadro e outro): só a tendência e o valor atual. densa: a
+        rodada está lendo todas (um gatilho armado), e esta ainda não passou pela vigia."""
         with self.trava:
             cv = {k: float(v) for k, v in canais.items()}
-            self.ultimo.update(cv)
+            if densa:
+                self.vigia.amostra(cv)
+            self._ultimo(cv)
             self.tendencia.amostra(cv.get("t", 0.0), cv)
             self.novo = True
+
+    def _ultimo(self, cv):
+        """O valor atual de cada sinal (o mostrador). O NaN (o controle não escreveu nessa amostra, como na do fim) não
+        apaga o último que houve."""
+        for k, v in cv.items():
+            if v == v or k not in self.ultimo:
+                self.ultimo[k] = v
 
     def grava_trecho(self, segundos, n_max, ao_fim, progresso=None):
         """Gravar daqui (a bancada): as próximas amostras em resolução cheia, por segundos simulados (no máximo n_max
@@ -308,7 +351,8 @@ class PublicadorScope:
         meio = 0.5 * float(self.meta.get("dt") or 0)    # os segundos pedidos inteiros: de t0 a t0 + segundos, as duas pontas
         if t - tr["t0"] >= tr["segundos"] - meio or tr["n"] >= tr["n_max"]:
             self.trecho = None
-            threading.Thread(target=self._fecha_trecho, args=(tr, True), daemon=True).start()   # i18n-ok (sem texto)
+            ctx = contextvars.copy_context()   # o idioma de quem começou o Run (o resumo do trecho sai nele, como no Parar)
+            threading.Thread(target=ctx.run, args=(self._fecha_trecho, tr, True), daemon=True).start()   # i18n-ok (o idioma vai no ctx)
 
     @staticmethod
     def _fecha_trecho(tr, completo):
@@ -323,11 +367,13 @@ class PublicadorScope:
         self.novo = True
         if self.trecho is not None:        # "Gravar daqui": a amostra vai também para o trecho
             self._no_trecho(cv)
+        if self.vigia.ativa:               # um gatilho armado
+            self.vigia.amostra(cv)
         if self.enchendo is not None:      # capturando um quadro
             q = self.enchendo
             for k, v in cv.items():
                 q.setdefault(k, []).append(v)
-            self.ultimo.update(cv)
+            self._ultimo(cv)
             self.tendencia.amostra(cv.get("t", 0.0), cv)
             if len(q.get("t", ())) >= j:   # cheio: vira a tela (o que vier depois, até o próximo salto, rola como antes)
                 self.tudo = {k: deque(v, maxlen=j) for k, v in q.items()}
@@ -341,7 +387,7 @@ class PublicadorScope:
                     self.tudo[k] = deque(maxlen=j)
             lt.append(v)
             self.tudo[k].append(v)
-        self.ultimo.update(cv)
+        self._ultimo(cv)
         self.tendencia.amostra(cv.get("t", 0.0), cv)
 
     def amostra_fina(self, formas):
@@ -352,7 +398,15 @@ class PublicadorScope:
                 self.lote.setdefault("fino_" + k, []).extend(v)
                 self.tudo.setdefault("fino_" + k, []).extend(v)
 
+    def _vence_vigia(self):
+        """Sem o scope (ou com outra rodada no ao vivo) ninguém espera os disparos desta: nada se acumula."""
+        if self.vigia is not None and (self.cedida or self.sem_scope is not None and time.monotonic() - self.sem_scope > ATENTO_S):
+            with self.trava:
+                self.vigia.poe([])
+                self.vigia.prontas, self.vigia.densos, self.disparos = [], [], []
+
     def _envia(self, final=False):
+        self._vence_vigia()
         if self.cedida:                    # outra rodada no ao vivo: nada vai; de tempos em tempos, tenta voltar (a tela
             if final or time.monotonic() < self.prox_retoma:   # inteira e a tendência inteira, como depois de um reinício)
                 with self.trava:
@@ -361,29 +415,58 @@ class PublicadorScope:
             self.prox_retoma = time.monotonic() + RETOMA_S
             with self.trava:
                 self.reinicia = True
+        if self.janela and not final and time.monotonic() < self.prox_tenta:   # o envio de antes falhou: as amostras seguem na
+            return                                                  # janela (tudo), que vai inteira na próxima
         with self.trava:
             lote, self.lote = self.lote, {}
             quadro, reinicio = None, self.reinicia and not final
             if self.pronto or reinicio:        # um quadro novo (ou o scope que reiniciou): vai a tela inteira, e o lote não
                 quadro, lote, self.pronto, self.reinicia = {k: list(v) for k, v in self.tudo.items()}, {}, False, False
-            foto = None
+            foto, densos = None, []
+            if self.janela:
+                self.vigia.olha()
+                self.disparos += self.vigia.prontas
+                self.vigia.prontas, densos = [], self.vigia.densos
+                self.vigia.densos = []
+                del self.disparos[:-DISPAROS_MAX]
             if self.janela and (lote or quadro or self.novo or final):   # copiado aqui, calculado fora da trava (a rodada
-                self.novo = False                                         # não espera a conta)
+                self.novo, self.mexeu = False, time.monotonic()           # não espera a conta)
                 self.vezes += 1                    # a tendência: ~1 vez/s, e a última no fim
                 manda_tend = (final or reinicio or self.periodo >= 1   # (de volta ao ao vivo: já com a tendência inteira)
                               or self.vezes % max(1, round(1.0 / self.periodo)) == 1)
                 foto = (dict(self.ultimo), {k: list(v) for k, v in self.tudo.items() if k != "t"},
                         self._tendencia() if manda_tend else None)
-        arred = lambda d: {k: [round(x, 6) if math.isfinite(x) else None for x in v] for k, v in d.items()}
+        # o tempo até o picossegundo (com 6 casas, amostras a menos de 1 µs caíam no mesmo instante) e os valores com 9
+        # algarismos (com 6 casas, uma corrente de 0,3 µA ia como 0)
+        arred = lambda d: {k: [(round(x, 12) if k == "t" else float(f"{x:.9g}")) if math.isfinite(x) else None for x in v] for k, v in d.items()}
         if reinicio and not self._inicio(retoma=True):   # o início de novo (o scope reiniciou, ou a outra rodada acabou):
             self.falhou = True             # a rodada reaparece ao vivo, com a tela atual; não entrou: nada vai (a tendência,
             return                         # quando entrar, vai inteira)
         if quadro:                         # a tela inteira de uma vez
-            self._post({"tipo": "quadro", "lote": arred(quadro)})
+            self._entrega({"tipo": "quadro", "lote": arred(quadro)})
         if lote:
-            self._post({"tipo": "dados", "lote": arred(lote)})
-        if foto is not None:
-            self._post(self._foto_bancada(*foto))
+            self._entrega({"tipo": "dados", "lote": arred(lote)})
+        while self.disparos:               # o que a vigia pegou, antes do aviso de que ela largou o pedido
+            d = self.disparos[0]
+            if self._post({"tipo": "disparo", "id": d["id"], "t": d["t"], "lote": {
+                    k: base64.b64encode(np.asarray(v, dtype="<f8").tobytes()).decode() for k, v in d["lote"].items()}}) is None and self.rede:
+                break                      # não chegou: tenta de novo no próximo envio
+            self.disparos.pop(0)
+        if foto is not None:               # (o pedido que veio na resposta do envio acima já conta: a página sabe antes)
+            self._post(dict(self._foto_bancada(*foto), vigiando=list(self.vigia.pedidos), densos=densos))
+            self.prox_pergunta = time.monotonic() + VIGIA_PERGUNTA_S
+        elif self.janela and not final and time.monotonic() >= self.prox_pergunta:   # pausado: quem arma agora já vale na volta
+            antes = list(self.vigia.pedidos)
+            self._post({"tipo": "vigia", "vigiando": antes})
+            self.prox_pergunta = time.monotonic() + (VIGIA_PERGUNTA_S if list(self.vigia.pedidos) == antes else 0)   # mudou: já diz
+
+    def _entrega(self, obj):
+        """As amostras ao scope. Na bancada, um envio que não chegou deixaria um buraco na tela até rolar para fora: a próxima
+        vai com a tela inteira (daqui a TENTA_S: com o scope fora do ar, não refaz a janela a cada período)."""
+        if self._post(obj) is None and self.janela and self.rede and not (self.reinicia or self.cedida):   # (esses já refazem)
+            with self.trava:
+                self.pronto = True
+            self.prox_tenta = time.monotonic() + TENTA_S
 
     def _tendencia(self):
         """O que vai da tendência (com a trava): só as colunas novas (a inteira tinha ~100 kB a cada segundo, 3/4 do que ia

@@ -238,7 +238,21 @@ try:
         time.sleep(segundos)
         b, tb = api("editor/rodada")["t"], time.monotonic()
         return (b - a) / (tb - ta), j
-    v_longa, j = velocidade({"dt": "1e-06", "tfim": "2", "nome": "bancada_longa_api", "amostras": "100", "bancada": "1"})
+    def compara(curta, longa, v_longa):
+        """A velocidade da janela curta contra a da longa, e a da longa. As duas são medidas em momentos diferentes: com o
+        computador ocupado numa delas, a conta dava menos da metade; aí o par é medido de novo, até duas vezes."""
+        v_curta, j = velocidade(curta)
+        for _ in range(2):
+            if v_curta >= 0.5 * v_longa:
+                break
+            for ped in (longa, curta):
+                api("editor/parar", {})
+                pastas.append(Path(caminho(espera(api("editor/rodada"))["arquivo"])).parent)
+                v_longa, v_curta = (velocidade(ped)[0], v_curta) if ped is longa else (v_longa, velocidade(ped)[0])
+        return v_curta, v_longa
+    LONGA = {"dt": "1e-06", "tfim": "2", "nome": "bancada_longa_api", "amostras": "100", "bancada": "1"}
+    LONGA_C = dict(LONGA, nome="bancada_longa_ctl_api")
+    v_longa, j = velocidade(LONGA)
     ok(v_longa > 0, f"a bancada de janela longa começou e anda: {v_longa:.3g} s/s" + ("" if v_longa > 0 else f" ({j})"))
     api("editor/parar", {})
     j = espera(api("editor/rodada"))
@@ -264,7 +278,7 @@ try:
             pass
     th = threading.Thread(target=escuta, args=(5.0,), daemon=True)
     th.start()
-    v_curta, j = velocidade({"dt": "1e-06", "tfim": "0.001", "nome": "bancada_quadros_api", "amostras": "1000", "bancada": "1"})
+    v_curta, v_longa = compara({"dt": "1e-06", "tfim": "0.001", "nome": "bancada_quadros_api", "amostras": "1000", "bancada": "1"}, LONGA, v_longa)
     ok(v_curta > 0 and v_curta >= 0.5 * v_longa, f"a janela curta (1 ms, um passo por amostra) anda como a longa: {v_curta:.2f} contra {v_longa:.2f} s/s")
     api("editor/parar", {})
     j = espera(api("editor/rodada"))
@@ -281,11 +295,11 @@ try:
     # segue (o controle roda a cada Ts), só sem as de dentro
     r = api("editor/controle", {"controle": dict(BASE, ativo=True, vivos=[], codigo="def passo(t, m, p, e):\n    return {}\n")})
     ok("ERRO" not in r, f"o controle em Python guardado: {r.get('erro', '')}")
-    v_longa_c, j = velocidade({"dt": "1e-06", "tfim": "2", "nome": "bancada_longa_ctl_api", "amostras": "100", "bancada": "1"})
+    v_longa_c, j = velocidade(LONGA_C)
     ok(v_longa_c > 0, f"com controle, a bancada de janela longa começou e anda: {v_longa_c:.3g} s/s" + ("" if v_longa_c > 0 else f" ({j})"))
     api("editor/parar", {})
     pastas.append(Path(caminho(espera(api("editor/rodada"))["arquivo"])).parent)
-    v_curta_c, j = velocidade({"dt": "1e-06", "tfim": "0.001", "nome": "bancada_quadros_ctl_api", "amostras": "1000", "bancada": "1"})
+    v_curta_c, v_longa_c = compara({"dt": "1e-06", "tfim": "0.001", "nome": "bancada_quadros_ctl_api", "amostras": "1000", "bancada": "1"}, LONGA_C, v_longa_c)
     ok(v_curta_c > 0 and v_curta_c >= 0.5 * v_longa_c, f"com controle em Python, a janela curta anda como a longa: {v_curta_c:.3g} contra {v_longa_c:.3g} s/s")
     api("editor/parar", {})
     j = espera(api("editor/rodada"))

@@ -246,7 +246,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     // nome aparecer, e não um tempo fixo, que numa máquina lenta acabava antes; se não vier, a conferência falha com o que ficou)
     const esperaTitulo = (nome) => pg.waitForFunction((n) => document.getElementById("titulo").textContent.includes(n), nome, { timeout: 15000 }).catch(() => {});
     await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(600);
-    await pg.locator("#novo-bt").tap(); await pg.waitForTimeout(4000);
+    await pg.locator("#novo-bt").tap();                   // (o nome é dado assim que o campo aparece: antes da 1ª conferência da ponte, o título ficava no circuito de antes)
     const campoNome = pg.frameLocator("#f-simu").locator(".modal input").first();
     if (await primeiro([["descartar", tem(botaoDescartar())], ["nome", tem(campoNome)]]) === "descartar") {
       await botaoDescartar().first().tap(); await pg.waitForTimeout(2500); await primeiro([["nome", tem(campoNome)]]);

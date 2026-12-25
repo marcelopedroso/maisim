@@ -47,7 +47,7 @@ ok(g.rearma(T, 1.8 / 60).size == 3 and g.rearma(T, 0).size == 6, "o rearme: com 
 r = g.calcula(t, x, {"x": x}, CFG)
 ok(r["estado"] == "disparo" and r["disparos"] == 2 and r["k"] == 1 and abs(r["t"][0] - 3 / 60) < 1e-4,
    f"Auto com disparo: 2 aceitos (a janela de 2 períodos rearma a cada 2; o de 83 ms não cabe inteiro até 100 ms), o mais novo em {r['t'][0] * 1e3:.2f} ms")
-r = g.calcula(t, x, {"x": x}, dict(CFG, janela=0.5 / 60, n=3))
+r = g.calcula(t, x, {"x": x}, dict(CFG, janela=0.5 / 60, n=3, pontos=900))   # 833 amostras: menos que os pontos
 ok(r["disparos"] == 5 and len(r["t"]) == 3 and r["k"] == 4 and len(r["y"]["x"]) == 3 and np.allclose(np.diff(r["t"]), 1 / 60, atol=1e-4),
    f"persistência 3: as 3 mais novas, em ordem ({', '.join(f'{v * 1e3:.2f}' for v in r['t'])} ms; o de 99,96 ms não cabe inteiro)")
 r2 = g.calcula(t, x, {"x": x}, dict(CFG, janela=0.5 / 60, n=2, k=1), T_aceitos=r["T_aceitos"])
@@ -81,12 +81,35 @@ rv = g.calcula(t, x, {"x": x}, dict(CFG, modo="unico", desde=0.095, janela=0.5 /
 ok(ru["estado"] == "disparo" and abs(ru["t"][0] - 3 / 60) < 1e-4 and rv["estado"] == "armado" and not rv["t"],
    f"Único armado em 40 ms: o disparo de {ru['t'][0] * 1e3:.2f} ms; armado em 95 ms: esperando")
 
+# de 1 a 2 amostras por ponto (a janela de 20 ms a 10 µs num painel de 1000 a 2000 px): interpolar pularia amostras, e um
+# pulso de uma amostra sumiria (o do gate de um transistor); com a envoltória, ele aparece em toda posição
+sumiu, pontos_ = 0, 800
+for N in (1000, 1200, 1590):
+    tp = np.arange(4 * N) * 1e-5
+    for pos in range(N + 7, 2 * N, 37):
+        fonte_, pulso = np.zeros(4 * N), np.zeros(4 * N)
+        fonte_[N:] = 1.0                                       # o disparo, na amostra N
+        pulso[pos] = 1.0
+        rp = g.calcula(tp, fonte_, {"p": pulso}, dict(CFG, nivel=0.5, hist=0.0, janela=N * 1e-5, pre=0.0, pontos=pontos_, modo="normal", k=0))
+        sumiu += not np.nanmax(rp["y"]["p"][0]) == 1.0
+ok(sumiu == 0, f"entre 1 e 2 amostras por ponto, um pulso de uma amostra sempre aparece ({sumiu} sumiram)")
+
 # 3. o ajuste automático
 s = g.sugere(t, x)
 ok(s and abs(s["nivel"]) < 0.02 and 0 < s["hist"] < 0.1 and abs(s["janela"] - 2 / 60) < 1e-3 and s["pre"] == 0.1,
    f"ajuste num seno de 60 Hz: nível {s['nivel']:.3f}, histerese {s['hist']:.3f}, janela {s['janela'] * 1e3:.2f} ms")
 s0 = g.sugere(t, z)
 ok(s0 and s0["janela"] is None and g.sugere(t, np.full_like(t, np.nan)) is None, "ajuste numa fonte parada: sem janela; sem valor: nada")
+# o botão do "Como usar" (1,8 V solto, 5 V apertado): solto, o Ajustar diz que a fonte está parada; os números do exemplo disparam
+solto = np.full(20_000, 1.8); resto = solto + 1e-9 * np.sin(np.arange(solto.size)); tb = np.arange(solto.size) * 1e-5
+aperto = solto.copy(); aperto[12_000:12_100] = 5.0                                      # 1 ms em 200: menos de 1 % da tela
+p1, p2, p3 = (g.sugere(tb, y_) for y_ in (solto, resto, aperto))
+ok(p1.get("parado") == 1.8 and abs(p2.get("parado", 9) - 1.8) < 1e-6 and "parado" not in s, f"o botão solto, com ou sem o resto numérico do solver: parado em {p1.get('parado')} V; um seno, não")
+ok("parado" not in p3 and abs(p3["nivel"] - 3.4) < 1e-9 and 0 < p3["hist"] < 0.2, f"um aperto mais estreito que 1 % da tela conta: o nível no meio ({p3['nivel']:g} V)")
+um = lambda nivel, hist: g.calcula(tb, aperto, {"v": aperto}, {"nivel": nivel, "borda": "subida", "hist": hist, "janela": 0.02, "pre": 0.1, "holdoff": 0, "modo": "unico", "n": 1, "pontos": 200, "desde": 0.05})["t"]
+r_ = {c: um(*c) for c in ((3.4, 0.0), (3.4, 0.3), (0.0, 4.0), (1.8, 0.0))}
+ok(all(len(r_[c]) == 1 and abs(r_[c][0] - 0.12) < 2e-5 for c in ((3.4, 0.0), (3.4, 0.3))) and not len(r_[(0.0, 4.0)]) and not len(r_[(1.8, 0.0)]),
+   f"o exemplo do Como usar: nível 3,4 com histerese 0 ou 0,3 pega o aperto; nível 0 com histerese 4, e o nível no valor de solto, nunca ({r_})")
 
 # 4. as rotas, num scope subido aqui
 TMP = Path(tempfile.mkdtemp(prefix="maisim-gatilho-"))

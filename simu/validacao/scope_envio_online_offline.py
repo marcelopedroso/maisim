@@ -80,6 +80,31 @@ def posta(obj):
         return j
 
 
+# o Único com o Run pausado mostra o que a tela tem; um Run que manda uma tela a cada 3 s não está pausado, só é lento
+def armado(parada, ritmo, passo=1e-3, tela=5000):
+    """O estado do Único num sinal de 1 Hz, com a última amostra há "parada" segundos e um envio a cada "ritmo" segundos."""
+    posta({"tipo": "inicio", "meta": {"planta": "gecko-maisim", "rotulo": "lento", "dt": passo, "bancada": {"janela": tela}}})
+    for k in range(4):                                             # 0,6 s simulados por envio
+        with srv.trava:
+            srv.vivo["amostra"] -= ritmo
+        t_ = np.arange(k * 600, (k + 1) * 600) * passo
+        posta({"tipo": "dados", "lote": {"t": t_.tolist(), "v": (np.mod(t_, 1.0) >= 0.49).astype(float).tolist()}})
+    with srv.trava:
+        srv.vivo["amostra"] -= parada
+    q_ = urllib.parse.urlencode({"rodada": NUM["rodada"], "fonte": "v", "canais": "v", "nivel": 0.5, "hist": 0.1, "janela": 1.5, "pre": 0.5, "modo": "unico", "desde": 0.1, "n": 1, "pontos": 100})
+    with urllib.request.urlopen(f"{URL}/gatilho?{q_}", timeout=10) as r:
+        b = r.read()
+    return json.loads(b[8:8 + int.from_bytes(b[4:8], "little")])["estado"]
+
+
+r_ = [armado(0.1, 0.2), armado(2.6, 0.2), armado(2.6, 3.0), armado(12.0, 3.0)]
+ok(r_ == ["armado", "disparo", "armado", "disparo"], f"o Único sem a janela cheia: espera com o Run andando, mostra com ele pausado, e um Run lento (uma tela a cada 3 s) não conta como pausado ({r_})")
+cabe, srv.gatilho.VIGIA_AMOSTRAS = srv.gatilho.VIGIA_AMOSTRAS, 1000
+r_ = [armado(0.1, 0.2, tela=5000), armado(0.1, 0.2, tela=8000)]
+srv.gatilho.VIGIA_AMOSTRAS = cabe
+ok(r_ == ["disparo", "armado"], f"com a janela grande demais para a vigia: espera a varredura cheia se a tela a guarda; se não, mostra o que tem ({r_})")
+
+
 class Leitor:
     """Uma página do /eventos: guarda cada evento com a hora, o tamanho e o conteúdo."""
 
@@ -114,6 +139,27 @@ def quadro(k):
     tt = [round((k * J + i) * 1e-6, 9) for i in range(J)]
     return {"tipo": "quadro", "lote": {"t": tt, **{f"s{c}": [round(float(np.sin(2 * np.pi * 1000 * x + c)), 6) for x in tt] for c in range(6)}}}
 
+
+# o começo que falta numa captura do gatilho (a vigia do Run começou depois do clique) vem das amostras que a tela já tem
+def captura_completa(tela, ini, T=1.0, antes=0.02, fim=1.05, passo=1e-4):
+    """A 1ª amostra da captura depois de completada, e se ela ficou sem buraco e com os valores certos."""
+    srv.vivo["dados"] = {"t": [float(x) for x in tela], "a": [2 * float(x) for x in tela]}
+    t_ = np.arange(round(ini / passo), round(fim / passo)) * passo
+    c = {"t": T, "lote": {"t": t_, "a": 2 * t_, "b": np.ones(t_.size)}}
+    srv.completa_captura(c, antes); L = c["lote"]
+    n = L["t"].size - t_.size
+    return round(float(L["t"][0]), 6), bool(np.diff(L["t"]).max() < 1.5 * passo and np.allclose(L["a"], 2 * L["t"]) and np.isnan(L["b"][:n]).all() and L["b"].size == L["t"].size)
+
+
+rola = np.arange(5000, 10_300) * 1e-4                          # a tela que rola: 0,5 a 1,03 s, sem buraco
+r_ = captura_completa(rola, 0.99)
+ok(0.9797 <= r_[0] <= 0.98 and r_[1], f"captura sem o começo: completado com as amostras da tela, até o pré-disparo ({r_})")
+ok(captura_completa(np.arange(9850, 10_300) * 1e-4, 0.99) == (0.985, True), "a tela só tem uma parte: completa até onde dá")
+r_ = captura_completa(np.concatenate([rola[rola < 0.982], rola[(rola > 0.9849)]]), 0.99)
+ok(r_ == (0.985, True), f"com um buraco na tela (dois quadros), só o que emenda ({r_})")
+ok(captura_completa(rola[rola < 0.97], 0.99) == (0.99, True), "a tela não emenda com a captura: fica como veio")
+ok(captura_completa(rola, 0.97) == (0.97, True), "a captura inteira não muda")
+srv.vivo["dados"] = {}
 
 QUADROS = [quadro(k) for k in range(8)]
 
@@ -152,12 +198,12 @@ n_ = len(pg.desde(t0, "bancada"))                             # (quantos vão em
 ok(k >= 8 and n_ >= k - 1, f"o mostrador segue indo (pequeno, como antes): chegaram {n_} de {k}")
 
 # a pausa: nada novo por ENVIO_QUIETO_S → a tela inteira, uma vez
-tp = time.monotonic()
+tp = time.monotonic()                                     # (o último envio foi 0,25 s antes: a espera do laço)
 time.sleep(srv.ENVIO_QUIETO_S + 1.5)
 inteiras = [e for e in pg.desde(tp, "tela") if not e[3]["reduzida"]]
 ok(len(inteiras) == 1 and len(inteiras[0][3]["lote"]["t"]) == J and inteiras[0][3]["lote"] == QUADROS[(k - 1) % 8]["lote"],
    f"parada, chega a tela inteira, uma vez ({len(inteiras)}; {len(inteiras[0][3]['lote']['t']) if inteiras else 0} amostras), a última")
-ok(1.0 <= inteiras[0][0] - tp <= 2.6 if inteiras else False, f"depois de ~{srv.ENVIO_QUIETO_S:.0f} s parada" +
+ok(srv.ENVIO_QUIETO_S - 0.3 <= inteiras[0][0] - tp <= 2.6 if inteiras else False, f"depois de ~{srv.ENVIO_QUIETO_S:.0f} s parada" +
    (f" ({inteiras[0][0] - tp:.2f} s)" if inteiras else ""))
 time.sleep(1.5)
 ok(not pg.desde(inteiras[0][0] + 0.01 if inteiras else tp, "tela"), "e nada mais enquanto parada")

@@ -22,7 +22,7 @@ const grava = (arq, alfa) => execFileSync(process.env.MAISIM_PYTHON || "python3"
 t = np.arange(0, 0.1, 1e-5); f = (2*np.pi*60*t) % (2*np.pi); h = f % np.pi
 meta = {"planta": "gecko-maisim", "rotulo": "gatilho_teste", "modelo": "gatilho_teste.ipes", "dt": 1e-5, "Ts": 1e-5, "n_fino": 1, "tfim": 0.1, "acionamentos": []}
 np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, v_rede=180*np.sin(2*np.pi*60*t), v_rampa=10*h/np.pi,
-         pulso=((h > ${alfa}*np.pi) & (h < ${alfa}*np.pi + 0.15)).astype(float))`]);
+         pulso=((h > ${alfa}*np.pi) & (h < ${alfa}*np.pi + 0.15)).astype(float), v_solto=np.full(t.size, 1.8), v_aperto=np.where((t > 0.05) & (t < 0.0505), 5.0, 1.8))`]);
 const pub = (obj) => new Promise((feito, erro) => { const d = Buffer.from(JSON.stringify(obj));
   const r = http.request({ host: "127.0.0.1", port: PORTA_SCOPE_ISOLADO, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { res.resume(); res.on("end", feito); }); r.on("error", erro); r.end(d); });
@@ -57,7 +57,8 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     // 1. ligar pelo menu
     await pg.evaluate(`${P}.querySelector(".b-gat").click()`);
     await pg.click(".menu-gat .g-on");
-    await espera("p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gat.janela > 0.016 && p.gat.janela < 0.017");
+    // (a resposta já com o nível do Ajustar: a do pedido de antes dele, num computador carregado, ainda está na tela)
+    await espera("p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gat.janela > 0.016 && p.gat.janela < 0.017 && !p.gatPedindo && p.gatRes.A.cab.t.length");
     let v = await vista();
     ok(v.on && v.gat.fonte === "v_rampa" && Math.abs(v.gat.nivel - 5) < 0.1 && Math.abs(v.gat.janela - 1 / 60) < 2e-4 && v.gat.pre === 0.1,
        `ligado pelo menu: a fonte é o 1º sinal (v_rampa), o Ajustar: nível ${v.gat.nivel}, janela ${(v.gat.janela * 1e3).toFixed(3)} ms (dois meios ciclos), 10 % antes`);
@@ -119,6 +120,29 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     v = await vista();
     ok(!v.on && v.rot === "t (ms)" && v.x1 > 90 && v.med !== "none", `desligado: o tempo da rodada de novo (até ${v.x1 && v.x1.toFixed(1)} ms), com a medição`);
     await pg.keyboard.press("Escape");
+    // 9b. o Ajustar com a fonte parada (um botão solto) mantém o nível da pessoa e avisa; o "Como usar", com o passo a passo
+    const menu = (pagina) => pagina.evaluate(`(() => { const m = document.querySelector(".menu-gat"), G = ${P}._painel.gat, c = m.querySelector(".g-como"), a = m.querySelector(".g-parado");
+      return { nivel: G.nivel, hist: G.hist, janela: G.janela, on: G.on, aviso: a ? a.textContent : "", como: !!(c && c.open), h4: m.querySelectorAll(".g-como h4").length,
+        passos: m.querySelectorAll(".g-como ol li").length, texto: c ? c.textContent : "", cabe: m.scrollWidth <= m.clientWidth + 1, rola: m.scrollTop }; })()`);
+    const avisa = () => pg.waitForSelector(".menu-gat .g-parado", { timeout: 5000 }).catch(() => {});
+    await pg.evaluate(`${P}.querySelector(".b-gat").click()`); await pg.click(".menu-gat .g-on");
+    const antes9 = await menu(pg);
+    await pg.selectOption(".menu-gat .g-fonte", "v_solto"); await avisa();
+    let mn = await menu(pg);
+    ok(/v_solto.*1,8/.test(mn.aviso) && mn.nivel === antes9.nivel && mn.hist === antes9.hist && mn.janela === antes9.janela, `a fonte parada: o Ajustar avisa ("${mn.aviso.slice(0, 60)}…") e o nível fica o de antes (${mn.nivel})`);
+    await pg.fill(".menu-gat .g-nivel", "3.4"); await pg.press(".menu-gat .g-nivel", "Tab"); mn = await menu(pg);
+    ok(mn.nivel === 3.4 && !mn.aviso, `digitar o nível (${mn.nivel}) tira o aviso`);
+    await pg.click(".menu-gat .g-ajusta"); await avisa(); mn = await menu(pg);
+    ok(mn.nivel === 3.4 && !!mn.aviso, `o botão Ajustar, com a fonte parada: o nível digitado fica (${mn.nivel})`);
+    await pg.selectOption(".menu-gat .g-fonte", "v_aperto");
+    await espera("Math.abs(p.gat.hist - 0.096) < 1e-6 && !p.gatPedindo && p.gatRes && p.gatRes.A && p.gatRes.A.cab && p.gatRes.A.cab.t.length === 1").catch(() => {});
+    mn = await menu(pg); v = await vista();
+    ok(!mn.aviso && Math.abs(mn.nivel - 3.4) < 1e-6 && v.cab && v.cab.t.length === 1 && Math.abs(v.cab.t[0] - 0.05) < 3e-5, `um aperto de 0,5 ms na gravação: o Ajustar acha o meio (${mn.nivel}) e dispara nele (${v.cab && v.cab.t[0]} s)`);
+    await pg.evaluate(() => { const s = document.querySelector(".menu-gat .g-como summary"); if (s) s.click(); }); await pg.waitForTimeout(80);
+    await pg.evaluate(() => { document.querySelector(".menu-gat").scrollTop = 200; document.querySelector('.menu-gat [data-borda="descida"]').click(); }); mn = await menu(pg);
+    ok(mn.como && mn.h4 === 6 && mn.passos === 5 && mn.cabe && mn.rola === 200 && /3,4 V/.test(mn.texto), `Como usar: ${mn.h4} partes, ${mn.passos} passos para pegar o aperto; continua aberto, no mesmo ponto, depois de uma mudança`);
+    await (await pg.$(".menu-gat")).screenshot({ path: "scope_gatilho_como.png" });
+    await pg.evaluate(() => document.querySelector('.menu-gat [data-borda="subida"]').click()); await pg.keyboard.press("Escape"); await pg.mouse.click(5, 5);
     // 10. ao vivo
     const pv = await ctx.newPage(); pv.on("pageerror", (e) => erros.push(e.message));
     let pedVivo = 0; pv.on("request", (q) => { if (/\/gatilho\?/.test(q.url())) pedVivo++; });
@@ -143,8 +167,21 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
     // parada por mais amostras do que o scope procura para trás (VIVO_PROCURA_MAX, 250 mil): a página guarda a última
     for (let i = 0; i < 26; i++) await pub(lote(10000, true));
     await pv.waitForTimeout(1200); e = await est();
-    const tem = await pv.evaluate(`(() => { const d = ${P}._painel.u.data; return d.slice(1).some((y) => Array.prototype.some.call(y, (v) => v > 1)); })()`);
+    const curva = () => pv.evaluate(`(() => { const p = ${P}._painel, y = p.u.data[p.gatSeries.findIndex((q) => q.se.canal === "v_rampa" && q.k === (p.gatN || 1) - 1) + 1]; return y ? Array.prototype.filter.call(y, (v) => v > 1).length : -1; })()`);   // os pontos da varredura mais nova
+    const tem = await curva() > 100;
     ok(/esperando o disparo/.test(e) && tem, `Normal, parada há mais que o scope procura: espera, com a última varredura na tela ("${e}")`);
+    // o painel mudou de largura (a janela, ou o eixo Y com números mais longos): com mais amostras na janela que o dobro da largura
+    // (aqui 6667), as respostas passam a ter outro número de pontos
+    await pv.evaluate(`(() => { const p = ${P}._painel; p.gat.janela = 4 / 60; marcaGat(p); guardaLayout(); criaGrafico(p); })()`);
+    for (let i = 0; i < 12; i++) { await pub(lote(1000)); await pv.waitForTimeout(40); }
+    for (let i = 0; i < 26; i++) await pub(lote(10000, true));
+    await pv.waitForTimeout(1200);
+    const larg = () => pv.evaluate(`${P}._painel.u.bbox.width`), vp = pv.viewportSize(), l0 = await larg();
+    await pv.setViewportSize({ width: vp.width - 180, height: vp.height }); await pv.waitForTimeout(500);
+    for (let i = 0; i < 3; i++) { await pub(lote(300, true)); await pv.waitForTimeout(500); }
+    const l1 = await larg(), tem2 = await curva(); e = await est();
+    ok(l1 < l0 - 50 && tem2 > 100 && /esperando o disparo/.test(e), `e com o painel mais estreito (${l0} → ${l1} px), a última varredura continua na tela (${tem2} pontos; "${e}")`);
+    await pv.setViewportSize(vp); await pv.evaluate(`(() => { const p = ${P}._painel; p.gat.janela = 1 / 60; marcaGat(p); guardaLayout(); criaGrafico(p); })()`); await pv.waitForTimeout(300);
     await modoV("auto"); await pub(lote(300, true)); await pv.waitForTimeout(900); e = await est();
     ok(/sem disparo/.test(e), `Auto, com a fonte parada: desenha o fim sem disparo ("${e}")`);
     await modoV("unico"); await pub(lote(300, true)); await pv.waitForTimeout(800); e = await est();

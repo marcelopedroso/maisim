@@ -40,6 +40,21 @@ ok(b.startswith(b"%PDF") and tipo == "application/pdf" and mb and abs(float(mb.g
 ok(b"/FontFile2" in b and b"STIX" in b, "PDF: as fontes TrueType embutidas (FontFile2), a STIX")
 b, tipo = gera(formato="svg"); ok(b"<svg" in b[:400] and tipo == "image/svg+xml", "SVG")
 b, tipo = gera(formato="eps"); ok(b.startswith(b"%!PS-Adobe") and b"%%BoundingBox" in b, "EPS com o BoundingBox")
+# o eixo longe do zero: num Run (a janela dos 37 min, uma captura, um trecho), desde o começo do trecho; na rodada com fim, o
+# de sempre (refazer a figura de um artigo dá o mesmo eixo)
+def eixo_t(origem):
+    a = T / f"scope_eixo_{origem or 'fim'}.npz"
+    tt = np.arange(0.4, 0.42, 1e-5)
+    np.savez(a, meta=json.dumps(dict({"planta": "gecko"}, **({"origem": origem} if origem else {}))), t=tt, v_o=tt)
+    figs, antes = [], figura.rotulo
+    figura.rotulo = lambda k, lg: figs.append(k) or antes(k, lg)
+    try:
+        figura.figura({"arq": str(a), "paineis": [{"sinais": [{"canal": "v_o"}]}], "estilo": {"preset": "ieee1"}, "formato": "svg"})
+    finally:
+        figura.rotulo = antes
+    return "desde" if "tempo" not in figs else "tempo"
+ok([eixo_t(o) for o in ("", "bancada", "captura", "trecho")] == ["tempo", "desde", "desde", "desde"],
+   f"o eixo conta desde o começo do trecho só no que veio de um Run: {[eixo_t(o) for o in ('', 'bancada', 'captura', 'trecho')]}")
 def dpi_png(b):
     i = b.find(b"pHYs")
     return round(struct.unpack(">I", b[i + 4:i + 8])[0] * 0.0254) if i > 0 else None

@@ -60,6 +60,7 @@ public final class MaiSimMotor {
      *  site, que abre e não manda nada) seguraria a fila; o simulador manda o 1º comando assim que conecta. */
     private static Socket aceita(ServerSocket ss) throws java.io.IOException {
         Socket s = ss.accept();
+        s.setTcpNoDelay(true);   // uma resposta maior que o buffer sai em pedaços, e o último esperava ~40 ms pela confirmação do anterior
         s.setSoTimeout(5000);
         return s;
     }
@@ -163,6 +164,26 @@ public final class MaiSimMotor {
     private boolean geckoSemLote = false;
 
     private String stepAmostras(String[] p) throws Exception {
+        double[] r = amostras(p);
+        int w = 2 + Integer.parseInt(p[3]) + Integer.parseInt(p[4 + Integer.parseInt(p[3])]), regs = r.length / w;
+        StringBuilder sb = new StringBuilder(Integer.toString(regs));
+        for (int i = 0; i < regs * w; i++) {
+            if (i % w == 1) sb.append(' ').append((int) r[i]);              // os passos feitos: inteiro
+            else sb.append(' ').append(r[i]);                                  // como o STEP/STEPA/GETM (Double.toString)
+        }
+        return sb.toString();
+    }
+
+    /** STEPSB: o STEPS com a resposta em binário (os mesmos registros, float64 little-endian em base64). O Run com um gatilho
+     *  armado lê todas as amostras de todos os sinais; em texto, isso custava 10 vezes mais que o próprio circuito. */
+    private String stepAmostrasBin(String[] p) throws Exception {
+        double[] r = amostras(p);
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(8 * r.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.asDoubleBuffer().put(r);
+        return java.util.Base64.getEncoder().encodeToString(b.array());
+    }
+
+    private double[] amostras(String[] p) throws Exception {
         int m = Integer.parseInt(p[1]), q = Integer.parseInt(p[2]), np = Integer.parseInt(p[3]);
         String[] pontos = Arrays.copyOfRange(p, 4, 4 + np);
         int na = Integer.parseInt(p[4 + np]);
@@ -174,20 +195,12 @@ public final class MaiSimMotor {
             catch (NoSuchMethodException semPatch) { }
         }
         if (mm == null) throw new IllegalStateException("SEM_LOTE");
-        double[] r;
-        try { r = (double[]) mm.invoke(g, m, q, (Object) pontos, (Object) medias); }
+        try { return (double[]) mm.invoke(g, m, q, (Object) pontos, (Object) medias); }
         catch (java.lang.reflect.InvocationTargetException e) {
             if (!metodoDesconhecido(e.getCause())) throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
             geckoSemLote = true;                                             // o Gecko não andou
             throw new IllegalStateException("SEM_LOTE");
         }
-        int w = 2 + np + na, regs = r.length / w;
-        StringBuilder sb = new StringBuilder(Integer.toString(regs));
-        for (int i = 0; i < regs * w; i++) {
-            if (i % w == 1) sb.append(' ').append((int) r[i]);              // os passos feitos: inteiro
-            else sb.append(' ').append(r[i]);                                  // como o STEP/STEPA/GETM (Double.toString)
-        }
-        return sb.toString();
     }
 
     /** INICIAL nome… → os valores em t = 0 (patch 0009, initialOutputs): depois do INIT e sem passo nenhum, o estado inicial
@@ -355,6 +368,7 @@ public final class MaiSimMotor {
             case "INITB": return iniciaSemFim(Double.parseDouble(p[1]));          // INITB dt: sem fim (a bancada, patch 0016)
             case "STEP": g.simulateSteps(Integer.parseInt(p[1])); return Double.toString(g.getSimulationTime());
             case "STEPA": return stepMedia(Integer.parseInt(p[1]), Arrays.copyOfRange(p, 2, p.length));   // STEPA n nome… → t médias
+            case "STEPSB": return stepAmostrasBin(p);                                // o STEPS em binário (base64)
             case "STEPS": return stepAmostras(p);                                    // STEPS m q np ponto… na média… → r registros
             case "INICIAL": return inicial(Arrays.copyOfRange(p, 1, p.length));      // INICIAL nome… → os valores em t = 0
             case "PREP": return prepara(p);                                          // PREP np ponto… na média… nc const…
@@ -404,7 +418,7 @@ public final class MaiSimMotor {
             }
             default: throw new IllegalArgumentException("unknown command: " + p[0] + " (commands: " + Arrays.toString(
                     new String[]{"PING", "OPEN", "SAVEAS", "CREATE", "DELETE", "MOVE", "POS", "ROTATE", "ORIENT", "RENAME", "PARAMS",
-                            "ACCPARAMS", "GETP", "SETP", "GETG", "SETG", "INNODE", "OUTNODE", "GETIN", "GETOUT", "LIST", "SHEET", "CLEAR", "INIT", "INITB", "STEP", "STEPA", "STEPS", "INICIAL", "PREP", "STEPC", "STEPCS", "TIME", "END", "GET", "GETM", "SETM", "QUIT"}) + ")");
+                            "ACCPARAMS", "GETP", "SETP", "GETG", "SETG", "INNODE", "OUTNODE", "GETIN", "GETOUT", "LIST", "SHEET", "CLEAR", "INIT", "INITB", "STEP", "STEPA", "STEPS", "STEPSB", "INICIAL", "PREP", "STEPC", "STEPCS", "TIME", "END", "GET", "GETM", "SETM", "QUIT"}) + ")");
         }
     }
 }
