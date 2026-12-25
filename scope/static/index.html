@@ -305,7 +305,7 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
   table.most td:first-child { font-size:14px; } table.most td.v-atual { font-weight:600; }
   table.most i.cor { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
   .banc-nota { font-size:12px; padding:3px 8px; color:var(--sutil); }
-  .cartao.gat .b-med, .cartao.gat .b-solto, .cartao.gat .medicao { display:none !important; }
+  .cartao.gat .b-solto, .cartao.gat .m-modo[data-k="ct"], .cartao.gat .m-modo[data-k="cy"], .cartao.gat .med-cur { display:none !important; }   /* o gatilho tem os cursores dele */
   .gat-barra { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; font-size:12px; padding:3px 6px; min-height:22px; }
   .gat-barra button { font-size:12px; padding:1px 7px; } .gat-barra button:disabled { opacity:.4; cursor:default; }
   .gat-barra .g-nav, .gat-barra .g-modos { display:inline-flex; gap:2px; } .gat-barra [hidden] { display:none; }

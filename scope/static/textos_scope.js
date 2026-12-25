@@ -350,6 +350,8 @@ maisimI18n.add({
   "scope.med.t_aprox": { pt: "o passo não divide o período: a janela tem até uma amostra a mais ou a menos que os períodos pedidos (média e harmônicos por mínimos quadrados, até 80 % da metade da taxa)", en: "the step does not divide the period: the window has up to one sample more or less than the requested periods (mean and harmonics by least squares, up to 80 % of half the rate)" },
   "scope.med.t_acima": { pt: "acima da metade da taxa de amostragem", en: "above half the sampling rate" },
   "scope.med.e_sem_dados": { pt: "sem dados", en: "no data" },
+  "scope.med.e_sem_disparo": { pt: "sem disparo na tela: nada a medir", en: "no trigger on screen: nothing to measure" },
+  "scope.med.jan_gat": { pt: "= {a} … {b} ms desde o disparo", en: "= {a} … {b} ms from the trigger" },
   "scope.med.e_sem_amostras": { pt: "sem amostras na janela", en: "no samples in the window" },
   "scope.med.e_incompleta": { pt: "janela incompleta: {N} de {Nesp} amostras", en: "incomplete window: {N} of {Nesp} samples" },
   "scope.med.e_faltam": { pt: "faltam {k} amostra(s) na janela", en: "{k} sample(s) missing in the window" },

@@ -4,7 +4,7 @@
 // - numa gravação: ligar pelo menu (a fonte é o 1º sinal do painel e o Ajustar acerta o nível e a janela), o disparo em
 //   t = 0 com a rampa no nível, ◀ ▶ e ▶| entre os disparos, o nível arrastado no gráfico (a varredura segue o nível novo, no
 //   mesmo disparo), a persistência (as varreduras de antes fora da legenda), os cursores (o Δt até o pulso: o ângulo α), a
-//   medição e a corrente fora, o PNG com a linha do gatilho, o layout guardado (recarregar volta no gatilho), desligar;
+//   o Medir que fica (e a corrente do tempo comum fora), o PNG com a linha do gatilho, o layout guardado (recarregar volta no gatilho), desligar;
 // - comparando com uma B de outro α: as varreduras da B, com o pulso no lugar dela;
 // - ao vivo: Auto com disparo, Normal com a fonte parada (fica a última), Auto com a fonte parada (desenha o fim), Único
 //   (armado, capturado, congelado com a rodada andando) e os pedidos ao gatilho contados (um por vez, não um por lote).
@@ -65,7 +65,7 @@ const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < 
        `o eixo é o tempo desde o disparo (${v.x0.toFixed(3)} … ${v.x1.toFixed(3)} ms) e a rampa passa no nível em t = 0 (${v.rampa0.toFixed(3)})`);
     const n = v.cab.disparos;
     ok(n === 5 && v.k === 4 && /disparo 5 de 5/.test(v.estado), `numa gravação: o último disparo à vista ("${v.estado}")`);
-    ok(v.med === "none" && v.solto === "none", "no gatilho, sem a medição e sem a corrente do tempo comum");
+    ok(v.med !== "none" && v.solto === "none", "no gatilho, o Medir fica (mede desde o disparo: scope_gatilho_medir_tela) e a corrente do tempo comum sai");
     await pg.keyboard.press("Escape"); await pg.mouse.click(5, 5);
     // 2. ◀ ▶ e ▶|
     const t5 = v.cab.t[0];
