@@ -1,5 +1,5 @@
 // o gatilho de osciloscópio num painel do scope (Gatilho ▾; scope/gatilho.py e o bloco do gatilho do scope.js), na instância
-// isolada (página 7210 → scope 7211; ../sobe_fila.sh), com gravações feitas aqui (um TCA785 de mentira: a rede de 60 Hz, a
+// isolada (../sobe_fila.sh), com gravações feitas aqui (um TCA785 de mentira: a rede de 60 Hz, a
 // rampa que volta a zero a cada meio ciclo e o pulso no ângulo α), apagadas no fim, e uma rodada ao vivo publicada no scope:
 // - numa gravação: ligar pelo menu (a fonte é o 1º sinal do painel e o Ajustar acerta o nível e a janela), o disparo em
 //   t = 0 com a rampa no nível, ◀ ▶ e ▶| entre os disparos, o nível arrastado no gráfico (a varredura segue o nível novo, no
@@ -12,18 +12,19 @@ const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const http = require("http");
 const fs = require("fs"), path = require("path");
+const { PORTA_PAGINA_ISOLADA, PORTA_SCOPE_ISOLADO } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_gatilho");
 const ARQ_A = path.join(PASTA, "scope_gatilho_a.npz"), ARQ_B = path.join(PASTA, "scope_gatilho_b.npz");
-const PAG = "http://localhost:7210/maisim/scope/";
+const PAG = `http://localhost:${PORTA_PAGINA_ISOLADA}/maisim/scope/`;
 const grava = (arq, alfa) => execFileSync(process.env.MAISIM_PYTHON || "python3", ["-c", `import numpy as np, json
 t = np.arange(0, 0.1, 1e-5); f = (2*np.pi*60*t) % (2*np.pi); h = f % np.pi
 meta = {"planta": "gecko-maisim", "rotulo": "gatilho_teste", "modelo": "gatilho_teste.ipes", "dt": 1e-5, "Ts": 1e-5, "n_fino": 1, "tfim": 0.1, "acionamentos": []}
 np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, v_rede=180*np.sin(2*np.pi*60*t), v_rampa=10*h/np.pi,
          pulso=((h > ${alfa}*np.pi) & (h < ${alfa}*np.pi + 0.15)).astype(float))`]);
 const pub = (obj) => new Promise((feito, erro) => { const d = Buffer.from(JSON.stringify(obj));
-  const r = http.request({ host: "127.0.0.1", port: 7211, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
+  const r = http.request({ host: "127.0.0.1", port: PORTA_SCOPE_ISOLADO, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { res.resume(); res.on("end", feito); }); r.on("error", erro); r.end(d); });
 let tk = 0;
 const lote = (n, parado) => { const t = [], r = [], p = []; for (let i = 0; i < n; i++, tk++) { const tt = tk * 1e-5, h = ((2 * Math.PI * 60 * tt) % (2 * Math.PI)) % Math.PI;

@@ -6,7 +6,10 @@ temporária (nunca o /tmp de verdade):
 - o dono está vivo: não mexe;
 - sem trava, ou ilegível: nada.
 E o mesmo trecho do gecko/sobe.sh (o modo programador, as instâncias de teste), com set -euo pipefail: sem trava ele tem
-que seguir (20/11: o cat da trava que não existe derrubava o script calado, e o Gecko não subia)."""
+que seguir (20/11: o cat da trava que não existe derrubava o script calado, e o Gecko não subia).
+Os registros (gecko.log, motor.log) ficam vazios antes de o programa novo subir, nos dois roteiros que esperam o "pronto" neles:
+quem os limpava era o programa novo, em segundo plano, e com a máquina cheia a espera achava o "pronto" do anterior (22/12). A
+espera do motor, rodada de verdade com um programa que só abre o registro 0,3 s depois."""
 import os, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -55,6 +58,23 @@ with tempfile.TemporaryDirectory() as base:
     ok(roda_sh(base) and not (b / ".X71-lock").exists(), "gecko/sobe.sh, o dono morreu: apaga a trava e segue")
     (b / ".X71-lock").write_text(f"{os.getpid():>10}\n")
     ok(roda_sh(base) and (b / ".X71-lock").exists(), "gecko/sobe.sh, o dono vivo: não mexe e segue")
+
+# os registros da partida anterior: o trecho da limpeza e o da subida e espera do motor, com o programa novo demorando a abrir o
+# registro (o que a máquina cheia faz); "nao" = desistiu ou deu por pronto um motor que ainda não subiu
+def espera_motor(arq, var):
+    ls = (R / arq).read_text().splitlines()
+    limpa = [l for l in ls if l.startswith(": > ") and "motor.log" in l]
+    k = next(n for n, l in enumerate(ls) if "nohup java $MAISIM_JAVA_MOTOR" in l)
+    laco = next(l.strip() for l in ls[k:] if l.strip().startswith("for _ in") and "ouvindo" in l)
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "motor.log").write_text("ouvindo (o de antes)\n"); (Path(d) / "gecko.log").write_text("")
+        novo = f'( sleep 0.3; echo "ouvindo (o novo)" > "{d}/motor.log" ) &'
+        sh = "\n".join([f"{var}={d}", *limpa, novo, laco, f'cat "{d}/motor.log"; wait'])
+        return subprocess.run(["bash", "-c", sh], capture_output=True, text=True, timeout=30).stdout.strip()
+for arq, var in (("gecko/sobe.sh", "C"), ("simu/validacao/reinicia_gecko_teste.sh", "T")):
+    r = espera_motor(arq, var); ok(r == "ouvindo (o novo)", f"{arq}: a espera é pelo motor novo, não pelo registro do anterior ({r})")
+    t = (R / arq).read_text()
+    ok(all(0 <= t.find(f': > "${var}/{n}.log"') < t.find(f'> "${var}/{n}.log" 2>&1') for n in ("gecko", "motor")), f"{arq}: os dois registros vazios antes de subir")
 
 print(f"\nlancador_trava_x_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

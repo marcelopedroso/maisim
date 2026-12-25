@@ -5,19 +5,12 @@ P = 7 W entre o terminal e o TREF de dentro; fora, um Rth de 2 K/W do borne até
 import json, os, re, shutil, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 
 
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    try:
-        m = re.search(rf"^{chave}=(\S+)", (RAIZ / "config/teste.env").read_text(), re.M)
-        return m.group(1).replace("~", str(Path.home()), 1) if m else padrao
-    except OSError:
-        return padrao
-
-
-B = f"http://127.0.0.1:{config('MAISIM_PORTA_SIMU', '7201')}/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None):

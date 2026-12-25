@@ -11,18 +11,11 @@ circuito sem arquivo). No fim, o controle e o circuito voltam como estavam."""
 import json, re, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import PASTA_SALVOS, PASTA_RODADAS, SIMU_URL  # noqa: E402
 
 
-def porta():                                             # a do simu no perfil de teste (config/teste.env)
-    try:
-        m = re.search(r"^MAISIM_PORTA_SIMU=(\d+)", (Path(__file__).resolve().parents[2] / "config/teste.env").read_text(), re.M)
-        return int(m.group(1)) if m else 7201
-    except OSError:
-        return 7201
-
-
-B = f"http://127.0.0.1:{porta()}/maisim/simu/"
-CIRC = Path.home() / ".cache/maisim_teste/circuitos"
+B = SIMU_URL + "/maisim/simu/"
+CIRC = PASTA_SALVOS
 PWM = str(CIRC / "exemplo_controle_pwm.ipes")
 SALVO = CIRC / "destino_api_t.ipes"                     # a cópia salva pelo teste (sai no fim)
 
@@ -162,7 +155,7 @@ finally:
     if ctl0:
         api("editor/controle", {"controle": ctl0})
     api("editor/abrir", {"arq": PWM, "modo": "descartar"})
-    for d in (Path.home() / ".cache/maisim_teste/rodadas").glob("*_destino_api"):
+    for d in PASTA_RODADAS.glob("*_destino_api"):
         import shutil; shutil.rmtree(d, ignore_errors=True)
     for f in CIRC.glob(SALVO.stem + ".*"):                   # a cópia salva e os arquivos de ao lado
         f.unlink(missing_ok=True)

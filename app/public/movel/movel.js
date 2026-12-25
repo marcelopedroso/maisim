@@ -101,7 +101,7 @@
   // ── a versão e o Atualizar (o mesmo do trilho do PC: /maisim/simu/atualizacao; no Android, a pasta do ARM): baixa, troca o
   //    programa e o MaiSim reinicia sozinho; quando a versão nova responde, a página recarrega ──
   let ATU = null, acomp = 0;
-  const tipoNome = (t) => tr("mv.tipo_" + (["windows", "appimage", "pasta", "fonte", "online"].includes(t) ? t : "fonte"));
+  const tipoNome = (t) => tr("mv.tipo_" + (["windows", "loja", "appimage", "pasta", "fonte", "online"].includes(t) ? t : "fonte"));
   async function carregaVersao() {
     try { ATU = await (await fetch("/maisim/simu/atualizacao", { cache: "no-store" })).json(); } catch (e) { return; }
     pintaVersao(); if (ATU.aplicando && ATU.aplicando.fase !== "erro") acompanhaAtu();
@@ -110,7 +110,7 @@
   // 1 min, para a linha mudar sozinha quando ela terminar (sem isso, ficava o "conferindo…" até a próxima volta ao Início)
   let releAtu = 0, releVezes = 0;
   function releDepois() {
-    if (releAtu || ATU.tipo === "online" || releVezes >= 30) return;
+    if (releAtu || ["online", "loja"].includes(ATU.tipo) || releVezes >= 30) return;
     releVezes++; releAtu = setTimeout(() => { releAtu = 0; carregaVersao(); }, 2000);
   }
   function pintaVersao() {
@@ -124,15 +124,17 @@
     else if (!ATU.verificado && !ATU.sem_rede) { s = tr("mv.atu_conferindo"); releDepois(); }   // o MaiSim acabou de abrir: ainda não conferiu
     else s = ATU.sem_rede ? tr("mv.atu_sem_rede") : tr("mv.atu_em_dia");
     const online = ATU.tipo === "online";              // o MaiSim online: a versão é a da plataforma (sem Atualizar nem canal)
-    if (online) s = tr("mv.atu_online");
+    const deFora = online || ATU.tipo === "loja";      // (a da loja, a Microsoft Store atualiza)
+    if (deFora) s = tr(online ? "mv.atu_online" : "mv.atu_loja");
     $("atu-v").textContent = `MaiSim ${ATU.versao}`; $("atu-s").textContent = `${tipoNome(ATU.tipo)} · ${s}`;
     const b = $("atu-bt"); b.hidden = false; b.disabled = !!(ap && ap.fase !== "erro");
     b.textContent = bt || tr("mv.verificar"); b.dataset.acao = bt ? "aplicar" : "verificar"; b.classList.toggle("pri", !!bt);
-    if (online) { b.hidden = true; document.title = "MaiSim online"; topo(); }   // (o nome no topo: "MaiSim · Online")
+    if (deFora) b.hidden = true;
+    if (online) { document.title = "MaiSim online"; topo(); }   // (o nome no topo: "MaiSim · Online")
     $("conta-bt").hidden = online;                      // no online a conta é a do maisim.io
     const cd = $("contas-d"); cd.dataset.tr = online ? "mv.d_contas_online" : "mv.d_contas"; cd.textContent = tr(cd.dataset.tr);   // (o Cursor não existe no online)
-    $("atu-canal").hidden = soGit || online; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
-    $("atu-sozinho").hidden = online; $("atu-sozinho-bt").setAttribute("aria-checked", String(ATU.sozinho !== false));
+    $("atu-canal").hidden = soGit || deFora; $("atu-canal-bt").setAttribute("aria-checked", String(ATU.canal === "teste"));
+    $("atu-sozinho").hidden = deFora; $("atu-sozinho-bt").setAttribute("aria-checked", String(ATU.sozinho !== false));
   }
   // a procura sozinha (a mesma caixa da janela do PC e do instalador): desligada, só o Conferir pergunta ao GitHub
   $("atu-sozinho-bt").onclick = async () => {
@@ -180,7 +182,7 @@
   // ── abrir um circuito: o editor (no iframe) abre e liga a edição; as abas do circuito acendem ──
   function abre(arq) {
     est.arq = arq; est.nome = ""; est.n = null; est.painel = est.janela = false; $("titulo").textContent = nomeDe(arq);   // o editor novo começa sem painel nem janela $("sub").textContent = tr("mv.sub_abrindo");
-    est.scope = null; fScope.src = "about:blank";             // o scope do circuito anterior não fica (a aba Scope acha a rodada deste)
+    est.scope = null; est.aoVivo = false; fScope.src = "about:blank";   // o scope do circuito anterior não fica (a aba Scope acha a rodada deste)
     document.querySelectorAll('.aba[data-tab="circuito"], .aba[data-tab="controle"], .aba[data-tab="ia"]').forEach((b) => { b.disabled = false; });
     // (null: um circuito novo, que o editor pede o nome; "": o novo sem nome que o servidor já tem, como está)
     fSimu.src = arq ? `/maisim/simu/?movel=1&modelo=${encodeURIComponent(arq)}` : arq === "" ? "/maisim/simu/?movel=1&continua=1" : "/maisim/simu/?movel=1&novo=1"; aba("circuito");
@@ -265,6 +267,9 @@
     if (m.tipo === "aberto") { est.n = m.elementos; est.camadas = m.camadas || []; if (m.arq) est.arq = m.arq; est.nome = m.nome || ""; if (est.querContas) { est.querContas = false; pedeSimu({ cmd: "contas" }); } if (est.querConta) { est.querConta = false; pedeSimu({ cmd: "conta" }); } topo(); }
     if (m.tipo === "rodada") {
       const vivo = ["preparando", "rodando", "pausada"].includes(m.estado), era = est.vivo; est.vivo = vivo;
+      // aberto no meio de uma rodada deste circuito: a aba Scope é a dela, não a da última gravada (a de outro circuito não entra)
+      const dele = !!est.arq && !!m.circuito && (m.circuito === est.arq || m.circuito.endsWith("/" + est.arq) || est.arq.endsWith("/" + m.circuito));
+      if (!vivo) est.aoVivo = false; else if (dele && !est.aoVivo) { est.aoVivo = true; est.scope = "/maisim/scope/?so=rodada&movel=1"; mostraScope(); }
       $("prog").hidden = !vivo; $("rodar").classList.toggle("ativo", vivo); $("rodar").setAttribute("aria-label", tr(vivo ? "mv.a_parar" : "mv.a_rodar"));
       $("rodar").innerHTML = vivo ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>' : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
       if (vivo && m.bancada) { $("progi").style.width = "100%"; $("sub").textContent = tr("mv.sub_bancada", { a: si(m.t) }); }   // a bancada: sem fim, sem %

@@ -1,5 +1,5 @@
-// instância de teste (7200 → 7201, 7202), à mão (fora da bateria): o Scope de bancada de ponta a ponta, com o simulador de
-// teste publicando no scope dela (MAISIM_PUBLICA_SCOPE=http://127.0.0.1:7202; o perfil de teste não publica: o scope da
+// instância de teste, à mão (fora da bateria): o Scope de bancada de ponta a ponta, com o simulador de
+// teste publicando no scope dela (MAISIM_PUBLICA_SCOPE; o perfil de teste não publica: o scope da
 // instância é compartilhado). Na bateria, a página fica no bancada_scope_paineis_tela (instância isolada, mensagens da
 // bancada de mentira) e a captura no bancada_api. Marcelo, 19/12/2026: "o scope mostra o presente, como um osciloscópio de
 // bancada". Com uma bancada rodando, o painel ganha Bancada ▾: Janela, Rolagem (a tendência de toda a sessão, mín/máx por
@@ -8,9 +8,10 @@
 // Rolagem e o Mostrador; o Parar grava o mesmo; numa rodada com fim o botão some e o painel avisa; em inglês
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
+const { PAGINA_URL, PASTA_SALVOS, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const SCOPE = "http://localhost:7200/maisim/scope/";
+const SCOPE = PAGINA_URL + "/maisim/scope/";
 (async () => {
   const b = await chromium.launch();
   try {
@@ -18,7 +19,7 @@ const SCOPE = "http://localhost:7200/maisim/scope/";
     await ctx.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); localStorage.setItem("maisim-simu-salvar-antes", "0"); } catch (e) { /* ok */ } });
     const pg = await ctx.newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push("simu: " + e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes")));
+    await pg.goto(SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_cascata_hb.ipes")));
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     await entraNaEdicao(pg, { ok: ".modal .m-ok" });
     await pg.evaluate(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);

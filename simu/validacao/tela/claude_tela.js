@@ -1,12 +1,13 @@
 // o botão do Claude do MaiSim (instância de teste, pasta descartável): estado, entrar → links, código (Enter), foco e aviso que
 // sobrevivem ao acompanhamento, cancelar; a tela de conectado (simulada) com Esc na confirmação de sair; falha de rede
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1500, height: 900 } }); const pg = await ctx.newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-  await pg.goto("http://localhost:7201/maisim/simu/");
+  await pg.goto(SIMU_URL + "/maisim/simu/");
   await pg.waitForFunction(() => typeof cla !== "undefined" && cla.estado, null, { timeout: 30000 });
   const b0 = await pg.evaluate(() => ({ title: $("bt-claude").title, logado: $("bt-claude").classList.contains("logado"), raio: getComputedStyle($("bt-claude")).borderTopLeftRadius }));
   ok(b0.title === "IA do MaiSim — Claude: entrar" && !b0.logado && b0.raio === "6px", `botão: "${b0.title}" · cantos ${b0.raio}`);

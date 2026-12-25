@@ -3,14 +3,15 @@ const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
 const { execFileSync } = require("child_process");
 const REINICIA = require("path").resolve(__dirname, "../reinicia.py");   // (re)sobe só o servidor de teste
+const { SIMU_URL, PASTA_SALVOS, PASTA_SIMU_CACHE } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
   const b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-  const ARQ = caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/valida_tela.ipes");
+  const ARQ = caminho(PASTA_SALVOS + "/valida_tela.ipes");
   // o circuito do teste, montado aqui (antes era uma sobra na pasta da instância de teste): U.1 → S.1 → R.1, CONST_1 → GATE.1 → S.1
-  const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then((r) => r.json());
+  const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then((r) => r.json());
   const cmd = (op, args) => api("editor/cmd", { op, args });
   await api("editor/novo", { descartar: true });
   for (const a of [["U.1", 4, 10, "U"], ["S.1", 10, 6, "S"], ["R.1", 16, 10, "R"], ["CONST.1", 4, 18, "CONST"], ["GATE.1", 12, 18, "GATE"], ["VOLT.1", 24, 10, "VOLT"]]) await cmd("CREATE", a);
@@ -23,7 +24,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   ok(!salvo.erro && salvo.salvo, `circuito do teste salvo: ${salvo.salvo || salvo.erro}`);
   // o endereço com o caminho como o servidor o lista (sempre com "/"; no Windows o os.homedir() vem com "\\" e a página
   // não acharia o circuito na lista: abriria o último deste navegador)
-  await pg.goto(`http://localhost:7201/maisim/simu/?modelo=${encodeURIComponent(salvo.salvo || ARQ.replace(/\\/g, "/"))}`);
+  await pg.goto(`${SIMU_URL}/maisim/simu/?modelo=${encodeURIComponent(salvo.salvo || ARQ.replace(/\\/g, "/"))}`);
   await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
   const aberto = await pg.evaluate(() => $("sel-modelo").value);
   ok(/valida_tela\.ipes$/.test(aberto || ""), `a página abriu o circuito do teste (${aberto})`);
@@ -64,7 +65,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   ok(!(await pg.$(".modal-fundo")) && await pg.evaluate(() => dados.folhas["0"].elementos.find((e) => e.nome === "R.1").x) === 22, "servidor reiniciado: entra na edição sem perguntar, com a mudança");
   // mudança que o editor não viu (simulada: a lembrança apagada): pergunta; o foco começa em "manter" e Enter mantém
   await pg.click("#bt-editar"); await travado();
-  require("fs").writeFileSync(require("os").homedir() + "/.cache/maisim_teste/visto.txt", "outro"); execFileSync(process.env.MAISIM_PYTHON || "python3", [REINICIA]);
+  require("fs").writeFileSync(PASTA_SIMU_CACHE + "/visto.txt", "outro"); execFileSync(process.env.MAISIM_PYTHON || "python3", [REINICIA]);
   await pg.click("#bt-editar"); await pg.waitForSelector(".modal .m-extra", { timeout: 30000 }); await pg.waitForTimeout(200);
   const bts = await pg.$$eval(".modal .modal-botoes button", (l) => l.map((x) => x.textContent));
   const foco = await pg.evaluate(() => document.activeElement && document.activeElement.textContent);
@@ -88,7 +89,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   ok(/Salvar valida_tela\.ipes e criar/.test(bt3.join("|")) && /Descartar e criar/.test(bt3.join("|")), `novo: ${bt3.join(" · ")}`);
   await pg.keyboard.press("Escape"); await pg.waitForTimeout(600);
   ok(await pg.evaluate(() => dados.folhas["0"].elementos.some((e) => e.nome === "R.1")), "Esc no novo: o circuito continua");
-  await pg.evaluate((a) => api("editor/abrir", { arq: a, modo: "descartar" }), caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/valida_tela.ipes"));
+  await pg.evaluate((a) => api("editor/abrir", { arq: a, modo: "descartar" }), caminho(PASTA_SALVOS + "/valida_tela.ipes"));
   ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   await b.close(); process.exit(falhas ? 1 : 0);
 })();

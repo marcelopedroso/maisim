@@ -6,7 +6,8 @@ TAG.1 do PWM; as variáveis $ do MMC)."""
 import gzip, json, math, os, re, time, urllib.request
 from pathlib import Path
 import numpy as np
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL, PASTA_SALVOS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 RAIZ = Path(__file__).resolve().parents[2]
 
 
@@ -293,5 +294,5 @@ finally:
         if a:
             p = Path(a) if os.path.isabs(a) else RAIZ / a
             import shutil; shutil.rmtree(p.parent, ignore_errors=True)
-    api("editor/abrir", {"arq": str(Path.home() / ".cache/maisim_teste/circuitos/exemplo_controle_pwm.ipes"), "modo": "descartar"})
+    api("editor/abrir", {"arq": str(PASTA_SALVOS / "exemplo_controle_pwm.ipes"), "modo": "descartar"})
 raise SystemExit(1 if falhas else 0)
