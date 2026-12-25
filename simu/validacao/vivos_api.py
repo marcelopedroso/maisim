@@ -12,8 +12,9 @@ controle ao vivo no mesmo CONST de uma atuação fica de fora com aviso."""
 import json, os, shutil, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL
 RAIZ_PROJ = str(Path(__file__).resolve().parents[2])
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None):

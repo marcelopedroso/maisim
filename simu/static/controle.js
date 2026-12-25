@@ -1531,11 +1531,6 @@ function textoDoErro() {
   }
   return out;
 }
-async function copiaTexto(txt) {
-  try { await navigator.clipboard.writeText(txt); return true; } catch (e) { /* sem a área de transferência: o jeito antigo */ }
-  const t = document.createElement("textarea"); t.value = txt; t.style.cssText = "position:fixed;left:-9999px"; document.body.appendChild(t); t.select();
-  let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* ok */ } t.remove(); return ok;
-}
 // chave: o texto do botão no dicionário — volta no idioma da hora (o idioma pode mudar nesse 1,5 s)
 function feito(bt, txt, chave = null) { const antes = bt.textContent; bt.textContent = txt; bt.classList.add("feito");
   setTimeout(() => { bt.textContent = chave ? tr(chave) : antes; bt.classList.remove("feito"); }, 1500); }

@@ -175,9 +175,14 @@ def escreve(nome, ipes, controle=None):
 
 
 def espera_fila(n, prazo=10):
+    """Até a fila do trabalhador da nuvem esvaziar e a vez dele terminar. Ele tira o nome da fila (baixar.pop) antes de baixar, e
+    a espera fixa de 0,2 s não bastava num computador lento: o download ainda estava no meio quando o teste conferia (no #473,
+    "fechou: a versão que esperava desce sozinha"). A trava, ele a segura até o fim da vez."""
     fim = time.time() + prazo
     while time.time() < fim and (n.fila or n.enviando or n.baixar or n.apagar or n.acorda.is_set()):
         time.sleep(0.1)
+    if n.trava.acquire(timeout=max(0.1, fim - time.time())):
+        n.trava.release()
     time.sleep(0.2)
 
 

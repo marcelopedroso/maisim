@@ -1,7 +1,8 @@
 """O Atualizar da versão de programador, pelo git, de ponta a ponta (Marcelo, 28/10: "até pela tela um botãozinho"), num
 clone descartável (nada no código daqui): um remoto de mentira (um repositório bare numa pasta temporária, com o main deste
-commit), o clone do MaiSim aberto pelo lançador (--abrir, sem navegador) nas portas 7400–7406, com o jar do Gecko daqui
-(os mesmos patches: o construir.sh não monta de novo).
+commit), o clone do MaiSim aberto pelo lançador (--abrir, sem navegador) nas portas e na tela à parte dele (o a_parte do
+_servidor.py: 7230–7236 e :723 no perfil de teste), com o jar do Gecko daqui (os mesmos patches: o construir.sh não monta
+de novo).
 - em dia: a versão do VERSION, o commit, 0 commits depois da tag v<versão>, nenhuma novidade;
 - um commit novo no main do remoto: no canal estável (a última tag) nada; no teste (o main), "<versão> +1", com o título
   do commit nas notas;
@@ -10,8 +11,9 @@ commit), o clone do MaiSim aberto pelo lançador (--abrir, sem navegador) nas po
 - no fim, o lançador --parar (com a pasta do clone) e as portas livres."""
 import json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
+from _servidor import a_parte  # noqa: E402
 R = Path(__file__).resolve().parents[2]
-B = 7400
+B, TELA = a_parte("atualizacao_git_api")         # as sete portas e a tela virtual deste teste, a partir do perfil
 falhas = 0
 
 
@@ -57,7 +59,7 @@ T = Path(tempfile.mkdtemp(prefix="maisim-atugit-"))
 C, REM = T / "clone", T / "remoto.git"
 V = (R / "VERSION").read_text().strip()
 env = {k: v for k, v in os.environ.items() if not k.startswith("MAISIM_")}     # sem o perfil de teste do ci.sh
-env.update({"MAISIM_PORTA": str(B), "MAISIM_TELA_X": ":74", "MAISIM_DADOS": f"{T}/d", "MAISIM_CACHE": f"{T}/c", "MAISIM_NAVEGADOR": "nenhum",
+env.update({"MAISIM_PORTA": str(B), "MAISIM_TELA_X": TELA, "MAISIM_DADOS": f"{T}/d", "MAISIM_CACHE": f"{T}/c", "MAISIM_NAVEGADOR": "nenhum",
             "MAISIM_CLAUDE_DIR": f"{T}/claude", "MAISIM_CURSOR_DIR": f"{T}/cursor", "MAISIM_DEEPSEEK_DIR": f"{T}/deepseek",
             "MAISIM_EXEMPLOS_GECKO": "0", "MAISIM_ATUALIZA_GIT": str(REM), "MAISIM_ATUALIZA_ESPERA": "1", "MAISIM_PUBLICA_SCOPE": "nenhum"})
 for k, nome in enumerate(("PAGINA", "SIMU", "SCOPE", "GECKO", "MOTOR", "TELA", "VNC")):

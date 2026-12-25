@@ -577,7 +577,7 @@ function tagScope(g, x, y, canal, cor, destino = "ambos", { larg = Infinity, fim
 // componente). Devolve a caixa ocupada [x0, x1, y0, y1], em quadrados da grade
 function conector(g, x, y, nome, lado, dom, dica, at = {}) {
   const cor = corFio(dom), H = 0.3, A = 0.28, PAD = 0.2;   // 0,6 de altura: abaixo da etiqueta do scope de uma saída (y − 0,62)
-  const gg = no("g", Object.assign({ class: "conector-rot", "data-rot": nome, "data-dom": dom, tabindex: 0, "aria-label": dica,
+  const gg = no("g", Object.assign({ class: "conector-rot", "data-rot": nome, "data-dom": dom, "data-p": `${x},${y}`, tabindex: 0, "aria-label": dica,
     style: `color:${cor}`, transform: `translate(${x * G},${y * G})` }, at), g);
   // a dica no atributo title: a caixinha do MaiSim (maisim-dica.js) a mostra; um <title> dentro do SVG daria a do navegador
   gg.setAttribute("title", dica);
@@ -640,6 +640,29 @@ function setaCorrente(g, e) {
   no("line", Object.assign({ x1: a[0] * G, y1: a[1] * G, x2: b[0] * G, y2: b[1] * G }, at), g);
   no("polygon", { class: "seta-i", points: [b, p1, p2].map(P).join(" "), fill: COR.seta }, g);
 }
+// uma peça em curto (os dois terminais no mesmo nó: folhas[f].curtos, do servidor): um contorno tracejado em volta dela, no grupo
+// da peça, para andar com ela no arrasto, e sem receber o clique, que é do fio ou da peça debaixo. Devolve onde vai a etiqueta
+// "em curto" (escreveCurto): embaixo (deitada, máquina ou bloco) ou em cima (de pé: ao lado ficam o nome, o valor e a corrente)
+function marcaCurto(g, e, c) {
+  const [a, b] = c.bornes, pe = a[0] === b[0] && !e.tamanho, meia = e.grandezas ? 1.25 : 0.75, gg = no("g", { class: "em-curto", "data-nome": e.nome, "pointer-events": "none" }, g);
+  let x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  if (e.tamanho) { x0 = Math.min(x0, e.x - 0.5); x1 = Math.max(x1, e.x + e.tamanho[0] - 0.5); y0 = Math.min(y0, e.y - 0.5); y1 = Math.max(y1, e.y + e.tamanho[1] - 0.5); }
+  const dx = pe ? meia : 0.25, dy = pe || e.tamanho ? 0.25 : meia;
+  no("rect", { x: (x0 - dx) * G, y: (y0 - dy) * G, width: (x1 - x0 + 2 * dx) * G, height: (y1 - y0 + 2 * dy) * G, rx: 0.3 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.8, "stroke-dasharray": "5 3" }, gg);
+  return { gg, x: (x0 + x1) / 2, y: pe ? y0 - 0.65 : (e.grandezas ? Math.max(y1 + dy, e.y + 2.5) : y1 + dy) + 0.7, sobe: pe };
+}
+// a etiqueta, depois das bandeirinhas e das marcas dos voltímetros (caixas: [x0, x1, y0, y1] de cada uma): afasta-se até ficar livre
+function escreveCurto({ gg, x, y, sobe }, caixas) {
+  const txt = tr("simu.em_curto"), m = txt.length * 0.18;
+  for (let n = 0; n < 20; n++) {
+    const bate = caixas.find(([a0, a1, b0, b1]) => x - m < a1 && a0 < x + m && y - 0.3 < b1 && b0 < y + 0.3);
+    if (!bate) break;
+    y = sobe ? bate[2] - 0.35 : bate[3] + 0.35;
+  }
+  texto(gg, x, y, txt, { fill: COR.erro, "font-size": 0.55 * G, "font-weight": 700, "text-anchor": "middle", stroke: "var(--cartao)", "stroke-width": 3, "paint-order": "stroke" });
+}
+const curtoDe = (e) => (dados.folhas[folhaAtual].curtos || {})[e.nome];
+const textoCurto = (c) => tr(c.causa === "nome" ? "simu.curto_nome" : c.corta ? "simu.curto_fio" : "simu.curto_volta", { no: c.no });
 function doisPinos(g, e) {
   const [t1, t2] = e.terminais.map((t) => [t.x, t.y]);
   const u = [(t2[0] - t1[0]) / 4, (t2[1] - t1[1]) / 4], n = [-u[1], u[0]], c = [(t1[0] + t2[0]) / 2, (t1[1] + t2[1]) / 2];
@@ -949,12 +972,14 @@ function desenha() {
   for (const e of f.elementos) for (const t of e.terminais || [])           // nó medido só por rótulo de terminal (sem conexão com o rótulo)
     if (mostrar.medicoes && t.rotulo && (t.dom || e.dom) === "LK" && medidos.V.has(t.rotulo) && !nosMarcados.has(t.rotulo)) { nosMarcados.add(t.rotulo); marcas.push([t.x, t.y - 0.5, medidos.V.get(t.rotulo)]); }
   let n = 0;
+  const curtos = f.curtos || {}, etiquetas = [];
   f.elementos.forEach((e, i) => {
     if (e.tipo === "SCOPE") return;                                    // o /maisim/scope faz esse papel
     if (e.dom === "CONTROL" && e.tipo !== "TERM" && !mostrar.controle) return;
     n++;
     const g = no("g", { class: (e.tipo === "SUBCIRCUIT" ? "el sub" : "el") + (ed.sel === e.nome || ed.multi.has(e.nome) ? " sel" : "") + (e.ativo === false ? " desativado" : ""), "data-i": i }, camEl);
     if (e.ativo === false) no("title", {}, g).textContent = tr(e.curto ? "simu.el_curto" : "simu.el_desativado", { nome: e.nome });
+    if (curtos[e.nome]) etiquetas.push(marcaCurto(g, e, curtos[e.nome]));
     if (e.dom === "LK" && (e.grandezas || ehTrafo(e))) {
       if (e.grandezas) desenhaMaquina(g, e); else desenhaTrafo(g, e);
       // o rótulo do borne só quando nenhuma conexão chega nele (a da conexão já o mostra; ligado só pelo nome, como no Gecko)
@@ -1133,6 +1158,7 @@ function desenha() {
     }
     postas.push(mk); marcaNo(camRot, mk[0], mk[1], mk[2]);
   }
+  for (const q of etiquetas) escreveCurto(q, postas.map(caixa));
   $("info").textContent = [ed.ligado && tr("simu.info_editando"), tr("simu.info_elementos", { n }), tr("simu.info_conexoes", { n: f.fios.length }),
     folhaAtual === "0" && tr("simu.info_encaixe", { a: dados.encaixe.pontas - dados.encaixe.soltas.length, b: dados.encaixe.pontas })].filter(Boolean).join(" · ");
   ed.fantasma = no("g", { "pointer-events": "none", style: "display:none" }, svg);
@@ -1146,6 +1172,7 @@ function desenha() {
 }
 function ajusta() {
   if (VISTA_CODIGO) return;                              // a janela do código não mostra o desenho
+  if (semNada()) return folhaVazia();                    // a janela mudou de tamanho antes da primeira peça
   const f = dados.folhas[folhaAtual], m = 3, r = $("svg").getBoundingClientRect();
   let [x0, y0, x1, y1] = f.limites;
   if (f.tamanho) { x0 = Math.min(x0, 0); y0 = Math.min(y0, 0); x1 = Math.max(x1, f.tamanho[0]); y1 = Math.max(y1, f.tamanho[1]); }   // SM: a folha inteira (tamanho fixo)
@@ -1162,12 +1189,21 @@ function ajusta() {
   ver = { x: ((x0 + x1) / 2) * G - w / 2, y: ((y0 + y1) / 2) * G - h / 2, w, h };
   aplicaVer();
 }
-function aplicaVer() { $("svg").setAttribute("viewBox", `${ver.x} ${ver.y} ${ver.w} ${ver.h}`); }
+function aplicaVer() {
+  if (semNada()) { ver.x = Math.max(ver.x, 0); ver.y = Math.max(ver.y, 0); }   // o Gecko não põe peça antes do zero (ver folhaVazia)
+  $("svg").setAttribute("viewBox", `${ver.x} ${ver.y} ${ver.w} ${ver.h}`);
+}
 // a área do desenho mudou de largura (painel recolhido ou expandido): mesma escala e mesmo centro, proporção da área nova
 function reajustaAspecto() {
   const r = $("svg").getBoundingClientRect(); if (!r.width || !r.height) return;
   const nw = ver.h * r.width / r.height; ver.x += (ver.w - nw) / 2; ver.w = nw; aplicaVer();
 }
+// a folha principal sem nenhuma peça nem conexão
+function semNada() { const f = folhaAtual === "0" && dados && dados.folhas && dados.folhas["0"]; return !!f && !f.elementos.length && !(f.fios || []).length; }
+// a folha sem nada (circuito novo ou fechado): 70 × 44 quadrados, já na proporção da janela. Sem isso o navegador centraliza o
+// desenho e a conta mouse → quadrado erra: a peça caía longe do mouse e o terminal não puxava a conexão, até o primeiro ajustar
+// (numa área mais larga que isso, a sobra fica à direita: à esquerda do zero o Gecko não põe peça, e ela caía longe do clique)
+function folhaVazia() { ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer(); reajustaAspecto(); if (ver.x < 0) { ver.x = 0; aplicaVer(); } }
 // recolher e expandir a paleta e o painel da direita (abinhas nas bordas); lembrado no navegador
 const paineis = { paleta: false, props: false };
 try { Object.assign(paineis, JSON.parse(localStorage.getItem("maisim-simu-paineis") || "{}")); } catch (e) { /* ok */ }
@@ -1254,13 +1290,13 @@ function dica(ev, e) {
     if (!arrasto.el && !arrasto.shift) svg.classList.add("arrastando");
   });
   addEventListener("mousemove", (ev) => {
-    if (ed.fio.modo && !(arrasto && arrasto.moveu) && ev.target.closest && ev.target.closest("#svg")) { ed.fio.mouse = grade(ev); previaFio(); }
+    if (ed.fio.modo && !(arrasto && arrasto.moveu) && ev.target.closest && ev.target.closest("#svg")) { ed.fio.mouse = pontoFio(ev); previaFio(); }
     if (ed.colocar && ed.fantasma) {                                     // fantasma do componente a pôr, na grade
       const [gx, gy] = grade(ev); ed.fantasma.style.display = ""; ed.fantasma.setAttribute("transform", `translate(${gx * G},${gy * G})`);
     }
     if (arrasto && arrasto.fioTerm) {                                    // puxando a conexão de um terminal: a prévia segue o mouse
       if (Math.abs(ev.clientX - arrasto.x) + Math.abs(ev.clientY - arrasto.y) > 3) arrasto.moveu = true;
-      if (ed.fio.modo) { ed.fio.mouse = grade(ev); previaFio(); } esconde(); return;
+      if (ed.fio.modo) { ed.fio.mouse = pontoFio(ev); previaFio(); } esconde(); return;
     }
     if (arrasto) {
       const r = svg.getBoundingClientRect(), dx = (ev.clientX - arrasto.x) / r.width * ver.w, dy = (ev.clientY - arrasto.y) / r.height * ver.h;
@@ -1585,8 +1621,16 @@ async function desfazer() {
   catch (e) { msg(e.message, "erro"); }
 }
 document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#bt-desfazer")) desfazer(); });
-function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true); desenha(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
+function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true);
+  // um fio da seleção que foi cortado: os pedaços continuam nela (o próximo arrasto do grupo leva todos)
+  for (const [antes, fica] of (j.fios_trocados || {})[folhaAtual] || []) if (ed.multiFios.delete(JSON.stringify(antes))) fica.forEach((p) => ed.multiFios.add(JSON.stringify(p)));
+  desenha(); if (semNada()) aplicaVer(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
   if (typeof ligacoesMudaram === "function") ligacoesMudaram();
+  // a peça que acabou de cortar um fio e saiu dali: ele voltou a ficar inteiro
+  if (j.refeitos && j.refeitos.length) setTimeout(() => msg(tr("simu.refez", { n: j.refeitos.length, lista: j.refeitos.join(", ") }), "ok"), 0);
+  // o servidor cortou o fio debaixo de uma peça posta em cima dele (ou de um fio passado por cima dela): diz qual, depois do "ok"
+  if (j.cortados && j.cortados.length) setTimeout(() => msg(tr(!j.cortados.some((c) => c.fio) ? "simu.separou" : j.cortados.some((c) => c.no) ? "simu.cortou_no" : "simu.cortou",
+    { n: j.cortados.length, lista: [...new Set(j.cortados.map((c) => c.nome))].join(", "), no: [...new Set(j.cortados.map((c) => c.no).filter(Boolean))].join(", ") }), "ok"), 0);
   if (j.renomeados && j.renomeados.length) setTimeout(() => perguntaRenomes(j.renomeados), 120); }   // depois do "ok" de quem pediu
 // um sinal que o controle usa mudou de nome (Marcelo, 19/10: "quando a gente muda uma variável de nome e ela está sendo usada
 // em algum código, tem como mudar todos os lugares? ou pelo menos alertar num modal e confirmar"): o servidor diz quais e
@@ -2101,6 +2145,7 @@ async function montaProps() {
   if (!e) { P.innerHTML = `<div class="t">${tr("simu.props_vazio_html")}</div>${caixaHist()}`; return; }
   const vars = Object.keys(e.par).filter((k) => k.endsWith("_var")).map((k) => e.par[k]);
   P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : e.ci ? escT(tr("simu.ci_tipo", { id: e.ci, descr: tr(`simu.ci.${e.ci}.descr`) })) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
+    ${curtoDe(e) ? `<div class="em-curto"><b>${escT(tr("simu.em_curto"))}</b>: ${escT(textoCurto(curtoDe(e)))}${curtoDe(e).corta ? `<div class="botoes"><button id="p-separa">${escT(tr(curtoDe(e).causa === "nome" ? "simu.bt_separa" : "simu.bt_corta"))}</button></div>` : ""}</div>` : ""}
     <label><span>${escT(tr("simu.p_nome"))}</span><input id="p-nome" value="${escT(e.nome)}"></label>
     <label><span>${escT(tr("simu.p_pos"))}</span><input id="p-pos" value="${e.x}, ${e.y}"></label>
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
@@ -2178,6 +2223,10 @@ async function montaProps() {
   const v = (id) => P.querySelector(id);
   if (v("#p-nome")) v("#p-nome").onchange = (ev) => pede("RENAME", [qualificado(e), ev.target.value.trim()], tr("simu.d_renomeado", { nome: e.nome, novo: ev.target.value.trim() }));
   if (v("#p-pos")) v("#p-pos").onchange = (ev) => { const [x, y] = ev.target.value.split(/[ ,;]+/).map(Number); if (isFinite(x) && isFinite(y)) pede("MOVE", [qualificado(e), x, y], tr("simu.d_movido", { nome: e.nome })); };
+  if (v("#p-separa")) v("#p-separa").onclick = async () => {              // corta o fio debaixo dela (e tira o nome repetido de um lado)
+    msg(tr("simu.aplicando")); const fs = alvos().filter((f) => ((dados.folhas[f].curtos || {})[e.nome] || {}).corta), ok = tr("simu.d_separado", { nome: e.nome }) + nosSMs(fs);
+    try { novoEstado(await api("editor/separar", { nome: e.nome, folhas: fs, descr: ok })); msg(ok, "ok"); } catch (er) { msg(er.message, "erro"); }
+  };
   if (v("#p-gira")) v("#p-gira").onclick = () => pede("ROTATE", [qualificado(e)], tr("simu.d_girado", { nome: e.nome }));
   if (v("#p-nao-gira")) v("#p-nao-gira").onclick = () => msg(tr(motivoNaoGira(e)));
   // desativar (Marcelo, 19/10: "um check: preparado no circuito, mas desabilitado, na cor cinza"): o enabled do Gecko
@@ -2459,8 +2508,17 @@ $("bt-editar").onclick = async () => {
   await liga(!ed.ligado);
   try { localStorage.setItem("maisim-simu-travado", ed.ligado ? "0" : "1"); } catch (e) { /* vale até recarregar */ }
 };
-if (!VISTA_JANELA) (async () => { try { const j = await api("editor/rodada"); sim.ultimo = j.arquivo || j.ultimo || null;
-  if (j.estado === "rodando" || j.estado === "pausada") acompanha(j); } catch (e) { /* sem rodada */ } })();
+// a página aberta (ou recarregada) no meio de uma rodada a acompanha; o arquivo dela, que o servidor já diz, só é gravado no fim.
+// No preparo a resposta ainda não tem o nome dela, e se ela for recusada volta a de antes: espera calada até ela começar
+if (!VISTA_JANELA) (async () => { try {
+  let j = await api("editor/rodada");
+  while (j.estado === "preparando") { sim.ultimo = null; sim.estado = j.estado; estadoBotoesSim(); await new Promise((r) => setTimeout(r, 300));
+    if (sim.estado !== "preparando") return;               // outra janela avisou da rodada, e esta já a acompanha
+    j = await api("editor/rodada"); }
+  const viva = j.estado === "rodando" || j.estado === "pausada", esperou = sim.estado === "preparando";
+  sim.ultimo = viva ? null : j.arquivo || j.ultimo || null;
+  if (viva) acompanha(j); else if (esperou) { sim.estado = j.estado; estadoBotoesSim(); }
+} catch (e) { /* sem rodada */ } })();
 // enquanto o nome é pedido (e a pergunta das mudanças não salvas do de antes), a folha em branco atrás, não o circuito de
 // antes (Marcelo, 13/12); cancelado, ele volta como estava
 // (quem pede a folha em branco conta: o ?novo=1 do começo e cada Novo aberto; ela volta quando o último termina)
@@ -2483,7 +2541,7 @@ async function novoCircuitoJa() {
       const modo = await perguntaNaoSalvo(e, "criar"); if (!modo) { msg(tr("simu.novo_cancelado"), ""); return; }
       j = await api("editor/novo", modo === "salvou" ? {} : { modo }); }
     ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
-    folhaAtual = "0"; seleciona(null); novoEstado(j); ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer();
+    folhaAtual = "0"; seleciona(null); novoEstado(j); folhaVazia();
     if (typeof recarregaControle === "function") recarregaControle();
     preencheModelos(null, NOVO);
     const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
@@ -2498,6 +2556,7 @@ const tela = { ws: null, wc: null, wi: null };          // as larguras arrastada
 try { Object.assign(tela, JSON.parse(localStorage.getItem("maisim-simu-tela") || "{}")); } catch (e) { /* ok */ }
 try { const w = parseFloat(localStorage.getItem("maisim-simu-ia-w")); if (w > 0 && !tela.wi) tela.wi = w; } catch (e) { /* a de antes */ }
 const urlScope = (arq, so = true) => `/maisim/scope/?${so ? "so=rodada" : ""}${arq ? `${so ? "&" : ""}a=${encodeURIComponent(arq)}` : ""}`.replace(/\?$/, "");
+const scopeDeAgora = () => urlScope(simulando() ? null : sim.ultimo);   // com uma rodada andando, ela ao vivo; senão, a última gravada
 function guardaTela() { try { localStorage.setItem("maisim-simu-tela", JSON.stringify(tela)); } catch (e) { /* ok */ } }
 const col = { circuito: true, scope: false, controle: false };   // a IA: body.com-ia (ccAbre, claude_chat.js)
 const IA_ESTREITA = 440;                                 // a IA estreita; a larga é metade da janela (o ⇔)
@@ -2575,7 +2634,7 @@ function mostraDoca(aba) {                               // liga a coluna (não 
   if (VISTA_CODIGO) aba = "controle";
   if (!col[aba]) ultimaCol = aba;
   abaDoca = aba; col[aba] = true;
-  if (aba === "scope" && !$("if-scope").getAttribute("src")) $("if-scope").src = urlScope(sim.ultimo);
+  if (aba === "scope" && !$("if-scope").getAttribute("src")) $("if-scope").src = scopeDeAgora();
   if (aba === "controle" && typeof abreControle === "function") abreControle();
   distribui(); reajusta();
 }
@@ -2583,7 +2642,7 @@ function escondeDoca(aba) { col[aba] = false; if (abaDoca === aba) abaDoca = col
 function mostraScope(on, url) {                          // liga ou desliga só o Scope (o fim da rodada o abre ao lado do Controle)
   if (VISTA_CODIGO) { mostraDoca("controle"); return; }
   const f = $("if-scope");
-  if (on) { abaDoca = "scope"; col.scope = true; if (url) f.src = url; else if (!f.getAttribute("src")) f.src = urlScope(sim.ultimo); }
+  if (on) { abaDoca = "scope"; col.scope = true; if (url) f.src = url; else if (!f.getAttribute("src")) f.src = scopeDeAgora(); }
   else { col.scope = false; if (abaDoca === "scope") abaDoca = "controle"; }
   distribui(); reajusta();
 }
@@ -2937,8 +2996,14 @@ function emL(a, b, ant) {                          // a → b: o canto do L (hor
   if (a[0] === b[0] || a[1] === b[1]) return [b];
   return [ant && ant[1] === a[1] && ant[0] !== a[0] ? [a[0], b[1]] : [b[0], a[1]], b];
 }
+// o ponto da grade de um clique do fio. Em cima da bandeirinha de um nome vale a ponta dela: ela é desenhada ao lado do terminal, e
+// o fio começado ali ficava um quadrado fora dele, sem ligar em nada (Marcelo, 24/12). Um ponto de ligação embaixo do mouse vale antes
+function pontoFio(ev) {
+  const p = grade(ev), b = ev.target.closest && ev.target.closest(".conector-rot");
+  return b && !pontosDeLigacao().has(p.join(",")) ? b.dataset.p.split(",").map(Number) : p;
+}
 async function cliqueFio(ev) {
-  const F = ed.fio, p = grade(ev), d = pontosDeLigacao().get(p.join(","));
+  const F = ed.fio, p = pontoFio(ev), d = pontosDeLigacao().get(p.join(","));
   if (!F.cantos.length) {
     F.cantos = [p]; F.dom = d || null; previaFio();
     msg(tr("simu.fio_comeca")); return;
@@ -3145,7 +3210,7 @@ async function fechaCircuito() {
 }
 function mostraFechado(j) {
   ed.novo = null; ed.abertoSel = null; $("sel-modelo").value = ""; mostraModelo();
-  dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); ver = { x: 0, y: 0, w: 70 * G, h: 44 * G }; aplicaVer();
+  dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); folhaVazia();
   try { localStorage.removeItem("maisim-simu-modelo"); } catch (e) { /* ok */ }
   const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
   if (typeof recarregaControle === "function") recarregaControle();
@@ -3339,11 +3404,13 @@ function acompanha(j) {
   if (j.avisos && j.avisos.length) {
     let vistos = {}; try { vistos = JSON.parse(sessionStorage.getItem("maisim-simu-avisos") || "{}"); } catch (e) { /* ok */ }
     const chave = `${j.nome}|${j.inicio}`, ja = vistos[chave] || 0;
-    for (const a of j.avisos.slice(ja)) anota(a, "erro");
+    for (const a of j.avisos.slice(ja)) if (a !== j.nao_reabriu) anota(a, "erro");
     if (j.avisos.length > ja) { vistos = { [chave]: j.avisos.length }; try { sessionStorage.setItem("maisim-simu-avisos", JSON.stringify(vistos)); } catch (e) { /* ok */ } }
   }
   const vivo = j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando", estavaViva = sim.vivoAntes; sim.vivoAntes = vivo;
   if (vivo && !estavaViva) { $("bt-guardar").hidden = true; $("bt-guardar").classList.remove("ativo"); sim.guardarDe = null; tituloGuardar(); }   // uma rodada nova: o "guardar" é da próxima (o título volta: não é mais a “x” guardada)
+  // a rodada que outra janela começou: um Scope parado numa gravação passa para ela (como o ▶ desta faz)
+  if (vivo && !estavaViva && !VISTA_JANELA && !MOVEL && document.body.classList.contains("com-scope") && /[?&]a=/.test($("if-scope").src)) mostraScope(true, urlScope(null));
   if (vivo && !sim.avisou) { sim.avisou = true; avisa("rodada"); } else if (!vivo) sim.avisou = false;   // a outra janela acompanha
   pg.classList.toggle("ativo", vivo); pg.classList.toggle("pausada", j.estado === "pausada");
   const dd = pg.querySelector(".sim-diodo");              // o diodo animado (claude.js), o "carregando" do MaiSim
@@ -3373,6 +3440,7 @@ function acompanha(j) {
     $("msg").className = "ok"; anota(tr(j.estado === "fim" ? "simu.anota_fim" : "simu.anota_parada", p), "ok");
     if (j.arquivo) { sim.ultimo = j.arquivo; mostraScope(true, urlScope(j.arquivo)); }
   } else if (j.estado === "erro") { msg(tr("simu.sim_nao_rodou", { erro: j.erro }), "erro"); if (j.erro_controle && typeof mostraErroControle === "function") mostraErroControle(j); }
+  if (j.nao_reabriu) msg(j.nao_reabriu, "erro");          // a folha do Gecko ficou vazia: em vermelho no topo, no lugar do "terminou"
   if ((j.estado === "fim" || j.estado === "parada") && j.saida_controle !== undefined && typeof saidaControle === "function") saidaControle(j.saida_controle || "");
 }
 // ---------------------------------------------------------------- os controles ao vivo (Marcelo, 19/12/2026: o V11 do TCA785 num
@@ -3951,7 +4019,7 @@ if (MOVEL) (() => {
     casca({ tipo: "painel", on: ha });
     if (!ha) { document.body.classList.remove("mv-cheia"); return; }
     document.body.classList.remove("mv-paleta"); alca($("props"), fechaProps); $("props").scrollTop = 0; mostraSelecionado();
-    const e = selecionado && selecionado(), bts = $("props").querySelector(".botoes");   // o Mover, ao lado do Girar
+    const e = selecionado && selecionado(), bts = [...$("props").querySelectorAll(".botoes")].find((q) => !q.closest(".em-curto"));   // o Mover, ao lado do Girar
     if (e && bts && !bts.querySelector("#mv-mover") && ed.ligado && !simulando()) {
       const b = document.createElement("button"); b.id = "mv-mover"; b.type = "button"; b.textContent = tr("simu.mv_mover");
       b.onclick = () => comecaAMover(e); bts.prepend(b); }
@@ -4017,11 +4085,11 @@ if (MOVEL) (() => {
   const ajustaOriginal = ajusta;
   ajusta = function () { if ($("svg").getBoundingClientRect().height < 20) return; return ajustaOriginal.apply(this, arguments); };
   // o scope é a aba Scope da casca (não o da doca daqui): a rodada ao vivo e a terminada vão para lá
-  mostraScope = function (on, url) { if (on) casca({ tipo: "scope", url: url || urlScope(sim.ultimo) }); };
+  mostraScope = function (on, url) { if (on) casca({ tipo: "scope", url: url || scopeDeAgora() }); };
   // o andamento da rodada, para a barra de cima da casca
   const acompanhaOriginal = acompanha;
   acompanha = function (j) { const r = acompanhaOriginal.apply(this, arguments);
-    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0 }); return r; };
+    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0, circuito: j.circuito || "" }); return r; };
   // dentro de um subcircuito: o "‹ principal" (no PC, a trilha do cabeçalho, que aqui não aparece)
   const volta = document.createElement("button"); volta.id = "mv-volta"; volta.type = "button"; volta.hidden = true; volta.onclick = () => abre("0");
   document.body.append(volta);
@@ -4069,7 +4137,7 @@ if (MOVEL) (() => {
     else if (ed.ligando) { try { await ed.ligando; } catch (e) { /* só ver */ } }   // a página já está abrindo a edição: o "aberto" vai quando o servidor abriu
     if (typeof ccAbre === "function") { const ccAbreOriginal = ccAbre;   // (o claude_chat.js carrega depois deste arquivo: aqui ele já está)
       ccAbre = function (on) { const r = ccAbreOriginal.apply(this, arguments); if (typeof cc !== "undefined" && cc.aberto && document.body.classList.contains("vm-controle")) casca({ tipo: "aba", aba: "ia" }); return r; }; }
-    casca({ tipo: "aberto", arq: $("sel-modelo").value || "", nome: $("sel-modelo").value === NOVO ? ed.novo : "", scope: urlScope(sim.ultimo), elementos: dados.folhas[folhaAtual].elementos.length, camadas: ["bt-controle", "bt-rotulos", "bt-medicoes", "bt-corrente"].map((id) => ({ id, on: $(id).classList.contains("ativo") })) });
+    casca({ tipo: "aberto", arq: $("sel-modelo").value || "", nome: $("sel-modelo").value === NOVO ? ed.novo : "", scope: scopeDeAgora(), elementos: dados.folhas[folhaAtual].elementos.length, camadas: ["bt-controle", "bt-rotulos", "bt-medicoes", "bt-corrente"].map((id) => ({ id, on: $(id).classList.contains("ativo") })) });
     setTimeout(ajusta, 80);
     // o arquivo do circuito muda sem a casca pedir (Salvar como…, Novo, abrir outro aqui dentro): ela fica sabendo (o título,
     // o Exportar .msd e o Início usam o arquivo de agora)

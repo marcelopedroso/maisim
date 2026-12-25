@@ -8,8 +8,8 @@ conversa, nas chamadas nem no registro do servidor; sair apaga a chave. E, sem s
 da chave com respostas de mentira da DeepSeek (o saldo em dólar, guardado 60 s; 401 recusa; sem rede, a chave fica)."""
 import json, os, stat, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+from _servidor import ambiente, SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py") and ENV.get("MAISIM_DEEPSEEK_SEM_REDE") == "1" and ENV.get("MAISIM_DEEPSEEK_DIR"), \
     "suba o servidor de teste (reinicia_servidor_teste.sh)"

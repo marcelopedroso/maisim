@@ -13,10 +13,11 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from _servidor import SIMU_URL, PASTA_DADOS  # noqa: E402
 
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 RAIZ = Path(__file__).resolve().parents[2]
-DADOS = Path.home() / ".cache/maisim_teste"
+DADOS = PASTA_DADOS
 CID = "teste_comp_0123456789"
 PASTA = DADOS / "compartilhados" / CID
 ESTADO = DADOS / ".nuvem" / "compartilhados.json"

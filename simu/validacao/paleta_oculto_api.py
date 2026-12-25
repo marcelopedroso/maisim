@@ -6,7 +6,8 @@ elementos da relutância, a máquina de indução IM e a LISN (soltos, a matriz 
 exemplo dele da ponte com o Simulink (resources/GeckoSimulink/vr1_simulink.ipes), copiado para a pasta de circuitos."""
 import json, shutil, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL, PASTA_SALVOS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 RAIZ = Path(__file__).resolve().parents[2]
 def api(rota, corpo=None):
     q = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
@@ -25,7 +26,7 @@ rel = next(a for a in cat["abas"] if a["aba"] == "Reluctance")
 vm = next(i for a in cat["abas"] for i in a["itens"] if i["id"] == "VIEWMOT")
 ok(all(i.get("oculto") for i in rel["itens"]) and vm.get("rotulo") == "simu.cmp_viewmot",
    f"a aba Reluctance toda oculta ({[i['id'] for i in rel['itens']]}); o VIEWMOT com o rótulo do MaiSim ({vm.get('rotulo')})")
-SALVOS = Path.home() / ".cache/maisim_teste/circuitos"
+SALVOS = PASTA_SALVOS
 nomes = lambda r: {e["nome"] for f in (r.get("folhas") or {}).values() for e in f.get("elementos", [])}
 api("editor/novo", {"modo": "descartar"})
 for a in (["ToEXT.1", 10, 10, "ToEXT"], ["FromEXT.1", 20, 10, "FromEXT"], ["PMSM_MOD.1", 30, 10, "PMSM_MOD"], ["CONST.1", 10, 20, "CONST"]):

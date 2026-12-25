@@ -8,10 +8,11 @@
 // no LIMIT (min e max nas entradas 2 e 3) e no HYS (h na entrada 2; a caixinha dele se chama "external"), criados pelo teste.
 // O circuito: exemplos/exemplo_buck.ipes (o SIGNAL.1 é a portadora triangular, typQuelle 403).
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ARQ = "exemplos/exemplo_buck.ipes";
-const abre = () => fetch("http://localhost:7201/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
+const abre = () => fetch(SIMU_URL + "/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ arq: ARQ, modo: "descartar" }) }).then((r) => r.text());
 (async () => {
   let b, pg, g0 = null;
@@ -19,7 +20,7 @@ const abre = () => fetch("http://localhost:7201/maisim/simu/editor/abrir", { met
     await abre();
     b = await chromium.launch(); pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(ARQ));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(ARQ));
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor && ed.ligado)); k++) {
       if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     g0 = await pg.evaluate(() => Object.keys(dados.globais || {}));

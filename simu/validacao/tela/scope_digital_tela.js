@@ -9,9 +9,10 @@
 // A foto: scope_digital_g.png (os pulsos do g, a portadora e o d entre 10 e 10,4 ms)
 const { chromium } = require("playwright");
 const path = require("path");
+const { SIMU_URL, SCOPE_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const SIMU = "http://localhost:7201/maisim/simu/", SCOPE = "http://localhost:7202/maisim/scope/";
+const SIMU = SIMU_URL + "/maisim/simu/", SCOPE = SCOPE_URL + "/maisim/scope/";
 const api = async (rota, corpo) => (await fetch(SIMU + rota, corpo === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })).json();
 const PI = "def iniciar(p, e):\n    e['i'] = 0.0\n\n\ndef passo(t, m, p, e):\n    erro = 24.0 - m['v_o']\n    e['i'] += erro * p['Ts']\n" +
            "    d = min(0.95, max(0.05, 0.02 * erro + 20.0 * e['i']))\n    return {'d': d}\n";
