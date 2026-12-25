@@ -4,9 +4,10 @@
 // no bloco sem se cobrirem; o tamanho do bloco pelo painel; e o aviso de bornes juntos (arquivo antigo).
 const { chromium } = require("playwright");
 const { entraNaEdicao } = require("./_edicao");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200/maisim/simu/";
+const B = PAGINA_URL + "/maisim/simu/";
 (async () => {
   let b;
   try {

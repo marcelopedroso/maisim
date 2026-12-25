@@ -3,8 +3,9 @@
 A versão: o arquivo VERSION da raiz; o jeito de instalação: "windows" (o instalador: o perfil produto, com o Python ao
 lado do código), "appimage" (o AppImage do Linux, x86_64 ou aarch64: a variável APPIMAGE, que o runtime dele põe), "pasta"
 (a pasta maisim-app do .tar.gz do ARM, para onde não há FUSE, como o Ubuntu do Termux: o AppRun dela põe MAISIM_PACOTE=pasta)
-"fonte" (o git clone) ou "online" (o MaiSim online: MAISIM_ONLINE=1, posto pela imagem da plataforma; a versão é a dela,
-igual para todos, e nada é procurado nem baixado aqui).
+"fonte" (o git clone), "online" (o MaiSim online: MAISIM_ONLINE=1, posto pela imagem da plataforma; a versão é a dela, igual para
+todos) ou "loja" (o pacote da Microsoft Store: quem baixa e instala as versões novas é ela, e a pasta do programa é só de
+leitura). Nestes dois, nada é procurado nem baixado aqui.
 
 A verificação: as releases do repositório (a API pública do GitHub, sem token; MAISIM_RELEASES_URL troca o endereço — um
 arquivo .json, file:// ou http: os testes), na partida e a cada 6 h, com prazo curto; sem rede, fica quieta. Os canais:
@@ -50,12 +51,14 @@ import urllib.request
 from pathlib import Path
 
 import arquivos
+import ler_config
 import lingua
 
 RAIZ = Path(__file__).resolve().parents[1]
 API = "https://api.github.com/repos/marcelopedroso/maisim/releases"
 BAIXAR = "https://github.com/marcelopedroso/maisim/releases/download/"   # de onde vêm os arquivos (fora dos testes)
 CANAIS = ("estavel", "teste")
+DE_FORA = ("online", "loja")         # a versão é trocada por outro (a plataforma, a Microsoft Store): nada a procurar aqui
 INTERVALO = 6 * 3600
 PRAZO = 8                            # s: a consulta das releases (sem rede: desiste rápido)
 TETO = 2 << 30                       # bytes: o maior arquivo aceito
@@ -77,8 +80,9 @@ def arquitetura():
 
 
 def tipo_instalacao():
-    """windows | appimage | pasta | fonte | online (o jeito de atualizar). online: o MaiSim online (MAISIM_ONLINE=1, posto pela
-    imagem da plataforma); a versão é a da plataforma, igual para todos, e ela a troca: aqui não se procura nem se baixa nada."""
+    """windows | loja | appimage | pasta | fonte | online (o jeito de atualizar). online: o MaiSim online (MAISIM_ONLINE=1, posto
+    pela imagem da plataforma); a versão é a da plataforma, igual para todos, e ela a troca. loja: o pacote da Microsoft Store,
+    que ela mesma atualiza. Nos dois, aqui não se procura nem se baixa nada."""
     if os.environ.get("MAISIM_ONLINE") == "1":
         return "online"
     ai = os.environ.get("APPIMAGE")
@@ -86,6 +90,8 @@ def tipo_instalacao():
         return "appimage"
     if os.environ.get("MAISIM_PACOTE") == "pasta" and not (RAIZ / ".git").exists():
         return "pasta"
+    if ler_config.familia_loja():
+        return "loja"
     if WIN and os.environ.get("MAISIM_PERFIL") == "produto" and (RAIZ.parent / "python" / "pythonw.exe").is_file():
         return "windows"
     return "fonte"
@@ -186,7 +192,7 @@ def nome_arquivo(tipo, v):
 def escolhe(releases, canal, atual, tipo):
     """A release mais nova que a atual, no canal, com o arquivo deste jeito de instalação (e o .sha256); None se não há
     (e sempre None no MaiSim online: a versão é a da plataforma)."""
-    if tipo == "online":
+    if tipo in DE_FORA:
         return None
     melhor = None
     for r in releases if isinstance(releases, list) else []:
@@ -401,7 +407,7 @@ class Atualizacao:
         return self.estado()
 
     def verifica(self):
-        if tipo_instalacao() == "online":               # a versão é a da plataforma: nada a procurar (e sem rede de saída)
+        if tipo_instalacao() in DE_FORA:                # a versão é a da plataforma ou a da loja: nada a procurar
             with self.trava:
                 self.nova, self.sem_rede, self.verificado = None, False, time.time()
             return self.estado()
@@ -454,7 +460,7 @@ class Atualizacao:
             self._acorda.clear()
 
     def start(self):
-        if tipo_instalacao() == "online":               # sem o laço que pergunta ao GitHub
+        if tipo_instalacao() in DE_FORA:                # sem o laço que pergunta ao GitHub
             return
         lingua.thread(self._laco, nome="atualizacao").start()
 
@@ -465,6 +471,8 @@ class Atualizacao:
             nova, ocupada = self.nova, self.aplicando and self.aplicando.get("fase") not in ("erro",)
         if tipo == "online":
             raise ValueError(lingua.tr("atualiza.online"))
+        if tipo == "loja":
+            raise ValueError(lingua.tr("atualiza.loja"))
         if tipo == "fonte" and git_remoto():
             return self._aplica_git_inicio(nova, ocupada)
         if tipo == "fonte":
@@ -625,7 +633,7 @@ def instala_windows(exe):
 def lancador_no_ar():
     """O lancador.json do lançador que abriu este MaiSim, se ele está no ar; None se não (o MaiSim subido à mão)."""
     try:
-        e = json.loads((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text())
+        e = json.loads(arquivos.de_novo((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text))   # (Windows: lancador.do_registro)
         pid = int(e.get("lancador") or 0)
     except (KeyError, OSError, ValueError, TypeError):
         return None

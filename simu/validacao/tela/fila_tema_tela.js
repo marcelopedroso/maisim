@@ -4,10 +4,11 @@
 // página inicial carrega (antes ficava na fila do navegador: 6 conexões por endereço)
 const { chromium } = require("playwright");
 const { execSync } = require("child_process");
-const B = "http://localhost:7210", SCOPE = "http://localhost:7211";
+const { PORTA_PAGINA_ISOLADA, PORTA_SCOPE_ISOLADO } = require("./_servidor.js");
+const B = `http://localhost:${PORTA_PAGINA_ISOLADA}`, SCOPE = `http://localhost:${PORTA_SCOPE_ISOLADO}`;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const conexoes = () => Number(execSync(`ss -tn state established "( sport = :7211 )" | tail -n +2 | wc -l`).toString().trim());
+const conexoes = () => Number(execSync(`ss -tn state established "( sport = :${PORTA_SCOPE_ISOLADO} )" | tail -n +2 | wc -l`).toString().trim());
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 // o fetch do Node (undici) com a resposta sempre lida até o fim: um corpo largo, quando o servidor fecha a conexão, derrubava
 // o processo inteiro (AssertionError assert(!this.paused) no Parser.finish do undici: a suíte completa da 0.7.8-rc1, #382)
@@ -58,7 +59,7 @@ const esconde = (pg, sim) => pg.evaluate((h) => {         // a aba vai para o se
   const n1 = conexoes();
   ok(n1 === n0 + 1, `scope aberto: conexões no scope ${n0} → ${n1} (o canal ao vivo)`);
   const META = { planta: "teste-fila", rotulo: "fila" };
-  ok(await publica({ tipo: "inicio", meta: META }) === 200, "rodada ao vivo de teste publicada (só na memória do scope 7211)");
+  ok(await publica({ tipo: "inicio", meta: META }) === 200, `rodada ao vivo de teste publicada (só na memória do scope ${PORTA_SCOPE_ISOLADO})`);
   await publica({ tipo: "dados", lote: { t: [0, 1e-4, 2e-4], x: [0, 1, 2] } }); await sc.waitForTimeout(800);
   const id1 = await sc.evaluate(() => { A.marca = "a mesma"; return A.meta._rodada_vivo; });
   ok(!!id1, `o servidor numera a rodada (${id1})`);

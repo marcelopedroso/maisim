@@ -3,15 +3,16 @@
 // também); a aba controle não muda; "ver aqui também" devolve; a janela do scope fechada, volta sozinha. Cada janela do scope
 // conta por si; em Comparar não conta; escondida, espera mais (o navegador atrasa os avisos); "ir para lá" não abre um segundo
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const S = "http://localhost:7200/maisim/simu/";
+const S = PAGINA_URL + "/maisim/simu/";
 (async () => {
   let b;
   try {
     b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1500, height: 850 } });
     // o simu de teste do zero no exemplo (descartando o que outro teste deixou: um "mudanças não salvas" travava o clique)
-    await fetch("http://localhost:7201/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
+    await fetch(SIMU_URL + "/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ arq: "exemplos/exemplo_buck.ipes", modo: "descartar" }) }).then((r) => r.text());
     const A = await ctx.newPage(); const erros = []; A.on("pageerror", (e) => erros.push(e.message));
     await A.goto(S + "?modelo=" + encodeURIComponent("exemplos/exemplo_buck.ipes"));
@@ -21,7 +22,7 @@ const S = "http://localhost:7200/maisim/simu/";
     const larg = () => A.evaluate(() => ({ doca: Math.round($("col-scope").getBoundingClientRect().width), ctl: Math.round($("col-ctl").getBoundingClientRect().width), tela: Math.round($("tela").getBoundingClientRect().width),
       iframe: getComputedStyle($("if-scope")).display, aviso: getComputedStyle($("scope-fora")).display }));
     const antes = await larg();
-    const B = await ctx.newPage(); await B.goto("http://localhost:7200/maisim/scope/?janela=1"); await A.waitForTimeout(3500);
+    const B = await ctx.newPage(); await B.goto(PAGINA_URL + "/maisim/scope/?janela=1"); await A.waitForTimeout(3500);
     const fx = await larg();
     await A.evaluate(() => mostraDoca("controle")); await A.waitForTimeout(400); const ct = await larg();
     await A.evaluate(() => escondeDoca("controle")); await A.waitForTimeout(300);
@@ -31,7 +32,7 @@ const S = "http://localhost:7200/maisim/simu/";
       `com o scope na janela dele: a aba scope vira faixa (${antes.doca} → ${fx.doca} px; o desenho ${antes.tela} → ${fx.tela} px), com o aviso`);
     ok(ct.ctl > 300 && ct.doca <= 210 && aq.doca > 300 && aq.iframe !== "none", `a coluna do Controle ao lado (${ct.ctl} px), a faixa do Scope fica (${ct.doca} px); "ver aqui também" devolve o scope (${aq.doca} px)`);
     // duas janelas do scope: fechar uma não devolve a aba (a outra continua lá)
-    const C = await ctx.newPage(); await C.goto("http://localhost:7200/maisim/scope/"); await A.waitForTimeout(1500);   // numa aba comum
+    const C = await ctx.newPage(); await C.goto(PAGINA_URL + "/maisim/scope/"); await A.waitForTimeout(1500);   // numa aba comum
     await C.close(); await A.waitForTimeout(1500);
     const umaFica = await larg();
     ok(umaFica.doca <= 210, `duas janelas do scope, fechada uma: a faixa fica (${umaFica.doca} px)`);
@@ -53,11 +54,11 @@ const S = "http://localhost:7200/maisim/simu/";
     await E.waitForLoadState(); await A.waitForTimeout(1500);
     let n0 = ctx.pages().length; await A.evaluate(() => mostraDoca("scope")); await A.click("#scope-fora-ir"); await A.waitForTimeout(1000);
     let mesma = ctx.pages().length === n0 && /janela=1/.test(E.url());
-    await E.goto("http://localhost:7200/"); await A.waitForTimeout(500);                       // a janela do scope foi a outra página
+    await E.goto(PAGINA_URL + "/"); await A.waitForTimeout(500);                       // a janela do scope foi a outra página
     n0 = ctx.pages().length; await A.evaluate(() => $("scope-fora-ir").click()); await E.waitForURL(/\/maisim\/scope\//, { timeout: 10000 }).catch(() => {});
     mesma = mesma && ctx.pages().length === n0 && /\/maisim\/scope\//.test(E.url());
     await E.close(); await A.waitForTimeout(800);
-    const D = await ctx.newPage(); await D.goto("http://localhost:7200/maisim/scope/"); await A.waitForTimeout(1500);
+    const D = await ctx.newPage(); await D.goto(PAGINA_URL + "/maisim/scope/"); await A.waitForTimeout(1500);
     n0 = ctx.pages().length; await A.click("#scope-fora-ir"); await A.waitForTimeout(1000);
     const aviso = await A.textContent("#msg");
     ok(mesma && ctx.pages().length === n0 && /outra aba/.test(aviso), `"ir para lá": a janela aberta pelo trilho, a mesma; aberto em outra aba, não abre outro ("${aviso}")`);

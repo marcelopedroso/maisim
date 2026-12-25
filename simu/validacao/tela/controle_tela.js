@@ -1,6 +1,7 @@
 // instância de teste (7201): painel Controle com o PI de corrente do RL
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
+const { SIMU_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const CODIGO = `def iniciar(p, e):
@@ -19,7 +20,7 @@ def passo(t, m, p, e):
   const b = await chromium.launch();
   const pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-  await pg.goto("http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes")));
+  await pg.goto(SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_cascata_hb.ipes")));
   await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
   await entraNaEdicao(pg, { ok: ".modal .m-ok" });   // espera a pergunta das mudanças não salvas, que no Windows vem depois
   // o circuito do teste (pela API, como no teste do servidor) e a configuração do controle

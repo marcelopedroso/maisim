@@ -6,11 +6,12 @@
 
 [![verify](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/verify.yml) [![full suite](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/full-suite.yml) [![packages: Windows · Linux · ARM · Android](https://img.shields.io/github/actions/workflow/status/marcelopedroso/maisim/pacotes.yml?branch=main&label=packages%3A%20Windows%20%C2%B7%20Linux%20%C2%B7%20ARM%20%C2%B7%20Android&logo=github)](https://github.com/marcelopedroso/maisim/actions/workflows/pacotes.yml) [![release](https://img.shields.io/github/v/release/marcelopedroso/maisim?label=release&color=7c3aed)](https://github.com/marcelopedroso/maisim/releases/latest) [![license: GPL-3.0](https://img.shields.io/github/license/marcelopedroso/maisim?color=blue)](LICENSE) [![CodeQL](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/marcelopedroso/maisim/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/marcelopedroso/maisim/badge)](https://scorecard.dev/viewer/?uri=github.com/marcelopedroso/maisim) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17002/badge)](https://www.bestpractices.dev/projects/17002) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24913880.svg)](https://doi.org/10.5281/zenodo.24913880)
 
-**Open-source power electronics simulation and control platform, with AI.**
+**Free and open-source circuit simulator, with AI: power, analog and digital circuits, analog and digital control.**
 
 MaiSim runs in your browser, on your own machine, with [GeckoCIRCUITS](https://github.com/geckocircuits/GeckoCIRCUITS)
-as its simulation engine. You build the circuit, write the control code in Python, run and measure, and you can ask an
-AI assistant (Claude Code) that sees the circuit, the control code and the runs.
+as its simulation engine. You build the circuit, write the digital control in C or Python, run and measure, and you can
+ask an AI assistant (Claude Code) that sees the circuit, the control code and the runs. The same C that ran in the
+simulation can be exported to TI C2000, STM32, Simulink/OPAL-RT, Typhoon HIL, PLECS and FPGA (Vitis HLS).
 
 > The user interface is in English and Brazilian Portuguese: it follows your browser's language the first time, and the
 > PT/EN button at the foot of the side menu switches it. The documentation inside the modules (the `LEIA.md` files) is
@@ -18,15 +19,21 @@ AI assistant (Claude Code) that sees the circuit, the control code and the runs.
 
 | Module | What it does | Docs |
 |---|---|---|
-| **simu** (`/maisim/simu`) | the circuit editor (palette, wires, subcircuits, global variables), Python control sampled every Ts, runs, and the AI chat | [`simu/LEIA.md`](simu/LEIA.md), [`simu/GUIA_CONTROLE.en.md`](simu/GUIA_CONTROLE.en.md) |
+| **simu** (`/maisim/simu`) | the circuit editor (palette, wires, subcircuits, global variables), digital control in C or Python sampled every Ts, runs, and the AI chat | [`simu/LEIA.md`](simu/LEIA.md), [`simu/GUIA_CONTROLE.en.md`](simu/GUIA_CONTROLE.en.md) |
 | **scope** (`/maisim/scope`) | plots of the runs: live, compare two runs, sections and panels, exportable views | [`scope/LEIA.md`](scope/LEIA.md) |
 | **figures** (`/maisim/figuras`) | paper figures from the saved runs: stacked or side-by-side plots, journal styles (IEEE, Elsevier, MDPI, thesis, slides), Times New Roman/STIX/Arial, PDF, SVG and EPS (vector, fonts embedded) and PNG/TIFF at 600 dpi, compare any number of runs (matplotlib) | [`scope/figura.py`](scope/figura.py) |
 | **gecko** (`/maisim/gecko`) | the real GeckoCIRCUITS window on a virtual display, opened in the browser (noVNC), for debugging Gecko; off by default (`MAISIM_TELA_GECKO=1` in `.env`) | [`gecko/LEIA.md`](gecko/LEIA.md) |
 | **app** | the home page and side menu (served by Python, `app/pagina.py`), which routes to the other modules; installable as an app (PWA) | [`app/public/marca/LEIA.md`](app/public/marca/LEIA.md) |
 
-Ready-made examples live in [`exemplos/`](exemplos/): buck, boost, buck-boost, DC H-bridge, half-bridge, full-bridge
-and three-phase inverters, single-phase, three-phase and controlled three-phase rectifiers (open loop, with the meters in
-place), and digital control (a current PI; a buck with the PWM and the PI in code).
+Ready-made examples live in [`exemplos/`](exemplos/), with the meters in place:
+
+- **power:** buck, boost, buck-boost, DC H-bridge, half-bridge, full-bridge and three-phase inverters, single-phase,
+  three-phase and controlled three-phase rectifiers;
+- **analog and digital circuits:** a TL072 active filter, a 555 oscillator, 74HC logic, linear regulators (7805, LM317),
+  current sensing (LM358, INA240, ACS712), optocouplers and gate drivers (PC817, TLP250, IR2110);
+- **analog control:** converters regulated by a control IC (SG3525, TL494, UC3843);
+- **digital control:** a current PI, a buck with the PWM and the PI in code, space vector modulation, DC motor and PMSM
+  drives.
 
 ## Download
 
@@ -44,7 +51,8 @@ itself up on first launch.
 
 - **Windows 10 (1809+) or 11, 64-bit**, about 250 MB, Edge or Chrome; installs for your user only, **no administrator**.
   Installing a newer version over the old one updates it and keeps your circuits and settings. The installer is not
-  code-signed yet: if SmartScreen warns, choose **More info → Run anyway** (see the [code signing policy](CODE_SIGNING_POLICY.md)).
+  code-signed yet: if SmartScreen warns, choose **More info → Run anyway**.
+  See the **[code signing policy](CODE_SIGNING_POLICY.md)**.
 - **Linux x86_64** (glibc 2.17+) with Xvfb (`sudo apt install xvfb`): `chmod +x MaiSim-x86_64.AppImage` and run it.
 - **Linux ARM (aarch64), experimental**: the same, with `MaiSim-aarch64.AppImage`. Slower than on a PC (a Raspberry Pi 5
   runs the examples; long runs take longer).
@@ -140,7 +148,7 @@ logo in the side menu, or in [`VERSION`](VERSION)):
   author  = {Pedroso, Marcelo Dias},
   title   = {{MaiSim}: open-source power electronics simulation and control platform},
   year    = {2026},
-  version = {0.8.1},
+  version = {0.8.2},
   doi     = {10.5281/zenodo.24913880},
   url     = {https://github.com/marcelopedroso/maisim}
 }
@@ -157,6 +165,9 @@ logo in the side menu, or in [`VERSION`](VERSION)):
   (batch read and write through the remote interface); its source code is not part of this repository.
 - **[KaTeX](https://katex.org)** (MIT): equations in the AI answers, shipped in [`simu/static/katex/`](simu/static/katex/)
   with its license.
+- **[uPlot](https://github.com/leeoniya/uPlot)** (MIT): the Scope's charts, in [`scope/static/`](scope/static/). **[marked](https://github.com/markedjs/marked)** (MIT):
+  the control guide and the release notes, in [`simu/static/`](simu/static/). Each comes with its license.
+- **[Monaco Editor](https://microsoft.github.io/monaco-editor/)** (MIT): the code editor. **[TinyCC](https://bellard.org/tcc/)** (LGPL v2.1): compiles the control in C.
 - **[noVNC](https://novnc.com)** (MPL 2.0) and **websockify** (LGPLv3), from the system: the Gecko display in the browser.
 - **[Vite](https://vite.dev)** (MIT): the page server in the developer setup (`npm run maisim`). **[Playwright](https://playwright.dev)** (Apache 2.0): the UI
   tests.

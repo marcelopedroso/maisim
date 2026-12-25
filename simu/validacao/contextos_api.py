@@ -5,8 +5,8 @@ em uso (um contexto novo: as duas conversas, anterior.md e um resumo só pela IA
 anterior (que o "nova" deixou), exportar e importar o .maisimctx (e recusar um malicioso), apagar. Nada no repositório."""
 import base64, io, json, os, subprocess, time, urllib.request, zipfile
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+from _servidor import ambiente, SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com o claude de mentira (reinicia_servidor_teste.sh)"
 CONF, CTX = Path(ENV["MAISIM_CLAUDE_DIR"]), Path(ENV.get("MAISIM_CONTEXTOS", ""))

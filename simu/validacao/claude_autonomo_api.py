@@ -8,8 +8,8 @@ versão 2; o MaiSim a simula (Claude_2); ele diz [PRONTO]. As rodadas usam a ver
 conversa é retomada (--resume) e a proposta final é a última versão. Parar no meio de uma rodada do Claude para a rodada."""
 import json, shutil, subprocess, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+from _servidor import ambiente, SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com o claude de mentira (reinicia_servidor_teste.sh)"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])

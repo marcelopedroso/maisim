@@ -1,4 +1,4 @@
-// As páginas de verdade numa bancada de horas (instância de teste 7200 → 7201, com o simulador publicando no scope 7202;
+// As páginas de verdade numa bancada de horas (instância de teste, com o simulador publicando no scope dela;
 // manual, fora da bateria do ci.sh: leva o tempo que se pedir). A bancada é começada por fora (bancada_longa.py --horas);
 // aqui, num Chromium, a página do simulador (com o Scope embutido) e a do Scope ficam abertas o tempo todo, e a cada minuto,
 // depois de uma coleta de lixo, anota a memória de cada uma (o heap do JavaScript, os nós do DOM, os ouvintes) e se elas
@@ -7,8 +7,9 @@
 //   node bancada_paginas_longa.js [minutos=120] [arquivo.csv]
 const { chromium } = require("playwright");
 const fs = require("fs");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 const minutos = Number(process.argv[2] || 120), csv = process.argv[3];
-const PAG = "http://localhost:7200", SIMU = "http://localhost:7201/maisim/simu/";
+const PAG = PAGINA_URL, SIMU = SIMU_URL + "/maisim/simu/";
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));

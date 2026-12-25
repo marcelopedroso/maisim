@@ -2,9 +2,10 @@
 // scope, "abrir o circuito" abre o circuito de origem no simu (Marcelo, 21/10: "a tela inicial pode trazer as últimas
 // simulações, com atalho"). Faz uma rodada curta do exemplo PI no simulador de teste para a lista ter o que mostrar.
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL, PASTA_RODADAS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
+const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(corpo) } : {}).then((r) => r.json());
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
@@ -26,7 +27,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     b = await chromium.launch();
     const pg = await (await b.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#recentes:not([hidden]) .rodada", { timeout: 20000 });
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#recentes:not([hidden]) .rodada", { timeout: 20000 });
     const lin = await pg.evaluate(() => [...document.querySelectorAll("#recentes .rodada")].map((d) => ({ nome: d.querySelector("b").textContent,
       det: d.querySelector(".det").textContent, links: [...d.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]) })));
     const r0 = lin[0] || { links: [] };
@@ -102,7 +103,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     await pg.click("#recentes .rodada:first-child a:first-of-type"); await pg.waitForURL(/\/maisim\/scope\/\?a=/);
     await pg.waitForFunction(() => typeof A !== "undefined" && A && A.meta, null, { timeout: 20000 });
     ok(await pg.evaluate(() => A.meta.rotulo) === "inicio_teste", "ver no scope: a rodada aberta no scope");
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#recentes:not([hidden]) .rodada", { timeout: 20000 });
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#recentes:not([hidden]) .rodada", { timeout: 20000 });
     await pg.click("#recentes .rodada:first-child a:nth-of-type(2)"); await pg.waitForURL(/\/maisim\/simu\/\?modelo=/);
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.arq, null, { timeout: 30000 });
     ok(await pg.evaluate(() => dados.arq) === PI, `abrir o circuito: o simu com ${await pg.evaluate(() => dados.arq)}`);
@@ -111,9 +112,9 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     await api("editor/abrir", { arq: PI, modo: "descartar" });
     for (let k = 0; k < 3; k++) { let r = await api("editor/rodar", { dt: "1e-6", tfim: "0.001", nome: "inicio_apaga", amostras: "50", por_cima: "0" });
       while (["rodando", "pausada", "preparando"].includes(r.estado)) { await espera(300); r = await api("editor/rodada"); } await espera(1100); }
-    const pastasAp = () => fs.readdirSync(path.join(require("os").homedir(), ".cache/maisim_teste/rodadas")).filter((d) => d.endsWith("_inicio_apaga"));
+    const pastasAp = () => fs.readdirSync(PASTA_RODADAS).filter((d) => d.endsWith("_inicio_apaga"));
     const ap0 = pastasAp();
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#recentes:not([hidden]) .rodada", { timeout: 20000 });
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#recentes:not([hidden]) .rodada", { timeout: 20000 });
     await pg.click("#bt-todas"); await pg.fill("#filtro-todas", "inicio_apaga"); await pg.waitForTimeout(200);
     const nAp = () => pg.evaluate(() => document.querySelectorAll("#lista-todas .rodada").length);
     const n0 = await nAp();
@@ -128,12 +129,12 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     const btL = await pg.textContent("#bt-apagar-lista");
     await pg.click("#bt-apagar-lista"); await pg.waitForSelector(".modal"); const txtL = await pg.textContent(".modal");
     await pg.click(".modal .m-ok"); await pg.waitForTimeout(800);
-    const n3 = await nAp(), ap3 = pastasAp(), guardadaFica = ap3.length === 1 && fs.existsSync(path.join(require("os").homedir(), ".cache/maisim_teste/rodadas", ap3[0], ".guardada"));
+    const n3 = await nAp(), ap3 = pastasAp(), guardadaFica = ap3.length === 1 && fs.existsSync(path.join(PASTA_RODADAS, ap3[0], ".guardada"));
     ok(/Apagar 1 da lista/.test(btL) && /1 guardada fica/.test(txtL) && /“inicio_apaga”/.test(txtL) && n3 === 1 && guardadaFica,
       `"apagar as da lista": só as filtradas e não guardadas ("${btL}"; "${txtL.slice(0, 60)}…"); a guardada fica (${ap3.length} pasta)`);
-    for (const d of pastasAp()) fs.rmSync(path.join(require("os").homedir(), ".cache/maisim_teste/rodadas", d), { recursive: true, force: true });
+    for (const d of pastasAp()) fs.rmSync(path.join(PASTA_RODADAS, d), { recursive: true, force: true });
     // "+ Novo circuito" (no lugar do cartão do Simu): o simu abre e já pergunta o nome da folha em branco
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#cartao-novo");
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#cartao-novo");
     const hrefNovo = await pg.getAttribute("#cartao-novo", "href");
     await pg.click("#cartao-novo"); await pg.waitForURL(/\/maisim\/simu\//);
     const tit = await pg.waitForSelector(".modal h3", { timeout: 30000 }).then((h) => h.textContent()).catch(() => "");
@@ -142,7 +143,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     // com mudanças não salvas no servidor e outro circuito como o último deste navegador: pergunta uma vez só (no novo)
     await api("editor/abrir", { arq: PI, modo: "descartar" }); await api("editor/cor", { canal: "x", cor: "#123456" });
     await pg.evaluate(() => localStorage.setItem("maisim-simu-modelo", "exemplos/exemplo_buck.ipes"));
-    await pg.goto("http://localhost:7200/maisim/simu/?novo=1");
+    await pg.goto(PAGINA_URL + "/maisim/simu/?novo=1");
     const titulos = [];
     for (let k = 0; k < 3; k++) {
       const h = await pg.waitForSelector(".modal h3", { timeout: k ? 3000 : 30000 }).then((x) => x.textContent()).catch(() => ""); if (!h) break;
@@ -152,7 +153,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
       `?novo=1 com mudanças não salvas: uma pergunta só (${titulos.join(" | ")}); cancelar deixa o ${est.arq}`);
     // o mesmo com um circuito novo sem nome aberto no servidor: uma pergunta só; cancelar mostra aquele circuito
     await api("editor/novo", { modo: "descartar" }); await api("editor/cmd", { op: "CREATE", args: ["R.1", 10, 10, "R"] });
-    await pg.goto("http://localhost:7200/maisim/simu/?novo=1");
+    await pg.goto(PAGINA_URL + "/maisim/simu/?novo=1");
     const tit2 = [];
     for (let k = 0; k < 3; k++) {
       const h = await pg.waitForSelector(".modal h3", { timeout: k ? 3000 : 30000 }).then((x) => x.textContent()).catch(() => ""); if (!h) break;

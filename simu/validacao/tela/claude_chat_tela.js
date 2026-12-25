@@ -7,6 +7,7 @@ const fs = require("fs"), path = require("path"), { execSync } = require("child_
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ENV = require("./_servidor.js").ambiente();   // as pastas do simulador de teste (Linux: o /proc dele; Windows: o perfil)
+const { SIMU_URL } = require("./_servidor.js");
 if (!(ENV.MAISIM_CLAUDE_BIN || "").endsWith("claude_falso.py") || !/maisim_teste|\/tmp\//.test(ENV.MAISIM_CLAUDE_DIR || "")) { console.log("FALHA suba o servidor de teste com MAISIM_CLAUDE_BIN=…/claude_falso.py e MAISIM_CLAUDE_DIR descartável"); process.exit(1); }
 const CONF = ENV.MAISIM_CLAUDE_DIR, logado = (on) => { const f = path.join(CONF, "falso_logado"); if (on) fs.writeFileSync(f, ""); else fs.rmSync(f, { force: true }); };
 fs.mkdirSync(CONF, { recursive: true }); fs.writeFileSync(path.join(CONF, "falso_cenario"), "ganho"); logado(true);
@@ -16,7 +17,7 @@ const limpa = () => { logado(false); fs.rmSync(path.join(CONF, "falso_cenario"),
 // o caminho com "/", como o servidor lista os circuitos: com o "\\" do Windows o ?modelo= não batia e a página abria o
 // exemplo_controle_pwm do repositório (outro Kp) em vez da cópia congelada
 const PWM = path.join(ENV.MAISIM_SALVOS, "exemplo_controle_pwm.ipes").split(path.sep).join("/");
-const URL = "http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(PWM);
+const URL = SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(PWM);
 const api = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(r, c ? { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(c) } : {}).then((x) => x.json()), [rota, corpo]);
 (async () => {
  let b;
@@ -111,6 +112,23 @@ const api = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(r, c ? { method: 
   ok(/voltou ao de antes/.test(await pg.evaluate(() => document.querySelector(".cc-prop").innerText)), "o cartão diz que voltou");
   ok(/aplicada e desfeita/.test(await pg.evaluate(() => document.querySelector(".cc-meta:last-of-type") && [...document.querySelectorAll(".cc-meta")].pop().textContent)) && !!(await pg.$(".cc-mud")),
     "no histórico: \"aplicada e desfeita\", e a mudança continua para ver");
+  // relatar uma resposta da IA (a Microsoft Store exige): o texto inteiro na tela, com a resposta, e o e-mail aberto com ele;
+  // um relato longo não cabe num mailto: (o Windows o corta) e vai pela área de transferência
+  await pg.evaluate(() => { window.__mailto = []; window.__copiado = []; copiaTexto = async (t) => { window.__copiado.push(t); return true; };
+    HTMLAnchorElement.prototype.click = function () { if (this.href.startsWith("mailto:")) window.__mailto.push(this.href); }; });
+  await pg.click(".cc-relata"); await pg.waitForSelector(".cc-relato textarea");
+  const rel = await pg.evaluate(() => ({ txt: document.querySelector(".cc-relato textarea").value, dica: document.querySelector(".cc-relato .cc-dica-t").textContent, cursor: document.querySelector(".cc-relato textarea").selectionStart }));
+  ok(/Dobrei o \*\*Kp\*\*/.test(rel.txt) && /IA: Claude/.test(rel.txt) && /MaiSim \d+\.\d+/.test(rel.txt) && rel.cursor === rel.txt.indexOf("\n") + 1 && /Nada é enviado sozinho/.test(rel.dica) && /suporte@maisim\.io/.test(rel.dica)
+    && !(await pg.evaluate(() => window.__mailto.length + window.__copiado.length)), `Relatar resposta: a janela com a resposta, a IA e a versão; nada sai ao abrir ("${rel.txt.split("\n").slice(3, 5).join(" · ")}")`);
+  await pg.fill(".cc-relato textarea", "Ofensiva: ação & reação\n2ª linha"); await pg.click(".cc-relato .m-email"); await pg.waitForTimeout(200);
+  await pg.fill(".cc-relato textarea", "é".repeat(2000)); await pg.click(".cc-relato .m-email"); await pg.waitForTimeout(200);
+  const env = await pg.evaluate(() => ({ m: window.__mailto, c: window.__copiado, msg: document.querySelector(".cc-relato-msg").textContent }));
+  const corpo = (u) => new globalThis.URL(u).searchParams.get("body");
+  ok(env.m.length === 2 && env.m[0].startsWith("mailto:suporte@maisim.io?subject=") && corpo(env.m[0]) === "Ofensiva: ação & reação\r\n2ª linha" && env.c[0] === "Ofensiva: ação & reação\n2ª linha",
+    `Abrir o e-mail leva o texto da caixa (${corpo(env.m[0])})`);
+  ok(env.m[1].length < 1900 && /Cole aqui/.test(corpo(env.m[1])) && env.c[1].length === 2000 && /já está copiado/.test(env.msg), `um relato longo: o e-mail pede para colar (${env.m[1].length} caracteres) e o texto inteiro fica copiado`);
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(200);
+  ok(!(await pg.$(".cc-relato")), "Esc fecha o relato");
   // a memória do MaiSim: o botão abre e guarda; uma proposta só de memória aparece no cartão e entra ao aplicar
   await api(pg, "claude/memoria", { texto: "" });
   await pg.click("#cc-memoria"); await pg.waitForSelector(".cc-mem textarea");
