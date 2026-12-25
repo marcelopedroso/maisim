@@ -5,6 +5,7 @@
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
+const { PORTA_PAGINA_ISOLADA } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_comparar");
@@ -21,7 +22,7 @@ np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, Va=180*np
     const A = grava("cem", 1e-4), B = grava("duzentos", 2e-4);
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
-    const abre = async (a, bb) => { await pg.goto(`http://localhost:7210/maisim/scope/?so=rodada&a=${encodeURIComponent(a)}&b=${encodeURIComponent(bb)}`);
+    const abre = async (a, bb) => { await pg.goto(`http://localhost:${PORTA_PAGINA_ISOLADA}/maisim/scope/?so=rodada&a=${encodeURIComponent(a)}&b=${encodeURIComponent(bb)}`);
       await pg.waitForFunction(() => [...document.querySelectorAll(".cartao")].some((c) => c._painel && c._painel.u), null, { timeout: 30000 }); await pg.waitForTimeout(500); };
     await abre(A, B);
     const st = await pg.textContent("#status");

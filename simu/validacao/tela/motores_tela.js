@@ -7,9 +7,8 @@
 const { chromium } = require("playwright");
 const { entraNaEdicao } = require("./_edicao");
 const fs = require("fs"), path = require("path");
-const RAIZ = path.resolve(__dirname, "../../..");
-const conf = (k, p) => { try { const m = fs.readFileSync(path.join(RAIZ, "config/teste.env"), "utf8").match(new RegExp(`^${k}=(\\S+)`, "m")); return m ? m[1] : p; } catch (e) { return p; } };
-const B = `http://localhost:${conf("MAISIM_PORTA_SIMU", "7201")}/maisim/simu/`;
+const { SIMU_URL } = require("./_servidor.js");
+const B = SIMU_URL + "/maisim/simu/";
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {

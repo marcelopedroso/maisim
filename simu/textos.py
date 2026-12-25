@@ -57,6 +57,10 @@ T = {
     "editor.rotulo_sem_espaco": {"pt": "rótulo sem espaço", "en": "label without spaces"},
     "editor.gecko_recusou_conexao": {"pt": "o Gecko não aceitou a conexão ({n} de {total} folhas)",
                                      "en": "Gecko did not accept the wire ({n} of {total} sheets)"},
+    "editor.nao_separa": {"pt": "não deu para separar os terminais de {nome} sem mexer no resto do circuito: refaça as conexões dele à mão",
+                          "en": "could not separate the terminals of {nome} without touching the rest of the circuit: redo its wires by hand"},
+    "editor.nao_em_curto": {"pt": "{nome} não está em curto: não há fio para cortar", "en": "{nome} is not shorted: there is no wire to cut"},
+    "editor.desfazer_separado": {"pt": "{nome} fora do curto", "en": "{nome} no longer shorted"},
     "editor.nao_achei_conexao": {"pt": "não achei essa conexão", "en": "could not find that wire"},
     "editor.nao_achei_conexao_sub": {"pt": "não achei essa conexão num dos subcircuitos",
                                      "en": "could not find that wire in one of the subcircuits"},
@@ -306,8 +310,8 @@ T = {
                          "en": "nothing goes to the scope: the signals are only in the control (\"→ Control\") and the control is off — check \"→ Scope\" on one"},
     "rodada.sinal_ilegivel": {"pt": "{canal} ficou fora da rodada: o Gecko não lê essa saída de {comp} ({erro})",
                               "en": "{canal} was left out of the run: Gecko cannot read that output of {comp} ({erro})"},
-    "rodada.medida_sem_peca": {"pt": "o medidor {med} mede o nó \"{rotulo}\", que só toca pinos de CI ou de subcircuito (ou peças desativadas): o Gecko não consegue medir um nó assim. Ponha uma peça nesse nó (um resistor de 1 MΩ ao terra, como uma ponta de prova) ou meça noutro ponto dele",
-                               "en": "meter {med} measures the node \"{rotulo}\", which only touches IC or subcircuit pins (or disabled parts): Gecko cannot measure such a node. Put a part on that node (a 1 MΩ resistor to ground, like a probe) or measure it somewhere else"},
+    "rodada.medida_sem_peca": {"pt": "o medidor {med} mede o nó \"{rotulo}\", em que nenhuma peça ativa está ligada: o Gecko não consegue medir um nó assim. Ligue (ou ative) uma peça nesse nó, ou meça noutro ponto",
+                               "en": "meter {med} measures the node \"{rotulo}\", which no enabled part is connected to: Gecko cannot measure such a node. Connect (or enable) a part on that node, or measure somewhere else"},
     "rodada.sem_medidas": {"pt": "não há o que medir: ponha um voltímetro ou amperímetro (aba Measure) e diga o que ele mede",
                            "en": "nothing to measure: add a voltmeter or ammeter (Measure tab) and say what it measures"},
     "rodada.atuadores_faltam": {"pt": "atuadores marcados que não existem no circuito: {lista}",
@@ -373,6 +377,8 @@ T = {
                                 "en": "scope(\"{x}\") only appeared at t = {t} s, after the 1st sample: it does not go to the scope — call scope() with the same names from the 1st sample (keep the value in e and always send it)"},
     "rodada.nao_devolveu_const": {"pt": "não consegui devolver os CONST ao valor de antes: {erro}",
                                   "en": "could not set the CONSTs back to their previous values: {erro}"},
+    "rodada.nao_reabriu": {"pt": "o simulador não reabriu o circuito depois da simulação. Ele está inteiro nesta cópia: {copia}. Abra a cópia, ou o seu arquivo, antes de continuar",
+                           "en": "the simulator did not reopen the circuit after the simulation. It is complete in this copy: {copia}. Open the copy, or your own file, before you go on"},
     "rodada.sem_estado": {"pt": "a rodada terminou sem estado", "en": "the run ended without a state"},
     "rodada.nao_tirou_anterior": {"pt": "não consegui tirar a rodada anterior de mesmo nome: {erro}",
                                   "en": "could not remove the previous run with the same name: {erro}"},
@@ -1007,6 +1013,20 @@ T = {
                           "en": "  (ideal transformer: primary {p1}–{p2}, secondary {s1}–{s2}, n1:n2 = {n1}:{n2}, v({s1},{s2}) = v({p1},{p2})·n2/n1, {pol})"},
     "ia_contexto.trafo_fase": {"pt": "em fase", "en": "in phase"},
     "ia_contexto.trafo_inv": {"pt": "com o sinal invertido", "en": "with the sign inverted"},
+    "ia_contexto.fonte_seno_u": {"pt": "  (fonte senoidal: v({a},{b}) = uMAX·sin(2π·f·t − φ) + offset, φ = `phase` em graus: a fase é um ATRASO, "
+                                       "φ > 0 atrasa e φ < 0 adianta; numa trifásica a-b-c, a com φ = 0, b com φ = 120 e c com φ = −120 (= 240))",
+                                 "en": "  (sine source: v({a},{b}) = uMAX·sin(2π·f·t − φ) + offset, φ = `phase` in degrees: the phase is a DELAY, "
+                                       "φ > 0 lags and φ < 0 leads; in an a-b-c three-phase set, a has φ = 0, b has φ = 120 and c has φ = −120 (= 240))"},
+    "ia_contexto.fonte_seno_i": {"pt": "  (fonte senoidal: i = ampl·sin(2π·f·t − φ) + offset, φ = `phase` em graus: a fase é um ATRASO, "
+                                       "φ > 0 atrasa e φ < 0 adianta)",
+                                 "en": "  (sine source: i = ampl·sin(2π·f·t − φ) + offset, φ = `phase` in degrees: the phase is a DELAY, "
+                                       "φ > 0 lags and φ < 0 leads)"},
+    "ia_contexto.signal_fase": {"pt": "  (nos blocos SIGNAL, φ = `phase` em graus é um ATRASO: a senoidal é amplMAX·sin(2π·f·t − φ) + offset; "
+                                      "a triangular e a retangular vêm φ/360 de período mais tarde — com φ = 0 a triangular sai do offset "
+                                      "subindo e a retangular sobe em t = 0; com φ = 90 a retangular sobe a um quarto do período)",
+                                "en": "  (in the SIGNAL blocks, φ = `phase` in degrees is a DELAY: the sine is amplMAX·sin(2π·f·t − φ) + offset; "
+                                      "the triangle and the rectangle come φ/360 of a period later — with φ = 0 the triangle leaves the offset "
+                                      "going up and the rectangle rises at t = 0; with φ = 90 the rectangle rises a quarter period later)"},
     "ia_contexto.elemento_desativado": {"pt": "- {nome} ({tipo}) [desativado]: nós {nos}", "en": "- {nome} ({tipo}) [disabled]: nodes {nos}"},
     "ia_contexto.bloco": {"pt": "- bloco {nome} ({tipo})", "en": "- block {nome} ({tipo})"},
     "ia_contexto.bloco_gate": {"pt": "- bloco {nome} ({tipo}): comanda {alvo}", "en": "- block {nome} ({tipo}): drives {alvo}"},
@@ -1014,6 +1034,18 @@ T = {
                                     "en": "  - in the panel (circuito.json: \"peca\": \"{nome}\"): {lista}"},
     "ia_contexto.params_cortado": {"pt": "- (os parâmetros do painel vêm só nos primeiros {n} componentes: o circuito é grande)",
                                    "en": "- (the panel parameters are listed only for the first {n} components: the circuit is large)"},
+    # uma vez, quando algum componente mostra `uK` no painel: a IA leu o uK = 400 V do diodo como a tensão que ele aguenta
+    "ia_contexto.perdas_uk": {"pt": "- `uK`, `k_on` e `k_off` (semicondutores) são o modo simples de perdas do Gecko e só entram na conta da perda: a cada "
+                                    "ligar e desligar, a peça perde k_on·|i| ou k_off·|i| (Ws/A) vezes |v|/uK, com v a tensão sobre ela no chaveamento. "
+                                    "O `uK` é a tensão a que k_on e k_off se referem, não a tensão nominal, de bloqueio ou de ruptura: os semicondutores "
+                                    "do Gecko não têm limite de tensão (nenhuma tensão os rompe). Para saber se a peça real aguenta, compare a tensão "
+                                    "simulada sobre ela com o datasheet. No modo detalhado (curvas do .scl), os três não valem.",
+                              "en": "- `uK`, `k_on` and `k_off` (semiconductors) are Gecko's simple loss mode and only enter the loss calculation: at "
+                                    "each turn-on and turn-off, the part loses k_on·|i| or k_off·|i| (Ws/A) times |v|/uK, with v the voltage across it "
+                                    "at the switching instant. `uK` is the voltage k_on and k_off refer to, not a voltage rating, blocking or breakdown "
+                                    "voltage: Gecko's semiconductors have no voltage limit (no voltage breaks them down). To know whether the real part "
+                                    "can take it, compare the simulated voltage across it with the datasheet. In the detailed mode (.scl curves), the "
+                                    "three do not apply."},
     "ia_contexto.globais": {"pt": "## Variáveis globais ($) do circuito", "en": "## Circuit global variables ($)"},
     "ia_contexto.parametros": {"pt": "## Parâmetros atuais (parametros.json)", "en": "## Current parameters (parametros.json)"},
     "ia_contexto.nenhum": {"pt": "- nenhum", "en": "- none"},
@@ -1169,6 +1201,8 @@ T = {
                        "en": "in the developer version, update with git: git pull ({versao})"},
     "atualiza.online": {"pt": "no MaiSim online a versão é a da plataforma: todo mundo usa a mesma, e ela é trocada lá",
                         "en": "on MaiSim online the version is the platform's: everyone uses the same one, and it is changed there"},
+    "atualiza.loja": {"pt": "este MaiSim veio da Microsoft Store: é ela que baixa e instala as versões novas",
+                      "en": "this MaiSim came from the Microsoft Store: the Store downloads and installs new versions"},
     "atualiza.nada": {"pt": "não há atualização para baixar", "en": "there is no update to download"},
     "atualiza.pasta_dados": {"pt": "os seus dados estão dentro da pasta do programa ({pasta}): atualizar a trocaria e apagaria os circuitos. Instale de novo pelo instalador do Android (a pasta do programa vira ~/maisim-app) e copie os circuitos",
                              "en": "your data is inside the program's folder ({pasta}): updating would replace it and delete your circuits. Install again with the Android installer (the program's folder becomes ~/maisim-app) and copy your circuits"},

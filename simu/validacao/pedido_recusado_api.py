@@ -8,13 +8,9 @@ import re
 import socket
 import time
 from pathlib import Path
+from _servidor import PORTA_PAGINA, PORTA_SIMU, PORTA_SCOPE  # noqa: E402
 
-_CONF = Path(__file__).resolve().parents[2] / "config/teste.env"
-_txt = _CONF.read_text() if _CONF.exists() else ""
-def porta(nome, padrao):
-    m = re.search(rf"(?m)^{nome}=(\d+)", _txt)
-    return int(m.group(1)) if m else padrao
-PAGINA, SIMU, SCOPE = porta("MAISIM_PORTA_PAGINA", 7200), porta("MAISIM_PORTA_SIMU", 7201), porta("MAISIM_PORTA_SCOPE", 7202)
+PAGINA, SIMU, SCOPE = PORTA_PAGINA, PORTA_SIMU, PORTA_SCOPE
 CORPO = b'{"x":"' + b"a" * 300_000 + b'"}'
 falhas = 0
 

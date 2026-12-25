@@ -1,4 +1,4 @@
-"""A bancada por horas (instância de teste 7201; manual, fora da bateria do ci.sh: leva o tempo que se pedir).
+"""A bancada por horas (instância de teste; manual, fora da bateria do ci.sh: leva o tempo que se pedir).
 
   python3 bancada_longa.py --medir               a velocidade da bancada (s simulados por s de relógio): sem controle, com o
                                                  controle em Python (Ts de 50 µs e de 1 ms) e com o PWM no código em Python e
@@ -16,22 +16,17 @@ no do PI). --janela: a janela da tela em s (a curta vai em quadros). No fim, Par
 sem emenda, e a pasta fica pequena.
 
 A memória do scope só diz algo com o simulador publicando nele: o perfil de teste não publica (MAISIM_PUBLICA_SCOPE=nenhum
-no config/teste.env); suba o simulador de teste com MAISIM_PUBLICA_SCOPE=http://127.0.0.1:7202 (o script confere que o
+no config/teste.env); suba o simulador de teste com MAISIM_PUBLICA_SCOPE no scope dela (o script confere que o
 scope recebe a bancada, e falha se não)."""
 import json, re, subprocess, sys, time, urllib.request
 from pathlib import Path
+from _servidor import PERFIL, SIMU_URL
 
 RAIZ = Path(__file__).resolve().parents[2]
 
 
-def config(chave, padrao):                               # do perfil de teste (config/teste.env)
-    m = re.search(rf"^{chave}=(\S+)", (RAIZ / "config/teste.env").read_text(), re.M)
-    return m.group(1) if m else padrao
-
-
-PORTAS = {k: int(config(k, d)) for k, d in (("MAISIM_PORTA_SIMU", 7201), ("MAISIM_PORTA_SCOPE", 7202),
-                                            ("MAISIM_PORTA_GECKO", 7203), ("MAISIM_PORTA_MOTOR", 7204))}
-B = f"http://127.0.0.1:{PORTAS['MAISIM_PORTA_SIMU']}/maisim/simu/"
+PORTAS = {k: int(PERFIL[k]) for k in ("MAISIM_PORTA_SIMU", "MAISIM_PORTA_SCOPE", "MAISIM_PORTA_GECKO", "MAISIM_PORTA_MOTOR")}
+B = SIMU_URL + "/maisim/simu/"
 EX_PI, EX_PWM = str(RAIZ / "exemplos/exemplo_controle_pi.ipes"), str(RAIZ / "exemplos/exemplo_controle_pwm.ipes")
 
 

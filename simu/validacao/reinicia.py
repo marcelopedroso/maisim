@@ -2,7 +2,8 @@
 continua sendo o do Linux: este o chama lá). No Windows: derruba o processo que escuta na porta do simulador do perfil de
 teste, prepara a pasta de teste (os circuitos congelados, a língua do zero) e sobe o simu/servidor.py com o perfil de
 teste, como o lançador o subiu. O Gecko e o motor ficam.
-uso: python reinicia.py"""
+uso: python reinicia.py
+MAISIM_TESTE_EXTRA="VAR=valor …" acrescenta ao perfil só desta vez (o scope_recarregar_tela publica no Scope assim)."""
 import os, re, shutil, socket, subprocess, sys, time
 from pathlib import Path
 
@@ -48,6 +49,7 @@ def main():
         shutil.copy(f, circ / f.name)
     amb = {k: x for k, x in os.environ.items() if not k.startswith("MAISIM_")}
     amb.update(cfg)
+    amb.update(x.split("=", 1) for x in os.environ.get("MAISIM_TESTE_EXTRA", "").split())
     amb["PYTHONUTF8"] = "1"                       # como o lançador sobe os servidores (no Windows o padrão seria a página de código local)
     log = open(dados / "simu.log", "ab")
     subprocess.Popen([sys.executable, str(RAIZ / "simu" / "servidor.py")], cwd=RAIZ, env=amb, stdin=subprocess.DEVNULL,

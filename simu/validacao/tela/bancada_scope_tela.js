@@ -1,4 +1,4 @@
-// a bancada no scope ao vivo (instância isolada: página 7210 → scope 7211; subir com validacao/sobe_fila.sh), na página de
+// a bancada no scope ao vivo (instância isolada; subir com validacao/sobe_fila.sh), na página de
 // verdade, com a bancada publicada direto no scope (como o simulador publica): a janela rola e a página guarda só ela; na
 // janela curta, o quadro substitui a tela inteira de uma vez (nunca dois pedaços de tempo emendados); a tendência chega por
 // pedaços e a página os emenda (a mesma tendência que a inteira); quem abre o scope no meio recebe a foto: a última tela, o
@@ -9,7 +9,8 @@
 // bancada; a medição recalcula a cada quadro; e sem erro na página
 const { chromium } = require("playwright");
 const net = require("net");
-const B = "http://localhost:7210", SCOPE = "http://localhost:7211";
+const { PORTA_PAGINA_ISOLADA, PORTA_SCOPE_ISOLADO } = require("./_servidor.js");
+const B = "http://localhost:" + PORTA_PAGINA_ISOLADA, SCOPE = "http://localhost:" + PORTA_SCOPE_ISOLADO;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const busca = (url, op) => fetch(url, op).then(async (r) => { await r.arrayBuffer(); return r; });
@@ -73,7 +74,7 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     // a tela atual (sem cair: antes, ele era desligado, reconectava e caía de novo); quando volta a ler, recebe o quadro mais
     // novo e o mostrador de agora, sem os ~40 MB que ficaram para trás; e a página que lê segue recebendo
     const atras = { bufs: [], tam: 0, lidos: 0, fim: false };
-    const so = net.connect(7210, "127.0.0.1", () => so.write("GET /maisim/scope/eventos HTTP/1.1\r\nHost: localhost:7210\r\n\r\n"));
+    const so = net.connect(PORTA_PAGINA_ISOLADA, "127.0.0.1", () => so.write("GET /maisim/scope/eventos HTTP/1.1\r\nHost: localhost:" + PORTA_PAGINA_ISOLADA + "\r\n\r\n"));
     so.on("data", (d) => { atras.bufs.push(d); atras.tam += d.length; atras.lidos += d.length;
       if (atras.tam > (2 << 20)) { const r = Buffer.concat(atras.bufs).subarray(-(1 << 20)); atras.bufs = [r]; atras.tam = r.length; } });   // só o fim
     for (const ev of ["end", "close", "error"]) so.on(ev, () => { atras.fim = true; });
@@ -101,9 +102,9 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     // os pedaços seguintes da tendência e as amostras emendam nela; e o fim da bancada que chegou com ela para trás chega
     const ups = [];
     const prox = net.createServer((c) => {
-      const up = net.connect(7210, "127.0.0.1"); ups.push(up);
+      const up = net.connect(PORTA_PAGINA_ISOLADA, "127.0.0.1"); ups.push(up);
       // o Host do pedido vira o da página (ela só aceita o dela: a defesa contra o DNS rebinding)
-      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:7210"), "latin1")));
+      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:" + PORTA_PAGINA_ISOLADA), "latin1")));
       up.on("data", (d) => c.write(d));
       for (const [x, y] of [[c, up], [up, c]]) { x.on("error", () => y.destroy()); x.on("close", () => y.destroy()); }
     });
@@ -157,8 +158,8 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     const urlAntes = await p3.evaluate(() => fonteEventos && fonteEventos.url);
     let recusa = true;                               // o proxy recusa conexões novas: a página fica sem conexão um tempo
     prox.removeAllListeners("connection");
-    prox.on("connection", (c) => { if (recusa) return c.destroy(); const up = net.connect(7210, "127.0.0.1"); ups.push(up);
-      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:7210"), "latin1")));
+    prox.on("connection", (c) => { if (recusa) return c.destroy(); const up = net.connect(PORTA_PAGINA_ISOLADA, "127.0.0.1"); ups.push(up);
+      c.on("data", (d) => up.write(Buffer.from(d.toString("latin1").replace(/\r\nHost: [^\r\n]*/gi, "\r\nHost: localhost:" + PORTA_PAGINA_ISOLADA), "latin1")));
       up.on("data", (d) => c.write(d)); for (const [x, y] of [[c, up], [up, c]]) { x.on("error", () => y.destroy()); x.on("close", () => y.destroy()); } });
     for (const u of ups) u.destroy();
     await p3.waitForTimeout(1500);

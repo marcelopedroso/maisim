@@ -9,13 +9,14 @@ const fs = require("fs"), path = require("path"), zlib = require("zlib");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ENV = require("./_servidor.js").ambiente();   // as pastas do simulador de teste (Linux: o /proc dele; Windows: o perfil)
+const { SIMU_URL } = require("./_servidor.js");
 const DADOS = ENV.MAISIM_DADOS, SALVOS = ENV.MAISIM_SALVOS || (DADOS && path.join(DADOS, "circuitos"));
 if (!SALVOS || !(ENV.MAISIM_PERFIL === "teste" || /maisim_teste/.test(SALVOS))) { console.log("FALHA suba o servidor de teste (reinicia_servidor_teste.sh)"); process.exit(1); }
 const NOME = "conteudo_de_fora", ARQ = path.join(SALVOS, NOME + ".ipes"), ARQ_WEB = ARQ.split(path.sep).join("/");
 // texto com aspas e marcação HTML, que deve aparecer como texto (sem "/": os rótulos do .ipes se separam por "/")
 const MARCA = '"><i data-marca>';
 const CURTA = '"><b data-marca>';                       // a unidade de um parâmetro guarda até 20 caracteres
-const S = "http://localhost:7201/maisim/simu/";
+const S = SIMU_URL + "/maisim/simu/";
 const post = (rota, corpo) => fetch(S + rota, { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(corpo) })
   .then((r) => r.text());                               // lida até o fim (no Windows, o fetch do Node caía sem isso)
 

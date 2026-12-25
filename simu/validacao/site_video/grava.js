@@ -3,7 +3,8 @@
 // screencast do Chromium (JPEG, com o horário de cada um); as marcas (o que acontece quando) em marcas.json; monta.py faz o vídeo
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
-const BASE = path.join(require("os").homedir(), ".cache/maisim_teste/site_video");   // os quadros e as marcas (fora do repositório)
+const { PAGINA_URL, PASTA_DADOS } = require("../tela/_servidor.js");
+const BASE = path.join(PASTA_DADOS, "site_video");   // os quadros e as marcas (fora do repositório)
 const DIR = path.join(BASE, "quadros");
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
 const LAYOUT = { colunas: 1, indice: { aberto: false, unica: false, secao: -1 }, itens: [
@@ -20,7 +21,7 @@ const LINGUA = process.env.MAISIM_VIDEO_LINGUA === "en" ? "en" : "pt";
     localStorage.setItem("maisim-scope-layout-v3", JSON.stringify(lay)); localStorage.setItem("maisim-simu-sim", JSON.stringify({ nome: "buck" }));
     localStorage.setItem("maisim-escala", "1"); } catch (e) {} }, [LAYOUT, LINGUA]);
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => console.log("erro:", e.message));
-  await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent("exemplos/exemplo_buck.ipes"));
+  await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent("exemplos/exemplo_buck.ipes"));
   for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
   await pg.evaluate(() => { mostraScope(true, urlScope(null)); });
   await pg.waitForTimeout(2500);

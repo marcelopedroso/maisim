@@ -7,9 +7,10 @@
 // da IA do MaiSim); e em inglês.
 const { chromium } = require("playwright");
 const http = require("http");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const MAISIM = "http://localhost:7200";
+const MAISIM = PAGINA_URL;
 const moldura = (src) => `<!doctype html><meta charset="utf-8"><title>moldura</title><body style="margin:0">
   <iframe id="m" src="${src}" style="border:0;width:100vw;height:100vh"></iframe></body>`;
 (async () => {

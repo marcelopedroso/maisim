@@ -3,6 +3,7 @@
 // cópia" (Pode ver) e a do conflito (Pode editar), a aba do Início e o grupo do celular. As respostas do servidor
 // (nuvem/compartilhados e as ações) são simuladas aqui: a lógica de cada estado é do nuvem_compartilhados_offline.
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const C = (id, nome, papel, estado, extra = {}) => ({ id, nome, dono: "ana@exemplo.com", papel, estado, versao: 4, data: "2026-12-10T15:00:00Z",
@@ -35,10 +36,10 @@ async function simula(pg) {
     const ctx = await b.newContext({ viewport: { width: 1400, height: 950 }, colorScheme: "light" }); const pg = await ctx.newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     await simula(pg);
-    await fetch("http://localhost:7201/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },   // um circuito salvo aberto
+    await fetch(SIMU_URL + "/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },   // um circuito salvo aberto
       body: JSON.stringify({ arq: "exemplos/exemplo_buck.ipes", modo: "descartar" }) }).then((r) => r.text());   // lida até o fim (como nos outros testes): sem
     // isso, no Windows, o fetch do Node derrubava o teste no primeiro segundo (assert(!this.paused) no undici, os pacotes da 0.7.8-rc1)
-    await pg.goto("http://localhost:7201/maisim/simu/");
+    await pg.goto(SIMU_URL + "/maisim/simu/");
     await pg.waitForFunction(() => typeof conta !== "undefined" && conta.estado && conta.estado.conectada, null, { timeout: 30000 });
 
     // ---- o painel Nuvem: as abas
@@ -120,7 +121,7 @@ async function simula(pg) {
     // ---- o Início: a aba Compartilhados comigo (só aparece se houver)
     comp = [C("a1a1a1a1a1", "buck", "ver", "so_la"), C("b2b2b2b2b2", "ponte_h", "editar", "igual")];
     const pi = await ctx.newPage(); pi.on("pageerror", (e) => erros.push("início: " + e.message)); await simula(pi);
-    await pi.goto("http://localhost:7200/"); await pi.waitForSelector('.abas-circ [data-aba="comp"]', { timeout: 20000 });
+    await pi.goto(PAGINA_URL + "/"); await pi.waitForSelector('.abas-circ [data-aba="comp"]', { timeout: 20000 });
     ok(await pi.evaluate(() => document.querySelector('.abas-circ [data-aba="comp"]').textContent) === "Compartilhados comigo (2)", "o Início ganha a aba Compartilhados comigo (2)");
     await pi.click('.abas-circ [data-aba="comp"]');
     const li = await pi.evaluate(() => [...document.querySelectorAll("#lista-circ .rodada")].map((x) => x.innerText.replace(/\s+/g, " ").trim()));
@@ -161,7 +162,7 @@ async function simula(pg) {
       if (lento) await new Promise((f) => setTimeout(f, 1200)); await r.fulfill({ contentType: "application/json", body: JSON.stringify(l) }); });
     let t = await atrasada(pr);
     comp = [C("e5e5e5e5e5", "filtro", "ver", "igual")];   // (a lista da conta de antes, que vai demorar)
-    await pr.goto("http://localhost:7200/"); await pr.waitForSelector("#lista-circ .rodada", { timeout: 20000 }); await t.chegou;
+    await pr.goto(PAGINA_URL + "/"); await pr.waitForSelector("#lista-circ .rodada", { timeout: 20000 }); await t.chegou;
     const recentes = () => pr.evaluate(() => [...document.querySelectorAll("#lista-circ .rodada b")].map((x) => x.textContent));
     const r0 = await recentes();
     comp = []; mods = mods.slice(1);                     // a conta saiu (em outra aba): nada compartilhado, e o filtro não está mais no Abrir
@@ -179,7 +180,7 @@ async function simula(pg) {
     await pr.close();
     const pc = await ctx.newPage(); await pc.setViewportSize({ width: 390, height: 844 }); pc.on("pageerror", (e) => erros.push("celular (troca): " + e.message)); await simula(pc);
     t = await atrasada(pc); comp = [C("e5e5e5e5e5", "filtro", "ver", "igual")];
-    await pc.goto("http://localhost:7200/movel.html"); await t.chegou;
+    await pc.goto(PAGINA_URL + "/movel.html"); await t.chegou;
     comp = []; await avisa(pc); await t.foi;
     voltou = await pc.waitForSelector("#g-comp:not([hidden]) #l-comp .linha", { timeout: 1500 }).then(() => true).catch(() => false);
     ok(!voltou, "celular: a lista atrasada da conta de antes também não volta");
@@ -188,7 +189,7 @@ async function simula(pg) {
 
     // ---- o celular: o grupo Compartilhados comigo
     const pm = await ctx.newPage(); await pm.setViewportSize({ width: 390, height: 844 }); await simula(pm);
-    await pm.goto("http://localhost:7200/movel.html"); await pm.waitForSelector("#g-comp:not([hidden]) #l-comp .linha", { timeout: 20000 });
+    await pm.goto(PAGINA_URL + "/movel.html"); await pm.waitForSelector("#g-comp:not([hidden]) #l-comp .linha", { timeout: 20000 });
     const lm = await pm.evaluate(() => [...document.querySelectorAll("#l-comp .linha")].map((x) => x.innerText.replace(/\s+/g, " ").trim()));
     ok(lm.length === 2 && lm[0] === "buck de ana@exemplo.com · Pode ver", `o celular: o grupo Compartilhados comigo (${lm.join(" | ")})`);
     await pm.screenshot({ path: "compartilhados_celular.png" });
@@ -197,7 +198,7 @@ async function simula(pg) {
     ok((await pm.evaluate(() => [...document.querySelectorAll("#l-comp .linha b")].map((x) => x.textContent))).join() === "filtro", "o celular também lê de novo quando a conta troca");
     await pm.close();
     comp = [];
-    const pv = await ctx.newPage(); await simula(pv); await pv.goto("http://localhost:7200/"); await pv.waitForSelector("#circuitos:not([hidden])", { timeout: 20000 }); await pv.waitForTimeout(800);
+    const pv = await ctx.newPage(); await simula(pv); await pv.goto(PAGINA_URL + "/"); await pv.waitForSelector("#circuitos:not([hidden])", { timeout: 20000 }); await pv.waitForTimeout(800);
     ok(!(await pv.$('.abas-circ [data-aba="comp"]')), "sem nada compartilhado: o Início não mostra a aba");
     await pv.close();
     ok(!erros.length, `sem erro nas páginas (${erros.join(" | ")})`);
