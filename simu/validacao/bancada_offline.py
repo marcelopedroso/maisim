@@ -20,6 +20,12 @@ def ok(c, t):
     falhas += (not c); total += 1
 
 
+def carrega(arq):
+    """Os vetores de um .npz, com o arquivo fechado no fim: o Windows não apaga a pasta de um arquivo aberto."""
+    with np.load(arq) as z:
+        return {k: z[k] for k in z.files}
+
+
 # 1. a tendência: n colunas no máximo, o mín/máx certo depois de juntar, o NaN fora
 T = Tendencia(largura=1e-3, n=10)
 for i in range(100_000):                                 # 10 s a cada 0,1 ms: um seno de 1 Hz e uma rampa
@@ -57,7 +63,7 @@ ok(foto["atual"]["v"] == 2.0 and foto["media"]["v"] == 2.0 and abs(foto["eficaz"
 with tempfile.TemporaryDirectory() as d:
     arq = os.path.join(d, "scope_b.npz")
     p.fecha(arq)
-    z = np.load(arq)
+    z = carrega(arq)
     meta = json.loads(str(z["meta"]))
     ok(len(z["t"]) == 200 and meta["bancada"] == {"t0": float(z["t"][0]), "t1": float(z["t"][-1]), "janela": 200}
        and abs(z["t"][-1] - 4.9999) < 1e-9, f"a gravação do fim: só a última janela, e o meta diz de quando a quando ({meta['bancada']})")
@@ -107,7 +113,7 @@ for i in range(10000, 10050):
     p.amostra({"t": i * 1e-4, "v": float(i)})
 with tempfile.TemporaryDirectory() as d:
     p.fecha(os.path.join(d, "scope_q.npz"))
-    z = np.load(os.path.join(d, "scope_q.npz"))
+    z = carrega(os.path.join(d, "scope_q.npz"))
     ok(list(z["v"]) == [float(i) for i in range(5040, 5240)],
        "o Parar no meio de um quadro grava o último inteiro (a gravação nunca tem dois pedaços de tempo)")
 
