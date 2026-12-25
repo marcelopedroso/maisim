@@ -1683,7 +1683,10 @@ def ci_tca785_ponte():
     100 mH). O chip se sincroniza com a rede por 1 MΩ no VSYNC; R9 = 60,4 kΩ e C10 = 47 nF dão uma rampa de ~1200 V/s (de
     0,2 a ~10 V em cada meia onda): V11 = 3,5 V dispara em ~2,8 ms, α ≈ 61°. Q2 dispara T1 e T2 (meia onda positiva), Q1
     dispara T3 e T4 (negativa); 150 pF no C12 dão pulsos de ~120 µs. Cada porta é um resistor de 200 Ω (a corrente de
-    porta); o tiristor conduz com a tensão dele acima de 1 V. Com a corrente contínua na carga: V_dc = 0,9·127·cos α ≈ 56 V."""
+    porta); o tiristor conduz com a tensão dele acima de 1 V. Com a corrente contínua na carga: V_dc = 0,9·127·cos α ≈ 56 V.
+    O V11 vem do CONST v11_ref (uma fonte comandada por ele), que é um controle ao vivo (o .controle.json do exemplo, a tabela
+    Ao vivo do painel Controle): com um limite de velocidade no ⚙, gire o botão de 0 a 10 V com a rodada andando e o
+    disparo anda junto (o potenciômetro do V11 da bancada; pedido de Marcelo, 19/12/2026)."""
     # desenhado com fios: a rede e a ponte de tiristores à esquerda, a carga RL entre o p e o neg; o TCA785 à direita com
     # cada pino da esquerda descendo numa coluna (V11, I, C12), o R9 e o C10 embaixo e os disparos Q2 e Q1 à direita; o VS
     # pelo rótulo e os pinos sem uso com o rótulo deles
@@ -1698,7 +1701,9 @@ def ci_tca785_ponte():
     trilho("neg", 18, [(10, 16), (14, 16), (20, 16)])
     # a sincronia (1 MΩ da rede), o V11 de 3,5 V, o inibir com 10 kΩ do VS, os pulsos no C12 e a rampa no R9/C10
     poe("R.2", 27, 11, "R", 502, R=1e6); fio("", (4, 10), (4, 2), (23, 2), (23, 11), (25, 11)); fio("s", (29, 11), (31, 11))
-    poe("U.3", 24, 28, "U", 503, type=401, uDC=3.5); fio("v11", (31, 12), (24, 12), (24, 26))
+    poe("U.3", 24, 28, "U", 503); fio("v11", (31, 12), (24, 12), (24, 26))
+    sinal("CONST.2", 20, 28, "CONST", saida="v11_ref", const=3.5)          # o V11: o botão ao vivo (3,5 V para começar)
+    ok(api("editor/fonte_sinal", {"nome": "U.3", "sinal": "v11_ref"}), "U.3")
     poe("R.4", 28, 17, "R", 503, R=10e3); poe("U.2", 28, 24, "U", 503, type=401, uDC=15.0)
     fio("inh", (31, 13), (28, 13), (28, 15)); fio("vs", (28, 19), (28, 22))
     poe("C.2", 31, 28, "C", 503, C=150e-12); fio("c12", (31, 15), (30, 15), (30, 24), (31, 24), (31, 26))

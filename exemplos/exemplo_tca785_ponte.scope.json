@@ -13,9 +13,10 @@
    "largura": 1
   },
   {
-   "titulo": "Rampa do C10 v_rampa (V): recomeça em cada zero",
+   "titulo": "Rampa do C10 v_rampa e o V11 v11_ref (V): o pulso sai quando a rampa passa do V11",
    "sinais": [
-    "v_rampa"
+    "v_rampa",
+    "v11_ref"
    ],
    "largura": 1
   },

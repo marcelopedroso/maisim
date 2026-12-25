@@ -3261,7 +3261,8 @@ async function parametrosSim(aba = "sim", op = {}) {
   const intervalo = intervaloAmostra();
   const SIM = [{ nome: "dt", rotulo: escT(tr("simu.m_dt")), valor: numCampo(sim.par.dt) }, { nome: "tfim", rotulo: escT(tr("simu.m_tfim")), valor: numCampo(sim.par.tfim) },
                { nome: "nome", rotulo: escT(tr("simu.m_nome_rodada")), valor: sim.par.nome, dica: escT(tr("simu.dica_nome")) },
-               { nome: "amostra", rotulo: escT(tr("simu.m_amostra")), valor: numCampo(intervalo), dica: escT(tr("simu.dica_amostra")) }];
+               { nome: "amostra", rotulo: escT(tr("simu.m_amostra")), valor: numCampo(intervalo), dica: escT(tr("simu.dica_amostra")) },
+               { nome: "velocidade", rotulo: escT(tr("simu.m_velocidade")), valor: sim.par.velocidade ? numCampo(sim.par.velocidade) : "", dica: escT(tr("simu.dica_velocidade")) }];
   const inicial = Object.fromEntries(SIM.map((c) => [c.nome, c.valor])), conf = {};
   const comVars = !!(dados && dados.editor);
   // simulando: só para ver (Marcelo, 22/10) — as variáveis mexem no circuito na hora, e a rodada usa o do início; os
@@ -3303,6 +3304,8 @@ async function parametrosSim(aba = "sim", op = {}) {
       };
       conf.dt = campoNumero(campo("dt"), { un: "s", positivo: true }); conf.tfim = campoNumero(campo("tfim"), { un: "s", positivo: true });
       conf.amostra = campoNumero(campo("amostra"), { un: "s", positivo: true, extra: extraAmostra });
+      conf.velocidade = campoNumero(campo("velocidade"), { un: "s", positivo: true, extra: () => tr("simu.velocidade_lida") });
+      campo("velocidade").placeholder = tr("simu.ph_sem_limite");
       const refaz = () => { if (!conf.amostra()) avAm.hidden = true; };
       ["dt", "tfim", "amostra"].forEach((k) => campo(k).addEventListener("input", refaz)); refaz();
       conf.aba = () => mostra("sim");
@@ -3311,8 +3314,10 @@ async function parametrosSim(aba = "sim", op = {}) {
       mostra(comVars ? aba : "sim");
     },
     // um número que não deu para entender: o ⚙ fica aberto, no campo (com o erro embaixo), e nada é guardado
-    valida: () => roda || ["dt", "tfim", "amostra"].every((k) => { if (conf[k](true)) return true;
-      conf.aba(); const i = document.querySelector(`.modal input[name="${k}"]`); if (i) setTimeout(() => i.focus(), 0); return false; }) });
+    valida: () => roda || ["dt", "tfim", "amostra", "velocidade"].every((k) => {   // a velocidade vazia: sem limite
+      const i = document.querySelector(`.modal input[name="${k}"]`);
+      if ((k === "velocidade" && i && !i.value.trim()) || conf[k](true)) return true;
+      conf.aba(); if (i) setTimeout(() => i.focus(), 0); return false; }) });
   if (!r) return false;
   if (roda) return true;
   r.por_cima = porCima ? "1" : "0";
@@ -3320,7 +3325,8 @@ async function parametrosSim(aba = "sim", op = {}) {
   // o que vai ao servidor é o número (o texto que não mudou fica com o valor exato de antes: o campo o mostra arredondado)
   const valor = (k, antes) => (r[k] === inicial[k] ? antes : lerNumero(r[k]));
   const dtN = valor("dt", lerNumero(sim.par.dt)), tfimN = valor("tfim", lerNumero(sim.par.tfim)), I = valor("amostra", intervalo);
-  Object.assign(r, { dt: String(dtN), tfim: String(tfimN), amostra: String(I), amostras: String(amostrasDe(tfimN, I)) });
+  Object.assign(r, { dt: String(dtN), tfim: String(tfimN), amostra: String(I), amostras: String(amostrasDe(tfimN, I)),
+    velocidade: !String(r.velocidade || "").trim() ? "" : String(valor("velocidade", lerNumero(sim.par.velocidade))) });
   const mudouSolver = solver !== solverAtual();
   if (mudouSolver) {                                     // vai já para o circuito (como uma variável global): Salvar grava, Ctrl+Z desfaz
     if (!(await garanteEdicao())) return false;
@@ -3329,7 +3335,7 @@ async function parametrosSim(aba = "sim", op = {}) {
     catch (e) { msg(e.message, "erro"); return false; }
   }
   const igual = (k) => r[k] === undefined || String(r[k]) === String(sim.par[k]) || (["dt", "tfim", "amostra"].includes(k) && lerNumero(r[k]) === lerNumero(sim.par[k]));
-  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima"].every(igual)) {   // nada mais mudou
+  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima"].every(igual) && String(r.velocidade) === String(sim.par.velocidade || "")) {   // nada mais mudou
     if (mudouSolver) msg(tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) }), "ok");
     return true;
   }
@@ -3337,7 +3343,7 @@ async function parametrosSim(aba = "sim", op = {}) {
   if (typeof infoTs === "function" && $("ctl-ts")) { infoTs(); infoAtraso(); }   // Ts = n × Δt no painel do controle
   msg(tr("simu.sim_par", { dt: si(dtN, "s"), tfim: si(tfimN, "s"), amostra: si(I, "s") }) + (mudouSolver ? ` · ${tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) })}` : ""), "ok"); return true;
 }
-async function iniciaSim() {
+async function iniciaSim(extra = null) {                 // extra: o que vai junto só nesta rodada (vivos_de: repetir os movimentos)
   if (VISTA_CODIGO) { msg(tr("simu.play_no_circuito"), "erro"); return; }
   if (sim.iniciando || sim.estado === "rodando" || sim.estado === "pausada") return;    // um clique só
   sim.iniciando = true; $("bt-play").disabled = true;
@@ -3348,7 +3354,7 @@ async function iniciaSim() {
       msg(tr("simu.controle_nao_gravou"), "erro"); mostraDoca("controle"); return; }
     msg(tr("simu.iniciando"));
     if (!document.body.classList.contains("com-scope") || /[?&]a=/.test($("if-scope").src)) mostraScope(true, urlScope(null));   // ao vivo
-    try { const j = await api("editor/rodar", sim.par); acompanha(j); }
+    try { const j = await api("editor/rodar", extra ? { ...sim.par, ...extra } : sim.par); acompanha(j); }
     catch (e) { msg(e.message, "erro"); }
   } finally { sim.iniciando = false; estadoBotoesSim(); }
 }
@@ -3393,6 +3399,7 @@ $("bt-guardar").onclick = () => guardaRodada(sim.guardarJ);
 $("bt-parar").onclick = () => controlaSim("parar");
 function acompanha(j) {
   sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso");
+  sim.ultimaRodada = j; desenhaVivos(j);
   if (typeof travaControle === "function") travaControle(j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando");
   if (j.avisos && j.avisos.length) {
     let vistos = {}; try { vistos = JSON.parse(sessionStorage.getItem("maisim-simu-avisos") || "{}"); } catch (e) { /* ok */ }
@@ -3436,6 +3443,103 @@ function acompanha(j) {
   if (j.nao_reabriu) msg(j.nao_reabriu, "erro");          // a folha do Gecko ficou vazia: em vermelho no topo, no lugar do "terminou"
   if ((j.estado === "fim" || j.estado === "parada") && j.saida_controle !== undefined && typeof saidaControle === "function") saidaControle(j.saida_controle || "");
 }
+// ---------------------------------------------------------------- os controles ao vivo (Marcelo, 19/12/2026: o V11 do TCA785 num
+// potenciômetro). Com a rodada andando, um cartão embaixo do desenho com o botão, a chave e o pulso de cada controle ao vivo (a
+// tabela "Ao vivo" do painel Controle) e o limite de velocidade. Cada mexida vai ao servidor (editor/vivo), que a escreve no
+// CONST no começo do bloco seguinte e a anota (vivos.jsonl, na pasta da rodada); no fim, "↻ repetir os movimentos" roda de novo
+// com os mesmos valores nos mesmos passos (o resultado sai igual). Arrastar manda no máximo ~12 valores por segundo (o último
+// sempre vai); o seq põe em ordem um pedido que a rede atrasou. O valor que o servidor devolve não passa por cima do que a
+// mão está mexendo (1,5 s depois da última mexida)
+const vivosUi = { rodada: null, seq: 0, mexeu: {}, fila: {}, indo: {}, fechado: null, ultimo: null };
+const RITMOS = [1, 0.1, 0.01, 1e-3, 1e-4, 1e-5];
+const textoRitmo = (v) => (v === 1 ? tr("simu.vv_tempo_real") : tr("simu.vv_vel_op", { t: si(v, "s") }));
+function desenhaVivos(j) {
+  const box = $("vivos"), viva = j.estado === "rodando" || j.estado === "pausada", lista = (viva && j.vivos) || [];
+  const repetir = !viva && (j.estado === "fim" || j.estado === "parada") && j.vivos_n > 0 && !!j.arquivo && vivosUi.fechado !== j.inicio;
+  if (!(viva && (lista.length || j.velocidade)) && !repetir) { box.hidden = true; if (!viva) vivosUi.rodada = null; return; }
+  const chave = `${j.inicio}|${viva ? "rodando" : "fim"}|${tr("simu.vv_titulo")}`;   // monta uma vez por rodada (e no fim; e no idioma novo)
+  if (box.dataset.chave !== chave) {
+    box.dataset.chave = chave; vivosUi.rodada = viva ? j.inicio : null; vivosUi.mexeu = {}; vivosUi.fila = {};
+    if (!viva) {
+      vivosUi.ultimo = j;
+      box.innerHTML = `<div class="vv-cab"><b>${escT(tr("simu.vv_titulo"))}</b><span>${escT(tr("simu.vv_movimentos", { n: j.vivos_n }))}</span>
+        <button type="button" class="vv-repetir" title="${escT(tr("simu.t_vv_repetir"))}">${escT(tr("simu.vv_repetir"))}</button>
+        <button type="button" class="vv-fecha" title="${escT(tr("simu.t_vv_fecha"))}" aria-label="${escT(tr("simu.t_vv_fecha"))}">✕</button></div>`;
+    } else {
+      const vel = j.velocidade || null, opts = !vel || RITMOS.includes(vel) ? RITMOS : [...RITMOS, vel].sort((a, b) => b - a);
+      const linha = (v) => { const nome = `<span class="vv-nome" title="${escT(v.alvo)}">${htmlMat(v.alvo)}</span>`, un = v.unidade || "";
+        const fx = { min: si(v.min, un), max: si(v.max, un) };
+        if (v.tipo === "botao") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<input type="range" min="${v.min}" max="${v.max}" step="${v.passo > 0 ? v.passo : (v.max - v.min) / 1000}"
+          value="${v.valor}" title="${escT(tr("simu.t_vv_botao", fx))}" aria-label="${escT(v.alvo)}"><output></output></div>`;
+        if (v.tipo === "chave") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-chave" aria-pressed="false" title="${escT(tr("simu.t_vv_chave", fx))}"></button><output></output></div>`;
+        return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-pulso" title="${escT(tr("simu.t_vv_pulso", { ...fx, largura: si(v.largura, "s") }))}">⏵ ${escT(tr("simu.vv_pulso"))}</button></div>`; };
+      box.innerHTML = `<div class="vv-cab"><b>${escT(tr("simu.vv_titulo"))}</b>
+        <label title="${escT(tr("simu.t_vv_velocidade"))}">${escT(tr("simu.vv_velocidade"))} <select class="vv-vel"><option value="">${escT(tr("simu.vv_sem_limite"))}</option>${opts.map((v) =>
+          `<option value="${v}"${v === vel ? " selected" : ""}>${escT(textoRitmo(v))}</option>`).join("")}</select></label><span class="vv-medido"></span></div>
+        ${lista.length ? `<div class="vv-lista">${lista.map(linha).join("")}</div>` : ""}`;
+    }
+  }
+  box.hidden = false;
+  if (!viva) return;
+  const agora = Date.now(), med = box.querySelector(".vv-medido");
+  if (med) { const lento = j.velocidade && j.ritmo && j.ritmo < 0.7 * j.velocidade;
+    med.innerHTML = j.estado === "rodando" && j.ritmo ? `${escT(tr("simu.vv_medido", { t: si(j.ritmo, "s") }))}${lento ? ` · <span class="vv-lento">${escT(tr("simu.vv_lento"))}</span>` : ""}` : ""; }
+  for (const v of lista) {
+    const lin = box.querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"]`); if (!lin) continue;
+    const mexendo = agora - (vivosUi.mexeu[v.alvo] || 0) < 1500, rg = lin.querySelector("input[type=range]"), ch = lin.querySelector(".vv-chave");
+    if (rg && !mexendo && document.activeElement !== rg) rg.value = v.valor;
+    if (ch && !mexendo) ch.setAttribute("aria-pressed", String(v.valor === v.max));
+    mostraVivo(lin, v);
+  }
+}
+function mostraVivo(lin, v) {                            // o valor ao lado do controle (o do campo: o que a mão pôs)
+  const out = lin.querySelector("output"), rg = lin.querySelector("input[type=range]"), ch = lin.querySelector(".vv-chave");
+  if (ch) ch.textContent = tr(ch.getAttribute("aria-pressed") === "true" ? "simu.vv_ligado" : "simu.vv_desligado");
+  if (out) out.textContent = si(rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min, v.unidade || "");
+}
+function mandaVivo(alvo, valor) {                       // o último valor de cada controle; um pedido por vez, com ~80 ms entre eles
+  vivosUi.mexeu[alvo] = Date.now(); vivosUi.fila[alvo] = valor;
+  if (vivosUi.indo[alvo]) return;
+  vivosUi.indo[alvo] = true;
+  (async () => {
+    try {
+      while (alvo in vivosUi.fila && vivosUi.rodada != null) {
+        const x = vivosUi.fila[alvo]; delete vivosUi.fila[alvo];
+        vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now());   // pelo relógio: uma página recarregada (ou outra aba) não fica para trás
+        try { await api("editor/vivo", { alvo, valor: x, rodada: vivosUi.rodada, seq: vivosUi.seq }); }
+        catch (e) { msg(e.message, "erro"); break; }
+        await new Promise((ok) => setTimeout(ok, 80));
+      }
+    } finally { vivosUi.indo[alvo] = false; }
+  })();
+}
+const vivoDe = (lin) => ((sim.ultimaRodada && sim.ultimaRodada.vivos) || []).find((v) => v.alvo === lin.dataset.alvo);
+$("vivos").addEventListener("input", (ev) => {
+  const rg = ev.target.closest("input[type=range]"), lin = rg && rg.closest(".vv"); if (!lin) return;
+  const v = vivoDe(lin); if (v) mostraVivo(lin, v);
+  mandaVivo(lin.dataset.alvo, Number(rg.value));
+});
+$("vivos").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  const lin = b.closest(".vv");
+  if (b.classList.contains("vv-chave")) {
+    const liga = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(liga));
+    const v = vivoDe(lin); if (v) mostraVivo(lin, v);
+    mandaVivo(lin.dataset.alvo, liga);
+  } else if (b.classList.contains("vv-pulso")) {
+    b.classList.add("vv-aceso"); setTimeout(() => b.classList.remove("vv-aceso"), 300);
+    mandaVivo(lin.dataset.alvo, true);
+  } else if (b.classList.contains("vv-repetir")) {
+    const j = vivosUi.ultimo; if (j && j.arquivo) iniciaSim({ vivos_de: j.arquivo });
+  } else if (b.classList.contains("vv-fecha")) {
+    vivosUi.fechado = vivosUi.ultimo && vivosUi.ultimo.inicio; $("vivos").hidden = true;
+  }
+});
+$("vivos").addEventListener("change", async (ev) => {     // a velocidade no meio da rodada: vale já, e para as próximas (o ⚙)
+  const s = ev.target.closest(".vv-vel"); if (!s) return;
+  sim.par.velocidade = s.value; try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* ok */ }
+  try { await api("editor/ritmo", { velocidade: s.value || null }); } catch (e) { msg(e.message, "erro"); }
+});
 // guardar a rodada (Marcelo, 22/10: "caso queira comparar ou salvar um resultado"): a pasta dela ganha .guardada e a ⚙ abre
 // com o nome da próxima (rodada_teste → rodada_teste_2), para a próxima não cair por cima desta
 async function guardaRodada(j) {

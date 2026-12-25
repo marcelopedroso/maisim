@@ -6,6 +6,7 @@ uso (da raiz do projeto): python3 simu/servidor.py [--porta 7101]  →  http://l
 import argparse
 import atexit
 import base64
+import bisect
 import gzip
 import hashlib
 import heapq
@@ -1993,7 +1994,7 @@ def compara_rodadas(a, b):
 
 def controle_padrao():
     return {"ativo": False, "Ts": 1e-4, "atuacoes": [], "parametros": [], "codigo": modelo_codigo("controle"),
-            "atraso": {"modo": "logo", "tempo": 0.0}, "acionamentos": [],
+            "atraso": {"modo": "logo", "tempo": 0.0}, "acionamentos": [], "vivos": [],
             "arquivos": modelos_arquivos(), "controladores": [],
             "rede": {"latencia": 0.0}, "c": {"usar": False, "precisao": "double", "arquivos": {}, "sinc_auto": False, "sinc": {}}}
 
@@ -2012,6 +2013,63 @@ SEM_PAR = re.compile(r"[\ud800-\udfff]")                     # um surrogate sozi
 def texto_limpo(s):
     """Um texto que vai para um arquivo em UTF-8 e para o compile(): o surrogate sozinho vira U+FFFD e o caractere nulo sai."""
     return SEM_PAR.sub("\ufffd", s).replace("\x00", "")
+
+
+TIPOS_VIVO = ("botao", "chave", "pulso")               # o controle ao vivo: régua (valor contínuo), chave (dois valores), pulso
+VIVOS_MAX = 50
+
+
+def vivo_conferido(q):
+    """Um controle ao vivo (Marcelo, 19/12: o V11 do TCA785 num botão, mexido com a simulação rodando): o bloco CONST que ele
+    escreve (alvo, o nome do atuador), o tipo e a faixa. botao: valor de min a max, em degraus de passo (0 = contínuo); chave:
+    min (desligada) ou max (ligada); pulso: max por "largura" segundos de tempo simulado, depois min. Devolve o controle
+    conferido ou a chave do erro (texto em controle.vivo_*)."""
+    if not isinstance(q, dict):
+        return "controle.vivo_malformado"
+    alvo, tipo = q.get("alvo"), q.get("tipo")
+    if not isinstance(alvo, str) or not IDENT.match(alvo):
+        return "controle.vivo_alvo"
+    if tipo not in TIPOS_VIVO:
+        return "controle.vivo_tipo"
+    vals = {}
+    for k, pad in (("min", 0.0), ("max", 1.0), ("passo", 0.0), ("largura", 1e-3)):
+        x = q.get(k, pad)
+        if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+            return "controle.vivo_numeros"
+        try:
+            x = float(x)
+        except (ValueError, OverflowError):
+            return "controle.vivo_numeros"
+        if not math.isfinite(x):
+            return "controle.vivo_numeros"
+        vals[k] = x
+    if tipo == "botao" and not vals["min"] < vals["max"]:
+        return "controle.vivo_faixa"
+    if tipo != "botao" and vals["min"] == vals["max"]:
+        return "controle.vivo_dois_valores"
+    if tipo == "botao" and not 0.0 <= vals["passo"] <= vals["max"] - vals["min"]:
+        return "controle.vivo_passo"
+    if tipo == "pulso" and not 1e-9 <= vals["largura"] <= 1e3:
+        return "controle.vivo_largura"
+    un = q.get("unidade", "")
+    out = {"alvo": alvo, "tipo": tipo, "min": vals["min"], "max": vals["max"],
+           "unidade": texto_limpo(un[:20]) if isinstance(un, str) else ""}
+    if tipo == "botao":
+        out["passo"] = vals["passo"]
+    if tipo == "pulso":
+        out["largura"] = vals["largura"]
+    return out
+
+
+def valor_do_vivo(v, x):
+    """O valor que o controle ao vivo v aceita mais perto de x: o botão na faixa e no degrau; a chave e o pulso, o mais perto
+    dos dois valores (min ou max)."""
+    if v["tipo"] != "botao":
+        return v["max"] if abs(x - v["max"]) <= abs(x - v["min"]) else v["min"]
+    x = min(max(x, v["min"]), v["max"])
+    if v.get("passo"):
+        x = min(v["min"] + round((x - v["min"]) / v["passo"]) * v["passo"], v["max"])
+    return float(x)
 
 
 def limpa_controle(d):
@@ -2066,6 +2124,13 @@ def limpa_controle(d):
             if tipo in ("CONST", "p") and IDENT.match(nome) and t_ac is not None and 0.0 <= t_ac < 1e3 and v_ac is not None:
                 acs.append({"t": t_ac, "alvo": alvo, "valor": v_ac})
         out["acionamentos"] = sorted(acs, key=lambda q: q["t"])
+    if "vivos" in d:
+        vivos = []
+        for q in lista(d["vivos"])[:VIVOS_MAX]:
+            v = vivo_conferido(q)
+            if isinstance(v, dict) and not any(x["alvo"] == v["alvo"] for x in vivos):
+                vivos.append(v)
+        out["vivos"] = vivos
     arqs = {}
     if "arquivos" in d:
         total = len(out["codigo"])
@@ -2627,7 +2692,7 @@ def arquivo_controle(arq_ipes):
 
 
 def controle_em_uso(c):
-    return bool(c["ativo"] or c["atuacoes"] or c["parametros"] or c.get("acionamentos") or canon_codigo(c["codigo"]) != MODELOS_CODIGO["controle"]["pt"]
+    return bool(c["ativo"] or c["atuacoes"] or c["parametros"] or c.get("acionamentos") or c.get("vivos") or canon_codigo(c["codigo"]) != MODELOS_CODIGO["controle"]["pt"]
                 or arquivos_em_uso(c.get("arquivos") or {}) or c.get("controladores") or (c.get("c") or {}).get("arquivos"))
 
 
@@ -3481,6 +3546,8 @@ def usos_no_controle(c, nomes):
         k = sum(1 for q in c.get("acionamentos") or [] if q.get("alvo") == f"CONST:{n}")
         if k:
             usos[n].append({"onde": lingua.tr("controle.uso_acionamentos"), "linha": lingua.tr("controle.uso_n_acionamentos", n=k)})
+        if any(q.get("alvo") == n for q in c.get("vivos") or []):
+            usos[n].append({"onde": lingua.tr("controle.uso_vivos"), "linha": lingua.tr("controle.uso_vivo")})
     return usos
 
 
@@ -3527,6 +3594,10 @@ def renomeia_no_controle(c, pares):
         tipo, _, nome = str(q.get("alvo", "")).partition(":")
         if tipo == "CONST" and nome in mapa:
             q["alvo"] = f"CONST:{mapa[nome]}"
+            n[0] += 1
+    for q in c.get("vivos") or []:                    # o controle ao vivo segue o bloco CONST renomeado
+        if q.get("alvo") in mapa:
+            q["alvo"] = mapa[q["alvo"]]
             n[0] += 1
     return c, n[0]
 
@@ -4499,6 +4570,11 @@ def painel_controle(c=None):
     atu = atuadores_disponiveis(ult) if ult else []
     nomes = {a["nome"] for a in atu}
     avisos += [lingua.tr("controle.atuador_nao_existe", a=a) for a in c["atuacoes"] if ult and a not in nomes]
+    for v in c.get("vivos") or []:                       # os controles ao vivo que a rodada vai deixar de fora (a página avisa antes)
+        if ult and v["alvo"] not in nomes:
+            avisos.append(lingua.tr("rodada.vivo_sem_const", alvo=v["alvo"]))
+        elif c.get("ativo") and v["alvo"] in c["atuacoes"]:
+            avisos.append(lingua.tr("rodada.vivo_e_atuacao", alvo=v["alvo"]))
     avisos += analisa_modulos(c)[1]                     # os riscos do fluxo de módulos (não impedem rodar)
     conferencia = []
     for arq in [a for a in arquivos_de(c) if a in usados and not any(x["arquivo"] == a for x in erros)]:
@@ -4613,6 +4689,17 @@ def confere_controle(c):
             raise ErroMotor(lingua.tr("controle.acionamento_valores", alvo=alvo))
         acs.append({"t": t_ac, "alvo": alvo, "valor": v_ac})
     out["acionamentos"] = sorted(acs, key=lambda q: q["t"])
+    vivos = c.get("vivos") or []
+    if not isinstance(vivos, list) or len(vivos) > VIVOS_MAX:
+        raise ErroMotor(lingua.tr("controle.vivos_demais", n=VIVOS_MAX))
+    out["vivos"] = []
+    for q in vivos:
+        v = vivo_conferido(q)
+        if not isinstance(v, dict):
+            raise ErroMotor(lingua.tr(v, alvo=repr(q.get("alvo", "")) if isinstance(q, dict) else "?"))
+        if any(x["alvo"] == v["alvo"] for x in out["vivos"]):
+            raise ErroMotor(lingua.tr("controle.vivo_repetido", alvo=v["alvo"]))
+        out["vivos"].append(v)
     codigo = str(c.get("codigo", ""))
     if len(codigo) > 200_000:
         raise ErroMotor(lingua.tr("controle.codigo_grande"))
@@ -4936,6 +5023,98 @@ def passos_max():
         return 0
 
 
+def velocidade_do_pedido(v):
+    """O limite de velocidade da rodada (s simulados por s de relógio): vazio ou 0, sem limite (None); senão de 1e-9 a 1e3."""
+    if v in (None, "", 0, "0"):
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        x = float("nan")
+    if isinstance(v, bool) or not (math.isfinite(x) and 1e-9 <= x <= 1e3):
+        raise ErroMotor(lingua.tr("rodada.velocidade_faixa"))
+    return x
+
+
+# os controles ao vivo da rodada em andamento: a página manda o valor (POST /editor/vivo) e o laço da rodada o escreve no
+# CONST no começo do bloco seguinte (sem controle em Python) ou do Ts seguinte (com ele). A página nunca fala com o Gecko:
+# o valor espera aqui, e só a thread da rodada o aplica — no passo certo, e anotado (vivos.jsonl) para a rodada se repetir
+vivos_fila = {"trava": threading.Lock(), "rodada": None, "def": {}, "pend": {}, "seq": {}, "valores": {}}
+
+
+VIVOS_ARQ = "vivos.jsonl"                              # na pasta da rodada: o cabeçalho e um movimento por linha
+VIVOS_META = 500                                       # os primeiros movimentos também no meta do .npz (o resumo, a IA)
+
+
+def movimentos_da_rodada(rel, dt):
+    """Os movimentos dos controles ao vivo de uma rodada (o vivos.jsonl da pasta dela), para repetir: [{passo, alvo, valor}],
+    na ordem em que foram escritos. rel: a pasta da rodada ou o scope_*.npz dela. O Δt tem que ser o mesmo (o passo é a
+    posição do movimento)."""
+    p = (RAIZ / rel if not Path(rel).is_absolute() else Path(rel)).resolve()
+    d = p.parent if p.is_file() else p
+    f = d / VIVOS_ARQ
+    if d.parent.resolve() != RODADAS.resolve() or not f.is_file():
+        raise ErroMotor(lingua.tr("rodada.vivo_repetir_sem_log"))
+    out, dt0 = [], None
+    try:
+        with open(f, encoding="utf-8") as arq:
+            for i, linha in enumerate(arq):
+                if i > 1_000_000:
+                    break
+                if i and not linha.endswith("\n"):     # a última linha pela metade (o MaiSim caiu no meio dela): fica de fora
+                    break
+                q = json.loads(linha)
+                if not isinstance(q, dict):
+                    raise ValueError(linha)
+                if i == 0:
+                    dt0 = float(q.get("dt"))
+                    continue
+                passo, alvo, valor = int(q["passo"]), str(q["alvo"]), float(q["valor"])
+                if passo < 0 or not IDENT.match(alvo) or not math.isfinite(valor):
+                    raise ValueError(linha)
+                out.append({"passo": passo, "alvo": alvo, "valor": valor})
+    except (OSError, ValueError, TypeError, KeyError) as e:
+        raise ErroMotor(lingua.tr("rodada.vivo_repetir_ilegivel", erro=e)) from e
+    if dt0 is None or abs(dt0 - dt) > 1e-12 * dt:
+        raise ErroMotor(lingua.tr("rodada.vivo_repetir_dt", dt0=f"{dt0:g}" if dt0 else "?", dt=f"{dt:g}"))
+    return out
+
+
+def vivo_recebe(corpo):
+    """POST /editor/vivo {alvo, valor, rodada?, seq?}: guarda o valor para o laço aplicar (o último de cada controle vale).
+    rodada: o "inicio" da rodada que a página viu (um valor de uma rodada que já acabou não vale para a seguinte); seq: a ordem
+    dos movimentos de um controle (um pedido repetido pela rede que chega depois de um mais novo não volta o botão)."""
+    alvo = str(corpo.get("alvo", ""))
+    with vivos_fila["trava"]:
+        if rodada.get("estado") not in ("rodando", "pausada") or vivos_fila["rodada"] is None:
+            raise ErroMotor(lingua.tr("rodada.nenhuma_rodando"))
+        if corpo.get("rodada") not in (None, "") and str(corpo.get("rodada")) != str(vivos_fila["rodada"]):
+            raise ErroMotor(lingua.tr("rodada.vivo_outra_rodada"))
+        v = vivos_fila["def"].get(alvo)
+        if v is None:
+            raise ErroMotor(lingua.tr("rodada.vivo_desconhecido", alvo=alvo))
+        x = corpo.get("valor")
+        if isinstance(x, bool) and v["tipo"] != "botao":
+            x = v["max"] if x else v["min"]
+        try:
+            x = float(x)
+        except (TypeError, ValueError):
+            x = float("nan")
+        if not math.isfinite(x):
+            raise ErroMotor(lingua.tr("rodada.vivo_valor", alvo=alvo))
+        seq = corpo.get("seq")
+        seq = int(seq) if isinstance(seq, (int, float)) and not isinstance(seq, bool) and math.isfinite(seq) else None
+        if seq is not None and seq <= vivos_fila["seq"].get(alvo, -1):
+            return {"ok": True, "ignorado": True, "valores": dict(vivos_fila["valores"])}
+        if seq is not None:
+            vivos_fila["seq"][alvo] = seq
+        x = valor_do_vivo(v, x)
+        vivos_fila["pend"][alvo] = x
+        if v["tipo"] != "pulso":                         # a página mostra já o valor pedido (o pulso volta sozinho)
+            vivos_fila["valores"][alvo] = x
+        return {"ok": True, "valor": x, "valores": dict(vivos_fila["valores"])}
+
+
 def rodar(c, ctl_de_fora=None):
     """Uma rodada por vez: a preparação (ler o circuito, abrir o processo do controle, INIT) já conta como ocupado.
     ctl_de_fora: um controle que não é o guardado (a proposta do Claude, no modo autônomo) — só por chamada interna."""
@@ -4997,6 +5176,7 @@ def _rodar(c, ctl_de_fora=None):
     laco = str(c.get("laco") or os.environ.get("MAISIM_LACO") or "novo")   # o caminho sem Python: em blocos (novo) ou um a um
     if laco not in LACOS:
         raise ErroMotor(lingua.tr("rodada.laco_invalido", v=laco, lista=", ".join(LACOS)))
+    velocidade = None if ctl_de_fora else velocidade_do_pedido(c.get("velocidade"))   # s simulados por s de relógio (None: sem limite)
     r = estado()
     amostras = max(10, min(n, int(c.get("amostras", 4000))))
     m = max(1, math.ceil(n / amostras))
@@ -5100,9 +5280,32 @@ def _rodar(c, ctl_de_fora=None):
             avisos_rodada.append(lingua.tr("rodada.acionamento_substituido", alvo=alvo, t1=efetivos[chave]['t_pedido'], t2=q['t']))
         efetivos[chave] = dict(q, t=t_ef, t_pedido=q["t"])
     acionamentos_efetivos = sorted(efetivos.values(), key=lambda q: q["t"])
+    # os controles ao vivo: o CONST de cada um (um que o código do controle também escreve não vale: o código o cobriria a
+    # cada Ts) e, ao repetir uma rodada, os movimentos dela nos mesmos passos (vivos_de: a pasta ou o .npz da rodada)
+    escritos_ctl = set(ctl["atuacoes"]) if ctl["ativo"] else set()
+    vivos_def = {}
+    for v in [] if ctl_de_fora else ctl.get("vivos") or []:   # a rodada do modo autônomo da IA: sem controle ao vivo (um
+        if v["alvo"] not in blocos_const:                         # movimento mudaria o resultado dela sem ela saber)
+            avisos_rodada.append(lingua.tr("rodada.vivo_sem_const", alvo=v["alvo"]))
+        elif v["alvo"] in escritos_ctl:
+            avisos_rodada.append(lingua.tr("rodada.vivo_e_atuacao", alvo=v["alvo"]))
+        else:
+            vivos_def[v["alvo"]] = dict(v, bloco=blocos_const[v["alvo"]])
+    repetidos = movimentos_da_rodada(str(c["vivos_de"]), dt) if c.get("vivos_de") and not ctl_de_fora else []
+    depois_do_fim = 0
+    for q in repetidos:
+        if q["alvo"] not in blocos_const:
+            raise ErroMotor(lingua.tr("rodada.vivo_repetir_sem_const", alvo=q["alvo"]))
+        if q["passo"] >= n:
+            depois_do_fim += 1
+            continue
+        escritas_ev.setdefault(q["passo"], []).append(f"{blocos_const[q['alvo']]}:const:{q['valor']!r}")
+    if depois_do_fim:
+        avisos_rodada.append(lingua.tr("rodada.vivo_repetir_depois", n=depois_do_fim))
+    repetidos = [q for q in repetidos if q["passo"] < n]
     # os CONST que a rodada escreve voltam ao valor de antes no fim (senão a próxima rodada começa de outro estado)
     escritos = sorted({blocos_const[x] for x in (ctl["atuacoes"] if ctl["ativo"] else []) if x in blocos_const} |
-                      {e.split(":")[0] for v in escritas_ev.values() for e in v})
+                      {e.split(":")[0] for v in escritas_ev.values() for e in v} | {v["bloco"] for v in vivos_def.values()})
     valores_antes = {b: MOTOR.cmd(f"GETP {b} const") for b in escritos}
     vez_gecko = gecko["vez"]                             # um Gecko novo no meio: os CONST de antes não vão para o arquivo reaberto
     t0 = time.time()                                     # uma pasta só desta rodada: duas no mesmo segundo, a 2ª vai para o
@@ -5263,10 +5466,102 @@ def _rodar(c, ctl_de_fora=None):
 
     controle_rodada["pausa"].clear(); controle_rodada["parar"].clear()
     arq = pasta / f"scope_{nome}.npz"
+    # o registro dos movimentos (vivos.jsonl): o cabeçalho (o Δt: o passo é a posição) e, ao repetir, os movimentos da
+    # rodada de antes já de saída (assim esta rodada também se repete inteira); os de agora entram à medida que acontecem
+    movs = []                                            # [passo, alvo, valor] (os primeiros, para o meta do .npz)
+    log_vivos = None                                     # aberto no 1º movimento: uma rodada em que ninguém mexeu não tem o arquivo
+
+    def anota_vivo(passo_, alvo, valor):
+        nonlocal log_vivos
+        if log_vivos is None:
+            log_vivos = open(pasta / VIVOS_ARQ, "w", encoding="utf-8")
+            log_vivos.write(json.dumps({"vivos": 1, "dt": dt, "controles": [{k: v for k, v in x.items() if k != "bloco"}
+                                                                            for x in vivos_def.values()]}) + "\n")
+        log_vivos.write(json.dumps({"passo": passo_, "t": passo_ * dt, "alvo": alvo, "valor": valor}) + "\n")
+        log_vivos.flush()                                # um movimento não se perde se o MaiSim cair no meio
+        if len(movs) < VIVOS_META:
+            movs.append([passo_, alvo, valor])
+        rodada["vivos_n"] = rodada.get("vivos_n", 0) + 1
+    inicio = time.time()
+    valores_vivos = {a: float(valores_antes[v["bloco"]]) for a, v in vivos_def.items()}
+    with vivos_fila["trava"]:                            # daqui em diante a página pode mexer nos controles
+        vivos_fila.update(rodada=inicio, pend={}, seq={}, valores=dict(valores_vivos),
+                          **{"def": {a: {k: x for k, x in v.items() if k != "bloco"} for a, v in vivos_def.items()}})
+    ritmo = controle_rodada["ritmo"] = dict(vel=velocidade, t0=None, r0=None, mt=None, mr=None)
     # sem o clear() (só há o "preparando" do rodar()): entre ele e o update a rodada ficava sem estado, como se não houvesse uma
     rodada.update(estado="rodando", nome=nome, t=0.0, tfim=tfim, dt=dt, passos=n, amostras=0, sinais=list(canais_scope),
-                  arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), circuito=circuito_aberto(), inicio=time.time(), avisos=avisos_rodada,
-                  laco=laco, controle_py=bool(trab))
+                  arquivo=relativo(arq), modelo=relativo(pasta / (nome + ".ipes")), circuito=circuito_aberto(), inicio=inicio, avisos=avisos_rodada,
+                  laco=laco, controle_py=bool(trab), velocidade=velocidade, ritmo=None, vivos_n=0,
+                  vivos=[dict({k: x for k, x in v.items() if k != "bloco"}, valor=valores_vivos[a]) for a, v in vivos_def.items()])
+    for q in repetidos:
+        anota_vivo(q["passo"], q["alvo"], q["valor"])
+    eventos, eventos_set = sorted(escritas_ev), set(escritas_ev)   # os passos com escrita de CONST: o bloco para antes
+    pulso_ate = {}                                       # o pulso em andamento: até que passo (outro clique antes disso não vale)
+
+    def agenda_vivo(kk, alvo, x):
+        escritas_ev.setdefault(kk, []).append(f"{vivos_def[alvo]['bloco']}:const:{x!r}")
+        if kk not in eventos_set:
+            eventos_set.add(kk)
+            bisect.insort(eventos, kk)
+        anota_vivo(kk, alvo, x)
+
+    def aplica_vivos(k):
+        """Os valores que chegaram da página desde o último bloco: escritos antes do passo k (o próximo a andar), na ordem
+        dos nomes (dois controles no mesmo passo saem sempre na mesma ordem). O pulso: max agora e min depois da largura."""
+        if not vivos_def or not vivos_fila["pend"]:
+            return
+        with vivos_fila["trava"]:
+            pend, vivos_fila["pend"] = vivos_fila["pend"], {}
+        for alvo, x in sorted(pend.items()):
+            v = vivos_def[alvo]
+            if v["tipo"] != "pulso":
+                agenda_vivo(k, alvo, x)
+            elif k >= pulso_ate.get(alvo, -1):
+                k_fim = k + max(1, arred(v["largura"] / dt))
+                agenda_vivo(k, alvo, v["max"])
+                pulso_ate[alvo] = k_fim
+                if k_fim < n:
+                    agenda_vivo(k_fim, alvo, v["min"])
+        rodada["vivos"] = [dict(x, valor=vivos_fila["valores"].get(x["alvo"], x["valor"])) for x in rodada["vivos"]]
+
+    def mede_ritmo(tt, agora):
+        """A velocidade de verdade (s simulados por s de relógio), medida a cada ~0,5 s: a página mostra x0,4 quando não acompanha."""
+        if ritmo["mt"] is None:
+            ritmo.update(mt=tt, mr=agora)
+        elif agora - ritmo["mr"] >= 0.5:
+            rodada["ritmo"] = (tt - ritmo["mt"]) / (agora - ritmo["mr"])
+            ritmo.update(mt=tt, mr=agora)
+
+    def compassa(tt):
+        """O limite de velocidade: espera até o relógio alcançar o tempo simulado tt (a âncora é o primeiro bloco depois de
+        começar, de continuar ou de trocar a velocidade). Atrasado mais de 0,5 s (o computador não acompanha, ou o laptop
+        dormiu), ancora de novo em vez de correr para alcançar. Um valor de controle ao vivo que chega, a pausa, o parar e a
+        velocidade trocada acordam a espera."""
+        vel = ritmo["vel"]
+        if not vel and not vivos_def:                    # sem limite e sem controle ao vivo: nada a fazer (o caminho de sempre)
+            return
+        agora = time.perf_counter()
+        mede_ritmo(tt, agora)
+        if not vel:
+            return
+        if ritmo["t0"] is None:
+            ritmo.update(t0=tt, r0=agora)
+            return
+        alvo_ = ritmo["r0"] + (tt - ritmo["t0"]) / vel
+        if alvo_ - agora < -0.5:
+            ritmo.update(t0=tt, r0=agora)
+            return
+        while not (controle_rodada["parar"].is_set() or controle_rodada["pausa"].is_set() or vivos_fila["pend"] or ritmo["vel"] != vel):
+            falta = alvo_ - time.perf_counter()
+            if falta <= 0.002:
+                return
+            time.sleep(min(falta, 0.05))
+
+    def pausado():
+        """A pausa: o ritmo recomeça de onde estiver ao continuar (não corre para alcançar o tempo parado)."""
+        rodada["estado"] = "pausada"
+        ritmo.update(t0=None, mt=None)
+        time.sleep(0.1)
 
     def anda(k0, npassos, escritas):
         """Anda npassos a partir do passo k0, escrevendo (SETM) antes do passo k0 + o cada lista de escritas[o]."""
@@ -5284,10 +5579,9 @@ def _rodar(c, ctl_de_fora=None):
     def escritas_do_trecho(k0, npassos):
         """As escritas que caem em [k0, k0 + npassos): as do controle (agenda) e as dos acionamentos de CONST."""
         esc = {w - k0: agenda.pop(w) for w in sorted(agenda) if k0 <= w < k0 + npassos}
-        for w, v in escritas_ev.items():
-            if k0 <= w < k0 + npassos:
-                esc.setdefault(w - k0, []).extend(v)      # na mesma escrita, o acionamento vem depois (prevalece)
-        return esc
+        for w in eventos[bisect.bisect_left(eventos, k0):bisect.bisect_left(eventos, k0 + npassos)]:
+            esc.setdefault(w - k0, []).extend(escritas_ev[w])   # na mesma escrita, o acionamento vem depois (prevalece); só os
+        return esc                                              # do trecho (uma rodada longa junta muitos movimentos)
 
     stepc = dict(usa=laco == "novo", idx={b: i for i, b in enumerate(escritos)})   # o Ts numa chamada (PREP/STEPC, patch 0010)
     # as amostras de dentro do Ts (patch 0011, STEPCS): com controle em Python, o scope grava no intervalo pedido (m passos)
@@ -5383,8 +5677,9 @@ def _rodar(c, ctl_de_fora=None):
         mts = {}                                         # as perdas do m[...]: a média do último Ts (em t = 0, o ponto)
         while k < n and not controle_rodada["parar"].is_set():
             if controle_rodada["pausa"].is_set():
-                rodada["estado"] = "pausada"; time.sleep(0.1); continue
+                pausado(); continue
             rodada["estado"] = "rodando"
+            aplica_vivos(k)                              # os controles ao vivo: escritos no começo deste Ts
             if j in params_ev:                           # acionamentos de p[...]: valem a partir desta amostra
                 trab.pede({"op": "parametros", "p": params_ev[j]})
             res = trab.pede({"op": "passo", "t": tt, "m": ao_controle(dict(vals, **mts))})
@@ -5441,11 +5736,11 @@ def _rodar(c, ctl_de_fora=None):
             k += passo; j += 1
             mts = media(soma_ts)
             rodada.update(t=tt, amostras=rodada["amostras"] + (1 if j % cada == 0 else 0) + len(subs))
+            compassa(tt)
         pub.amostra(dict(t=tt, **ao_scope(dict(vals, **(media() if cauda is None else cauda))),
                          **{col: float("nan") for col in (regs or {}).values()}))
         return k
 
-    eventos = sorted(escritas_ev)                       # os passos com escrita de CONST (acionamentos): o bloco para antes
     lote = dict(usa=laco == "novo", q=8)                # amostras por bloco (STEPS): cresce até o bloco levar ~0,05–0,2 s
 
     def amostras_do_bloco(k):
@@ -5453,9 +5748,11 @@ def _rodar(c, ctl_de_fora=None):
         com uma escrita, mesmo no 1º passo dela, vai pelo caminho de uma a uma, que a faz no passo certo) e sem a última
         amostra mais curta."""
         q = min(lote["q"], (n - k) // m)
-        prox = next((w for w in eventos if w >= k), None)
-        if prox is not None:
-            q = min(q, (prox - k) // m)
+        i = bisect.bisect_left(eventos, k)
+        if i < len(eventos):
+            q = min(q, (eventos[i] - k) // m)
+        if ritmo["vel"]:                                 # com limite de velocidade, blocos de ~50 ms de relógio: o controle
+            q = min(q, max(1, int(ritmo["vel"] * 0.05 / (m * dt))))   # ao vivo responde rápido
         return q
 
     def anda_bloco(pub, k, q):
@@ -5492,19 +5789,22 @@ def _rodar(c, ctl_de_fora=None):
         pub.amostra(dict(t=0.0, **(iniciais or le_gecko())))
         while k < n and not controle_rodada["parar"].is_set():
             if controle_rodada["pausa"].is_set():
-                rodada["estado"] = "pausada"; time.sleep(0.1); continue
+                pausado(); continue
             rodada["estado"] = "rodando"
+            aplica_vivos(k)                              # os controles ao vivo: escritos antes do passo k (o bloco para ali)
             if lote["usa"]:
                 q = amostras_do_bloco(k)
                 if q > 0:
                     k2 = anda_bloco(pub, k, q)
                     if k2 is not None:
                         k = k2
+                        compassa(rodada["t"])
                         continue
             passo = min(m, n - k)
             tt = anda(k, passo, escritas_do_trecho(k, passo)); k += passo
             pub.amostra(dict(dict(t=tt, **le_gecko()), **media()))
             rodada.update(t=tt, amostras=rodada["amostras"] + 1)
+            compassa(tt)
         return k
 
     def laco():
@@ -5525,6 +5825,13 @@ def _rodar(c, ctl_de_fora=None):
         except Exception as e:                                   # simulação que o Gecko recusa (ex.: circuito sem referência)
             final = dict(estado="erro", erro=str(e))
         finally:
+            with vivos_fila["trava"]:                    # a rodada acabou: um valor que chegar agora é recusado (não vale
+                vivos_fila.update(rodada=None, pend={}, seq={}, valores={}, **{"def": {}})   # para a próxima)
+            if log_vivos is not None:
+                log_vivos.close()
+            if vivos_def or movs:                        # o .npz diz que houve controles ao vivo e os primeiros movimentos
+                meta["vivos"] = {"controles": [{k: v for k, v in x.items() if k != "bloco"} for x in vivos_def.values()],
+                                 "n": rodada.get("vivos_n", 0), "movimentos": movs}
             if trab:
                 guarda_vistas(trab, ctl, "rodada")
                 trab.fecha()
@@ -6867,6 +7174,11 @@ def claude_contexto(c, dt, tfim, visto=None):
     L += [f"- `p[\"{q['nome']}\"]` = {num_txt(q['valor'])} {q.get('unidade', '')}".rstrip() for q in c["parametros"]] or [tr("ia_contexto.nenhum")]
     L += ["", tr("ia_contexto.acionamentos"), ""]
     L += [f"- t = {num_txt(q['t'])} s: {q['alvo']} = {num_txt(q['valor'])}" for q in c.get("acionamentos") or []] or [tr("ia_contexto.nenhum")]
+    if c.get("vivos"):                                  # os controles ao vivo: só para saber (a IA não os propõe)
+        L += ["", tr("ia_contexto.vivos"), ""]
+        L += [f"- `{q['alvo']}`: {q['tipo']}, {num_txt(q['min'])} … {num_txt(q['max'])} {q.get('unidade', '')}".rstrip()
+              + (f", {num_txt(q['largura'])} s" if q["tipo"] == "pulso" else "") for q in c["vivos"]]
+        L += ["", tr("ia_contexto.vivos_nota")]
     erros, avisos = verifica_codigo(c["codigo"])
     conf = [] if erros or not ult else confere_codigo(c["codigo"], c["parametros"], c["atuacoes"], [k for _, k in sinais_da_rodada(ult, "controle")], atuadores_disponiveis(ult),
                                                        so_scope=so_scope_de(ult))
@@ -8995,6 +9307,17 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._editor(lambda: scope_padrao_grava(corpo.get("modelo"), corpo.get("layout"), str(corpo.get("rodada") or "")))
         if rota == "/editor/rodada/guardar":          # {arq: o scope_*.npz, guardar: true|false}: "por cima" não a substitui
             return self._editor(lambda: guarda_rodada(str(corpo.get("arq", "")), corpo.get("guardar", True) is not False))
+        if rota == "/editor/vivo":                     # um controle ao vivo mexido: o laço o escreve no bloco seguinte
+            return self._editor(lambda: vivo_recebe(corpo))
+        if rota == "/editor/ritmo":                    # {velocidade}: o limite de velocidade da rodada em andamento
+            def ritmo_muda():
+                vel = velocidade_do_pedido(corpo.get("velocidade"))
+                if rodada.get("estado") not in ("rodando", "pausada") or "ritmo" not in controle_rodada:
+                    raise ErroMotor(lingua.tr("rodada.nenhuma_rodando"))
+                controle_rodada["ritmo"].update(vel=vel, t0=None)
+                rodada["velocidade"] = vel
+                return dict(rodada)
+            return self._editor(ritmo_muda)
         if rota in ("/editor/pausar", "/editor/continuar", "/editor/parar"):
             def muda():
                 if rodada.get("estado") not in ("rodando", "pausada"):
