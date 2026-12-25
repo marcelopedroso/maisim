@@ -344,6 +344,25 @@ try:
     r = vira(outra_janela=True); ok(r == (esperado, 0, 0), f"com o ▶ de outra janela logo depois do fim, nada é escrito na rodada dela {r}")
     r = vira(outra_janela=True, n=0); ok(r == (esperado, 0, 0), f"e, sem nenhuma posição, o circuito também não é lido no meio dela {r}")
     r = vira(lambda c, linha: "ERR nao" if c == "SETP" and "CONST.2" in linha else None); ok(r[1:] == (2, 1), f"a segunda posição recusada: o passo do desfazer fica, para a primeira poder voltar {r}")
+
+    # 10. o potenciômetro mudado em dois subcircuitos iguais, e o Gecko que falha no meio
+    def pot(falha_no):
+        g = cena("parada"); srv.esquece(tudo=True); n = [0]; de_antes = srv.pots_do_elemento
+
+        def gancho(c, linha):
+            if c == falha_no[0]:
+                n[0] += 1
+                if n[0] == falha_no[1]:
+                    return "ERR nao"
+        srv.pots_do_elemento = lambda nome, folhas: (None, [{"aw": f"S.{f}#a", "wb": f"S.{f}#b"} for f in folhas]); g.gancho = gancho
+        try:
+            srv.com_desfazer(lambda: srv.pot_muda("SM.1", ["1", "2"], 1000, None), "pot")()
+        except srv.ErroMotor:
+            return len(srv.pilha)
+        finally:
+            srv.pots_do_elemento = de_antes; g.gancho = None
+    r = pot(("SETP", 3)), pot(("GETP", 3)), pot(("GETP", 1))
+    ok(r == (1, 1, 0), f"a falha no segundo: o passo do desfazer fica, para o primeiro poder voltar; antes de escrever, não fica passo nenhum {r}")
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

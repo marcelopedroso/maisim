@@ -74,7 +74,7 @@ try:
        f"/ci: o POT com os pinos A 1, W 2, B 3 iguais aos terminais de dentro ({c.get('pinos')})")
     r = api("editor/ci", {"acao": "inserir", "id": "POT", "x": 20, "y": 10, "folha": "0"})
     u = r.get("inserido")
-    ok(u == "U1", f"o potenciômetro entra como U1: {u} {r.get('erro', '')}")
+    ok(u == "POT1", f"o potenciômetro entra como POT1: {u} {r.get('erro', '')}")
     ok(api(f"editor/pot?nome={u}&folha=0") == {"R": 10e3, "pos": 50.0}, "montado com 10 kΩ e o cursor no meio")
     r = api("editor/pot", {"nome": u, "folha": "0", "R": 1e3, "pos": 25.3})
     ok(r.get("pot") == {"R": 1e3, "pos": 25.5}, f"R = 1 kΩ e a posição no degrau de 0,5 % (25,3 → 25,5): {r.get('pot')}")
@@ -104,7 +104,7 @@ try:
     api("editor/mede", {"nome": "VOLT.1", "tipo": "V", "no1": "w", "no2": "gnd"})
     cmd("CREATE", "CONST.1", 10, 50, "CONST"); cmd("OUTNODE", "CONST.1", 0, "k_ref"); cmd("SETP", "CONST.1", "const", 0.0)
     painel = api("editor/controle")
-    ok(painel.get("pots") == ["U1"] and [a["nome"] for a in painel.get("atuadores", [])] == ["k_ref"],
+    ok(painel.get("pots") == ["POT1"] and [a["nome"] for a in painel.get("atuadores", [])] == ["k_ref"],
        f"o painel Controle: o potenciômetro como alvo ao vivo ({painel.get('pots')}); atuadores só k_ref ({[a['nome'] for a in painel.get('atuadores', [])]})")
     j = espera(api("editor/rodar", {"dt": "1e-06", "tfim": "2e-4", "nome": "pot_divisor", "amostras": "200"}))
     if j.get("estado") == "fim":
@@ -115,13 +115,13 @@ try:
         ok(False, f"a rodada do divisor: {j.get('estado')} {j.get('erro', '')}")
 
     # 3. o controle ao vivo gira o cursor com a rodada andando
-    VIVO = {"alvo": "U1", "tipo": "botao", "min": 0, "max": 100, "passo": 0.5, "unidade": "%"}
+    VIVO = {"alvo": "POT1", "tipo": "botao", "min": 0, "max": 100, "passo": 0.5, "unidade": "%"}
     r = api("editor/controle", {"controle": dict(BASE, vivos=[VIVO])})
-    ok("ERRO" not in r and r["controle"]["vivos"] == [dict(VIVO, min=0.0, max=100.0)] and not any("U1" in a for a in r.get("avisos", [])),
+    ok("ERRO" not in r and r["controle"]["vivos"] == [dict(VIVO, min=0.0, max=100.0)] and not any("POT1" in a for a in r.get("avisos", [])),
        f"o controle ao vivo do potenciômetro guardado, sem aviso: {r.get('controle', {}).get('vivos')} {r.get('avisos')}")
     j = api("editor/rodar", {"dt": "1e-05", "tfim": "0.2", "nome": "pot_vivo", "amostras": "2000", "velocidade": "0.2"})
     t0 = time.time()
-    ok(j.get("estado") == "rodando" and [(v["alvo"], v["valor"], v.get("unidade")) for v in j.get("vivos", [])] == [("U1", 25.0, "%")],
+    ok(j.get("estado") == "rodando" and [(v["alvo"], v["valor"], v.get("unidade")) for v in j.get("vivos", [])] == [("POT1", 25.0, "%")],
        f"a rodada começa com o cursor onde estava (25 %): {j.get('vivos')}")
     rid = j.get("inicio")
     bloq = api("editor/pot", {"nome": u, "folha": "0", "pos": 90})
@@ -129,21 +129,21 @@ try:
     bloq = api("editor/cmd", {"op": "SETP", "args": ["C.1", "C", 1e-6]})
     ok(bloq.get("ERRO") == 409, f"e mudar um C pelo editor também: {bloq.get('erro')!r}")
     time.sleep(max(0.0, t0 + 0.3 - time.time()))
-    r1 = api("editor/vivo", {"alvo": "U1", "valor": 80, "rodada": rid, "seq": 1})
+    r1 = api("editor/vivo", {"alvo": "POT1", "valor": 80, "rodada": rid, "seq": 1})
     time.sleep(max(0.0, t0 + 0.6 - time.time()))
-    r2 = api("editor/vivo", {"alvo": "U1", "valor": 33.3, "rodada": rid, "seq": 2})
-    r3 = api("editor/vivo", {"alvo": "U1", "valor": 150, "rodada": rid, "seq": 3})
+    r2 = api("editor/vivo", {"alvo": "POT1", "valor": 33.3, "rodada": rid, "seq": 2})
+    r3 = api("editor/vivo", {"alvo": "POT1", "valor": 150, "rodada": rid, "seq": 3})
     ok(r1.get("valor") == 80.0 and r2.get("valor") == 33.5 and r3.get("valor") == 100.0,
        f"os valores no degrau e na faixa (80; 33,3 → 33,5; 150 → 100): {r1.get('valor')} {r2.get('valor')} {r3.get('valor')}")
     time.sleep(max(0.0, t0 + 0.9 - time.time()))
-    api("editor/vivo", {"alvo": "U1", "valor": 60, "rodada": rid, "seq": 4})
+    api("editor/vivo", {"alvo": "POT1", "valor": 60, "rodada": rid, "seq": 4})
     j = espera(api("editor/rodada"))
     ok(j.get("estado") == "fim", f"a rodada até o fim ({j.get('estado')} {j.get('erro', '')})")
     ok(api(f"editor/pot?nome={u}&folha=0") == {"R": 1e3, "pos": 25.0}, "depois da rodada, o cursor volta aos 25 % de antes")
     if j.get("estado") == "fim":
         d1, meta1 = carrega(j); p1 = pasta_de(j); pastas.append(p1)
         mv = movimentos(p1)
-        ok([(m["alvo"], m["valor"]) for m in mv][-1] == ("U1", 60.0) and all(m["alvo"] == "U1" for m in mv) and len(mv) >= 2,
+        ok([(m["alvo"], m["valor"]) for m in mv][-1] == ("POT1", 60.0) and all(m["alvo"] == "POT1" for m in mv) and len(mv) >= 2,
            f"vivos.jsonl: os movimentos do cursor ({[(m['passo'], m['valor']) for m in mv]})")
         t, vw = d1["t"], d1["v_w"]
         certo = True
@@ -185,14 +185,14 @@ try:
         # 6. um movimento de um alvo que não é CONST nem potenciômetro (o sinal de dentro do CI) é recusado
         falsa = p1.parent / (p1.name + "_falsa"); falsa.mkdir(exist_ok=True); pastas.append(falsa)
         linhas = (p1 / "vivos.jsonl").read_text().splitlines()
-        (falsa / "vivos.jsonl").write_text("\n".join([linhas[0], json.dumps(dict(json.loads(linhas[1]), alvo="U1_on"))]) + "\n")
+        (falsa / "vivos.jsonl").write_text("\n".join([linhas[0], json.dumps(dict(json.loads(linhas[1]), alvo="POT1_on"))]) + "\n")
         r = api("editor/rodar", {"dt": "1e-05", "tfim": "0.01", "nome": "pot_falsa", "amostras": "100", "vivos_de": str(falsa)})
-        ok(r.get("ERRO") == 409 and "U1_on" in r.get("erro", ""), f"um movimento num alvo que não é CONST nem potenciômetro é recusado: {r.get('erro')!r}")
+        ok(r.get("ERRO") == 409 and "POT1_on" in r.get("erro", ""), f"um movimento num alvo que não é CONST nem potenciômetro é recusado: {r.get('erro')!r}")
     # 7. com controle em Python e a página mexendo: o movimento entra no começo de um Ts
     api("editor/controle", {"controle": dict(BASE, ativo=True, atuacoes=["k_ref"], codigo="def iniciar(p, e):\n    pass\n\n\ndef passo(t, m, p, e):\n    return {'k_ref': 1.0}\n", vivos=[VIVO])})
     j4 = api("editor/rodar", {"dt": "1e-05", "tfim": "0.1", "nome": "pot_vivo_ctl2", "amostras": "1000", "velocidade": "0.2"})
     time.sleep(0.3)
-    api("editor/vivo", {"alvo": "U1", "valor": 0, "rodada": j4.get("inicio")})
+    api("editor/vivo", {"alvo": "POT1", "valor": 0, "rodada": j4.get("inicio")})
     j4 = espera(api("editor/rodada"))
     if j4.get("estado") == "fim":
         d4, _ = carrega(j4); pastas.append(pasta_de(j4))
@@ -201,14 +201,14 @@ try:
            f"com controle, o movimento no começo de um Ts (passo {mv4[0]['passo'] if mv4 else '?'}) e o cursor em 0 %: W = {float(d4['v_w'][-1]):.4f} V")
     else:
         ok(False, f"a rodada com controle: {j4.get('estado')} {j4.get('erro', '')}")
-    # 8. dentro de um subcircuito: o Gecko chama as chaves pelo caminho (SM1#U1#S_aw); o alvo ao vivo é SM1_U1
+    # 8. dentro de um subcircuito: o Gecko chama as chaves pelo caminho (SM1#POT1#S_aw); o alvo ao vivo é SM1_POT1
     api("editor/novo", {"modo": "descartar"}); api("editor/controle", {"controle": dict(BASE)})
     cmd("CREATE", "SM1", 20, 10, "SUBCIRCUIT")
     fid = next(e for e in api("editor/estado")["folhas"]["0"]["elementos"] if e["nome"] == "SM1")["uid"]
     r = api("editor/ci", {"acao": "inserir", "id": "POT", "x": 10, "y": 10, "folha": fid})
-    lido, mudou = api(f"editor/pot?nome=U1&folha={fid}"), api("editor/pot", {"nome": "U1", "folha": fid, "pos": 20}).get("pot")
-    ok(r.get("inserido") == "U1" and lido == {"R": 10e3, "pos": 50.0} and mudou == {"R": 10e3, "pos": 20.0} and api("editor/controle").get("pots") == ["SM1_U1"],
-       f"dentro do subcircuito SM1: lido {lido}, mudado {mudou}, alvo ao vivo SM1_U1")
+    lido, mudou = api(f"editor/pot?nome=POT1&folha={fid}"), api("editor/pot", {"nome": "POT1", "folha": fid, "pos": 20}).get("pot")
+    ok(r.get("inserido") == "POT1" and lido == {"R": 10e3, "pos": 50.0} and mudou == {"R": 10e3, "pos": 20.0} and api("editor/controle").get("pots") == ["SM1_POT1"],
+       f"dentro do subcircuito SM1: lido {lido}, mudado {mudou}, alvo ao vivo SM1_POT1")
 finally:
     api("editor/controle", {"controle": dict(BASE)})
     api("editor/novo", {"modo": "descartar"})

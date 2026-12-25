@@ -563,6 +563,7 @@ def estado():
     r["canais"] = dict(sinais_da_rodada(r))          # {componente (ou SM#componente): canal}: o nome que a rodada usa (com o "_" de desempate)
     r["canais_saidas"] = canais_por_saida(r, ap)     # {bloco: [canal de cada saída]}: os de várias saídas (bloco@saída em canais)
     r["nos_medidos"] = nos_medidos(r)                # {folha: {rótulo: [{nome, x, y}]}}
+    r["cursores"] = cursores(r)                      # {folha: {potenciômetro: onde o W está ligado}}
     return r
 
 
@@ -1416,6 +1417,30 @@ def lista_biblioteca():
     return out
 
 
+def _sub_para_por(L, t, nome_lib):
+    """O subcircuito da folha principal do arquivo L, pronto para entrar no circuito t: (o bloco, o que está dentro dele, as
+    conexões de dentro), com identificadores que t não tem e sem os rótulos de fora."""
+    bloco = next((m for m in BLOCO_EL.finditer(L) if _campos(m.group(3)).get("parentSheetIdentifier", "0").strip() == "0"
+                  and f"\nparentSheetIdentifier {_campos(m.group(3)).get('uniqueObjectIdentifier', '').strip()}\n" in L), None)
+    if bloco is None:
+        raise ErroMotor(lingua.tr("biblioteca.sem_sub_na_principal", nome=nome_lib))
+    uid = _campos(bloco.group(3)).get("uniqueObjectIdentifier", "").strip()
+    L = _sem_rotulos_de_fora(L, uid)                     # um arquivo da biblioteca de antes ainda traz os nomes de fora
+    bloco = next(m for m in BLOCO_EL.finditer(L) if _campos(m.group(3)).get("uniqueObjectIdentifier", "").strip() == uid)
+    folhas = subarvore(L, uid)
+    partes = [bloco.group(0), "".join(m.group(0) for m in BLOCO_EL.finditer(L) if _campos(m.group(3)).get("parentSheetIdentifier", "0").strip() in folhas),
+              "".join(m.group(0) for m in BLOCO_FIO.finditer(L) if _campos(m.group(2)).get("parentSheetIdentifier", "0").strip() in folhas)]
+    # identificadores novos (os de antes podem existir no circuito aberto), em tudo o que os cita
+    usados = set(re.findall(r"\nuniqueObjectIdentifier (\S+)", t))
+    for v in set(re.findall(r"\nuniqueObjectIdentifier (\S+)", partes[0] + partes[1])):
+        n = str(random.randint(-2**62, 2**62))
+        while n in usados:
+            n = str(random.randint(-2**62, 2**62))
+        usados.add(n)
+        partes = [re.sub(r"(?<![\d-])" + re.escape(v) + r"(?!\d)", n, x) for x in partes]
+    return partes
+
+
 def insere_sub(nome_lib, x, y, folha="0", pasta=None, prefixo="SUBCIRCUIT."):
     """Copia o subcircuito <pasta>/<nome_lib>.ipes (a biblioteca da pessoa; ou ci/, os CIs do MaiSim) para o circuito
     aberto, com o nome <prefixo>k seguinte (SUBCIRCUIT.k, como o Gecko nomeia; U1, U2… para um CI)."""
@@ -1426,32 +1451,10 @@ def insere_sub(nome_lib, x, y, folha="0", pasta=None, prefixo="SUBCIRCUIT."):
     MOTOR.cmd(f"SAVEAS {ESTADO}")
     t, gz = _texto(ESTADO)
     folha = folhas_ok([folha], t)[0]
-    bloco = next((m for m in BLOCO_EL.finditer(L) if _campos(m.group(3)).get("parentSheetIdentifier", "0").strip() == "0"
-                  and f"\nparentSheetIdentifier {_campos(m.group(3)).get('uniqueObjectIdentifier', '').strip()}\n" in L), None)
-    if bloco is None:
-        raise ErroMotor(lingua.tr("biblioteca.sem_sub_na_principal", nome=nome_lib))
-    uid = _campos(bloco.group(3)).get("uniqueObjectIdentifier", "").strip()
-    L = _sem_rotulos_de_fora(L, uid)                     # um arquivo da biblioteca de antes ainda traz os nomes de fora
-    bloco = next(m for m in BLOCO_EL.finditer(L) if _campos(m.group(3)).get("uniqueObjectIdentifier", "").strip() == uid)
-    folhas = subarvore(L, uid)
-    els = [bloco.group(0)] + [m.group(0) for m in BLOCO_EL.finditer(L) if _campos(m.group(3)).get("parentSheetIdentifier", "0").strip() in folhas]
-    fios = [m.group(0) for m in BLOCO_FIO.finditer(L) if _campos(m.group(2)).get("parentSheetIdentifier", "0").strip() in folhas]
-    novo = "".join(els)
-    novos_fios = "".join(fios)
-    # identificadores novos (os de antes podem existir no circuito aberto), em tudo o que os cita
-    velhos = set(re.findall(r"\nuniqueObjectIdentifier (\S+)", novo))
-    usados = set(re.findall(r"\nuniqueObjectIdentifier (\S+)", t))
-    for v in velhos:
-        n = str(random.randint(-2**62, 2**62))
-        while n in usados:
-            n = str(random.randint(-2**62, 2**62))
-        usados.add(n)
-        troca = lambda txt: re.sub(r"(?<![\d-])" + re.escape(v) + r"(?!\d)", n, txt)
-        novo, novos_fios = troca(novo), troca(novos_fios)
+    cab, resto, novos_fios = _sub_para_por(L, t, nome_lib)
     # o bloco: nome novo (o prefixo e o número seguinte), posição e folha de destino
     ks = [int(k) for k in re.findall(r"\nidStringDialog " + re.escape(prefixo) + r"(\d+)\n", t)]
     nome = f"{prefixo}{max(ks, default=0) + 1}"
-    cab, resto = novo[:len(els[0])], novo[len(els[0]):]
     cab = re.sub(r"\nidStringDialog [^\n]*", f"\nidStringDialog {nome}", cab, count=1)
     cab = re.sub(r"\nx [^\n]*", f"\nx {int(x)}", cab, count=1)
     cab = re.sub(r"\ny [^\n]*", f"\ny {int(y)}", cab, count=1)
@@ -1517,7 +1520,7 @@ def lista_cis():
 
 def insere_ci(ident, x, y, folha="0"):
     """Põe o CI <ident> no circuito aberto, com o nome U<k> seguinte, como no esquema de uma placa (a chave, SW<k>; o botão de
-    apertar, BT<k>; o LED, LED<k>)."""
+    apertar, BT<k>; o LED, LED<k>; o resistor variável, RV<k>; o potenciômetro, POT<k>)."""
     if ident not in catalogo_ci():
         raise ErroMotor(lingua.tr("ci.nao_ha", id=ident))
     r = insere_sub(ident, x, y, folha, pasta=CIS, prefixo=PREFIXO_PECA.get(ident, "U"))
@@ -1532,7 +1535,10 @@ def insere_ci(ident, x, y, folha="0"):
 # R e a posição mudam pelas propriedades do bloco (POST /editor/pot) e, com a rodada andando, pelo controle ao vivo (o rON das
 # duas no mesmo passo; checkForSwitchAction refaz a matriz quando o rON muda) — é a única coisa fora de um CONST que a rodada
 # escreve (confere_escritas). O R vai de 1 Ω a 1 GΩ: com o degrau de 0,5 %, só as pontas (0 e 100 %) ficam no mínimo de 1 mΩ
+# O CI RVAR é o mesmo potenciômetro só com 2 pinos (o resistor variável): o R·k, com o W ligado no B por dentro. Na paleta há só
+# o Potenciômetro; os 2 pinos são uma opção das propriedades dele (pot_pinos)
 POT_R_MIN, POT_PASSO, POT_R_LIM = 1e-3, 0.5, (1.0, 1e9)
+PECA_GIRA = ("POT", "RVAR")
 
 
 def pot_pos(x):
@@ -1554,11 +1560,11 @@ def potenciometros(r):
         if fl.get("ci"):
             continue
         for e in fl["elementos"]:
-            if e.get("ci") != "POT" or e.get("uid") not in r["folhas"]:
+            if e.get("ci") not in PECA_GIRA or e.get("uid") not in r["folhas"]:
                 continue
             bloco = e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}"      # o Gecko quer o caminho: SM1#U1#S_aw
             nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
-            out[nome] = {"bloco": bloco, "folha": fid, "elemento": e["nome"], "aw": f"{bloco}#S_aw", "wb": f"{bloco}#S_wb", "uid": e["uid"]}
+            out[nome] = {"bloco": bloco, "folha": fid, "elemento": e["nome"], "ci": e["ci"], "aw": f"{bloco}#S_aw", "wb": f"{bloco}#S_wb", "uid": e["uid"]}
     return out
 
 
@@ -1573,32 +1579,212 @@ def pot_le(p):
     return a + b, (pot_pos(100.0 * a / (a + b)) if a + b > 0 else 50.0)
 
 
-def pot_do_elemento(nome, folha):
-    """O potenciômetro de um bloco (o nome dele na folha), ou ErroMotor. Com a rodada andando, pelo estado guardado (o do Gecko
-    não é lido no meio da rodada)."""
+def cursores(r):
+    """Onde o cursor W de cada potenciômetro está ligado: {folha: {nome: "A", "B", "solto", "livre" ou ""}}. "A" ou "B": no
+    mesmo nó dessa ponta (reostato: o circuito vê só a parte entre o W e a outra ponta; com o A solto e o W e o B em nós
+    diferentes, é também a do W ao B: "A"); "solto": em nada, com o A ou o B ligado (girar não muda nada: entre o A e o B, sempre o R
+    inteiro); "livre": nenhum dos três ligado (a peça que acabou de entrar); "": noutro nó (o divisor). É com isso que o desenho
+    diz a resistência que o circuito vê (giroTexto no simu.js)."""
+    out = {}
+    for fid, fl in r["folhas"].items():
+        pots = [e for e in fl["elementos"] if e.get("ci") == "POT" and e.get("ativo", True)]
+        if not pots:
+            continue
+        rede, rot, terms = redes_basicas(fl, "LK")
+        quantos = defaultdict(int)
+        for e, i, _t in terms:
+            quantos[rede(e, i)] += 1
+        medidas = {rot(n) for e in fl["elementos"] if e["tipo"] == "VOLT" for n in (e["mede"] or [])[:2] if n}
+        com_fio = {tuple(p) for f in fl["fios"] if f["dom"] == "LK" for p in f["pts"]}
+        # peças do Gecko que o leitor não sabe onde têm os pinos (OP-AMP, BJT...) e peças em curto: um fio pode acabar numa delas
+        cega = any(e["dom"] == "LK" and (not e.get("terminais") or not e.get("ativo", True)) for e in fl["elementos"])
+
+        def solto(e, i, t):
+            """O pino sem nada ligado: nenhum outro pino nem voltímetro no nó dele (um fio que não chega a lugar nenhum não conta)."""
+            return quantos[rede(e, i)] < 2 and not t.get("rotulo") and rede(e, i) not in medidas and not (cega and (t["x"], t["y"]) in com_fio)
+
+        for e in pots:
+            nos = {t.get("interno"): (rede(e, i), solto(e, i, t)) for i, t in enumerate(e["terminais"])}
+            if not {"A", "B", "W"} <= set(nos):
+                continue
+            (a, a_so), (b, b_so), (w, w_so) = nos["A"], nos["B"], nos["W"]
+            out.setdefault(fid, {})[e["nome"]] = ("livre" if a_so and b_so else "solto") if w_so else \
+                "A" if w == a else "B" if w == b else "A" if a_so and not b_so else ""
+    return out
+
+
+def cursor_solto(r, p):
+    """O cursor W de um potenciômetro sem nada ligado (também com um fio que não chega a lugar nenhum): girar não muda nada
+    entre o A e o B, e a rodada avisa."""
+    return p["ci"] == "POT" and cursores(r).get(p["folha"], {}).get(p["elemento"]) in ("solto", "livre")
+
+
+def pots_do_elemento(nome, folhas):
+    """(O estado, os potenciômetros de um bloco: o nome dele em cada uma das folhas), ou ErroMotor. Com a rodada andando, pelo
+    estado guardado (o do Gecko não é lido no meio da rodada)."""
     r = editor.get("ultimo") if rodada.get("estado") in RODANDO and editor.get("ultimo") else estado()
-    for p in potenciometros(r).values():
-        if p["elemento"] == nome and p["folha"] == folha:
-            return p
-    raise ErroMotor(lingua.tr("pot.nao_e", nome=nome))
+    todos = {(p["elemento"], p["folha"]): p for p in potenciometros(r).values()}
+    if not folhas or any((nome, f) not in todos for f in folhas):
+        raise ErroMotor(lingua.tr("pot.nao_e", nome=nome))
+    return r, [todos[nome, f] for f in dict.fromkeys(folhas)]
 
 
-def pot_muda(nome, folha, R, pos):
-    """As propriedades do potenciômetro: R (ohms) e a posição do cursor (%). Volta {R, pos} como ficaram."""
-    p = pot_do_elemento(nome, folha)
-    R0, pos0 = pot_le(p)
+def pot_do_elemento(nome, folha):
+    """O potenciômetro de um bloco (o nome dele na folha), ou ErroMotor."""
+    return pots_do_elemento(nome, [folha])[1][0]
+
+
+def pot_muda(nome, folhas, R, pos):
+    """As propriedades do potenciômetro: R (ohms) e a posição do cursor (%); o que vier vazio fica como está. Em várias folhas (os
+    subcircuitos iguais), a mesma mudança em todas. Volta {R, pos} como ficaram na primeira."""
+    ps = pots_do_elemento(nome, folhas)[1]
     try:
-        R = R0 if R in (None, "") else float(R)
-        pos = pos0 if pos in (None, "") else float(pos)
+        R, pos = (None if v in (None, "") else float(v) for v in (R, pos))
     except (TypeError, ValueError):
         raise ErroMotor(lingua.tr("pot.valor_invalido")) from None
-    if not (math.isfinite(R) and POT_R_LIM[0] <= R <= POT_R_LIM[1]):
+    if R is not None and not (math.isfinite(R) and POT_R_LIM[0] <= R <= POT_R_LIM[1]):
         raise ErroMotor(lingua.tr("pot.r_faixa", min=f"{POT_R_LIM[0]:g}", max=f"{POT_R_LIM[1]:g}"))
-    if not (math.isfinite(pos) and 0 <= pos <= 100):
+    if pos is not None and not (math.isfinite(pos) and 0 <= pos <= 100):
         raise ErroMotor(lingua.tr("pot.pos_faixa"))
-    a, b = pot_rons(R, pos)
-    MOTOR.cmd(comando("SETP", [p["aw"], "rON", a])); MOTOR.cmd(comando("SETP", [p["wb"], "rON", b]))
-    return dict(estado(), pot=dict(zip(("R", "pos"), pot_le(p))))
+    mexeu = False
+    try:
+        for p in ps:
+            R0, pos0 = pot_le(p)
+            mexeu = True
+            pot_escreve(p, R0 if R is None else R, pos0 if pos is None else pos)
+        return dict(estado(), pot=dict(zip(("R", "pos"), pot_le(ps[0]))))
+    except ErroMotor as e:
+        e.mexeu = mexeu                                  # parte já escrita: o passo do desfazer fica (com_desfazer)
+        raise
+
+
+def pot_escreve(p, R, pos):
+    for x, v in zip(("aw", "wb"), pot_rons(R, pos)):
+        MOTOR.cmd(comando("SETP", [p[x], "rON", v]))
+
+
+def _sai_o_w(fl, e):
+    """O que muda na folha quando o W de um potenciômetro sai (ele passa a ter 2 pinos, com o W ligado no B por dentro): (o rótulo
+    do B, {conexão: (os pontos que ficam, o rótulo)}).
+    - O nome do W não se perde (há quem esteja ligado só por ele): com o W no nó do B, passa ao B, se ele não tiver um; senão, a uma
+      conexão do W sem nome.
+    - A conexão que só servia para ligar o W ao B sai, do W até o primeiro ponto em que toca noutra coisa (um pino, a ponta de outra
+      conexão). Só sai se, sem ela, todo o resto da folha continuar ligado como estava."""
+    e = {**e, "ativo": True}                             # (desativado, ele sai da netlist, mas os fios dele são os mesmos)
+    outros = [x for x in fl["elementos"] if x["uid"] != e["uid"]]
+    iw, ib = (next(k for k, t in enumerate(e["terminais"]) if t.get("interno") == q) for q in ("W", "B"))
+    w, nome_w, nome_b = (e["terminais"][iw]["x"], e["terminais"][iw]["y"]), e["terminais"][iw].get("rotulo") or "", e["terminais"][ib].get("rotulo") or ""
+    chave = lambda f: tuple(tuple(p) for p in f["pts"])
+    fios = [f for f in fl["fios"] if f["dom"] == "LK" and len(f["pts"]) > 1]
+    no_w = [f for f in fios if w in chave(f)]
+    antes = redes_basicas({"fios": fios, "elementos": outros + [e]}, "LK")
+    junto = antes[0](e, iw) == antes[0](e, ib)
+    if nome_w and junto and not nome_b:
+        nome_b = nome_w
+    elif nome_w and nome_w != nome_b:
+        f = next((f for f in no_w if not f.get("rotulo")), None)
+        return nome_b, {chave(f): (chave(f), nome_w)} if f else {}
+    pinos = {(t["x"], t["y"]) for x in outros for t in x.get("terminais") or []} | {(t["x"], t["y"]) for k, t in enumerate(e["terminais"]) if k != iw}
+    if not junto or len(no_w) != 1 or w in pinos or w not in (chave(no_w[0])[0], chave(no_w[0])[-1]) or \
+            any(x["dom"] == "LK" and not x.get("terminais") for x in outros):      # (uma peça do Gecko que o leitor não sabe onde tem os pinos)
+        return nome_b, {}
+    f = no_w[0]
+    toca = pinos | {chave(g)[k] for g in fios if g is not f for k in (0, -1)}
+    pts = chave(f) if chave(f)[0] == w else chave(f)[::-1]
+    k = next((i for i in range(1, len(pts)) if pts[i] in toca), len(pts) - 1)
+    fica = pts[k:] if len(pts) - k > 1 else ()
+    sem_w = {**e, "terminais": [{**t, "dom": "-"} if k == iw else {**t, "rotulo": nome_b} if k == ib else t for k, t in enumerate(e["terminais"])]}
+    depois = redes_basicas({"fios": [g for g in fios if g is not f] + ([{**f, "pts": fica}] if fica else []), "elementos": outros + [sem_w]}, "LK")
+    nomes = {g.get("rotulo") for g in fios} | {t.get("rotulo") for _x, _i, t in antes[2]} | {x["entradas"][0] for x in outros if x["tipo"] == "TERM" and x["entradas"]} | \
+            {n for x in outros if x["tipo"] == "VOLT" for n in (x["mede"] or [])[:2]}
+
+    def divisao(redes):                                  # quem está com quem: os pinos (menos o W) e os nomes dos nós
+        ids = [redes[0](x, i) for x, i, _t in antes[2] if (x["uid"], i) != (e["uid"], iw)] + [redes[1](n) for n in sorted(filter(None, nomes))]
+        return [ids.index(v) for v in ids]
+    return nome_b, {chave(f): (fica, f.get("rotulo") or "")} if divisao(antes) == divisao(depois) else {}
+
+
+def _troca_pinos(r, t, p, L, novo):
+    """O circuito t com o miolo do potenciômetro p trocado pelo do CI `novo` (o arquivo L). O bloco fica como está, com os rótulos de
+    fora do A e do B."""
+    folha, uid = p["folha"], p["uid"]
+    cab, resto, novos_fios = _sub_para_por(L, t, novo)
+    uid_ci = re.search(r"\nuniqueObjectIdentifier (\S+)", cab).group(1)
+    resto, novos_fios = (re.sub(r"(?<![\d-])" + re.escape(uid_ci) + r"(?!\d)", uid, x) for x in (resto, novos_fios))
+    e = next(x for x in r["folhas"][folha]["elementos"] if x["uid"] == uid)
+    nome_b, fios = _sai_o_w(r["folhas"][folha], e) if novo == "RVAR" else (None, {})
+    # os rótulos de fora: o de cada terminal de dentro, pelo lugar (o A e o B não mudam de lugar)
+    lugar = lambda d: (d.get("x", "").strip(), d.get("y", "").strip())
+    terminal = lambda m, d: (m.group(2), d.get("typ", "").strip()) in TERMINAIS_SUB and d.get("parentSheetIdentifier", "0").strip() == uid
+    rot = {lugar(d): d.get("labelEndKnoten[]", "").strip() for m in BLOCO_EL.finditer(t) for d in [_campos(m.group(3))] if terminal(m, d)}
+    de_fora = []
+
+    def rotula(m):
+        d = _campos(m.group(3))
+        if not terminal(m, d):
+            return m.group(0)
+        de_fora.append(f"/{nome_b}" if nome_b and d.get("idStringDialog", "").strip() == "B" else rot.get(lugar(d)) or "/NIX_NIX_NIX")
+        return re.sub(r"\nlabelEndKnoten\[\] [^\n]*", lambda _: f"\nlabelEndKnoten[] {de_fora[-1]}", m.group(0), count=1)
+    resto = BLOCO_EL.sub(rotula, resto)
+    folhas = subarvore(t, uid)
+
+    def troca_el(m):
+        d = _campos(m.group(3))
+        if d.get("uniqueObjectIdentifier", "").strip() == uid:
+            return re.sub(r"\nlabelAnfangsKnoten\[\] [^\n]*", lambda _: "\nlabelAnfangsKnoten[] " + "".join(de_fora), m.group(0), count=1) + resto
+        return "" if d.get("parentSheetIdentifier", "0").strip() in folhas else m.group(0)
+
+    def troca_fio(m):
+        d = _campos(m.group(2))
+        dela, pts = d.get("parentSheetIdentifier", "0").strip(), tuple(_pts_fio(m.group(2)))
+        if dela in folhas:
+            return ""
+        if dela != folha or m.group(1) != "LK" or pts not in fios:
+            return m.group(0)
+        ficam, nome = fios[pts]
+        b = m.group(0) if ficam else ""
+        for c, v in (("x[]", " ".join(str(q[0]) for q in ficam) + " "), ("y[]", " ".join(str(q[1]) for q in ficam) + " "), ("label", nome or "NIX_NIX_NIX")):
+            b = re.sub(rf"\n{re.escape(c)} [^\n]*", lambda _, c=c, v=v: f"\n{c} {v}", b, count=1)
+        return b
+    return novos_fios + BLOCO_FIO.sub(troca_fio, BLOCO_EL.sub(troca_el, t))
+
+
+def pot_pinos(nome, folhas, pinos):
+    """O potenciômetro com 3 pinos (o CI POT) ou só com 2 (o RVAR: o W ligado no B por dentro; Marcelo, 23/12: "ele ser só
+    potenciômetro"), também em várias folhas (os subcircuitos iguais). É a mesma peça: o miolo é trocado no arquivo e o bloco fica,
+    com o nome, o lugar, o tamanho, o identificador, os rótulos do A e do B, o R e a posição."""
+    if pinos not in (2, 3):
+        raise ErroMotor(lingua.tr("pot.pinos_invalido"))
+    novo = "RVAR" if pinos == 2 else "POT"
+    r, ps = pots_do_elemento(nome, folhas)               # (o estado() salvou em ESTADO o circuito de agora)
+    ps = [p for p in ps if p["ci"] != novo]
+    if not ps:
+        return r
+    valores, (t0, gz), L = [pot_le(p) for p in ps], _texto(ESTADO), _texto(CIS / f"{novo}.ipes")[0]
+    t = t0
+    for p in ps:
+        t = _troca_pinos(r, t, p, L, novo)
+    arq = ESTADO.with_name("pot_pinos.ipes")
+    grava = lambda txt: arq.write_bytes(gzip.compress(txt.encode()) if gz else txt.encode())
+    try:
+        grava(t)
+        abre(arq)
+        for p, (R, pos) in zip(ps, valores):
+            pot_escreve(p, R, pos)
+        r = estado()
+        es = {x["uid"]: x for fl in r["folhas"].values() for x in fl["elementos"]}
+        if any((es.get(p["uid"]) or {}).get("ci") != novo for p in ps):
+            raise ErroMotor(lingua.tr("biblioteca.gecko_recusou_sub"))
+    except Exception:                                    # nada pela metade: o circuito de antes volta
+        grava(t0)
+        abre(arq)
+        estado()
+        raise
+    # o W que volta pode cair em cima de um fio que passa ali, ou de outro pino, e o Gecko liga: a página diz
+    encostou = lambda fl, e: any(t.get("interno") == "W" and (
+        any(q["dom"] == "LK" and (t["x"], t["y"]) in [tuple(v) for v in q["pts"][1:-1]] for q in fl["fios"])
+        or any((t["x"], t["y"]) == (z["x"], z["y"]) for x in fl["elementos"] if x["uid"] != e["uid"] for z in x.get("terminais") or [])) for t in e["terminais"])
+    return dict(r, aviso=lingua.tr("pot.w_encostou", nome=nome)) if any(encostou(r["folhas"][p["folha"]], es[p["uid"]]) for p in ps) else r
 
 
 # ---------------------------------------------------------------- a chave, o botão de apertar e o LED do desenho
@@ -1609,7 +1795,8 @@ def pot_muda(nome, folha, R, pos):
 # o clique no desenho escreve o CMD pelo mesmo caminho dos controles ao vivo (no passo certo, anotado para repetir, e o valor
 # de antes volta no fim). Do LED, a rodada lê a carga a cada LED_PERIODO de relógio: a diferença dividida pelo tempo simulado
 # é a corrente média exata do trecho, em qualquer velocidade (um PWM rápido acende menos, como para o olho)
-PREFIXO_PECA = {"CHAVE": "SW", "BOTAO": "BT", "LED": "LED"}
+PREFIXO_PECA = {"CHAVE": "SW", "BOTAO": "BT", "LED": "LED", "RVAR": "RV", "POT": "POT"}
+PECA_VIVA = ("CHAVE", "BOTAO", "LED")                    # as que têm um valor próprio (o POT e o RVAR: potenciometros())
 TIPO_PECA = {"CHAVE": "chave", "BOTAO": "aperta"}        # o tipo do controle ao vivo (aperta: fechado enquanto a mão segura)
 LED_PERIODO = 0.15                                       # s de relógio entre duas leituras dos LEDs
 
@@ -1635,7 +1822,7 @@ def pecas_do_circuito(r):
         if fl.get("ci"):
             continue
         for e in fl["elementos"]:
-            if e.get("ci") not in PREFIXO_PECA or e.get("uid") not in r["folhas"]:
+            if e.get("ci") not in PECA_VIVA or e.get("uid") not in r["folhas"]:
                 continue
             nome = re.sub(r"[^A-Za-z0-9_]", "_", e["nome"] if fid == "0" else prefixo_sub(fl["nome"]) + "_" + e["nome"])
             out[nome] = {"ci": e["ci"], "bloco": e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}", "folha": fid, "elemento": e["nome"], "uid": e["uid"]}
@@ -1752,7 +1939,7 @@ def cola_grupo(x, y, folha, folhas=None):
     for it in c["itens"]:
         velho = it["nome"]
         m = re.match(r"^(.*)\.(\d+)$", velho)
-        u = re.match(r"^(U|SW|BT|LED)(\d+)$", velho)   # um CI (U1, U2…), uma chave, um LED: a cópia é o próximo livre, como numa placa
+        u = re.match(r"^(U|SW|BT|LED|POT|RV)(\d+)$", velho)   # um CI (U1, U2…), uma chave, um LED, um potenciômetro: a cópia é o próximo livre, como numa placa
         if livre(velho):
             novo = velho
         elif u:
@@ -5385,7 +5572,7 @@ def virar_rodada():
     def escreve():
         for q in pos:
             if q["pot"]:
-                pot_muda(q["elemento"], q["folha"], None, q["valor"])
+                pot_muda(q["elemento"], [q["folha"]], None, q["valor"])
             else:
                 executa("SETP", [q["bloco"], "const", q["valor"]])
         return dict(estado(), posicoes=lista, rodada=dict(rodada))
@@ -5615,6 +5802,8 @@ def _rodar(c, ctl_de_fora=None):
     for a in [] if ctl_de_fora else pots:            # o potenciômetro também vale sozinho, de 0 a 100 % (a tabela "Ao vivo" do
         if a not in blocos_const and pots[a]["uid"] not in desativadas:   # painel Controle ainda pode dar a ele outra faixa ou outro tipo)
             vivos_def[a] = {"alvo": a, "tipo": "botao", "min": 0.0, "max": 100.0, "passo": POT_PASSO, "unidade": "%", "pot": True}
+            if cursor_solto(r, pots[a]):
+                avisos_rodada.append(lingua.tr("rodada.pot_cursor_solto", nome=a))
     for v in [] if ctl_de_fora else ctl.get("vivos") or []:   # a rodada do modo autônomo da IA: sem controle ao vivo (um
         if v["alvo"] in pots and v["alvo"] not in blocos_const:   # movimento mudaria o resultado dela sem ela saber)
             lo, hi = sorted((pot_pos(v["min"]), pot_pos(v["max"])))
@@ -5629,6 +5818,9 @@ def _rodar(c, ctl_de_fora=None):
             avisos_rodada.append(lingua.tr("rodada.vivo_e_atuacao", alvo=v["alvo"]))
         else:
             vivos_def[v["alvo"]] = dict(v, bloco=blocos_const[v["alvo"]])
+    for a, v in vivos_def.items():                   # o desenho gira a peça pelo mesmo controle, e mostra a resistência
+        if v.get("pot"):
+            v.update(elemento=pots[a]["elemento"], folha=pots[a]["folha"], ci=pots[a]["ci"], r=pots_r[a])
     repetidos = movimentos_da_rodada(str(c["vivos_de"]), dt) if c.get("vivos_de") and not ctl_de_fora else []
     depois_do_fim = 0
     for q in repetidos:
@@ -9326,6 +9518,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 return self._resposta(500, {"erro": lingua.tr("modelos.nao_leu", arq=rel, erro=e)})
             r["arq"] = rel
             r["canais_saidas"] = canais_por_saida(r, aparencia_do_arquivo(arq))   # os blocos de várias saídas: um canal por saída
+            r["cursores"] = cursores(r)                 # e o que o desenho do potenciômetro diz
             return self._resposta(200, poe_curtos(r))
         if rota == "/editor/controle":
             return self._resposta(200, painel_controle())
@@ -10011,9 +10204,13 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._editor(lambda: scope_padrao_grava(corpo.get("modelo"), corpo.get("layout"), str(corpo.get("rodada") or "")))
         if rota == "/editor/rodada/guardar":          # {arq: o scope_*.npz, guardar: true|false}: "por cima" não a substitui
             return self._editor(lambda: guarda_rodada(str(corpo.get("arq", "")), corpo.get("guardar", True) is not False))
-        if rota == "/editor/pot":                      # {nome, folha, R, pos}: as propriedades de um potenciômetro
-            return self._editor(com_desfazer(lambda: pot_muda(str(corpo.get("nome", "")), str(corpo.get("folha", "0")), corpo.get("R"), corpo.get("pos")),
-                                             corpo.get("descr") or lingua.tr("pot.descr", nome=str(corpo.get("nome", "")))))
+        if rota == "/editor/pot":                      # {nome, folhas (ou folha), R, pos}: as propriedades de um potenciômetro; ou {…, pinos: 2 | 3}
+            nome, folhas = str(corpo.get("nome", "")), corpo.get("folhas") or [corpo.get("folha", "0")]
+            if not isinstance(folhas, list) or len(folhas) > 200:
+                return self._resposta(400, {"erro": lingua.tr("editor.folhas_invalidas")})
+            folhas, pinos = [str(f) for f in folhas], corpo.get("pinos")
+            f = (lambda: pot_muda(nome, folhas, corpo.get("R"), corpo.get("pos"))) if pinos is None else (lambda: pot_pinos(nome, folhas, pinos))
+            return self._editor(com_desfazer(f, corpo.get("descr") or lingua.tr("pot.descr" if pinos is None else "pot.descr_pinos", nome=nome)))
         if rota == "/editor/peca":                     # {nome, folha, ligada | cor}: a posição de uma chave, a cor de um LED
             return self._editor(com_desfazer(lambda: peca_muda(str(corpo.get("nome", "")), str(corpo.get("folha", "0")), corpo.get("ligada"), corpo.get("cor")),
                                              corpo.get("descr") or lingua.tr("peca.descr", nome=str(corpo.get("nome", "")))))
