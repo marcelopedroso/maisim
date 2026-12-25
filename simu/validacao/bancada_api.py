@@ -94,6 +94,23 @@ try:
     r = api("editor/vivo", {"alvo": "u", "valor": 1, "rodada": rid})
     ok(r.get("valor") == 1.0, f"o controle ao vivo mexe na bancada: {r}")
     t_mov = api("editor/rodada")["t"]
+    # "Capturar a tela" (o Scope, F5): a janela, o mostrador e a tendência de agora numa gravação na pasta da bancada, que
+    # diz de onde veio e com o controle ao vivo daquela hora; a bancada segue; duas capturas, dois arquivos
+    time.sleep(0.6)                                       # um quadro depois do movimento
+    c1, c2 = api("editor/captura", {}), api("editor/captura", {})
+    f1 = Path(caminho(c1.get("arq") or "-")) if c1.get("ok") else None
+    ok(c1.get("ok") and c2.get("ok") and c1.get("captura") == 1 and c2.get("captura") == 2 and f1 and f1.name == "scope_bancada_api_captura1.npz"
+       and Path(caminho(c2["arq"])).name == "scope_bancada_api_captura2.npz" and c1.get("amostras") == 101 and c2["t"] >= c1["t"] > t_mov,
+       f"Capturar a tela: duas capturas na pasta da bancada, da janela inteira (tfim/Δt + 1 = 101 amostras; {c1} / {c2})")
+    if f1:
+        zc = np.load(f1)
+        mc, bc = json.loads(str(zc["meta"])), json.loads(str(zc["bancada"]))
+        ok(mc.get("origem") == "captura" and mc.get("captura") == 1 and mc.get("t_captura") == c1["t"] and len(zc["t"]) == mc["bancada"]["janela"] == 101
+           and [(v.get("alvo"), v.get("valor")) for v in mc.get("vivos_agora", [])] == [("u", 1.0)]
+           and bc["mostrador"]["atual"].get("u") == 1.0 and len(bc["tendencia"]["t0"]) > 0 and mc["bancada"]["t1"] == float(zc["t"][-1]),
+           f"a captura diz de onde veio e quando, com o controle ao vivo da hora, o mostrador e a tendência "
+           f"({mc.get('origem')}, t = {mc.get('t_captura')}, vivos {mc.get('vivos_agora')}, {len(bc['tendencia']['t0'])} colunas)")
+    ok(api("editor/rodada").get("estado") == "rodando", "e a bancada segue rodando depois das capturas")
     j = espera_t(t_mov + 0.1)
     time.sleep(0.6)                                       # ao menos dois quadros depois do movimento (a bancada rápida, a
     # pausar e continuar                                  # mais de 1000 s/s, passa 0,1 s simulado num instante)
@@ -113,6 +130,8 @@ try:
     api("editor/parar", {})
     j = espera(api("editor/rodada"))
     ok(j.get("estado") == "parada", f"o Parar encerra a bancada ({j.get('estado')} {j.get('erro', '')})")
+    r = api("editor/captura", {})
+    ok(r.get("ERRO") == 409 and r.get("erro"), f"depois do Parar, capturar a tela é recusado: {r}")
     pastas.append(Path(caminho(j["arquivo"])).parent)
     z = np.load(caminho(j["arquivo"]))
     meta = json.loads(str(z["meta"]))

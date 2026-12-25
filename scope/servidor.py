@@ -387,6 +387,18 @@ def lista_rodadas():
     return _juntas_lista.get(lingua.atual(), _juntas_lista["pt"])()
 
 
+def origem_rodada(meta):
+    """De onde veio uma gravação da bancada (o texto, no idioma), ou "" (uma rodada com fim: a gravação inteira)."""
+    b = meta.get("bancada") if isinstance(meta.get("bancada"), dict) else {}
+    t0, t1 = b.get("t0"), b.get("t1")
+    jan = figura.fmt_dur(t1 - t0) if isinstance(t0, (int, float)) and isinstance(t1, (int, float)) else "–"
+    if meta.get("origem") == "captura":
+        return lingua.tr("scope_srv.origem_captura", n=meta.get("captura") or "", t=figura.fmt_dur(meta.get("t_captura")), jan=jan, t0=figura.fmt_dur(t0))
+    if meta.get("origem") == "bancada" or t1 is not None:
+        return lingua.tr("scope_srv.origem_bancada", jan=jan, t0=figura.fmt_dur(t0))
+    return ""
+
+
 def rotulo_rodada(f, meta=None, st=None):
     """Nome legível de uma rodada gravada: planta · pasta · data e hora."""
     meta = le_meta(f) if meta is None else meta
@@ -402,6 +414,9 @@ def rotulo_rodada(f, meta=None, st=None):
         circuito = Path(mod).stem      # o circuito (Marcelo, 19/10: as rodadas se chamavam todas Teste2)
         if mod == "novo (sem arquivo)" or mod.startswith("novo:"):   # i18n-ok (a marca do meta de um circuito novo): mostrada no idioma
             circuito = lingua.tr("scope_srv.circuito_novo")
+    origem = origem_rodada(meta)                              # da bancada: a última janela (o Parar) ou uma captura
+    if origem:
+        pasta = f"{pasta} · {origem}" if pasta else origem
     intervalo = meta.get("Ts") or meta.get("dt")              # o intervalo entre as amostras guardadas (comparar: ver se casam)
     intv = (f"{intervalo * 1e3:.4g} ms" if intervalo >= 1e-3 else f"{intervalo * 1e6:.4g} µs") if isinstance(intervalo, (int, float)) and intervalo > 0 else ""
     lt = time.localtime((st or f.stat()).st_mtime)
@@ -414,13 +429,26 @@ def le_npz(caminho):
     meta = json.loads(str(d["meta"])) if "meta" in d.files else {}
     dados = {}
     for k in d.files:
-        if k == "meta":
+        if k in NAO_CANAIS:
             continue
         v = d[k].astype(float).round(6)
         # amostra que falta vai como null (JSON não tem NaN), igual à publicação ao vivo (publica.py); antes ia como 0,
         # o que punha um zero falso no gráfico e na medição
         dados[k] = [None if x != x else x for x in v.tolist()] if np.isnan(v).any() else v.tolist()
-    return {"meta": meta, "dados": dados}
+    return dict({"meta": meta, "dados": dados}, **({"bancada": le_bancada(d)} if "bancada" in d.files else {}))
+
+
+# as chaves de uma gravação que não são canais: o meta e, numa gravação da bancada (o Parar ou uma captura), o mostrador e a
+# tendência (JSON; os painéis Mostrador e Rolagem de quem a abre)
+NAO_CANAIS = ("meta", "bancada")
+
+
+def le_bancada(d):
+    try:
+        b = json.loads(str(d["bancada"]))
+        return b if isinstance(b, dict) else None
+    except (ValueError, KeyError):
+        return None
 
 
 def le_npz_bin(caminho):
@@ -433,7 +461,7 @@ def le_npz_bin(caminho):
     meta = json.loads(str(d["meta"])) if "meta" in d.files else {}
     canais, vetores, desloc = [], [], 0
     for k in d.files:
-        if k == "meta":
+        if k in NAO_CANAIS:
             continue
         v = np.ravel(d[k])
         if v.dtype.kind == "b":
@@ -451,7 +479,8 @@ def le_npz_bin(caminho):
         canais.append({"nome": k, "tipo": tipo, "n": int(v.size), "desloc": desloc})
         vetores.append(v)
         desloc += v.nbytes
-    cab = json.dumps({"meta": meta, "canais": canais}, separators=(",", ":")).encode()
+    cab = dict({"meta": meta, "canais": canais}, **({"bancada": le_bancada(d)} if "bancada" in d.files else {}))
+    cab = json.dumps(cab, separators=(",", ":")).encode()
     base = (8 + len(cab) + 7) // 8 * 8
     return b"MAIS" + struct.pack("<I", len(cab)) + cab + bytes(base - 8 - len(cab)), canais, vetores, desloc
 
@@ -635,7 +664,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             d = np.load(arq, allow_pickle=False)
             t = d["t"] if "t" in d.files else np.zeros(1)
             return self._resposta(200, {"meta": json.loads(str(d["meta"])) if "meta" in d.files else {},
-                                        "canais": [k for k in d.files if k not in ("meta", "t")],
+                                        "canais": [k for k in d.files if k not in NAO_CANAIS and k != "t"],
                                         "t0": float(t[0]) if len(t) else 0.0, "t1": float(t[-1]) if len(t) else 0.0})
         if rota == "/orfas":                           # as pastas de rodada sem gravação (para apagar junto)
             ps = pastas_orfas()

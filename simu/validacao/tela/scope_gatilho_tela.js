@@ -1,5 +1,5 @@
 // o gatilho de osciloscópio num painel do scope (Gatilho ▾; scope/gatilho.py e o bloco do gatilho do scope.js), na instância
-// isolada (página 7210 → scope 7211; ../sobe_fila.sh), com gravações feitas aqui (um TCA785 de mentira: a rede de 60 Hz, a
+// isolada (../sobe_fila.sh), com gravações feitas aqui (um TCA785 de mentira: a rede de 60 Hz, a
 // rampa que volta a zero a cada meio ciclo e o pulso no ângulo α), apagadas no fim, e uma rodada ao vivo publicada no scope:
 // - numa gravação: ligar pelo menu (a fonte é o 1º sinal do painel e o Ajustar acerta o nível e a janela), o disparo em
 //   t = 0 com a rampa no nível, ◀ ▶ e ▶| entre os disparos, o nível arrastado no gráfico (a varredura segue o nível novo, no

@@ -352,6 +352,8 @@ T = {
     "rodada.scope_cedido": {"pt": "outra rodada passou a publicar no Scope ao vivo: a bancada segue, e volta ao Scope quando a outra terminar",
                              "en": "another run started publishing to the live Scope: the bench goes on, and comes back to the Scope when the other one ends"},
     "rodada.scope_retomado": {"pt": "a bancada voltou ao Scope ao vivo", "en": "the bench is back in the live Scope"},
+    "rodada.captura_sem_bancada": {"pt": "não há bancada rodando para capturar a tela",
+                                   "en": "there is no bench running to capture the screen from"},
     "rodada.scope_mais_nomes": {"pt": "scope(): mais nomes novos depois da 1ª amostra (também não vão para o scope)",
                                 "en": "scope(): more new names after the 1st sample (they do not go to the scope either)"},
     "rodada.scope_nome_invalido": {"pt": "scope(\"{x}\") não é um nome válido (letras, números e _): não vai para o scope — chame scope() com os mesmos nomes desde a 1ª amostra (guarde o valor em e e mande sempre)",

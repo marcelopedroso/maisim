@@ -292,6 +292,19 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
   .menu-xy .rec { padding-left:20px; }
   /* o gatilho (Gatilho ▾ e a linha embaixo do gráfico; scope.js): sem a medição e a corrente do tempo comum (o eixo é o tempo desde o disparo) */
   .cartao.xy .b-gat, .cartao:not(.gat) .gat-barra { display:none; }
+  /* a bancada: o botão Bancada ▾ só com uma bancada aberta (ou num painel já num modo dela, para voltar); Rolagem e Mostrador */
+  .b-banc { display:none; } body.com-bancada .cartao:not(.xy) .b-banc, .cartao.banc .b-banc { display:inline-block; }
+  .cartao.banc .b-med, .cartao.banc .b-solto, .cartao.banc .medicao, .cartao.banc .b-gat, .cartao.banc .zoom { display:none !important; }
+  .menu-banc .b-modo { display:flex; flex-direction:column; align-items:flex-start; gap:1px; width:100%; text-align:left; margin:3px 0; padding:4px 8px; }
+  .menu-banc .b-modo.ativo .sutil { color:inherit; opacity:.85; }
+  .menu-banc .b-modo .sutil { font-size:11px; font-weight:normal; color:var(--sutil); }
+  table.most { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  table.most th { font-size:12px; font-weight:600; color:var(--sutil); text-align:right; padding:4px 10px; border-bottom:1px solid var(--borda); }
+  table.most th:first-child, table.most td:first-child { text-align:left; }
+  table.most td { font-size:22px; text-align:right; padding:6px 10px; border-bottom:1px solid var(--borda); }
+  table.most td:first-child { font-size:14px; } table.most td.v-atual { font-weight:600; }
+  table.most i.cor { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .banc-nota { font-size:12px; padding:3px 8px; color:var(--sutil); }
   .cartao.gat .b-med, .cartao.gat .b-solto, .cartao.gat .medicao { display:none !important; }
   .gat-barra { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; font-size:12px; padding:3px 6px; min-height:22px; }
   .gat-barra button { font-size:12px; padding:1px 7px; } .gat-barra button:disabled { opacity:.4; cursor:default; }
@@ -335,6 +348,8 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
     <div class="grupo so-aberto"><label>A <select id="sel-a" class="sel-rodada"></select></label>
       <label id="lb-b" hidden>B <select id="sel-b" class="sel-rodada"></select></label></div>
     <span id="status">aguardando…</span>   <!-- o scope.js escreve (no idioma) -->
+    <button id="bt-captura" hidden title="grava a tela da bancada agora (a janela, o mostrador e a tendência) numa gravação que abre no Carregar, no Comparar e no Figuras; a bancada continua" data-tr-title="scope.banc.t_captura" data-tr="scope.banc.captura">Capturar a tela</button>
+    <button id="bt-captura-abrir" hidden title="abre a última captura no Carregar (o Ao vivo volta à bancada)" data-tr-title="scope.banc.t_captura_abrir" data-tr="scope.banc.captura_abrir">Abrir a captura</button>
   </div>
   <div class="linha">
     <button id="bt-indice" title="índice das seções e painéis, ao lado (clique para ir direto a um gráfico)" data-tr-title="scope.h.t_indice" data-tr="scope.h.indice">☰ Índice</button>
