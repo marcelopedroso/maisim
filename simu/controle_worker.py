@@ -41,6 +41,22 @@ def Path_ok(d):
 # controle.log em vez de virar uma "resposta", que travava a rodada até o prazo; o mesmo do controle_worker_c.py
 saida = os.fdopen(os.dup(1), "w", buffering=1)
 os.dup2(2, 1)
+# no Windows isso não chega à msvcrt.dll, que tem a sua própria tabela de descritores (uma DLL do MinGW ou do TinyCC), nem, com o
+# pythonw.exe (o do atalho), ao STD_OUTPUT_HANDLE (uma DLL que escreve pelo WriteFile): o texto se perdia; os dois também viram o log
+# (só o de um programa chamado sem captura, com o pythonw.exe, continua sem aparecer)
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    try:
+        _log = msvcrt.get_osfhandle(2)
+        ctypes.windll.kernel32.SetStdHandle(-11, ctypes.c_void_p(_log))       # -11: STD_OUTPUT_HANDLE
+        _crt = ctypes.cdll.msvcrt
+        _crt._open_osfhandle.argtypes, _crt._open_osfhandle.restype = [ctypes.c_void_p, ctypes.c_int], ctypes.c_int
+        _fd = _crt._open_osfhandle(ctypes.c_void_p(_log), 0)
+        if _fd >= 0:
+            _crt._dup2(_fd, 1)
+    except (OSError, AttributeError):
+        pass
 
 
 class Saida:
