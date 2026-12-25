@@ -14,11 +14,12 @@ depois da última leitura, com outra coisa, é. Reinicia o Gecko e o motor de te
 teste (reinicia_servidor_teste.sh); nunca os do MaiSim de uso. ~1,5 min."""
 import hashlib, json, os, re, signal, subprocess, sys, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL, PASTA_DADOS, PORTA_GECKO, PORTA_MOTOR  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
 import ipes  # noqa: E402
-T = Path.home() / ".cache/maisim_teste"
+T = PASTA_DADOS
 SALVOS, LOG, COPIAS, ESTADO = T / "circuitos", T / "simu.log", T / "gecko_reiniciado", T / "estado.ipes"
 def api(rota, corpo=None, timeout=300):
     q = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
@@ -37,11 +38,11 @@ def gecko_novo():
     subprocess.run([str(AQUI / "reinicia_gecko_teste.sh")], check=True)
 def para_gecko():
     """Só o Gecko e o motor de teste caem (pelos PIDs das portas de teste, 7203 e 7204)."""
-    for porta in (7204, 7203):
+    for porta in (PORTA_MOTOR, PORTA_GECKO):
         s = subprocess.run(["ss", "-ltnpH", f"sport = :{porta}"], capture_output=True, text=True).stdout
         for pid in set(re.findall(r"pid=(\d+)", s)): os.kill(int(pid), signal.SIGTERM)
     for _ in range(30):
-        if not subprocess.run(["ss", "-ltnH", "sport = :7203 or sport = :7204"], capture_output=True, text=True).stdout.strip(): break
+        if not subprocess.run(["ss", "-ltnH", f"sport = :{PORTA_GECKO} or sport = :{PORTA_MOTOR}"], capture_output=True, text=True).stdout.strip(): break
         time.sleep(0.3)
 def estado_depois():
     """O editor/estado depois do Gecko novo (uma leitura: segue, já com o Gecko refeito)."""
@@ -134,10 +135,10 @@ ok(x_de(r, "R.1") == 10 and hash_arq(A) == hA, f"sem registro, um Gecko que subi
 # Gecko de novo e responde java.rmi; o servidor confere, refaz e recusa o pedido; o seguinte vale
 gecko_novo()
 api("editor/abrir", {"arq": str(A), "modo": "descartar"})
-s7203 = subprocess.run(["ss", "-ltnpH", "sport = :7203"], capture_output=True, text=True).stdout
-for pid in set(re.findall(r"pid=(\d+)", s7203)): os.kill(int(pid), signal.SIGTERM)
+s_gecko = subprocess.run(["ss", "-ltnpH", f"sport = :{PORTA_GECKO}"], capture_output=True, text=True).stdout
+for pid in set(re.findall(r"pid=(\d+)", s_gecko)): os.kill(int(pid), signal.SIGTERM)
 for _ in range(30):
-    if not subprocess.run(["ss", "-ltnH", "sport = :7203"], capture_output=True, text=True).stdout.strip(): break
+    if not subprocess.run(["ss", "-ltnH", f"sport = :{PORTA_GECKO}"], capture_output=True, text=True).stdout.strip(): break
     time.sleep(0.3)
 cfg = dict(re.findall(r"(MAISIM_\w+)='?([^'\n]*)'?", subprocess.run([sys.executable, str(AQUI.parents[1] / "config" / "ler_config.py"), "--shell", "teste"], capture_output=True, text=True).stdout))
 T = Path(cfg["MAISIM_DADOS"]); jar = cfg.get("MAISIM_GECKO_JAR") or str(AQUI.parents[1] / "gecko" / "build" / "gecko-lote.jar")

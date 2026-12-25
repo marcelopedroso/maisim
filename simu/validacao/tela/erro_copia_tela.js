@@ -7,6 +7,7 @@ const fs = require("fs"), path = require("path"), { execSync } = require("child_
 // o "pedir à IA" escreve o pedido na caixa da conversa — que só aparece com uma IA logada (#105): o Claude falso dos
 // testes fica logado durante o teste (como no claude_chat_tela)
 const ENV = require("./_servidor.js").ambiente();   // as pastas do simulador de teste (Linux: o /proc dele; Windows: o perfil)
+const { PAGINA_URL } = require("./_servidor.js");
 const LOGADO = path.join(ENV.MAISIM_CLAUDE_DIR, "falso_logado");
 fs.mkdirSync(ENV.MAISIM_CLAUDE_DIR, { recursive: true }); fs.writeFileSync(LOGADO, "");
 let falhas = 0;
@@ -19,10 +20,10 @@ const BOM = 'def iniciar(p, e):\n    pass\n\n\ndef passo(t, m, p, e):\n    retur
   try {
     b = await chromium.launch();
     const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } });
-    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://localhost:7200" });
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: PAGINA_URL });
     const pg = await ctx.newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/");
+    await pg.goto(PAGINA_URL + "/maisim/simu/");
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     const prepara = async (cod, mod) => { await pg.evaluate(async ([cod, mod]) => {
       const j = await api("editor/novo", { modo: "descartar" }); dados = j; folhaAtual = "0"; novoEstado(j);

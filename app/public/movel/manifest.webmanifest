@@ -1,7 +1,7 @@
 {
   "name": "MaiSim Android",
   "short_name": "MaiSim",
-  "description": "MaiSim for Android: power electronics simulation and control on the phone",
+  "description": "MaiSim for Android: circuit simulation and control on the phone",
   "id": "/movel.html",
   "start_url": "/movel.html",
   "scope": "/",

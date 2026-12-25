@@ -308,11 +308,19 @@ for (const zona of [$("lista-meus"), $("raiz-meus")]) {
 }
 document.addEventListener("dragend", () => document.querySelectorAll(".alvo").forEach((x) => x.classList.remove("alvo")));
 const naPasta = (nome) => (st.pasta ? `${st.pasta}/${nome}` : nome);
+// ler um script para abrir. Só o "não existe" (a resposta do servidor) vale na hora; uma conexão que caiu no meio tenta de
+// novo: ao abrir a página, uma falha dessas fazia a aba guardada sumir de vez
+async function leScript(nome, grupo) {
+  for (const espera of [300, 1000, 0]) {
+    try { return await api(`/ler?nome=${encodeURIComponent(nome)}&grupo=${encodeURIComponent(grupo)}`); }
+    catch (e) { if (!(e instanceof TypeError) || !espera) throw e; await new Promise((k) => setTimeout(k, espera)); }   // TypeError: o fetch não teve resposta
+  }
+}
 async function abre(nome, grupo, previa = false) {     // já aberto: vai para a aba dele; senão, uma aba nova (ou a de prévia)
   const k = st.abas.findIndex((a) => a.nome === nome && a.grupo === grupo);
   if (k >= 0) { if (!previa) st.abas[k].previa = false; ativa(k); if (!st.listaFeita) await lista(); return; }   // (a 1ª vez, a árvore ainda não foi desenhada)
   try {
-    const j = await api(`/ler?nome=${encodeURIComponent(nome)}&grupo=${encodeURIComponent(grupo)}`);
+    const j = await leScript(nome, grupo);
     // dá lugar: a aba de prévia intocada (como no VS Code) ou a "sem nome" intocada
     const sai = st.abas.findIndex((a) => !sujoAba(a) && (a.previa || (!a.nome && a === atual())));
     if (sai >= 0) { const a = st.abas[sai]; if (a.model) a.model.dispose(); st.abas.splice(sai, 1); if (st.ativa >= sai) st.ativa = Math.max(-1, st.ativa - 1); }
@@ -544,7 +552,7 @@ maisimI18n.aoMudar(() => { maisimI18n.aplica(document); desenhaAbas(); marca(); 
   let guardadas = [];
   try { guardadas = JSON.parse(lido("maisim-script-abas") || "[]"); } catch (e) { /* nenhuma */ }
   for (const [n, g, f] of guardadas) {
-    try { const j = await api(`/ler?nome=${encodeURIComponent(n)}&grupo=${encodeURIComponent(g)}`); novaAba(j.nome, g, j.codigo, false, !!f); } catch (e) { /* sumiu */ }
+    try { const j = await leScript(n, g); novaAba(j.nome, g, j.codigo, false, !!f); } catch (e) { /* sumiu */ }
   }
   const q = new URLSearchParams(location.search);
   if (q.get("nome")) await abre(q.get("nome"), q.get("grupo") === "exemplos" ? "exemplos" : "meus");

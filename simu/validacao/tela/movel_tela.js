@@ -3,6 +3,7 @@
 // painel dela de baixo SEM dar foco a campo nenhum (o teclado não pode subir sozinho); dois dedos dão zoom; o ▶ roda com o
 // andamento em cima e leva ao scope (o próprio scope, ?movel=1); Controle e IA são o mesmo editor noutra vista; a ⚙ abre sem foco
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -13,7 +14,26 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await ctx.addInitScript(() => { try { localStorage.setItem("maisim-lingua", "pt"); } catch (e) { /* ok */ } });
     const pg = await ctx.newPage(), erros = [];
     pg.on("pageerror", (e) => erros.push(e.message));
-    await pg.goto("http://localhost:7200/movel.html", { waitUntil: "load" }); await pg.waitForTimeout(1500);
+    // depois de um toque que abre um circuito (ou o + Novo), o editor pode perguntar se descarta o que estava sem salvar, e o
+    // + Novo pede o nome: os diálogos vêm quando o computador deixa. Antes, um tempo fixo e um count(), que não espera: num
+    // computador lento o diálogo vinha depois, o teste seguia sem ele (Windows, 24/12: o + Novo ficou sem nome, e o título
+    // continuou "exemplo_cascata_hb"). Os tempos fixos ficam como mínimo; isto espera o que vier primeiro (até 20 s)
+    const tem = (loc) => () => loc.count().then((n) => n > 0);
+    const primeiro = async (casos, ms = 20000) => {
+      const fim = Date.now() + ms;
+      for (;;) {
+        for (const [nome, cond] of casos) if (await cond().catch(() => false)) return nome;
+        if (Date.now() > fim) return "";
+        await pg.waitForTimeout(200);
+      }
+    };
+    const botaoDescartar = () => pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" });
+    const abriu = async () => !/abrindo/.test(await pg.locator("#sub").textContent());   // o editor disse que abriu (o subtítulo da casca)
+    const descartaSePerguntar = async () => {              // ao abrir outro circuito: o Descartar, se vier antes de o editor abrir
+      if (await primeiro([["descartar", tem(botaoDescartar())], ["abriu", abriu]]) !== "descartar") return false;
+      await botaoDescartar().first().tap(); return true;
+    };
+    await pg.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" }); await pg.waitForTimeout(1500);
     const exemplos = await pg.locator("#l-exemplos .linha").count();
     ok(exemplos >= 5, `Início: ${exemplos} exemplos do servidor na lista`);
     ok(await pg.locator('.aba[data-tab="circuito"]').isDisabled(), "sem circuito aberto, a aba Circuito fica apagada");
@@ -68,7 +88,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     let simu = null;
     for (let k = 0; k < 60 && !simu; k++) { await pg.waitForTimeout(500); simu = pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url())); }
     const descarta = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" });
-    await pg.waitForTimeout(2500); if (await descarta.count()) { await descarta.first().tap(); await pg.waitForTimeout(3000); }
+    await pg.waitForTimeout(2500); if (await descartaSePerguntar()) await pg.waitForTimeout(3000);
     for (let k = 0; k < 40; k++) { if (/elementos/.test(await pg.locator("#sub").textContent())) break; await pg.waitForTimeout(500); }
     ok(/editando · \d+ elementos/.test(await pg.locator("#sub").textContent()), `aberto: "${await pg.locator("#sub").textContent()}"`);
     const vista = await simu.evaluate(() => ({ cls: document.body.className, cab: getComputedStyle(document.querySelector("header")).display,
@@ -193,7 +213,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(await pg.locator("#paleta").isHidden(), "com uma janela do editor aberta, o + sai da frente");
     await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(500);
     await pg.locator("#l-exemplos .linha", { hasText: "exemplo_boost" }).first().tap(); await pg.waitForTimeout(4000);
-    const desc2 = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" }); if (await desc2.count()) { await desc2.first().tap(); await pg.waitForTimeout(3000); }
+    if (await descartaSePerguntar()) await pg.waitForTimeout(3000);
     ok(await pg.locator("#paleta").isVisible(), "abrir outro circuito com uma janela aberta: o + volta (o editor novo começa sem janela)");
     // a aba Scope do outro circuito: a rodada DELE, ou (sem nenhuma) só o aviso, sem scope carregado — não a do exemplo_buck que
     // rodou antes, nem o scope sem rodada (que se liga à rodada ao vivo do servidor, de qualquer circuito; Codex, #205)
@@ -214,7 +234,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     // subcircuito: o painel dele tem o Abrir (no PC é o duplo clique, que no celular não chega)
     await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(600);
     await pg.locator(".linha", { hasText: "exemplo_cascata_hb" }).first().tap(); await pg.waitForTimeout(4000);
-    const d3 = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" }); if (await d3.count()) { await d3.first().tap(); await pg.waitForTimeout(3000); }
+    if (await descartaSePerguntar()) await pg.waitForTimeout(3000);
     const sm = () => pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url()));
     const iSub = await sm().evaluate(() => dados.folhas[folhaAtual].elementos.findIndex((x) => x.tipo === "SUBCIRCUIT" && dados.folhas[x.uid]));
     const folhaSub = { antes: "", depois: "" };
@@ -222,12 +242,16 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       await pg.frameLocator("#f-simu").locator(`#svg g.el[data-i="${iSub}"]`).tap({ force: true }); await pg.waitForTimeout(1200);
       await pg.frameLocator("#f-simu").locator("#mv-abre-sub").tap(); await pg.waitForTimeout(1500); folhaSub.depois = await sm().evaluate(() => folhaAtual); }
     ok(iSub >= 0 && folhaSub.depois && folhaSub.depois !== folhaSub.antes && await pg.frameLocator("#f-simu").locator("#mv-volta").isVisible(), `o Abrir do painel entra no subcircuito (folha ${folhaSub.antes} → ${folhaSub.depois}, com o ‹ de volta)`);
-    // + Novo circuito no Início: o editor pede o nome e o título da casca passa a ser ele
+    // + Novo circuito no Início: o editor pede o nome e o título da casca passa a ser ele (quando o servidor responde: espera o
+    // nome aparecer, e não um tempo fixo, que numa máquina lenta acabava antes; se não vier, a conferência falha com o que ficou)
+    const esperaTitulo = (nome) => pg.waitForFunction((n) => document.getElementById("titulo").textContent.includes(n), nome, { timeout: 15000 }).catch(() => {});
     await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(600);
     await pg.locator("#novo-bt").tap(); await pg.waitForTimeout(4000);
-    const d4 = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" }); if (await d4.count()) { await d4.first().tap(); await pg.waitForTimeout(2500); }
     const campoNome = pg.frameLocator("#f-simu").locator(".modal input").first();
-    if (await campoNome.count()) { await campoNome.fill("movel_novo_teste"); await pg.frameLocator("#f-simu").locator(".modal button.primario, .modal .m-ok").first().tap(); await pg.waitForTimeout(2000); }
+    if (await primeiro([["descartar", tem(botaoDescartar())], ["nome", tem(campoNome)]]) === "descartar") {
+      await botaoDescartar().first().tap(); await pg.waitForTimeout(2500); await primeiro([["nome", tem(campoNome)]]);
+    }
+    if (await campoNome.count()) { await campoNome.fill("movel_novo_teste"); await pg.frameLocator("#f-simu").locator(".modal button.primario, .modal .m-ok").first().tap(); await esperaTitulo("movel_novo_teste"); await pg.waitForTimeout(500); }
     ok(/movel_novo_teste/.test(await pg.locator("#titulo").textContent()) && !(await pg.locator('.aba[data-tab="circuito"]').isDisabled()), `+ Novo circuito: o nome pedido vira o título ("${await pg.locator("#titulo").textContent()}")`);
     await pg.locator("#mais").tap(); await pg.waitForTimeout(500); const titMenu = await pg.locator("#g-tit").textContent(); await pg.locator("#g-fechar").tap(); await pg.waitForTimeout(300);
     ok(titMenu === "movel_novo_teste", `o ⋯ de um circuito novo tem o nome dele, não o interno ("${titMenu}")`);
@@ -249,16 +273,16 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     // ficava "circuito_sem_nome")
     await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(500);
     await pg.locator("#novo-bt").tap(); await pg.waitForTimeout(1200);
-    const pergunta = await pg.locator("#gaveta.on").count() ? await pg.locator("#g-corpo").innerText() : "";
-    if (pergunta) { await pg.locator("#g-corpo .menu-lista button").nth(1).tap(); await pg.waitForTimeout(4500); }
     const nomeL = pg.frameLocator("#f-simu").locator(".modal input").first();
-    if (await nomeL.count()) { await nomeL.fill("movel_limpo"); await pg.frameLocator("#f-simu").locator(".modal .m-ok").first().tap(); await pg.waitForTimeout(2500); }
+    const pergunta = await primeiro([["casca", tem(pg.locator("#gaveta.on"))], ["nome", tem(nomeL)]]) === "casca" ? await pg.locator("#g-corpo").innerText() : "";
+    if (pergunta) { await pg.locator("#g-corpo .menu-lista button").nth(1).tap(); await pg.waitForTimeout(4500); await primeiro([["nome", tem(nomeL)]]); }
+    if (await nomeL.count()) { await nomeL.fill("movel_limpo"); await pg.frameLocator("#f-simu").locator(".modal .m-ok").first().tap(); await esperaTitulo("movel_limpo"); await pg.waitForTimeout(500); }
     const limpo = await pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url())).evaluate(() => dados.folhas[folhaAtual].elementos.length).catch(() => -1);
     ok(/Descartar/.test(pergunta) && limpo === 0 && /movel_limpo/.test(await pg.locator("#titulo").textContent()) && await pg.frameLocator("#f-simu").locator(".modal").count() === 0,
       `+ Novo com um rascunho sem salvar: pergunta antes, e o novo vem em branco (${limpo} peças) com o nome dado ("${await pg.locator("#titulo").textContent()}")`);
     await pg.locator('.aba[data-tab="inicio"]').tap(); await pg.waitForTimeout(500);   // de volta ao exemplo_boost (o rascunho descartado)
     await pg.locator("#l-exemplos .linha", { hasText: "exemplo_boost" }).first().tap(); await pg.waitForTimeout(4000);
-    const d5 = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" }); if (await d5.count()) { await d5.first().tap(); await pg.waitForTimeout(3000); }
+    if (await descartaSePerguntar()) await pg.waitForTimeout(3000);
     // o circuito aberto no servidor, com uma mudança sem salvar: o app reaberto mostra "Aberto agora" no Início, e tocar abre
     // o mesmo circuito com a mudança (sem perguntar se descarta); sem isto o celular não achava o que o Atualizar pedia para salvar
     const simu2 = () => pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url()));
@@ -274,7 +298,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     // do circuito apagadas; o servidor fica sem circuito aberto (sem o ⋯, o celular não tinha como fechar um circuito)
     await pg.locator("#mais").tap(); await pg.waitForTimeout(500);
     await pg.locator("#g-corpo .menu-lista button").last().tap(); await pg.waitForTimeout(2000);
-    const dF = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" }); const perguntou = await dF.count() > 0;
+    const dF = pg.frameLocator("#f-simu").locator(".modal button", { hasText: "Descartar" }); const perguntou = await primeiro([["descartar", tem(dF)]]) === "descartar";
     if (perguntou) { await dF.first().tap(); await pg.waitForTimeout(2500); }
     const fechado = await pg.evaluate(async () => (await (await fetch("/maisim/simu/editor/aberto", { cache: "no-store" })).json()).fechado);
     ok(perguntou && fechado && await pg.locator('.aba[data-tab="circuito"]').isDisabled() && await pg.locator("#t-inicio").isVisible(),

@@ -160,7 +160,7 @@ def _texto(caminho):
 def le(caminho):
     t = _texto(caminho)
     t = t.replace("\r", "")
-    elementos, fios = [], []
+    elementos, fios, pontos = [], [], []
     nomes = re.search(r"\noptimizerName\[\] ([^\n]*)", t)
     valores = re.search(r"\noptimizerValue\[\] ([^\n]*)", t)
     globais = {}
@@ -222,10 +222,16 @@ def le(caminho):
         d = dict(l.split(" ", 1) for l in corpo.split("\n") if " " in l)
         xs, ys = list(map(int, d.get("x[]", "").split())), list(map(int, d.get("y[]", "").split()))
         rot = d.get("label", "NIX_NIX_NIX").strip()
-        if len(xs) < 2:                                 # sobra do editor (fio de um ponto)
+        w = dict(dom=dom, pts=list(zip(xs, ys)), rotulo="" if rot == "NIX_NIX_NIX" else rot, folha=d.get("parentSheetIdentifier", "0").strip())
+        if d.get("connectorType", "").strip() == "2":   # o de relutância: no arquivo, um verbindungLK como os outros
+            w["magnetico"] = True
+        if d.get("enabledShorted", "1").strip() == "0":  # desativado no Gecko: fora da netlist
+            w["ativo"] = False
+        if len(xs) < 2:                                 # sobra do editor (fio de um ponto): não se desenha, mas liga dois fios que se cruzam ali
+            if xs and dom == "LK":
+                pontos.append(dict(w, antes=sum(1 for f in fios if f["dom"] == "LK" and f["folha"] == w["folha"])))
             continue
-        fios.append(dict(dom=dom, pts=list(zip(xs, ys)), rotulo="" if rot == "NIX_NIX_NIX" else rot,
-                         folha=d.get("parentSheetIdentifier", "0").strip()))
+        fios.append(w)
     sim = {}                                            # Δt e tempo final guardados no arquivo (os da última rodada no Gecko)
     for chave, campo in (("dt", "dt"), ("tDURATION", "tfim")):
         m = re.search(rf"\n{chave} ([^\n]+)", t)
@@ -239,7 +245,7 @@ def le(caminho):
         sim["solver"] = solver
     # as variáveis globais e o Δt/tempo final voltam junto (não como atributo da função: duas leituras ao mesmo tempo, nos
     # pedidos simultâneos do servidor, trocariam os de um modelo pelos de outro)
-    return elementos, fios, dict(globais=globais, simulacao=sim)
+    return elementos, fios, dict(globais=globais, simulacao=sim, pontos=pontos)
 
 
 # o solverType do .ipes (DatenSpeicher do Gecko; o SolverType.getOldGeckoIndex): 0 Euler implícito (backward-euler), 1 trapézio
@@ -440,6 +446,9 @@ def monta(caminho):
         nome = "principal" if fid == "0" else subs.get(fid, {}).get("nome", fid)
         folhas[fid] = dict(nome=nome, elementos=els, fios=fs,
                            limites=[min(xs, default=0), min(ys, default=0), max(xs, default=10), max(ys, default=10)])
+        ps = [dict(p, pts=[list(p["pts"][0])]) for p in extra["pontos"] if p["folha"] == fid]
+        if ps:                                           # os fios de um ponto só, para as contas de quem liga com quem (servidor._folha_lk)
+            folhas[fid]["pontos"] = ps
         if fid in subs:                                  # a folha de um SM tem tamanho fixo (o Gecko encosta na borda o que passa dela)
             par = subs[fid]["par"]
             folhas[fid]["tamanho"] = [int(par.get("worksheetSizeX", 60)), int(par.get("worksheetSizeY", 20))]

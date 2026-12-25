@@ -1,4 +1,4 @@
-"""A chave, o botão de apertar e o LED do desenho (instância de teste; MAISIM_TESTE_SIMU troca a porta 7201): os CIs CHAVE e
+"""A chave, o botão de apertar e o LED do desenho (instância de teste): os CIs CHAVE e
 BOTAO (um contato comandado pelo CONST CMD de dentro) e LED (um diodo com a corrente num integrador). Confere: o catálogo e os
 nomes (SW1, BT1, LED1); a posição da chave e a cor do LED com a simulação parada, com o desfazer e os erros; na rodada, sem
 nada configurado no painel Controle, a chave e o botão como controles ao vivo, a corrente média do LED (uma chave fechada, um
@@ -9,10 +9,9 @@ import json, os, shutil, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _servidor import ambiente  # noqa: E402
+from _servidor import SIMU_URL, ambiente  # noqa: E402
 RAIZ = Path(__file__).resolve().parents[2]
-PORTA = os.environ.get("MAISIM_TESTE_SIMU", "7201")
-B = f"http://127.0.0.1:{PORTA}/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 
 
 def api(rota, corpo=None):
@@ -253,7 +252,7 @@ try:
        f"as desativadas ficam de fora: {[v['alvo'] for v in j.get('vivos', [])]} {j.get('leds')} {j.get('sinais')} {j.get('erro', '')}")
 
     # 9. o que a IA lê das peças (a IA de mentira guarda a pasta do pedido, com o CONTEXTO.md)
-    env = ambiente(int(PORTA)); conf = Path(env.get("MAISIM_CLAUDE_DIR", "")); reg = conf / "falso_chamadas.jsonl"
+    env = ambiente(); conf = Path(env.get("MAISIM_CLAUDE_DIR", "")); reg = conf / "falso_chamadas.jsonl"
     if env.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"):
         cmd("SETP", "BT1", "enabled", 1)
         conf.mkdir(parents=True, exist_ok=True); (conf / "falso_cenario").write_text("ganho"); (conf / "falso_logado").write_text("")

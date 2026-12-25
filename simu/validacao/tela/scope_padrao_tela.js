@@ -4,11 +4,12 @@
 // recusa; o "salvar como" leva o padrão junto
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os");
+const { PAGINA_URL, SIMU_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const CIRC = path.join(os.homedir(), ".cache/maisim_teste/circuitos"), PI = path.join(CIRC, "exemplo_controle_pi.ipes");
+const CIRC = PASTA_SALVOS, PI = path.join(CIRC, "exemplo_controle_pi.ipes");
 const PADRAO = path.join(CIRC, "exemplo_controle_pi.scope.json"), COPIA = path.join(CIRC, "pi_padrao_copia");
-const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
+const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(corpo) } : {}).then(async (r) => ({ st: r.status, ...(await r.json().catch(() => ({}))) }));
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
@@ -21,7 +22,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     pasta = path.dirname(path.isAbsolute(j.arquivo) ? j.arquivo : path.resolve(__dirname, "../../..", j.arquivo));
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
-    const URL = "http://localhost:7200/maisim/scope/?a=" + encodeURIComponent(j.arquivo);
+    const URL = PAGINA_URL + "/maisim/scope/?a=" + encodeURIComponent(j.arquivo);
     const vistos = () => pg.evaluate(() => itens.map((x) => x.tipo === "secao" ? "S:" + x.titulo : "P:" + x.titulo));
     const abre = async () => { await pg.goto(URL); await pg.waitForFunction(() => typeof A !== "undefined" && A && A.dados && itens.length, null, { timeout: 20000 }); await pg.waitForTimeout(1200); };
     await abre();

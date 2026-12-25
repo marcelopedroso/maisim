@@ -2,6 +2,7 @@
 // ao localhost é cortado. Com o Monaco local (simu/vendor.sh), o editor de código do Controle abre o Monaco de verdade,
 // com o Python e o C coloridos; o guia do "?" sai formatado (o marked local); e nenhum pedido sai para fora.
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -13,7 +14,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       (r) => { fora.push(r.request().url()); r.abort(); });
     const pg = await ctx.newPage(); const erros = []; pg.on("pageerror", (e) => erros.push(e.message));
     await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } });
-    await pg.goto("http://localhost:7201/maisim/simu/");
+    await pg.goto(SIMU_URL + "/maisim/simu/");
     await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     // o cadeado começa fechado: o editor com o mesmo circuito da tela (com outro, o painel do controle fica coberto)
     await pg.evaluate(async () => { await api("editor/abrir", { arq: $("sel-modelo").value, modo: "descartar" }); await confereControleDoCircuito(); });

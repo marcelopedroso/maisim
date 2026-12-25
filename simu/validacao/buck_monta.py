@@ -1,7 +1,9 @@
 """Monta o buck do exemplo de PWM no servidor de teste (7201): Vdc → S.1 → sw → L.1 → o → R.1 → gnd; D.1 de roda livre
 (gnd → sw); CONST.1 ("g") → GATE.1 → S.1; VOLT v_sw (sw − gnd), VOLT v_o (o − gnd), AMP i_L (L.1)."""
-import json, urllib.request, gzip, sys
-B = "http://127.0.0.1:7201/maisim/simu/"
+import json, os, urllib.request, gzip, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # roda como programa à parte: o Python do MaiSim instalado no Windows não põe a pasta do script no caminho
+from _servidor import SIMU_URL  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 def api(rota, corpo=None):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})
     try: return json.loads(urllib.request.urlopen(req, timeout=300).read())

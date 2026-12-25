@@ -15,7 +15,8 @@ instância de teste (a página 7200 → simu 7201, scope 7202), por um socket cr
 - se a máquina tem o x11vnc e o Xvfb: a tela com -passwdfile pede senha (o tipo 2 do RFB, não o 1, sem senha)."""
 import json, os, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
-PAG, SIMU, SCOPE, GECKO = 7200, 7201, 7202, 7203
+from _servidor import PORTA_PAGINA, PORTA_SIMU, PORTA_SCOPE, PORTA_GECKO  # noqa: E402
+PAG, SIMU, SCOPE, GECKO = PORTA_PAGINA, PORTA_SIMU, PORTA_SCOPE, PORTA_GECKO
 R = Path(__file__).resolve().parents[2]
 falhas = 0
 def ok(c, t):

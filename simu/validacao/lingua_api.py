@@ -4,8 +4,9 @@ idiomas (o texto muda; o código não)."""
 import json
 import urllib.request
 from pathlib import Path
+from _servidor import SIMU_URL, PASTA_SALVOS, PASTA_BIBLIOTECA  # noqa: E402
 
-B = "http://127.0.0.1:7201/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"
 falhas = 0
 
 
@@ -51,7 +52,7 @@ try:
     ok("already exists" in ruim.get("erro", ""), f"um cookie malformado antes do nosso: continua em inglês (\"{ruim.get('erro')}\")")
     # a biblioteca de subcircuitos: o mesmo código ao salvar por cima de um que existe
     # (a máquina do GitHub começa sem nenhum: um arquivo qualquer na biblioteca de teste basta — o "já existe" vem antes)
-    LIB = Path.home() / ".cache/maisim_teste/subcircuitos"
+    LIB = PASTA_BIBLIOTECA
     LIB.mkdir(parents=True, exist_ok=True)
     (LIB / "lingua_lib.ipes").write_bytes((Path(__file__).resolve().parents[2] / "exemplos/exemplo_buck.ipes").read_bytes())
     lib = next((m for m in api("modelos") if m.get("id_grupo") == "subcircuitos" and m["nome"] == "lingua_lib.ipes"), None)
@@ -76,6 +77,6 @@ try:
 finally:
     api("editor/abrir", {"arq": "exemplos/exemplo_buck.ipes", "modo": "descartar"})
     for suf in (".ipes", ".controle.json", ".aparencia.json", ".scope.json"):   # o circuito que o teste salvou
-        (Path.home() / ".cache/maisim_teste/circuitos" / f"lingua_teste{suf}").unlink(missing_ok=True)
-    (Path.home() / ".cache/maisim_teste/subcircuitos/lingua_lib.ipes").unlink(missing_ok=True)
+        (PASTA_SALVOS / f"lingua_teste{suf}").unlink(missing_ok=True)
+    (PASTA_BIBLIOTECA / "lingua_lib.ipes").unlink(missing_ok=True)
 raise SystemExit(1 if falhas else 0)
