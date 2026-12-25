@@ -155,6 +155,18 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(faixa2 && await pos() === x0, `trocar de aba no meio do Mover o cancela: a faixa some e a peça fica (x ${await pos()})`);
     await simu.evaluate(() => seleciona(null)); await pg.waitForTimeout(300);
 
+    // o Run (sem fim), ao lado do ▶: um toque liga (com o aviso), o ▶ anda sem fim, com o botão travado, e para no ⏹; outro desliga
+    const run = () => pg.evaluate(() => { const b = document.getElementById("run"); return { vis: !!b.offsetParent, on: b.getAttribute("aria-pressed") === "true", trava: b.disabled, aviso: document.querySelector("#aviso span").textContent,
+      sub: document.getElementById("sub").textContent, cabe: document.getElementById("rodar").getBoundingClientRect().right <= innerWidth }; });
+    let rn = await run(); ok(rn.vis && !rn.on && !rn.trava && rn.cabe, `o Run ao lado do ▶, desligado: ${JSON.stringify(rn)}`);
+    await pg.locator("#run").tap(); await pg.waitForTimeout(500); rn = await run();
+    ok(rn.on && /Run ligado/.test(rn.aviso), `um toque liga: "${rn.aviso}"`);
+    await pg.locator("#rodar").tap(); await pg.waitForFunction(() => /^Run · .*sem fim/.test(document.getElementById("sub").textContent), null, { timeout: 60000 });
+    rn = await run(); ok(rn.on && rn.trava, `o ▶ anda sem fim, com o Run travado: "${rn.sub}"`);
+    await pg.locator("#rodar").tap(); await pg.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 60000 });
+    await pg.locator('.aba[data-tab="circuito"]').tap(); await pg.locator("#run").tap(); await pg.waitForTimeout(500); rn = await run();
+    ok(!rn.on && /Run desligado/.test(rn.aviso), `parado, outro toque desliga: "${rn.aviso}"`);
+
     // ▶: o andamento em cima, o aviso de pronta e o scope (o próprio, ?movel=1)
     await pg.locator("#rodar").tap();
     let sub = ""; for (let k = 0; k < 240; k++) { await pg.waitForTimeout(500); sub = await pg.locator("#sub").textContent(); if (/pronta/.test(sub)) break; }

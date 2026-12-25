@@ -639,7 +639,9 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .perigo-txt { color:#c0262d !important; }
   .grupo-bt { display:flex; } .grupo-bt button { border-radius:0; margin-left:-1px; } .grupo-bt button:first-child { border-radius:6px 0 0 6px; margin-left:0; }
   #g-sim #bt-globais { font:600 13px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:-.3px; } #g-sim #bt-globais i { font-style:italic; }
-  #g-sim #bt-play { border-left-width:2px; }   /* separa os ajustes (⚙, $x) dos comandos da rodada */
+  #g-sim #bt-run { border-left-width:2px; gap:4px; font-size:12px; font-weight:600; }   /* separa os ajustes (⚙, $x) dos comandos da rodada */
+  @media (max-width:1400px) { :root[lang^="en"] #bt-run span { display:none; } }   /* "Continuous" quebraria o cabeçalho: fica o ∞ */
+  #g-sim #bt-run.ativo:disabled { color:#fff; opacity:.75; }   /* andando: travado, mas ainda diz que é um Run */
   .grupo-bt button:last-child { border-radius:0 6px 6px 0; }
   #props label.ponta-no span { padding-left:10px; }
   .no-painel label { margin-top:4px; } .no-painel select { width:100%; }
@@ -803,7 +805,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   body.sem-circuito #painel-controle::after { content:attr(data-msg); position:absolute; inset:0; z-index:6;
     display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; background:var(--cartao); color:var(--sutil); font-size:13px; }
   body.sem-circuito #paleta > * { visibility:hidden; }   /* sem circuito, nada a pôr: o caminho é o "+ Novo circuito" */
-  body.sem-circuito #bt-salvar, body.sem-circuito #bt-salvar-como, body.sem-circuito #bt-fechar, body.sem-circuito #bt-play { opacity:.35; pointer-events:none; }
+  body.sem-circuito #bt-salvar, body.sem-circuito #bt-salvar-como, body.sem-circuito #bt-fechar, body.sem-circuito #bt-run, body.sem-circuito #bt-play { opacity:.35; pointer-events:none; }
   /* o celular (/movel.html): esta página dentro da casca de abas, ?movel=1. Só o que a aba pede, em tela cheia: o desenho
      (vm-circuito), o controle (vm-controle) ou a IA (vm-ia). Sem cabeçalho, paleta nem painel fixos: o painel do componente e
      a paleta sobem de baixo (uma coisa por vez) e sobem junto com o teclado (--teclado, pelo visualViewport) */
@@ -883,6 +885,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   <div class="grupo-bt icones" id="g-sim">
     <button id="bt-param" title="parâmetros da simulação (passo Δt, tempo final, nome da rodada, amostra do scope) e variáveis globais ($)" data-tr-title="simu.t_param"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button id="bt-globais" class="bt-var" title="variáveis globais ($) do circuito: criar, mudar e apagar (num parâmetro, escreva $nome no lugar do número)" data-tr-title="simu.t_globais"><span>$<i>x</i></span></button>
+    <button id="bt-run" data-tr-js aria-pressed="false" title="modo Run, desligado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12c-2-2.7-4-4-6-4a4 4 0 0 0 0 8c2 0 4-1.3 6-4zm0 0c2 2.7 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.3-6 4z"/></svg><span data-tr="simu.run_nome">Run</span></button>
     <button id="bt-play" data-tr-js title="iniciar a simulação (Ctrl+Enter) · continuar, se pausada (Espaço)"><svg viewBox="0 0 16 16"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></svg></button>
     <button id="bt-pausa" title="pausar (Espaço)" data-tr-title="simu.t_pausa" disabled><svg viewBox="0 0 16 16"><rect x="3.5" y="3" width="3.2" height="10" rx=".6" fill="currentColor"/><rect x="9.3" y="3" width="3.2" height="10" rx=".6" fill="currentColor"/></svg></button>
     <button id="bt-parar" title="parar a simulação" data-tr-title="simu.t_parar" disabled><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/></svg></button>

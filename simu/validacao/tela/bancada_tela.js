@@ -1,8 +1,8 @@
 // instância de teste: a bancada pela página (Marcelo, 19/12/2026: "deixar rodando… como um conversor ligado na
-// bancada"). O ⚙ ganha "Fim da rodada": "No tempo final" (a de sempre) ou "Sem fim (bancada)"; com a bancada, ▶ roda até o
-// ⏹, a barra não mostra % (o tempo que andou e a janela), o Parar grava a última janela e o Scope abre nela; o "Comparar
-// Python × C" com a bancada escolhida roda as duas com fim (sem isso, a 1ª nunca acabava); a escolha fica guardada e volta ao
-// "No tempo final"; em inglês
+// bancada"). O botão Run, ao lado do ▶ (21/12/2026; antes, um campo no ⚙): desligado, o ▶ vai até o tempo final; ligado, roda até o
+// ⏹, a barra não mostra % (o tempo que andou e a janela), o Parar grava a última janela e o Scope abre nela; andando, o botão
+// trava e mostra o modo da rodada; o ⚙ chama o tempo final de janela; o "Comparar Python × C" com o Run ligado roda as duas com
+// fim (sem isso, a 1ª nunca acabava); a escolha fica guardada; em inglês
 const { chromium } = require("playwright");
 const { entraNaEdicao, caminho } = require("./_edicao");
 const { PASTA_SALVOS, SIMU_URL } = require("./_servidor.js");
@@ -28,14 +28,22 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       novoEstado(await api("editor/estado")); ajusta();
       Object.assign(sim.par, { dt: "1e-05", tfim: "0.01", nome: "bancada_tela", amostras: "100", amostra: "0.0001", velocidade: "", bancada: "0" });
     });
-    // 1. o ⚙: "Fim da rodada" → "Sem fim (bancada)", com a explicação no i
-    let dlg = pg.evaluate(() => parametrosSim()); await pg.waitForSelector(".modal .m-bancada");
-    const campo = await pg.evaluate(() => { const s = document.querySelector(".modal .m-bancada"), l = s.closest("label");
-      return { rotulo: l.querySelector("span").firstChild.textContent, opcoes: [...s.options].map((o) => o.textContent), valor: s.value, dica: l.querySelector(".ctl-i").title }; });
-    ok(campo.rotulo === "Fim da rodada" && campo.opcoes.join("|") === "No tempo final|Sem fim (Run)" && campo.valor === "0" && /janela do Scope/.test(campo.dica),
-      `o ⚙ tem "Fim da rodada", no tempo final por padrão: ${JSON.stringify(campo.opcoes)} (${campo.valor})`);
-    await pg.selectOption(".modal .m-bancada", "1"); await pg.click(".modal .m-ok"); await dlg;
-    ok(await pg.evaluate(() => sim.par.bancada === "1" && JSON.parse(localStorage.getItem("maisim-simu-sim")).bancada === "1"), "a escolha fica guardada (sim.par e o navegador)");
+    // 1. o botão Run, ao lado do ▶: desligado por padrão; um clique liga, fica guardado, e o ⚙ chama o tempo final de janela
+    const run = () => pg.evaluate(() => { const b = $("bt-run"); return { txt: b.textContent.trim(), on: b.classList.contains("ativo"), aria: b.getAttribute("aria-pressed"), trava: b.disabled, title: b.title,
+      par: sim.par.bancada, guardado: JSON.parse(localStorage.getItem("maisim-simu-sim") || "{}").bancada, depois: b.nextElementSibling.id, play: $("bt-play").title, msg: $("msg").textContent }; });
+    const janela = async () => { const d = pg.evaluate(() => parametrosSim()); await pg.waitForSelector('.modal input[name="tfim"]');
+      const x = await pg.evaluate(() => ({ rot: document.querySelector('.modal input[name="tfim"]').closest("label").querySelector("span").textContent, sel: !!document.querySelector(".modal .m-bancada") }));
+      await pg.click(".modal .m-ok"); await d; return x; };
+    await pg.evaluate(() => mostraRun());
+    let b0 = await run(), jn = await janela();
+    ok(b0.txt === "Run" && !b0.on && b0.aria === "false" && !b0.trava && b0.depois === "bt-play" && /desligado/.test(b0.title), `o Run ao lado do ▶, desligado: ${JSON.stringify(b0)}`);
+    ok(jn.rot === "Tempo final (s)" && !jn.sel, `o ⚙ sem o "Fim da rodada", com "${jn.rot}"`);
+    await pg.click("#bt-run"); b0 = await run(); jn = await janela();
+    ok(b0.on && b0.aria === "true" && b0.par === "1" && b0.guardado === "1" && /sem fim/.test(b0.play) && /últimos 10(\.0)? ms/.test(b0.msg), `um clique liga e fica guardado: ${JSON.stringify(b0)}`);
+    ok(jn.rot === "Janela do Scope (s)" && (await run()).par === "1", `ligado, o ⚙ diz "${jn.rot}", e guardar nele não desliga o Run`);
+    const pg3 = await pg.context().newPage(); await pg3.goto(SIMU_URL + "/maisim/simu/");
+    await pg3.waitForFunction(() => typeof sim !== "undefined" && typeof mostraRun === "function" && $("bt-run").title, null, { timeout: 30000 });
+    ok(await pg3.evaluate(() => $("bt-run").classList.contains("ativo") && sim.par.bancada === "1"), "abrir o simulador de novo: continua ligado"); await pg3.close();
     // 2. ▶: a bancada passa do tempo final (a janela) e a barra mostra o tempo que andou, sem %
     await pg.click("#bt-play");
     await pg.waitForFunction(() => sim.ultimaRodada && sim.ultimaRodada.bancada && sim.ultimaRodada.t > 0.05, null, { timeout: 30000 });
@@ -44,13 +52,14 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       ativo: $("progresso").classList.contains("ativo"), est: sim.estado }));
     ok(barra.ativo && barra.est === "rodando" && /▶ .*· Run \(janela de 10(\.0)? ms\)/.test(barra.txt) && barra.larg === "100%",
       `a barra da bancada: "${barra.txt}" (${barra.larg})`);
+    b0 = await run(); ok(b0.on && b0.trava && /até você parar/.test(b0.title), `andando, o botão fica ligado e travado ("${b0.title}")`);
     // 3. ⏹: a rodada parada, a última janela gravada; o Scope abre nela
     await pg.click("#bt-parar");
     await pg.waitForFunction(() => sim.estado === "parada", null, { timeout: 30000 });
     const fim = await pg.evaluate(() => ({ msg: $("msg").textContent, arq: sim.ultimaRodada.arquivo, ultimo: sim.ultimo, b: sim.ultimaRodada.bancada }));
     ok(/rodada parada bancada_tela/.test(fim.msg) && fim.arq && fim.ultimo === fim.arq && fim.b === true,
       `o Parar: "${fim.msg.slice(0, 60)}…", o Scope abre na gravação (a última janela)`);
-    // 3b. o "Comparar Python × C" com o ⚙ na bancada: as duas rodadas vão com fim (bancada ""), e a escolha do ⚙ fica. As
+    // 3b. o "Comparar Python × C" com o Run ligado: as duas rodadas vão com fim (bancada ""), e a escolha fica. As
     // rodadas são de mentira (o pedido é o que importa): o api da página responde o rodar e a comparação; o resto é o de verdade
     const cmp = await pg.evaluate(async () => {
       const pedidos = [], apiReal = window.api, guarda = { guardaControle: window.guardaControle, acompanha: window.acompanha,
@@ -69,16 +78,17 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       return { pedidos: pedidos.map((x) => ({ bancada: x.bancada, linguagem: x.linguagem })), par: sim.par.bancada };
     });
     ok(cmp.pedidos.length === 2 && cmp.pedidos.every((x) => x.bancada === "") && cmp.pedidos.map((x) => x.linguagem).join() === "python,c" && cmp.par === "1",
-      `o Comparar Python × C com a bancada no ⚙ roda as duas com fim, e a escolha fica: ${JSON.stringify(cmp)}`);
-    // 4. de volta ao tempo final; e em inglês
-    dlg = pg.evaluate(() => parametrosSim()); await pg.waitForSelector(".modal .m-bancada");
-    await pg.selectOption(".modal .m-bancada", "0"); await pg.click(".modal .m-ok"); await dlg;
-    ok(await pg.evaluate(() => sim.par.bancada === "0"), "de volta a \"No tempo final\"");
+      `o Comparar Python × C com o Run ligado roda as duas com fim, e a escolha fica: ${JSON.stringify(cmp)}`);
+    // 4. parada, o botão destrava; desligado, o ▶ vai até o tempo final e o botão mostra o modo da rodada; em inglês
+    b0 = await run(); ok(b0.on && !b0.trava, "parada, o botão destrava e segue ligado");
+    await pg.click("#bt-run"); b0 = await run(); ok(!b0.on && b0.par === "0" && b0.guardado === "0" && /desligado/.test(b0.msg), `outro clique desliga ("${b0.msg}")`);
+    await pg.click("#bt-play"); await pg.waitForFunction(() => sim.ultimaRodada && !sim.ultimaRodada.bancada && sim.ultimaRodada.estado === "fim", null, { timeout: 30000 });
+    ok(!(await run()).on, "desligado, a rodada termina sozinha no tempo final");
+    await pg.evaluate(() => { sim.par.bancada = "1"; sim.estado = "rodando"; sim.ultimaRodada = { ...sim.ultimaRodada, bancada: false }; mostraRun(); });
+    b0 = await run(); ok(!b0.on && b0.trava && /até o tempo final/.test(b0.title), `uma rodada com fim com o Run ligado (o Virar rodada): o botão mostra o modo dela ("${b0.title}")`);
+    await pg.evaluate(() => { sim.par.bancada = "0"; sim.estado = "fim"; mostraRun(); }); await pg.mouse.move(5, 600); await pg.waitForTimeout(300);   // (a dica do MaiSim guarda o title de quem está sob o mouse)
     await pg.evaluate(() => maisimI18n.muda("en")); await pg.waitForTimeout(300);
-    dlg = pg.evaluate(() => parametrosSim()); await pg.waitForSelector(".modal .m-bancada");
-    const en = await pg.evaluate(() => { const s = document.querySelector(".modal .m-bancada"); return { r: s.closest("label").querySelector("span").firstChild.textContent, o: [...s.options].map((o) => o.textContent) }; });
-    await pg.click(".modal .m-cancelar").catch(() => pg.keyboard.press("Escape")); await dlg.catch(() => null);
-    ok(en.r === "End of the run" && en.o.join("|") === "At the end time|Without an end (Continuous)", `em inglês: ${JSON.stringify(en)}`);
+    b0 = await run(); ok(b0.txt === "Continuous" && /^Continuous, off/.test(b0.title), `em inglês: "${b0.txt}" ("${b0.title.slice(0, 40)}…")`);
     await pg.evaluate(() => maisimI18n.muda("pt"));
     ok(!erros.length, `sem erro na página: ${erros.join(" | ")}`);
   } catch (e) { console.log("FALHA " + (e.stack || e)); falhas++; }

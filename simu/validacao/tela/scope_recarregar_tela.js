@@ -86,10 +86,12 @@ const ate = async (estados, ms = 60000) => { const fim = Date.now() + ms; let j;
     // 6. aberta no preparo de uma rodada que é recusada (volta a de antes): nada de "undefined" nem de fim de rodada na mensagem
     const fim = await pede("editor/rodada"); vez = 0;
     await pg.route(RODADA, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(vez++ < 3 ? { estado: "preparando" } : fim) }));
-    await pg.addInitScript(() => { window.disse = []; const olha = () => { const m = document.getElementById("msg"); if (!m) return setTimeout(olha, 5); new MutationObserver(() => window.disse.push(m.textContent)).observe(m, { childList: true, characterData: true, subtree: true }); }; olha(); });
+    await pg.addInitScript(() => { window.disse = []; const olha = () => { const m = document.getElementById("msg"); if (!m) return setTimeout(olha, 5); new MutationObserver(() => window.disse.push(m.textContent)).observe(m, { childList: true, characterData: true, subtree: true }); }; olha();
+      window.oRun = []; setInterval(() => { try { window.oRun.push([sim.estado, document.getElementById("bt-run").disabled]); } catch (e) { /* a página ainda abre */ } }, 40); });
     await abre(false); await pg.waitForFunction((e) => sim.estado === e, fim.estado, { timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(600);
-    const calada = await pg.evaluate(() => ({ estado: sim.estado, ultimo: sim.ultimo, disse: window.disse, play: !$("bt-play").disabled }));
+    const calada = await pg.evaluate(() => ({ estado: sim.estado, ultimo: sim.ultimo, disse: window.disse, play: !$("bt-play").disabled, runPreso: window.oRun.some(([e, d]) => e === "preparando" && d), runLivre: !$("bt-run").disabled }));
     ok(vez > 3 && calada.estado === fim.estado && calada.ultimo === fim.arquivo && calada.play && !calada.disse.some((m) => /undefined|simulando|amostras|parada/i.test(m)), `aberta no preparo de uma rodada recusada: espera calada (${JSON.stringify(calada)})`);
+    ok(calada.runPreso && calada.runLivre, `e o botão Run fica travado no preparo e livre depois (${calada.runPreso}, ${calada.runLivre})`);
     await pg.unroute(RODADA);
     // 7. outra janela começa uma rodada: o Scope desta, parado na gravação, passa para ela
     await abre(false); f = await noScope(pg, "#if-scope"); q = await comSinais(f);
