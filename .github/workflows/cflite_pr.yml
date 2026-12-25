@@ -14,7 +14,7 @@ jobs:
   fuzz:
     name: ClusterFuzzLite (5 min)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: true
@@ -25,7 +25,13 @@ jobs:
           language: python
           github-token: ${{ secrets.GITHUB_TOKEN }}
           sanitizer: address
+          # there is one fuzzer, and the paths above already say when it runs. Without this, ClusterFuzzLite lists every
+          # artifact of the repository to choose the affected ones, and that listing never ends if an artifact expires
+          # while it runs (25/12/2026: 8,880 requests, and no API limit left for the merge of the next PR)
+          keep-unaffected-fuzz-targets: true
       - name: run the fuzzers
+        # 5 minutes of fuzzing; the corpus download does the same listing
+        timeout-minutes: 9
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
