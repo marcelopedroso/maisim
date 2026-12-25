@@ -154,7 +154,7 @@ print(pasta)
     const cap = await sc.evaluate(() => ({ rot: $("sel-a").selectedOptions[0].textContent, x0: paineis()[0].u.data[0][0], n: A.dados.t.length,
       y: document.querySelector("table.most tr[data-c=y] .v-atual").textContent, ye: document.querySelector("table.most tr[data-c=y] .v-eficaz").textContent,
       nota: document.querySelector("table.most").parentElement.querySelector(".banc-nota").textContent, cap: $("bt-captura").hidden }));
-    ok(arq && /captura 1 da bancada em 3 s \(janela de 0\.0199 s em 2\.98 s\)/.test(cap.rot), `a captura na lista diz de onde veio: "${cap.rot}"`);
+    ok(arq && /captura 1 do Run em 3 s \(janela de 0\.0199 s em 2\.98 s\)/.test(cap.rot), `a captura na lista diz de onde veio: "${cap.rot}"`);
     ok(cap.x0 === 0 && cap.n === 200 && cap.y === "1.5" && cap.ye === "1.5" && /^agora: t = 3 s · média e eficaz: a janela de 0\.0199 s em 2\.98 s$/.test(cap.nota) && cap.cap,
        `aberta, a Rolagem (desde 0) e o Mostrador vêm do arquivo (y = ${cap.y}, eficaz ${cap.ye}; "${cap.nota}"); sem "Capturar a tela"`);
 
@@ -163,7 +163,7 @@ print(pasta)
     await sc.waitForTimeout(400);
     const en = await sc.evaluate(() => ({ bt: paineis()[0].el.querySelector(".b-banc").textContent, cab: [...document.querySelectorAll("table.most th")].map((x) => x.textContent),
       rot: $("sel-a").selectedOptions[0] ? $("sel-a").selectedOptions[0].textContent : "", nota: document.querySelector("table.most").parentElement.querySelector(".banc-nota").textContent }));
-    ok(en.bt === "Bench ▾" && en.cab.join("|") === "Signal|Now|Mean|RMS" && /bench capture 1 at 3 s \(0\.0199 s window at 2\.98 s\)/.test(en.rot) && /^now: t = 3 s · mean and RMS: the 0\.0199 s window at 2\.98 s$/.test(en.nota),
+    ok(en.bt === "Continuous ▾" && en.cab.join("|") === "Signal|Now|Mean|RMS" && /continuous-run capture 1 at 3 s \(0\.0199 s window at 2\.98 s\)/.test(en.rot) && /^now: t = 3 s · mean and RMS: the 0\.0199 s window at 2\.98 s$/.test(en.nota),
        `em inglês: ${JSON.stringify(en)}`);
 
     // 10. uma rodada sem a bancada: o painel num modo dela avisa; os outros ficam sem o botão
@@ -175,7 +175,7 @@ print(pasta)
     await sc.waitForTimeout(400);
     const sem = await sc.evaluate(() => ({ corpo: document.body.classList.contains("com-bancada"), bt: paineis().map((p) => getComputedStyle(p.el.querySelector(".b-banc")).display),
       aviso: (paineis()[0].area.querySelector(".vazio") || {}).textContent || "", cap: $("bt-captura").hidden }));
-    ok(!sem.corpo && sem.bt[0] !== "none" && sem.bt[2] === "none" && /a rolagem e o mostrador são da bancada/.test(sem.aviso) && sem.cap,
+    ok(!sem.corpo && sem.bt[0] !== "none" && sem.bt[2] === "none" && /a rolagem e o mostrador são do Run/.test(sem.aviso) && sem.cap,
        `numa rodada sem a bancada: o painel num modo dela avisa ("${sem.aviso.slice(0, 45)}…"); o botão só nele (${sem.bt})`);
     await publica({ tipo: "fim" });
 

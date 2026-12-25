@@ -32,7 +32,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     let dlg = pg.evaluate(() => parametrosSim()); await pg.waitForSelector(".modal .m-bancada");
     const campo = await pg.evaluate(() => { const s = document.querySelector(".modal .m-bancada"), l = s.closest("label");
       return { rotulo: l.querySelector("span").firstChild.textContent, opcoes: [...s.options].map((o) => o.textContent), valor: s.value, dica: l.querySelector(".ctl-i").title }; });
-    ok(campo.rotulo === "Fim da rodada" && campo.opcoes.join("|") === "No tempo final|Sem fim (bancada)" && campo.valor === "0" && /janela do Scope/.test(campo.dica),
+    ok(campo.rotulo === "Fim da rodada" && campo.opcoes.join("|") === "No tempo final|Sem fim (Run)" && campo.valor === "0" && /janela do Scope/.test(campo.dica),
       `o ⚙ tem "Fim da rodada", no tempo final por padrão: ${JSON.stringify(campo.opcoes)} (${campo.valor})`);
     await pg.selectOption(".modal .m-bancada", "1"); await pg.click(".modal .m-ok"); await dlg;
     ok(await pg.evaluate(() => sim.par.bancada === "1" && JSON.parse(localStorage.getItem("maisim-simu-sim")).bancada === "1"), "a escolha fica guardada (sim.par e o navegador)");
@@ -42,7 +42,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.waitForTimeout(600);
     const barra = await pg.evaluate(() => ({ txt: document.querySelector("#progresso .sim-t").textContent, larg: document.querySelector("#progresso i").style.width,
       ativo: $("progresso").classList.contains("ativo"), est: sim.estado }));
-    ok(barra.ativo && barra.est === "rodando" && /▶ .*· bancada \(janela de 10(\.0)? ms\)/.test(barra.txt) && barra.larg === "100%",
+    ok(barra.ativo && barra.est === "rodando" && /▶ .*· Run \(janela de 10(\.0)? ms\)/.test(barra.txt) && barra.larg === "100%",
       `a barra da bancada: "${barra.txt}" (${barra.larg})`);
     // 3. ⏹: a rodada parada, a última janela gravada; o Scope abre nela
     await pg.click("#bt-parar");
@@ -78,7 +78,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     dlg = pg.evaluate(() => parametrosSim()); await pg.waitForSelector(".modal .m-bancada");
     const en = await pg.evaluate(() => { const s = document.querySelector(".modal .m-bancada"); return { r: s.closest("label").querySelector("span").firstChild.textContent, o: [...s.options].map((o) => o.textContent) }; });
     await pg.click(".modal .m-cancelar").catch(() => pg.keyboard.press("Escape")); await dlg.catch(() => null);
-    ok(en.r === "End of the run" && en.o.join("|") === "At the end time|Without an end (bench)", `em inglês: ${JSON.stringify(en)}`);
+    ok(en.r === "End of the run" && en.o.join("|") === "At the end time|Without an end (Continuous)", `em inglês: ${JSON.stringify(en)}`);
     await pg.evaluate(() => maisimI18n.muda("pt"));
     ok(!erros.length, `sem erro na página: ${erros.join(" | ")}`);
   } catch (e) { console.log("FALHA " + (e.stack || e)); falhas++; }

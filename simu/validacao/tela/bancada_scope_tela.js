@@ -42,7 +42,7 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     await sc.waitForTimeout(800);
     let v = await tela();
     ok(v && v.n === 50 && v.y0 === 20 && v.y1 === 69, `a janela rola: a página guarda as últimas 50 amostras (${v && v.n}, de ${v && v.y0} a ${v && v.y1})`);
-    ok(v && /bancada|bench/.test(v.st), `o status diz que é a bancada: ${v && v.st}`);
+    ok(v && /^Run|^Continuous/.test(v.st), `o status diz que é a bancada: ${v && v.st}`);
     // 2. a janela curta em quadros: depois de um salto, a tela inteira de uma vez
     await publica({ tipo: "quadro", lote: amostras(5000, 5050) }); await sc.waitForTimeout(800);
     v = await tela();
@@ -126,7 +126,7 @@ const amostras = (i0, i1) => ({ t: faixa(i0, i1).map((i) => +(i * 1e-4).toFixed(
     v3 = await espera(tela3, (x) => x && x.y0 === 12000 && x.atual && x.atual.y === 12049);
     const certa50 = cols(0, 50, 0.01);
     ok(v3 && v3.n === 50 && v3.y0 === 12000 && v3.y1 === 12049 && v3.atual && v3.atual.y === 12049 && v3.tend && v3.tend.t0.length === 50
-       && JSON.stringify(v3.tend.min.y) === JSON.stringify(certa50.min.y) && /bancada|bench/.test(v3.st),
+       && JSON.stringify(v3.tend.min.y) === JSON.stringify(certa50.min.y) && /^Run|^Continuous/.test(v3.st),
        `quando a rede volta: a tela atual (${v3 && v3.y0}–${v3 && v3.y1}), o mostrador de agora (${v3 && v3.atual && v3.atual.y}) e a `
        + `tendência inteira (${v3 && v3.tend && v3.tend.t0.length} colunas, as 3 novas emendadas no scope)`);
     await publica({ tipo: "bancada", t: 1.3, atual: { y: 12059 }, tendencia: { versao: 2, largura: 0.01, i0: 49, ...cols(49, 52, 0.01) } });

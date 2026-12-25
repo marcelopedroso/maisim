@@ -51,9 +51,9 @@ const minhas = () => (fs.existsSync(RODADAS) ? fs.readdirSync(RODADAS).filter((d
     ok(await pg.evaluate(() => !!document.querySelector(".modal") && document.querySelector('.modal input[name="segundos"]').classList.contains("invalido")),
       "um número negativo: o diálogo fica aberto, com o erro no campo");
     await pg.fill('.modal input[name="segundos"]', "0.05"); await pg.click(".modal .m-ok");
-    await pg.waitForFunction(() => (sim.ultimaRodada.trechos || []).length === 1 && /trecho 1 da bancada gravado/.test($("msg").textContent), null, { timeout: 30000 });
+    await pg.waitForFunction(() => (sim.ultimaRodada.trechos || []).length === 1 && /trecho 1 do Run gravado/.test($("msg").textContent), null, { timeout: 30000 });
     const t1 = await pg.evaluate(() => ({ msg: $("msg").textContent, href: ($("msg").querySelector("a") || {}).href || "", hist: historico.slice(0, 3).map((x) => x.t) }));
-    ok(/trecho 1 da bancada gravado: 50(\.0)? ms a partir de/.test(t1.msg) && /\/maisim\/scope\/\?a=.*_trecho1/.test(decodeURIComponent(t1.href)) && t1.hist.some((x) => /trecho 1 da bancada gravado/.test(x)),
+    ok(/trecho 1 do Run gravado: 50(\.0)? ms a partir de/.test(t1.msg) && /\/maisim\/scope\/\?a=.*_trecho1/.test(decodeURIComponent(t1.href)) && t1.hist.some((x) => /trecho 1 do Run gravado/.test(x)),
       `o trecho 1 pronto: "${t1.msg}" (link ${decodeURIComponent(t1.href).slice(-60)})`);
     // 3. um trecho longo: o andamento no cartão e o botão esperando; depois, pronto
     await pg.click("#vivos .vv-gravar"); await pg.waitForSelector('.modal input[name="segundos"]');

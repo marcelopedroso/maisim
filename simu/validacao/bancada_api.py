@@ -151,7 +151,7 @@ try:
        f"o estado continua entre os blocos: y sobe 1 V/s ({inclin:.9f}) e vale t − t_mov no começo da janela "
        f"({y[0]:.6f} = {t[0]:.6f} − {t_mv})")
     resumo = (pastas[-1] / "resumo.md").read_text()
-    lb = re.search(r"^- (?:bancada \(rodada sem fim.*? de (\S+) a (\S+) s;|bench \(run without an end.*? from (\S+) to (\S+) s;)",
+    lb = re.search(r"^- (?:Run \(rodada sem fim.*? de (\S+) a (\S+) s;|continuous run \(no end.*? from (\S+) to (\S+) s;)",
                    resumo, re.M)
     t0r, t1r = ([float(x) for x in lb.groups() if x is not None] + [None, None])[:2] if lb else (None, None)
     ok(lb is not None and t0r is not None and abs(t0r - float(t[0])) <= 1e-3 * abs(float(t[0])) + 1e-9

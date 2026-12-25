@@ -26,10 +26,10 @@ T = {
     "scope_srv.circuito_novo": {"pt": "novo (sem arquivo)", "en": "new (no file)"},
     # de onde veio uma gravação da bancada (na lista de rodadas e no Figuras: uma captura não é uma rodada completa)
     # (a janela é o último quadro em resolução cheia: numa bancada rápida, de antes do "agora" da captura — o texto diz os dois)
-    "scope_srv.origem_bancada": {"pt": "bancada: a última janela ({jan} em {t0})", "en": "bench: the last window ({jan} at {t0})"},
-    "scope_srv.origem_trecho": {"pt": "trecho {n} da bancada: {dur} a partir de {t0}", "en": "bench stretch {n}: {dur} from {t0}"},
+    "scope_srv.origem_bancada": {"pt": "Run: a última janela ({jan} em {t0})", "en": "Continuous: the last window ({jan} at {t0})"},
+    "scope_srv.origem_trecho": {"pt": "trecho {n} do Run: {dur} a partir de {t0}", "en": "stretch {n} of the continuous run: {dur} from {t0}"},
     "scope_srv.origem_trecho_parado": {"pt": " (parado antes do fim)", "en": " (stopped before the end)"},
-    "scope_srv.origem_captura": {"pt": "captura {n} da bancada em {t} (janela de {jan} em {t0})", "en": "bench capture {n} at {t} ({jan} window at {t0})"},
+    "scope_srv.origem_captura": {"pt": "captura {n} do Run em {t} (janela de {jan} em {t0})", "en": "continuous-run capture {n} at {t} ({jan} window at {t0})"},
     # o módulo Figuras (figura.py)
     "figura.sem_matplotlib": {"pt": "as figuras para artigo usam o matplotlib, que não está instalado (na versão de programador: pip install matplotlib)",
                               "en": "the paper figures use matplotlib, which is not installed (in the developer version: pip install matplotlib)"},

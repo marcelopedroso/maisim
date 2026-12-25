@@ -48,7 +48,7 @@ const SCOPE = PAGINA_URL + "/maisim/scope/";
     const vis = await sc.evaluate(() => { const p = paineis()[0], bt = p.el.querySelector(".b-banc");
       return { corpo: document.body.classList.contains("com-bancada"), botao: getComputedStyle(bt).display !== "none" && bt.offsetWidth > 0, txt: bt.textContent,
         captura: !$("bt-captura").hidden, abrir: !$("bt-captura-abrir").hidden }; });
-    ok(vis.corpo && vis.botao && vis.txt === "Bancada ▾" && vis.captura && !vis.abrir, `com a bancada ao vivo: Bancada ▾ no painel e "Capturar a tela" em cima ${JSON.stringify(vis)}`);
+    ok(vis.corpo && vis.botao && vis.txt === "Run ▾" && vis.captura && !vis.abrir, `com a bancada ao vivo: Bancada ▾ no painel e "Capturar a tela" em cima ${JSON.stringify(vis)}`);
     // o painel: y e s; pelo menu, Rolagem
     await sc.evaluate(() => { const p = paineis()[0]; p.sinais = ["y", "s"]; guardaLayout(); criaGrafico(p); });
     await sc.click(".cartao .b-banc");
@@ -118,7 +118,7 @@ const SCOPE = PAGINA_URL + "/maisim/scope/";
     await sc.waitForFunction(() => paineis()[0].u && document.querySelector("table.most tr[data-c=u] .v-atual"), null, { timeout: 15000 });
     const ab = await sc.evaluate(() => ({ rot: $("sel-a").selectedOptions[0].textContent, origem: A.meta.origem, n: A.dados.t.length, rol: paineis()[0].u.data[0].length,
       u: document.querySelector("table.most tr[data-c=u] .v-atual").textContent, botao: !$("bt-captura").hidden }));
-    ok(/captura 1 da bancada em .+ \(janela de 0\.04 s em .+\)/.test(ab.rot) && ab.origem === "captura" && ab.n === 401 && ab.rol > 3 && ab.u === "1" && !ab.botao,
+    ok(/captura 1 do Run em .+ \(janela de 0\.04 s em .+\)/.test(ab.rot) && ab.origem === "captura" && ab.n === 401 && ab.rol > 3 && ab.u === "1" && !ab.botao,
        `a captura aberta no Carregar: "${ab.rot}", a janela (${ab.n} amostras), a Rolagem (${ab.rol} colunas) e o Mostrador (u = ${ab.u}); sem o botão de capturar`);
 
     // 6. de volta ao ao vivo; o Parar: o botão some, e a gravação do Parar abre com a Rolagem e diz o que é
@@ -131,7 +131,7 @@ const SCOPE = PAGINA_URL + "/maisim/scope/";
     await sc.evaluate(async (arq) => { entraComparar("carregar"); await listaRodadas(); $("sel-a").value = arq; await carregaEscolhidas(); }, arqFim);
     await sc.waitForFunction(() => A && A.arq && A.bancada && paineis()[0].u, null, { timeout: 20000 });
     const pf = await sc.evaluate(() => ({ rot: $("sel-a").selectedOptions[0].textContent, origem: A.meta.origem, rol: paineis()[0].u.data[0].length, x1: paineis()[0].u.data[0].slice(-1)[0], t1: A.meta.bancada.t1 }));
-    ok(/bancada: a última janela \(0\.04 s em .+\)/.test(pf.rot) && pf.origem === "bancada" && pf.rol > 3 && Math.abs(pf.x1 - pf.t1) < 0.05 * Math.max(1, pf.t1),
+    ok(/Run: a última janela \(0\.04 s em .+\)/.test(pf.rot) && pf.origem === "bancada" && pf.rol > 3 && Math.abs(pf.x1 - pf.t1) < 0.05 * Math.max(1, pf.t1),
        `a gravação do Parar: "${pf.rot}", com a Rolagem até o fim (${pf.x1.toFixed(3)} s; a janela termina em ${pf.t1.toFixed(3)} s)`);
 
     // 7. uma rodada com fim: sem Bancada ▾ (a não ser no painel já num modo dela, que avisa)
@@ -144,7 +144,7 @@ const SCOPE = PAGINA_URL + "/maisim/scope/";
     await sc.waitForTimeout(500);
     const cf = await sc.evaluate(() => ({ corpo: document.body.classList.contains("com-bancada"),
       bt: paineis().map((p) => getComputedStyle(p.el.querySelector(".b-banc")).display), aviso: (paineis()[0].area.querySelector(".vazio") || {}).textContent || "" }));
-    ok(!cf.corpo && cf.bt[0] !== "none" && cf.bt[2] === "none" && /a rolagem e o mostrador são da bancada/.test(cf.aviso),
+    ok(!cf.corpo && cf.bt[0] !== "none" && cf.bt[2] === "none" && /a rolagem e o mostrador são do Run/.test(cf.aviso),
        `numa rodada com fim: Bancada ▾ só no painel já num modo dela, que avisa ("${cf.aviso.slice(0, 50)}…"; ${cf.bt})`);
     await sc.click(".cartao .b-banc"); await sc.click(".menu-banc [data-b=janela]");
     await sc.waitForFunction(() => !paineis()[0].banc && paineis()[0].u && getComputedStyle(paineis()[0].el.querySelector(".b-banc")).display === "none", null, { timeout: 10000 });
@@ -156,7 +156,7 @@ const SCOPE = PAGINA_URL + "/maisim/scope/";
     await sc.evaluate(() => { const p = paineis()[0]; p.banc = "rolagem"; marcaBanc(p); criaGrafico(p); });
     const en = await sc.evaluate(() => { const p = paineis()[1]; return { bt: p.el.querySelector(".b-banc").textContent, cab: [...p.el.querySelectorAll("th")].map((x) => x.textContent),
       rot: $("sel-a").selectedOptions[0].textContent, eixo: (paineis()[0].u && paineis()[0].u.series[0].label) || "" }; });
-    ok(en.bt === "Bench ▾" && en.cab.join("|") === "Signal|Now|Mean|RMS" && /bench: the last window/.test(en.rot) && en.eixo === "bench time",
+    ok(en.bt === "Continuous ▾" && en.cab.join("|") === "Signal|Now|Mean|RMS" && /Continuous: the last window/.test(en.rot) && en.eixo === "continuous-run time",
        `em inglês: ${JSON.stringify(en)}`);
 
     ok(!erros.length, `sem erro de JavaScript nem diálogo do navegador${erros.length ? ": " + erros.join(" | ") : ""}`);

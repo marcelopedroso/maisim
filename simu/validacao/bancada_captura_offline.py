@@ -109,12 +109,12 @@ with lingua.com("pt"):
     r_cap, r_fim, r_q = srv.rotulo_rodada(srv.Path(cap)), srv.rotulo_rodada(srv.Path(fim)), srv.rotulo_rodada(srv.Path(com_fim))
 with lingua.com("en"):
     e_cap, e_fim = srv.rotulo_rodada(srv.Path(cap)), srv.rotulo_rodada(srv.Path(fim))
-ok(re.search(r"captura 1 da bancada em 5 s \(janela de [\d.]+ s em [\d.]+ s\)", r_cap) and re.search(r"bench capture 1 at 5 s \([\d.]+ s window at [\d.]+ s\)", e_cap),
+ok(re.search(r"captura 1 do Run em 5 s \(janela de [\d.]+ s em [\d.]+ s\)", r_cap) and re.search(r"continuous-run capture 1 at 5 s \([\d.]+ s window at [\d.]+ s\)", e_cap),
    f"a lista: a captura diz o que é, quando e de quando é a janela, nos dois idiomas ({r_cap!r} / {e_cap!r})")
-ok("bancada: a última janela (0.0199 s em 5.98 s)" in r_fim and "bench: the last window (0.0199 s at 5.98 s)" in e_fim,   # 200 amostras: 199 Δt
+ok("Run: a última janela (0.0199 s em 5.98 s)" in r_fim and "Continuous: the last window (0.0199 s at 5.98 s)" in e_fim,   # 200 amostras: 199 Δt
    f"a lista: o Parar da bancada diz que é a última janela, de que tamanho e de quando ({r_fim!r})")
 # (o nome da pasta temporária é ao acaso: pode ter "captura 1…")
-ok("última janela" not in r_q and "captura 1 da bancada" not in r_q, f"a lista: uma rodada com fim, sem origem ({r_q!r})")
+ok("última janela" not in r_q and "captura 1 do Run" not in r_q, f"a lista: uma rodada com fim, sem origem ({r_q!r})")
 antiga = dict(mf); antiga.pop("origem")                   # uma gravação do Parar de antes (a F4: o meta.bancada, sem a origem)
 ok(srv.origem_rodada(antiga).startswith(lingua.tr("scope_srv.origem_bancada", jan="", t0="")[:8]),
    "a lista: uma gravação da bancada de antes (sem a origem) também diz que é a última janela")

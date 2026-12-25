@@ -130,19 +130,19 @@ with lingua.com("pt"):
     o_pt_parado = srv.origem_rodada(dict(mt, trecho=dict(mt["trecho"], completo=False)))
 with lingua.com("en"):
     o_en = srv.origem_rodada(mt)
-ok(o_pt.startswith("trecho 2 da bancada: ") and ("0,01 s" in o_pt or "0.01 s" in o_pt), f"a lista do scope, em português: {o_pt!r}")
-ok(o_en.startswith("bench stretch 2: ") and "from" in o_en, f"a lista do scope, em inglês: {o_en!r}")
+ok(o_pt.startswith("trecho 2 do Run: ") and ("0,01 s" in o_pt or "0.01 s" in o_pt), f"a lista do scope, em português: {o_pt!r}")
+ok(o_en.startswith("stretch 2 of the continuous run: ") and "from" in o_en, f"a lista do scope, em inglês: {o_en!r}")
 ok(o_pt_parado.endswith("(parado antes do fim)"), f"o trecho parado antes do fim diz isso: {o_pt_parado!r}")
 with lingua.com("pt"):
     resumo_rodada.escreve(npz, dt, estado={"estado": "fim"})
 md = open(os.path.join(dt, "resumo.md"), encoding="utf-8").read()
-ok("trecho 2 de uma bancada" in md and os.path.basename(pasta) in md and "vivos.jsonl" in md and "o Parar veio antes" not in md,
+ok("trecho 2 de um Run" in md and os.path.basename(pasta) in md and "vivos.jsonl" in md and "o Parar veio antes" not in md,
    "o resumo diz que é um trecho da bancada, de qual pasta, e onde estão os movimentos de antes")
 np.savez_compressed(npz, meta=np.array(json.dumps(dict(mt, trecho=dict(mt["trecho"], completo=False)))), **{k: np.frombuffer(v, dtype=float) for k, v in d.items()})
 with lingua.com("en"):
     resumo_rodada.escreve(npz, dt, estado={"estado": "parada"})
 md = open(os.path.join(dt, "resumo.md"), encoding="utf-8").read()
-ok("stretch 2 of a bench" in md and "Stop came before the" in md, "em inglês, incompleto: o resumo diz que o Parar veio antes")
+ok("stretch 2 of a continuous run" in md and "Stop came before the" in md, "em inglês, incompleto: o resumo diz que o Parar veio antes")
 
 import shutil  # noqa: E402
 shutil.rmtree(TMP, ignore_errors=True)
