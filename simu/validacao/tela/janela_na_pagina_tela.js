@@ -8,9 +8,10 @@
 // (?conta=1&no_editor=, ?modelo=&espera=1, ?ia=1) chega lá com o aviso. E o "+ Novo circuito" (o cartão da página inicial e
 // o botão do editor): atrás da janela do nome, a folha em branco (sem o Controle e o Scope do de antes); cancelando, volta.
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
+const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(corpo) } : {}).then((r) => r.json());
 const PI = "exemplos/exemplo_controle_pi.ipes";
 
@@ -22,7 +23,7 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
     const pg = await (await b.newContext({ viewport: { width: 1300, height: 860 }, colorScheme: "light" })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     const circuito = []; pg.on("request", (r) => { if (/\/maisim\/simu\/(editor\/abrir|circuito\?|editor\/novo)/.test(r.url())) circuito.push(r.url().replace(/^.*\/maisim\/simu\//, "")); });
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#maisim-nav .item.conta:not([hidden])", { timeout: 20000 });
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#maisim-nav .item.conta:not([hidden])", { timeout: 20000 });
     const quadro = () => pg.frames().find((f) => /\/maisim\/simu\/\?vista=/.test(f.url()));
     const naoHa = () => pg.waitForFunction(() => !document.getElementById("maisim-janela"), null, { timeout: 5000 }).then(() => true, () => false);
 
@@ -35,7 +36,7 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
     const editorAtras = fr ? await fr.evaluate(() => ({ dados: typeof dados !== "undefined" && !!dados, header: getComputedStyle(document.querySelector("header")).visibility,
       fundo: getComputedStyle(document.body).backgroundColor })).catch(() => null) : null;
     await pg.screenshot({ path: "janela_conta_inicio.png" });
-    ok(viu && janela && /Conta MaiSim/.test(titulo) && pg.url() === "http://localhost:7200/" && !!(await pg.$("#cartao-novo")),
+    ok(viu && janela && /Conta MaiSim/.test(titulo) && pg.url() === PAGINA_URL + "/" && !!(await pg.$("#cartao-novo")),
       `a nuvem na página inicial: a janela "${titulo}" por cima dela, e o endereço continua ${pg.url()}`);
     ok(editorAtras && !editorAtras.dados && editorAtras.header === "hidden" && editorAtras.fundo === "rgba(0, 0, 0, 0)" && !circuito.length,
       `nenhum circuito aberto nem lido para a janela (pedidos: ${circuito.join(", ") || "nenhum"}; o editor do quadro escondido e transparente: ${JSON.stringify(editorAtras)})`);
@@ -72,7 +73,7 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
     const fechou = await naoHa();
     const foco = await pg.evaluate(() => document.activeElement && document.activeElement.classList.contains("conta"));
     const solta = await pg.evaluate(() => ![...document.body.children].some((x) => x.inert));
-    ok(inerte && !fora && fechou && foco && solta && pg.url() === "http://localhost:7200/",
+    ok(inerte && !fora && fechou && foco && solta && pg.url() === PAGINA_URL + "/",
       `a página de fora inerte (${inerte}; o Tab não chega nela: "${fora}"); o Esc com o foco fora fecha (${fechou}), o foco volta à nuvem (${foco}) e nada fica inerte (${solta})`);
 
     // a IA (as contas da IA): a mesma coisa, fechada pelo Fechar da janela
@@ -80,11 +81,11 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
     const viuIA = await pg.waitForFunction(() => { const f = document.getElementById("maisim-janela"); return f && f.style.opacity === "1"; }, null, { timeout: 30000 }).then(() => true, () => false);
     const fi = quadro();
     const tIA = fi ? await fi.waitForSelector(".modal.cla h3", { timeout: 15000 }).then((h) => h.textContent(), () => "") : "";
-    ok(viuIA && /contas/.test(tIA) && pg.url() === "http://localhost:7200/" && !circuito.length, `a IA na página inicial: "${tIA}" por cima dela, sem abrir circuito (${circuito.join(", ") || "nenhum"})`);
+    ok(viuIA && /contas/.test(tIA) && pg.url() === PAGINA_URL + "/" && !circuito.length, `a IA na página inicial: "${tIA}" por cima dela, sem abrir circuito (${circuito.join(", ") || "nenhum"})`);
     // o Fechar pelo seletor, achado na hora do clique: a janela se redesenha quando chega o estado das IAs (~0,1 s depois de
     // aparecer), e um botão guardado antes disso já saiu da página (o clique nele não fecha nada; no Windows, sempre)
     if (fi) await fi.locator(".modal.cla .m-ok").click({ timeout: 15000 }).catch(() => {});
-    ok(await naoHa() && pg.url() === "http://localhost:7200/", "o Fechar da janela das contas tira o quadro, e a página inicial fica");
+    ok(await naoHa() && pg.url() === PAGINA_URL + "/", "o Fechar da janela das contas tira o quadro, e a página inicial fica");
 
     // o clique fora da janela (no fundo escurecido) também fecha
     await pg.click("#maisim-nav .item.conta");
@@ -94,12 +95,12 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
 
     // o F5 na página inicial continua nela
     await pg.reload(); await pg.waitForSelector("#cartao-novo", { timeout: 5000 }).catch(() => {});
-    ok(pg.url() === "http://localhost:7200/" && !circuito.length && !!(await pg.$("#cartao-novo")), `F5 na página inicial: continua em ${pg.url()}`);
+    ok(pg.url() === PAGINA_URL + "/" && !circuito.length && !!(await pg.$("#cartao-novo")), `F5 na página inicial: continua em ${pg.url()}`);
 
     // o tema escuro: o quadro com o mesmo esquema de cores da página de dentro, e a página inicial à vista atrás (escurecida):
     // com esquemas diferentes, o Chrome pinta o quadro opaco (o trilho e a página somem atrás de um fundo escuro inteiro)
     await pg.evaluate(() => localStorage.setItem("maisim-tema", "escuro"));
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#maisim-nav .item.conta:not([hidden])", { timeout: 20000 });
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#maisim-nav .item.conta:not([hidden])", { timeout: 20000 });
     await pg.click("#maisim-nav .item.conta");
     await pg.waitForFunction(() => { const f = document.getElementById("maisim-janela"); return f && f.style.opacity === "1"; }, null, { timeout: 30000 }).catch(() => {});
     const fe = quadro();
@@ -115,17 +116,17 @@ const PI = "exemplos/exemplo_controle_pi.ipes";
     await pg.evaluate(() => localStorage.removeItem("maisim-tema"));
 
     // o que a janela sobre outra página manda ao editor chega lá com o aviso (e o parâmetro sai do endereço)
-    await pg.goto("http://localhost:7200/maisim/simu/?conta=1&no_editor=circuito_teste");
+    await pg.goto(PAGINA_URL + "/maisim/simu/?conta=1&no_editor=circuito_teste");
     const noEd = await pg.waitForSelector(".modal.conta #nuvem-aviso", { timeout: 30000 }).then((x) => x.textContent(), () => "");
     ok(/circuito_teste/.test(noEd) && /Baixar/.test(noEd) && !/no_editor/.test(pg.url()), `Baixar (ou Resolver) de um circuito aberto no editor: "${noEd}" (${pg.url()})`);
     await pg.keyboard.press("Escape");
-    await pg.goto(`http://localhost:7200/maisim/simu/?modelo=${encodeURIComponent(PI)}&espera=1`);
+    await pg.goto(`${PAGINA_URL}/maisim/simu/?modelo=${encodeURIComponent(PI)}&espera=1`);
     const espera = await pg.waitForFunction(() => /versão nova/.test(document.getElementById("msg").textContent) && document.getElementById("msg").textContent, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => "");
     ok(!!espera && !/espera/.test(pg.url()), `um compartilhado aberto com a versão nova esperando: "${espera}" (${pg.url()})`);
-    await pg.goto(`http://localhost:7200/maisim/simu/?modelo=${encodeURIComponent(PI)}&ia=1`);
+    await pg.goto(`${PAGINA_URL}/maisim/simu/?modelo=${encodeURIComponent(PI)}&ia=1`);
     const ia = await pg.waitForFunction(() => document.body.classList.contains("com-ia"), null, { timeout: 30000 }).then(() => true, () => false);
     ok(ia && !/[?&]ia=/.test(pg.url()), `o "Pedir à IA": o editor com a conversa aberta (${ia}; ${pg.url()})`);
-    await pg.goto("http://localhost:7200/"); await pg.waitForSelector("#cartao-novo");
+    await pg.goto(PAGINA_URL + "/"); await pg.waitForSelector("#cartao-novo");
 
     // "+ Novo circuito" do cartão: atrás da janela do nome, a folha em branco; cancelando, o circuito de antes volta
     const visiveis = () => pg.evaluate(() => [...document.querySelectorAll("#svg g.el")].filter((e) => getComputedStyle(e).visibility !== "hidden").length);

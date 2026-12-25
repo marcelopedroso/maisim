@@ -3,7 +3,8 @@
 // rodada e ☰ Índice, + Painel, + Painel XY, + Seção e Por linha; o resto (Ao vivo / Comparar, A e B, Carregar, Fixar eixos,
 // Pausar, Layout, exportar, importar, salvar figura, apagar, ?) some até o ▾; fica guardado ao recarregar; a dica no idioma
 const { chromium } = require("playwright");
-const B = "http://localhost:7200";
+const { PAGINA_URL } = require("./_servidor.js");
+const B = PAGINA_URL;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const PRINCIPAIS = ["bt-indice", "bt-painel", "bt-painel-xy", "bt-secao", "bt-porlinha", "status", "bt-cab"];

@@ -36,6 +36,8 @@ import ler_config  # noqa: E402
 import lingua  # noqa: E402
 import corpo_pedido  # noqa: E402  (o corpo de um pedido lido até o fim antes de fechar)
 import textos_pagina  # noqa: E402,F401  (os textos da página, no dicionário)
+sys.path.append(str(AQUI.parent / "simu"))
+import arquivos  # noqa: E402  (o lancador.json lido com as novas tentativas do Windows)
 
 ler_config.aplica()
 PUBLICO, INICIO = AQUI / "public", AQUI / "index.html"
@@ -88,7 +90,16 @@ def vida():
         return {**VIDA, "abas": len(VIVAS)}
 
 
-PORTA = {"pagina": None}                 # a porta desta página (no main): o Host e a Origin aceitos
+def lancador_pronto():
+    """A página "Abrindo o MaiSim…": o lançador já subiu o Gecko e o motor? No Windows, o lancador.json lido com novas tentativas:
+    no instante em que o lançador o troca, abri-lo dá "Permission denied" (lancador.do_registro)."""
+    try:
+        return bool(json.loads(arquivos.de_novo((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text)).get("pronto", True))
+    except (KeyError, OSError, ValueError):
+        return True                                       # sem lançador (a versão de programador): nada a esperar
+
+
+PORTA = {"pagina": None}                # a porta desta página (no main): o Host e a Origin aceitos
 TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")   # o nome de um campo do cabeçalho (RFC 9110)
 PRAZO_CABECALHO = 15                       # s: para o cabeçalho inteiro chegar (não por pedaço), senão a conexão cai
 
@@ -232,11 +243,7 @@ class Pagina(socketserver.BaseRequestHandler):
             sinal_de_vida(parse_qs(alvo.partition("?")[2]))
             return self.resposta(200, json.dumps({"vigiada": time.time() - VIGIA["t"] < 15}).encode(), "application/json")
         if caminho == "/maisim/pronto":                   # a página "Abrindo o MaiSim…": o lançador já subiu o Gecko e o motor?
-            try:
-                pronto = bool(json.loads((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text()).get("pronto", True))
-            except (KeyError, OSError, ValueError):
-                pronto = True                             # sem lançador (a versão de programador): nada a esperar
-            return self.resposta(200, json.dumps({"pronto": pronto}).encode(), "application/json")
+            return self.resposta(200, json.dumps({"pronto": lancador_pronto()}).encode(), "application/json")
         if caminho == "/maisim/vivo/ultimo":
             VIGIA["t"] = time.time()
             return self.resposta(200, json.dumps(vida()).encode(), "application/json")

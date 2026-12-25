@@ -3,8 +3,10 @@
     python3 simu/validacao/site_video/monta.py ../maisim-website/public/img   (o grava.sh faz tudo)"""
 import json, os, subprocess, sys
 from PIL import Image
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # o simu/validacao, do _servidor
+from _servidor import PASTA_DADOS  # noqa: E402
 
-AQUI = os.path.expanduser("~/.cache/maisim_teste/site_video")   # o que grava.js deixou
+AQUI = str(PASTA_DADOS / "site_video")   # o que grava.js deixou
 FF = os.path.expanduser("~/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux")
 SAIDA = sys.argv[1]                                      # a pasta site/img
 m = json.load(open(os.path.join(AQUI, "marcas.json")))

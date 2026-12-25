@@ -10,6 +10,9 @@ R="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$R/config/fala.sh"
 A="$(cd "${1:-$R/pacote/.build/MaiSim.AppDir}" && pwd)"
 P=7600
+# a licença e os avisos do Java que vai no pacote (nos outros módulos, links para os do java.base: nenhum pode estar quebrado)
+if [ ! -s "$A/jre/legal/java.base/LICENSE" ] || [ -n "$(find "$A/jre/legal" -xtype l)" ]; then
+  fala "fumaça: FALHOU — falta a licença do Java em $A/jre/legal" "smoke: FAILED — the Java license is missing in $A/jre/legal" >&2; exit 1; fi
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # só o perfil do pacote ("só usar") e o daqui: nada do ambiente de quem chama
 for k in $(compgen -v MAISIM_); do unset "$k"; done

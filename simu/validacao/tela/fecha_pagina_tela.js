@@ -1,16 +1,20 @@
 // fechar a janela fecha o MaiSim (24/10, Marcelo: no Windows, fechada a janela, o pythonw e o java ficavam no ar escondidos
-// e travavam os arquivos da atualização). Um lançador à parte, do zero (app/lancador.py --abrir, portas 7300–7306, tela :73,
-// dados e cache numa pasta temporária, sem abrir navegador: MAISIM_NAVEGADOR=nenhum), e a página no Chromium do Playwright:
+// e travavam os arquivos da atualização). Um lançador à parte, do zero (app/lancador.py --abrir, nas portas e na tela à
+// parte deste teste: o a_parte do ../_servidor.py, 7220–7226 e :722 no perfil de teste; dados e cache numa pasta
+// temporária, sem abrir navegador: MAISIM_NAVEGADOR=nenhum), e a página no Chromium do Playwright:
 //   - a página dá sinal de vida (/maisim/vivo/ultimo: uma aberta); trocar de página (início → simu) não desliga;
 //   - o ícone de novo, com o lançador no ar, só abre a janela e sai (o primeiro continua);
 //   - com mudança não salva, fechar a janela pergunta antes (beforeunload);
 //   - fechada a página com uma rodada em andamento, o MaiSim espera a rodada (fica no ar);
-//   - acabada a rodada, ele desliga sozinho: o lançador sai e as portas 7300–7304 ficam livres.
-// Leva ~1,5 min (o Gecko sobe do zero). Não mexe na instância de teste (7200) nem na do Marcelo.
+//   - acabada a rodada, ele desliga sozinho: o lançador sai e as portas da página, do simulador, do scope, do Gecko e do
+//     motor ficam livres.
+// Leva ~1,5 min (o Gecko sobe do zero). Não mexe na instância de teste (7200) nem na do mantenedor (7400).
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const fs = require("fs"), os = require("os"), path = require("path"), net = require("net");
-const RAIZ = path.resolve(__dirname, "../../.."), B = 7300, URL0 = `http://localhost:${B}`;
+const { aParte } = require("./_servidor.js");
+const [B, TELA] = aParte("fecha_pagina_tela");   // as sete portas e a tela virtual deste teste, a partir do perfil
+const RAIZ = path.resolve(__dirname, "../../.."), URL0 = `http://localhost:${B}`;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,7 +26,7 @@ const ate = async (cond, s) => { const fim = Date.now() + s * 1000; while (Date.
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "maisim-fecha-"));
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("MAISIM_")));   // sem o perfil de teste do ci.sh
-Object.assign(env, { MAISIM_PORTA: String(B), MAISIM_TELA_X: ":73", MAISIM_DADOS: `${T}/d`, MAISIM_CACHE: `${T}/c`, MAISIM_NAVEGADOR: "nenhum",
+Object.assign(env, { MAISIM_PORTA: String(B), MAISIM_TELA_X: TELA, MAISIM_DADOS: `${T}/d`, MAISIM_CACHE: `${T}/c`, MAISIM_NAVEGADOR: "nenhum",
   MAISIM_CLAUDE_DIR: `${T}/claude`, MAISIM_CURSOR_DIR: `${T}/cursor`, MAISIM_EXEMPLOS_GECKO: "0" });
 ["PAGINA", "SIMU", "SCOPE", "GECKO", "MOTOR", "TELA", "VNC"].forEach((k, i) => { env[`MAISIM_PORTA_${k}`] = String(B + i); });   // nem um .env da raiz muda
 const lanca = () => { const p = spawn(process.env.MAISIM_PYTHON || "python3", ["app/lancador.py", "--abrir"], { cwd: RAIZ, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -75,7 +79,7 @@ const lanca = () => { const p = spawn(process.env.MAISIM_PYTHON || "python3", ["
     const saiu = await ate(() => l.fim !== null, 60);
     ok(saiu && /janela do MaiSim fechou|MaiSim window was closed/.test(l.saida), `acabada a rodada, o lançador desligou sozinho em ${Math.round((Date.now() - t1) / 1000)} s (saída ${l.fim})`);
     const livres = await ate(async () => { for (let i = 0; i < 5; i++) if (await noAr(B + i)) return false; return true; }, 20);
-    ok(livres, "as portas 7300–7304 ficaram livres (página, simulador, scope, Gecko e motor)");
+    ok(livres, `as portas ${B}–${B + 4} ficaram livres (página, simulador, scope, Gecko e motor)`);
   } catch (e) { ok(false, `o teste caiu: ${e.message}`); }
   finally {
     if (b) await b.close();
