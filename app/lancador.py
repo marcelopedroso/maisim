@@ -33,6 +33,7 @@ WIN = os.name == "nt"
 sys.path.insert(0, str(RAIZ / "config"))
 sys.path.insert(1, str(RAIZ / "simu"))
 import processos  # noqa: E402,F401   no Windows: o tasklist/taskkill e o javac sem janela de prompt piscando
+import arquivos  # noqa: E402         o lancador.json trocado de uma vez, com as novas tentativas do Windows
 # no Windows, o padrão dos arquivos e do texto é o cp1252 (um "≈" no resumo da rodada derrubava a gravação): os servidores
 # Python em UTF-8 (PYTHONUTF8) e os Java também (-Dfile.encoding), como no Linux
 UTF8_JAVA = ["-Dfile.encoding=UTF-8"] if WIN else []
@@ -126,15 +127,15 @@ def _propriedades_janela(hwnd, novos=None):
         ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(tabela[2])(ps)                                # Release
 
 
-def marca_janela(icone, comando, segundos=60):
+def marca_janela(novos, segundos=60):
     """Espera a janela do MaiSim no navegador (a que o Edge/Chrome abriu com --app=http://localhost:…, cujo ID tem
-    ".localhost_") e põe nela o nosso AppUserModelID, o ícone, o comando e o nome de relançamento. Numa linha à parte: a
-    janela leva alguns segundos para aparecer e o lançador segue subindo o Gecko."""
+    ".localhost_") e põe nela as propriedades novas ({pid da PKEY_AppUserModel_*: texto}: o nosso AppUserModelID, o ícone, o
+    comando e o nome de relançamento). Numa linha à parte: a janela leva alguns segundos para aparecer e o lançador segue
+    subindo o Gecko."""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32
     ctypes.windll.ole32.CoInitialize(None)
-    novos = {5: AUMID, 3: f"{icone},0", 2: comando, 4: "MaiSim"}
     fim = time.time() + segundos
     while time.time() < fim:
         achadas = []
@@ -176,6 +177,40 @@ def migra_cache_antigo():
                 shutil.move(str(novo.parent / nome), str(novo / nome))
         except OSError:
             pass
+
+
+def porta_livre(porta):
+    """Dá para escutar nesta porta de 127.0.0.1? (também não dá numa faixa reservada pelo Windows, que o no_ar não vê)"""
+    with socket.socket() as s:
+        if WIN:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            s.bind(("127.0.0.1", porta))
+            return True
+        except OSError:
+            return False
+
+
+def prepara_loja():
+    """Na Microsoft Store não há assistente de instalação. Na primeira vez, grava a config que ele gravaria: a porta (a
+    7100 ou, com alguma das sete ocupada, a seguinte de 100 em 100) e a pasta dos circuitos do MaiSim instalado pelo .exe,
+    se houver um (quem passa para o da loja continua vendo os seus circuitos)."""
+    import ler_config
+    if not ler_config.familia_loja() or ler_config.arquivo_pessoal().exists():
+        return
+    antes = {}
+    try:
+        antes = ler_config._le(Path(os.environ.get("APPDATA") or "") / "MaiSim" / "maisim.env")
+    except ValueError:                                   # a config do outro com uma linha estranha: fica o padrão
+        pass
+    base = next((b for b in range(7100, 65000, 100) if not ler_config.porta_bloqueada(b)
+                 and all(porta_livre(p) for p in range(b, b + len(ler_config.PORTAS)))), 7100)
+    linhas = ["# MaiSim: a porta e a pasta dos seus circuitos (gravado na primeira vez; pode editar)", f"MAISIM_PORTA={base}"]
+    if antes.get("MAISIM_DADOS"):
+        linhas.append(f"MAISIM_DADOS={antes['MAISIM_DADOS']}")
+    arq = ler_config.arquivo_pessoal()
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    arq.write_text("\n".join(linhas) + "\n", encoding="utf-8")
 
 
 def wsl():
@@ -289,8 +324,25 @@ class Lancador:
         return p
 
     def grava(self):
+        """O lancador.json, de uma vez (um arquivo ao lado + troca): quem lê no meio nunca o vê vazio. Escrito no lugar, ele ficava
+        vazio por um instante, e quem o lia ali (o --parar do Atualizar e do desinstalador, a página "Abrindo o MaiSim…", a
+        atualização, outro clique no ícone) achava que não havia lançador no ar: o --parar dizia isso e não parava nada.
+        Se a troca não der nem com as novas tentativas (no Windows, o arquivo preso por mais de 2 s), grava no lugar, como antes:
+        o pior caso volta a ser um instante vazio, e não o registro velho, ou nenhum (a troca pode tê-lo apagado), até a próxima."""
+        tmp = self.estado.with_name(f".lancador_{os.getpid()}.tmp")   # um por processo: um --parar --forcar também grava
+        dados = json.dumps({"lancador": os.getpid(), "abrir": self.abrir, "sem_gecko": self.sem_gecko, "parando": self.parando, "pronto": self.pronto, "processos": {n: p.pid for n, p in self.subiu.items()}})
         try:
-            self.estado.write_text(json.dumps({"lancador": os.getpid(), "abrir": self.abrir, "sem_gecko": self.sem_gecko, "parando": self.parando, "pronto": self.pronto, "processos": {n: p.pid for n, p in self.subiu.items()}}))
+            tmp.write_text(dados)
+            arquivos.troca(tmp, self.estado)             # no Windows, tenta de novo se alguém o lê naquele instante
+            return
+        except OSError:
+            pass
+        try:
+            self.estado.write_text(dados)
+        except OSError:
+            pass
+        try:
+            tmp.unlink(missing_ok=True)
         except OSError:
             pass
 
@@ -463,8 +515,9 @@ class Lancador:
         self.anterior = anterior
         if vivo(anterior.get("lancador")) or not (no_ar(self.porta("GECKO")) and no_ar(self.porta("MOTOR"))):
             return
+        linhas = linhas_de_comando(anterior.get("processos", {}).values())
         self.subiu.update({n: Morto(pid) for n, pid in anterior.get("processos", {}).items()
-                           if n in ("gecko", "motor", "xvfb", "x11vnc", "websockify") and vivo(pid)})
+                           if n in ("gecko", "motor", "xvfb", "x11vnc", "websockify") and do_maisim(pid, n, True, linhas)})
 
     RELIGA_MAX, RELIGA_JANELA = 3, 600                   # no máximo 3 religadas em 10 min; depois a vigia desiste
 
@@ -604,7 +657,12 @@ class Lancador:
             exe = Path(sys.executable).with_name("pythonw.exe")
             perfil = " --produto" if os.environ.get("MAISIM_PERFIL") == "produto" else ""
             comando = f'"{exe if exe.is_file() else sys.executable}" "{Path(__file__).resolve()}"{perfil} --abrir'
-            threading.Thread(target=marca_janela, args=(icone, comando), daemon=True).start()
+            import ler_config
+            familia = ler_config.familia_loja()
+            # na loja, o ID do app do pacote (o AppxManifest.xml): o Windows já sabe o nome, o ícone e como abrir, e o caminho
+            # do programa muda a cada versão (fixar a janela na barra com ele quebraria na atualização seguinte)
+            novos = {5: f"{familia}!MaiSim"} if familia else {5: AUMID, 3: f"{icone},0", 2: comando, 4: "MaiSim"}
+            threading.Thread(target=marca_janela, args=(novos,), daemon=True).start()
 
     def para(self, motivo=""):
         """Derruba o que este lançador subiu; o Gecko (e a tela dele) só sem circuito por salvar."""
@@ -648,24 +706,44 @@ def vivo(pid):
         return False
 
 
+def linhas_de_comando(pids):
+    """A linha de comando de cada processo, {pid: linha} (fora quem saiu ou não dá para ler). No Windows, um PowerShell para
+    todos: cada um leva segundos para abrir."""
+    pids = [int(p) for p in pids if p]
+    try:
+        if WIN and pids:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter '" + " OR ".join(f"ProcessId={p}" for p in pids)
+                                + "' | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"],
+                               capture_output=True, text=True, encoding="oem", errors="replace", timeout=30)
+            lidas = (li.strip().partition(" ") for li in r.stdout.splitlines())
+            return {int(n): c for n, _, c in lidas if n.isdigit() and c}
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for p in pids:
+        try:
+            out[p] = Path(f"/proc/{p}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            pass
+    return out
+
+
 def linha_de_comando(pid):
     """A linha de comando de um processo ("" se não der para ler)."""
-    try:
-        if WIN:
-            r = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
-                               capture_output=True, text=True, encoding="oem", errors="replace", timeout=30)
-            return r.stdout.strip()
-        return Path(f"/proc/{int(pid)}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return ""
+    return linhas_de_comando([pid]).get(int(pid), "") if pid else ""
 
 
-def do_maisim(pid, nome):
-    """O pid (de um lancador.json antigo) ainda é aquele processo do MaiSim? Um pid de outro dia pode ser outro programa."""
+MARCAS = {"gecko": "-Dmaisim.dialogos=", "motor": "maisim.MaiSimMotor", "xvfb": "Xvfb", "x11vnc": "x11vnc", "websockify": "websockify",
+          "pagina": "app/pagina.py", "scope": "scope/servidor.py", "simu": "simu/servidor.py", "lancador": "lancador.py"}
+
+
+def do_maisim(pid, nome, sem_ler=False, linhas=None):
+    """O pid (de um lancador.json antigo) ainda é aquele processo do MaiSim? Um pid de outro dia pode ser outro programa.
+    sem_ler: a resposta quando a linha de comando não dá para ler (o PowerShell bloqueado, no Windows); linhas: as já lidas."""
     if not vivo(pid):
         return False
-    c = linha_de_comando(pid)
-    return {"gecko": "-Dmaisim.dialogos=", "motor": "maisim.MaiSimMotor", "xvfb": "Xvfb"}.get(nome, "\0") in c
+    c = (linhas if linhas is not None and pid in linhas else linhas_de_comando([pid])).get(pid, "").replace("\\", "/")
+    return MARCAS.get(nome, "\0") in c if c else sem_ler
 
 
 def motores(porta):
@@ -755,6 +833,79 @@ def apaga_pedido(pedido):
             time.sleep(0.1)
 
 
+def do_registro(est):
+    """O lancador.json de agora ({} se não der para ler). No Windows, lido com novas tentativas: no instante em que o lançador o
+    troca (grava), abri-lo dá "Permission denied", e o MaiSim no ar parecia não existir."""
+    try:
+        return json.loads(arquivos.de_novo(est.read_text))
+    except (OSError, ValueError):
+        return {}
+
+
+def forcando(est):
+    """Um --parar --forcar no meio do trabalho (lancador.forcando, com o pid dele)? O que ele ainda vai derrubar está no ar: um
+    lançador que subisse agora acharia as portas ocupadas, daria a página, o scope e o simulador por prontos e ficaria sem eles.
+    Um arquivo de mais de 2 min é de um que caiu no meio (o pid já pode ser de outro programa)."""
+    arq = est.with_name("lancador.forcando")
+    try:
+        return time.time() - arq.stat().st_mtime < 120 and vivo(int(arq.read_text()))
+    except (OSError, ValueError):
+        return False
+
+
+def espera_forcado(est):
+    if forcando(est):
+        fala("um --parar --forcar está terminando; espero e abro em seguida", "a --parar --forcar is finishing; waiting to start")
+        espera(lambda: not forcando(est), 60)
+
+
+def recente(est, segundos=120):
+    """O lancador.json é de agora há pouco? O de antes de o computador reiniciar traz um pid que hoje pode ser de outro programa."""
+    try:
+        return abs(time.time() - est.stat().st_mtime) < segundos
+    except OSError:
+        return False
+
+
+def desligando(est, anterior):
+    """O lançador anterior ainda está desligando, com a página dele já fora do ar? Só se aquele pid ainda for dele: o número pode ter
+    passado a outro programa, e o MaiSim esperaria por ele à toa (sem dar para ler a linha de comando, vale o registro)."""
+    return bool(anterior.get("parando")) and recente(est) and "lancador" in (linha_de_comando(anterior["lancador"]) or "lancador")
+
+
+def vez_de_subir(est, segundos=240):
+    """A vez de subir o MaiSim: um lançador por vez, do começo até a página dele estar no ar. O ícone clicado duas vezes subia dois
+    (os dois não viam nenhum no ar, ou esperavam juntos o anterior sair), e o --parar só achava um. O segundo espera aqui; depois,
+    acha o MaiSim no ar e só abre a janela. A trava é do sistema: some com quem a tem, se ele cair. Devolve o arquivo trancado
+    (fechar entrega a vez), ou None onde não dá para trancar ou se a espera passar do prazo: sobe assim mesmo, como antes."""
+    try:
+        arq = open(est.with_name("lancador.vez"), "a")   # noqa: SIM115
+    except OSError:
+        return None
+    fim, disse = time.monotonic() + segundos, False
+    while True:
+        try:
+            if WIN:
+                import msvcrt
+                arq.seek(0)
+                msvcrt.locking(arq.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(arq, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return arq
+        except (BlockingIOError, PermissionError):       # é de outro (no Windows, o "acesso negado")
+            if time.monotonic() > fim:
+                break
+            if not disse:
+                fala("outro lançador já está abrindo o MaiSim; espero por ele", "another launcher is already opening MaiSim; waiting for it")
+                disse = True
+            time.sleep(0.3)
+        except (OSError, ImportError):                   # um disco que não tranca
+            break
+    arq.close()
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=t("MaiSim: sobe, abre e para (Linux e Windows).", "MaiSim: start, open and stop (Linux and Windows)."))
     ap.add_argument("--produto", action="store_true", help=t("o perfil da versão \"só usar\" (config/produto.env)", "the \"just use it\" profile (config/produto.env)"))
@@ -765,6 +916,7 @@ def main():
     a = ap.parse_args()
     if a.produto:
         os.environ["MAISIM_PERFIL"] = "produto"
+        prepara_loja()
     import ler_config
     try:
         ler_config.aplica()
@@ -777,47 +929,70 @@ def main():
     if a.parar:
         est = Path(os.environ["MAISIM_CACHE"]) / "lancador.json"
         try:
-            e = json.loads(est.read_text())
+            e = json.loads(arquivos.de_novo(est.read_text))   # (no Windows, com novas tentativas: do_registro)
         except (OSError, ValueError):
             fala("nenhum lançador no ar", "no launcher running"); return 0
         pedido = est.with_name("lancador.parar")
-        if vivo(e.get("lancador")) and not a.forcar:     # o lançador no ar: ele mesmo derruba (e pergunta do Gecko)
+        # um lancador.json de antes (o computador desligado sem fechar o MaiSim) traz números de processo que hoje podem ser de
+        # outros programas: só sai o que ainda é do MaiSim, pela linha de comando
+        linhas = linhas_de_comando([e.get("lancador"), *e.get("processos", {}).values()])
+        no_posto = do_maisim(e.get("lancador"), "lancador", True, linhas)
+        if no_posto and not a.forcar:                    # o lançador no ar: ele mesmo derruba (e pergunta do Gecko)
             pedido.write_text("parar")                    # o pedido que ele confere a cada segundo (no Windows não há SIGTERM)
             if espera(lambda: not vivo(e["lancador"]), 60):
                 return 0
             fala("o lançador não respondeu; tente --parar --forcar", "the launcher did not respond; try --parar --forcar")
             return 1
         # o lançador já saiu (ou --forcar): o que ficou no ar dele (o Gecko que ficou por um circuito sem salvar)
+        if a.forcar:                                     # quem for abrir espera este terminar (o ícone clicado de novo)
+            try:
+                est.with_name("lancador.forcando").write_text(str(os.getpid()))
+            except OSError:
+                pass
+        if a.forcar and no_posto:                        # o lançador primeiro, e só ele (os filhos, abaixo): vivo, a vigia dele
+            if WIN:                                      # via o Gecko derrubado como caído e subia outro, que ficava solto
+                subprocess.run(["taskkill", "/PID", str(e["lancador"]), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                try:
+                    os.kill(e["lancador"], signal.SIGKILL)
+                except OSError:                          # saiu sozinho nesse instante: os filhos, abaixo, ainda são deste comando
+                    pass
+            espera(lambda: not vivo(e["lancador"]), 3)
+            agora = do_registro(est)                     # a lista de agora (ele pode ter religado algo há pouco); só se ainda for a
+            if agora.get("lancador") == e["lancador"]:   # dele: outro lançador (de outra versão, sem o forcando) já podia ter escrito
+                e = agora                                # a sua, sem a página, o scope e o simu deste, que ficavam soltos
         lc = Lancador()
-        lc.subiu = {n: Morto(pid) for n, pid in e.get("processos", {}).items() if vivo(pid)}
+        lc.subiu = {n: Morto(pid) for n, pid in e.get("processos", {}).items() if do_maisim(pid, n, True, linhas)}
         if a.forcar:
             for p in lc.subiu.values():
                 termina(p.pid)
             espera_sair(lc.subiu.values())
             lc.subiu = {}
-            if vivo(e.get("lancador")):                  # e o próprio lançador (só ele: os filhos já foram)
-                if WIN:
-                    subprocess.run(["taskkill", "/PID", str(e["lancador"]), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    os.kill(e["lancador"], signal.SIGKILL)
-            lc.grava()
+            if do_registro(est).get("lancador") in (None, e.get("lancador")):   # nunca por cima do de um lançador novo
+                lc.grava()
+            try:
+                est.with_name("lancador.forcando").unlink(missing_ok=True)
+            except OSError:                              # (no Windows, um antivírus com ele aberto) o pid já não vale: este sai agora
+                pass
             fala("parado (forçado)", "stopped (forced)")
         else:
             lc.para()
         return 0
     est = Path(os.environ["MAISIM_CACHE"]) / "lancador.json"
-    try:
-        anterior = json.loads(est.read_text())
-    except (OSError, ValueError):
-        anterior = {}
+    est.parent.mkdir(parents=True, exist_ok=True)
+    vez = vez_de_subir(est)
+    espera_forcado(est)                                  # antes de olhar o que está no ar: vai sair
+    anterior = do_registro(est)
     lc = Lancador(a.sem_gecko)
     lc.abrir = a.abrir
-    if a.abrir and vivo(anterior.get("lancador")) and no_ar(lc.porta("PAGINA")):
+    if a.abrir and vivo(anterior.get("lancador")) and (no_ar(lc.porta("PAGINA")) or desligando(est, anterior)):
         if not anterior.get("parando") and lc.segura():   # o ícone de novo, com o MaiSim no ar: só a janela
-            lc.abre()
+            lc.abre("" if anterior.get("pronto", True) else "abrindo.html")   # ainda subindo o Gecko: a mesma espera da 1ª janela
             return 0
         fala("o MaiSim anterior está desligando; espero e abro de novo", "the previous MaiSim is shutting down; waiting to start again")
-        espera(lambda: not vivo(anterior["lancador"]), 90)
+        espera(lambda: not vivo(anterior["lancador"]), 90)   # (a página dele sai antes do simulador: sem ela no ar, também)
+        espera_forcado(est)                              # um --parar --forcar nesse meio tempo: ele saiu, e os filhos ainda não
+        anterior = do_registro(est) or anterior          # o que ele deixou no ar (o Gecko de um circuito sem salvar)
     lc.adota(anterior)
     lc.grava()
     parar = {"ja": False}
@@ -834,6 +1009,8 @@ def main():
     fala(f"subindo o MaiSim (registros em {lc.logs})", f"starting MaiSim (logs in {lc.logs})")
     if not lc.servidores():
         fim()
+    if vez:                                              # no ar: quem esperava a vez só abre a janela
+        vez.close()
     if a.abrir:
         lc.abre("" if a.sem_gecko else "abrindo.html")   # a janela já abre; a tela inicial vem quando o Gecko estiver no ar
     lc.estado.with_name("lancador.religando").unlink(missing_ok=True)   # a de um lançador que caiu religando

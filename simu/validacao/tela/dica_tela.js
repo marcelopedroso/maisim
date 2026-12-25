@@ -1,8 +1,9 @@
 // a dica (tooltip) do MaiSim na instância de teste 7200: depois de uma dica curta colada na borda direita, a do "testar" não pode ficar espremida (ela era medida no lugar da anterior)
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 (async () => {
   const b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
-  await pg.goto("http://localhost:7200/maisim/simu/"); await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
+  await pg.goto(PAGINA_URL + "/maisim/simu/"); await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
   // o cadeado começa fechado: o editor com o mesmo circuito da tela (com outro, o painel do controle fica coberto)
   await pg.evaluate(async () => { await api("editor/abrir", { arq: $("sel-modelo").value, modo: "descartar" }); await confereControleDoCircuito(); });
   await pg.click("#bt-ctl"); await pg.waitForTimeout(1500);

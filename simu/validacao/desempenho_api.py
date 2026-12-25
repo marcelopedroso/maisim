@@ -33,11 +33,12 @@ escolhidos por rodada ("laco": "novo" | "antigo" no editor/rodar; MAISIM_LACO d√
 import gzip, json, re, statistics, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL, PASTA_DADOS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 RAIZ = Path(__file__).resolve().parents[2]
 LIMITE = 1.5
 LIMITE_PY = 1.1
-T = Path.home() / ".cache/maisim_teste"
+T = PASTA_DADOS
 
 
 def api(rota, corpo=None):

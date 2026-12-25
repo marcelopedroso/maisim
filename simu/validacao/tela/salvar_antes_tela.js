@@ -1,9 +1,11 @@
 // o ▶ com mudanças não salvas pergunta se quer salvar antes (Marcelo, 16/12; instância de teste 7200 → 7201): Salvar e
 // rodar, Rodar sem salvar ou Cancelar; "Não perguntar de novo" fica no navegador e volta no ⚙. Sem mudanças, nada pergunta
 const { chromium } = require("playwright");
+const { ate } = require("./_edicao");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astavel.ipes", NOME = "salvar_antes_tela";
+const S = PAGINA_URL + "/maisim/simu/", EX = "exemplos/exemplo_555_astavel.ipes", NOME = "salvar_antes_tela";
 (async () => {
   let b, pg, arq = null, diag = async () => {};   // diag: o estado da página quando um passo falha (abaixo)
   try {
@@ -12,7 +14,10 @@ const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astav
     await ctx.addInitScript(() => { try { if (!sessionStorage.getItem("t-sa")) { localStorage.setItem("maisim-simu-salvar-antes", "1"); localStorage.setItem("maisim-simu-travado", "0"); sessionStorage.setItem("t-sa", "1"); } } catch (e) { /* ok */ } });
     pg = await ctx.newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto(S); await pg.waitForFunction(() => typeof api === "function" && typeof maisimI18n !== "undefined");
+    // a página termina de abrir o circuito dela antes de o teste abrir o seu: num navegador limpo ela abre sozinha o
+    // exemplo_controle_pwm, e isso podia cair entre o abrir e o salvar daqui (o arquivo ficava com outro circuito, sem o 555)
+    await pg.goto(S);
+    await ate(pg, () => typeof ed !== "undefined" && ed.ligado && dados && dados.editor, { oque: "a edição" });
     // uma cópia do exemplo nos circuitos (o Salvar grava no lugar, sem pedir nome), aberta na edição
     arq = await pg.evaluate(async ([ex, nome]) => { maisimI18n.lingua() !== "pt" && maisimI18n.muda("pt");
       await api("editor/abrir", { arq: ex, modo: "descartar" }); return (await api("editor/salvar", { nome, sobrescrever: true })).salvo; }, [EX, NOME]);
@@ -85,6 +90,11 @@ const S = "http://localhost:7200/maisim/simu/", EX = "exemplos/exemplo_555_astav
     ok(selEn === "Asks whether to save|Runs without asking", `inglês, o ⚙: ${selEn}`);
     await pg.click(".modal .m-cancela");
     await pg.evaluate(() => maisimI18n.muda("pt"));
+    // 8. o Gecko não reabriu o circuito no fim da rodada (nao_reabriu, do servidor): em vermelho no topo, no lugar do "terminou", e
+    // uma vez só no histórico
+    const aviso = "TESTE: a cópia inteira está em /tmp/x.ipes", linha = await pg.evaluate(async (t) => { const r = await api("editor/rodada");
+      acompanha({ ...r, inicio: "teste", avisos: [t], nao_reabriu: t }); return { t: $("msg").textContent, c: $("msg").className, n: historico.filter((h) => h.t === t).length, fim: r.estado }; }, aviso);
+    ok(linha.fim === "fim" && linha.t === aviso && linha.c === "erro" && linha.n === 1, `o circuito que não reabriu: ${JSON.stringify(linha)}`);
     ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   } catch (e) { ok(false, "o teste caiu: " + e.message); if (pg) try { await diag("caiu"); } catch (e2) { /* ok */ } }
   try { if (pg && arq) await pg.evaluate(async (a) => { await api("editor/fechar", { modo: "descartar" }); await api("editor/apagar_arquivo", { arq: a, de_vez: true }); }, arq); } catch (e) { /* ok */ }

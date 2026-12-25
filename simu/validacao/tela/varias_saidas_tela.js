@@ -5,9 +5,10 @@
 // e um CONST (uma saída só: o painel fica como antes, sem a escolha). Fora do scope e do controle, o bloco continua com os
 // nomes de cada saída no estado (canais_saidas), em vez do nome do bloco (o que mudava com as caixinhas).
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const PAGINA = "http://localhost:7200/maisim/simu/";
+const PAGINA = PAGINA_URL + "/maisim/simu/";
 // o circuito do teste, montado pela página (na instância de teste)
 const monta = async (pg) => {
   await pg.goto(PAGINA);

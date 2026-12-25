@@ -4,19 +4,20 @@
 // sinais, e o sinal fica nos dois); desmarcar tira só daquele painel; "+ nova seção…" cria a seção com um painel; marcar um
 // painel que já existe põe o sinal nele; o ✕ apaga painéis da seção; o scope (aqui dentro) se remonta com o layout novo
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const CH = "maisim-scope-layout-v5:exemplos/exemplo_buck.ipes";   // a chave é o caminho do circuito
-const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
+const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(corpo) } : {}).then((r) => r.json());
 (async () => {
   let b;
   try {
-    await fetch("http://localhost:7201/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
+    await fetch(SIMU_URL + "/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ arq: "exemplos/exemplo_buck.ipes", modo: "descartar" }) }).then((r) => r.text());
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-    await pg.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent("exemplos/exemplo_buck.ipes"));
+    await pg.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent("exemplos/exemplo_buck.ipes"));
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     // uma rodada curta, para o scope aqui dentro ter o circuito
     await pg.evaluate(() => { sim.par.tfim = "0.002"; iniciaSim(); });
@@ -89,7 +90,7 @@ const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, 
     await api("scope/padrao", { modelo: sv.salvo, layout: { itens: [{ secao: "Do padrão" }, { titulo: "Corrente", sinais: ["i_L"] }, { titulo: "Tensão", sinais: ["v_o"] }] } });
     const pg2 = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage(); pg2.on("pageerror", (e) => erros.push(e.message));
     await pg2.route("**/scope/padrao?*", async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue(); });   // o padrão demora a vir
-    await pg2.goto("http://localhost:7200/maisim/simu/?modelo=" + encodeURIComponent(sv.salvo));
+    await pg2.goto(PAGINA_URL + "/maisim/simu/?modelo=" + encodeURIComponent(sv.salvo));
     for (let k = 0; k < 60 && !(await pg2.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg2.$(".modal .m-ok")) await pg2.click(".modal .m-ok"); await pg2.waitForTimeout(500); }
     await pg2.evaluate(() => seleciona(dados.folhas["0"].elementos.find((e) => e.nome === "AMP.1")));
     // enquanto o padrão vem, não dá para escolher: a seção, os quadradinhos e os botões, travados
