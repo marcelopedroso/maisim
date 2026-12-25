@@ -315,13 +315,17 @@ function partesMat(texto) {                            // [{txt}] ou [{base, sub
 const htmlMat = (texto) => partesMat(texto).map((x) => x.txt != null ? escH(x.txt)
   : `<span class="mat"><span class="${x.base.length === 1 ? "mb" : "mr"}">${escH(x.base)}</span><sub>${escH(x.sub)}</sub></span>`).join("");
 // no canvas (o PNG): o mesmo, com a fonte do LaTeX (KaTeX) nos nomes com subscrito
-function textoMat(g, texto, x, y, px, peso = "") {
+function larguraMat(g, texto, px) {                      // a largura do que o textoMat escreve
+  const m = { font: "", fillText() {}, measureText: (t) => { g.font = m.font; return g.measureText(t); } }; return textoMat(m, texto, 0, 0, px);
+}
+function textoMat(g, texto, x, y, px, peso = "") {      // devolve onde o texto acaba (x)
   const fam = "system-ui, sans-serif", mat = "KaTeX_Main, 'Latin Modern Roman', 'Times New Roman', serif";
   for (const q of partesMat(texto)) {
     if (q.txt != null) { g.font = `${peso} ${px}px ${fam}`; g.fillText(q.txt, x, y); x += g.measureText(q.txt).width; continue; }
     g.font = q.base.length === 1 ? `italic ${px * 1.15}px KaTeX_Math, ${mat}` : `${px * 1.1}px ${mat}`; g.fillText(q.base, x, y); x += g.measureText(q.base).width + px * 0.05;
     g.font = `${px * 0.8}px ${mat}`; g.fillText(q.sub, x, y + px * 0.3); x += g.measureText(q.sub).width;
   }
+  return x;
 }
 // as perdas que a rodada grava pela média do intervalo entre amostras (meta.media_intervalo, do /maisim/simu): a nota na legenda
 const emMedia = (se) => !se.soma && !se.pot && !!(se.F && se.F.meta && (se.F.meta.media_intervalo || []).includes(se.canal));
@@ -1284,7 +1288,7 @@ function desenhaEspectro(p) {
   if (!M.aberto || !M.esp.aberto) return;
   cx.querySelector(".m-hmax").value = M.esp.hmax; cx.querySelector(".m-log").checked = M.esp.log;
   cx.querySelector(".m-dec").value = M.esp.dec; cx.querySelector(".m-dec").disabled = !M.esp.log;
-  const cv = cx.querySelector("canvas"), r = devicePixelRatio || 1, W = Math.max(300, cx.clientWidth), H = 270;
+  const cv = cx.querySelector("canvas"), r = devicePixelRatio || 1, W = Math.max(200, cx.clientWidth), H = 270;
   cv.width = Math.round(W * r); cv.height = Math.round(H * r); cv.style.width = `${W}px`; cv.style.height = `${H}px`;
   const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H);
   const C = cores();
@@ -1293,7 +1297,7 @@ function desenhaEspectro(p) {
   const ls = (p.medRes || []).filter((x) => x.r.espec && !p.espFora.has(x.chave));
   let ymax = 0; for (const x of ls) for (const v of x.r.espec) if (v && v[0] > ymax) ymax = v[0];
   p.espGeo = null;
-  if (!ls.length || !(ymax > 0)) { g.fillText(tr(ls.length ? "scope.esp.sem_valores" : "scope.esp.sem_sinal"), L, T + 16); return; }
+  if (!ls.length || !(ymax > 0)) { g.fillText(tr(ls.length ? "scope.esp.sem_valores" : "scope.esp.sem_sinal"), L, T + 16, W - L - 4); return; }
   // log: M.esp.dec décadas abaixo do maior; marcas em 1, 2 e 5 de cada década (rótulo em 2 e 5 quando cabe), para que
   // um fator 2 (ex.: 10 A no braço × 20 A na fase) se leia no eixo e não só pela altura da barra
   const log = M.esp.log, lo = log ? Math.log10(ymax) - M.esp.dec : 0, hi = log ? Math.log10(ymax) + 0.12 : ymax * 1.06;
@@ -1324,7 +1328,8 @@ function desenhaEspectro(p) {
   g.fillStyle = C.texto; g.textAlign = "center"; g.textBaseline = "top";
   const passoH = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => s * slot >= 26) || 1000;
   for (let h = 0; h <= hmax; h += passoH) g.fillText(h ? String(h) : tr("scope.esp.cc"), L + (h + 0.5) * slot, T + ph + 4);
-  g.fillText(tr(log ? "scope.esp.eixo_log" : "scope.esp.eixo", { f0: +M.f0 }), L + pw / 2, T + ph + 19);
+  const nomeH = tr(log ? "scope.esp.eixo_log" : "scope.esp.eixo", { f0: +M.f0 }), meio = Math.min(W - 4, g.measureText(nomeH).width) / 2;   // no celular, mais
+  g.fillText(nomeH, Math.max(2 + meio, Math.min(L + pw / 2, W - 2 - meio)), T + ph + 19, W - 4);   // para a esquerda e apertado, para não sair cortado
   p.espGeo = { L, slot, hmax, T, ph, marcas: marcas.filter((m) => m[2]).map((m) => +m[0].toPrecision(3)), yPos };
 }
 function dicaEspectro(p, e) {
@@ -1616,7 +1621,7 @@ function criaGrafico(p, manter) {
   const fmt = fmtLegenda, mostra = (se) => mostraSe(p, se);
   const axes = eixosTempo(p, "t (ms)");
   const opts = {
-    width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
+    width: Math.max(200, p.el.clientWidth - 14), height: alturaDe(p),
     scales: Object.assign({ x: { time: false } }, temPot(p) ? { p: { auto: true } } : {}),
     series: [{ label: "t (ms)", value: (u, v) => v == null ? "–" : p.eixoT ? fmtInstante(v, (u.scales.x.max - u.scales.x.min) / 2000) : v.toFixed(4) }].concat(p.series.map((se) => ({
       label: se.rot, stroke: se.cor, width: se.largura || 1.3, dash: se.dash, points: { show: false }, spanGaps: !!uniao, scale: escalaDe(se),
@@ -1856,7 +1861,7 @@ function expande(p, sim) {
   p.el.classList.toggle("expandido", !!sim); document.body.classList.toggle("com-expandido", !!sim);
   $("fundo-exp").hidden = !sim; marcaExpande(p);
   document.querySelectorAll(".menu").forEach((m) => m.remove());
-  const ajusta = () => { if (p.u) p.u.setSize({ width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p) }); if (p.med.aberto && p.med.esp.aberto) desenhaEspectro(p); };
+  const ajusta = () => { if (p.u) p.u.setSize({ width: Math.max(200, p.el.clientWidth - 14), height: alturaDe(p) }); if (p.med.aberto && p.med.esp.aberto) desenhaEspectro(p); };
   ajusta(); setTimeout(ajusta, 0);                       // a 2ª vez com a legenda já no tamanho novo
   if (!sim) setTimeout(() => p.el.scrollIntoView({ block: "nearest" }), 0);
 }
@@ -1963,7 +1968,7 @@ function alcaEstica(p) {
       const span = Math.min(6, Math.max(2, Math.round((w0 + e.clientX - x0 + gap) / col)));
       const larg = 6 / span; if (larg !== p.largura) { p.largura = larg; aplicaLargura(p); }
       p.altura = alturaOk(h0 + e.clientY - y0);
-      if (p.u) p.u.setSize({ width: Math.max(300, p.el.clientWidth - 14), height: p.altura });
+      if (p.u) p.u.setSize({ width: Math.max(200, p.el.clientWidth - 14), height: p.altura });
     };
     const fim = () => { h.onpointermove = h.onpointerup = h.onpointercancel = null; p.el.classList.remove("esticando"); guardaLayout(); setTimeout(redimensiona, 0); };
     h.onpointermove = move; h.onpointerup = fim; h.onpointercancel = fim;
@@ -2275,13 +2280,13 @@ function garantePainelDaRodada() {
 const obsLargura = new ResizeObserver((ents) => {
   for (const e of ents) {
     const p = e.target._painel, w = p && p.el.clientWidth;
-    if (!p || !p.u || !w || (Math.abs(p.u.width - Math.max(300, w - 14)) < 2 && Math.abs(p.u.height - alturaDe(p)) < 2)) continue;
-    p.u.setSize({ width: Math.max(300, w - 14), height: alturaDe(p) });
+    if (!p || !p.u || !w || (Math.abs(p.u.width - Math.max(200, w - 14)) < 2 && Math.abs(p.u.height - alturaDe(p)) < 2)) continue;
+    p.u.setSize({ width: Math.max(200, w - 14), height: alturaDe(p) });
     if (p.med.aberto && p.med.esp.aberto) desenhaEspectro(p);
   }
 });
 function redimensiona() {
-  for (const p of paineis()) { if (p.u) p.u.setSize({ width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p) }); if (p.med.aberto && p.med.esp.aberto) desenhaEspectro(p);
+  for (const p of paineis()) { if (p.u) p.u.setSize({ width: Math.max(200, p.el.clientWidth - 14), height: alturaDe(p) }); if (p.med.aberto && p.med.esp.aberto) desenhaEspectro(p);
     if (gatOn(p) && p.u && Math.abs(p.u.bbox.width - (p.gatLarg || 0)) > 40) pedeGat(p); }     // o gatilho: os pontos acompanham a largura
 }
 
@@ -2559,7 +2564,7 @@ function criaGraficoXY(p) {
   const vals = (u, vs) => marcasNum(vs);
   const eixo = { stroke: C.eixo, grid: { stroke: C.grade }, ticks: { stroke: C.grade }, values: vals };
   p.u = new uPlot({
-    width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
+    width: Math.max(200, p.el.clientWidth - 14), height: alturaDe(p),
     scales: { x: { time: false, auto: false }, y: { auto: false } },
     series: [{}, { stroke: "transparent", points: { show: false } }],   // uma série vazia: o uPlot desenha só os eixos e a grade
     axes: [Object.assign({ label: nx, space: distanciaX }, eixo), Object.assign({ label: ny, size: (u, vs, i, passada) => (p.xyEixo = Math.max(p.xyEixo || 0, espacoY(u, vs, i, passada))), labelSize: 20 }, eixo)],
@@ -2980,7 +2985,7 @@ function criaGraficoGat(p) {
   const alfa = (k) => (k === n - 1 ? 1 : 0.12 + 0.5 * (k + 1) / n);
   let mudando = false;
   p.u = new uPlot({
-    width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
+    width: Math.max(200, p.el.clientWidth - 14), height: alturaDe(p),
     scales: Object.assign({ x: { time: false, auto: false } }, temPot(p) ? { p: { auto: true } } : {}),
     series: [{ label: tr("scope.gat.eixo"), value: (u, v) => v == null ? "–" : p.gatEixo ? fmtInstante(v + p.gatEixo.soma, (u.scales.x.max - u.scales.x.min) / 2000) : v.toFixed(4) }].concat(p.gatSeries.map(({ se, k }) => ({
       label: se.rot, stroke: k === n - 1 ? se.cor : comAlfa(se.cor, alfa(k)), width: (se.largura || 1.3) * (k === n - 1 ? 1 : 0.8), dash: se.dash,
@@ -3304,7 +3309,7 @@ function criaGraficoRol(p) {
   axes[0].values = (u, vals) => { const passo = vals.length > 1 ? Math.abs(vals[1] - vals[0]) : 1; return vals.map((v) => (v == null ? "" : fmtMarca(v, passo))); };
   let mudando = false;
   p.u = new uPlot({
-    width: Math.max(300, p.el.clientWidth - 14), height: alturaDe(p),
+    width: Math.max(200, p.el.clientWidth - 14), height: alturaDe(p),
     scales: { x: { time: false, auto: false } }, series, bands, axes,
     cursor: { drag: { x: true, y: false, setScale: false, dist: 3 }, bind: { dblclick: () => null } },
     legend: { live: true },
@@ -3351,10 +3356,10 @@ function criaMostrador(p) {
   p.series = seriesDe(p).filter((se) => se.F === A && !se.soma && !se.pot && tipo(se.canal) !== "f");
   const falta = faltaBanc(p) === "scope.banc.esperando" ? null : faltaBanc(p) || (!p.series.length ? "scope.p.nao_existem" : null);
   if (falta) return vazioBanc(p, falta);
-  p.area.innerHTML = `<table class="most"><thead><tr><th>${escH(tr("scope.banc.most_sinal"))}</th><th title="${escH(tr("scope.banc.t_most_atual"))}">${escH(tr("scope.banc.most_atual"))}</th>
+  p.area.innerHTML = `<div class="most-rola"><table class="most"><thead><tr><th>${escH(tr("scope.banc.most_sinal"))}</th><th title="${escH(tr("scope.banc.t_most_atual"))}">${escH(tr("scope.banc.most_atual"))}</th>
     <th title="${escH(tr("scope.banc.t_most_janela"))}">${escH(tr("scope.banc.most_media"))}</th><th title="${escH(tr("scope.banc.t_most_janela"))}">${escH(tr("scope.banc.most_eficaz"))}</th></tr></thead><tbody>${
     p.series.map((se) => `<tr data-c="${escH(se.canal)}"><td><i class="cor" style="background:${se.cor}"></i>${htmlMat(rotulo(se.canal))}</td><td class="v-atual">–</td><td class="v-media">–</td><td class="v-eficaz">–</td></tr>`).join("")
-  }</tbody></table><div class="banc-nota sutil"></div>`;
+  }</tbody></table><div class="banc-nota sutil"></div></div>`;
   atualizaMost(p);
 }
 function atualizaMost(p) {
@@ -3369,6 +3374,10 @@ function atualizaMost(p) {
   const nota = p.area.querySelector(".banc-nota");
   const tj = A && A.dados && A.dados.t, n = tj ? tj.length : 0;      // a janela: os dados da tela (ao vivo e na gravação)
   if (nota) nota.textContent = b ? tr("scope.banc.nota_most", { t: fmtDur(b.t), jan: n ? fmtDur(tj[n - 1] - tj[0]) : "–", t0: n ? fmtDur(tj[0]) : "–" }) : tr("scope.banc.esperando");
+  // num painel estreito, um número comprido (-3.7049e-13) não cabe: a letra diminui, e volta com outra largura (e não a cada valor)
+  const rola = tb.parentElement, w = rola.clientWidth;
+  if (w !== p.mostLarg) { p.mostLarg = w; rola.classList.remove("aperta"); }
+  if (rola.scrollWidth > w) rola.classList.add("aperta");
 }
 // ---- Capturar a tela (a bancada ao vivo): o simu grava a janela, o mostrador e a tendência de agora na pasta da bancada
 let capturaFeita = null;                               // a última captura desta página: {arq} (o botão "Abrir")
@@ -3401,23 +3410,35 @@ async function abreCaptura() {                         // no Carregar (a bancada
 function nomeArq(s) { return (s || "scope").normalize("NFD").replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").slice(0, 80); }
 function canvasMostrador(p) {                          // o Mostrador no PNG: o título, a tabela e a nota, como na tela
   const r = devicePixelRatio || 1, C = cores(), tb = p.area.querySelector("table.most");
-  const linhas = tb ? [...tb.querySelectorAll("tr[data-c]")] : [], larg = Math.max(300, p.el.clientWidth - 14) * r;
+  const linhas = tb ? [...tb.querySelectorAll("tr[data-c]")] : [], larg = Math.max(200, p.el.clientWidth - 14) * r;
   const nota = (p.area.querySelector(".banc-nota") || {}).textContent || "";
-  const c = document.createElement("canvas"); c.width = larg; c.height = Math.round((30 + 24 + linhas.length * 30 + 26) * r);
-  const g = c.getContext("2d"); g.fillStyle = C.fundo; g.fillRect(0, 0, c.width, c.height);
+  const c = document.createElement("canvas"), g = c.getContext("2d"), notaL = [""], LETRA_N = `${11 * r}px system-ui, sans-serif`; c.width = larg; g.font = LETRA_N;
+  for (const q of nota.split(" ")) { const n = notaL.length - 1, com = notaL[n] ? `${notaL[n]} ${q}` : q; if (notaL[n] && g.measureText(com).width > larg - 16 * r) notaL.push(q); else notaL[n] = com; }   // num painel estreito, a nota em linhas
+  c.height = Math.round((30 + 24 + linhas.length * 30 + 26 + 15 * (notaL.length - 1)) * r); g.fillStyle = C.fundo; g.fillRect(0, 0, c.width, c.height);
   g.textBaseline = "middle"; g.fillStyle = C.titulo; textoMat(g, p.titulo, 8 * r, 15 * r, 14 * r, "600");
   const cols = [8 * r, larg * 0.45, larg * 0.68, larg - 8 * r];        // o nome à esquerda; os números alinhados à direita
   const cab = ["scope.banc.most_sinal", "scope.banc.most_atual", "scope.banc.most_media", "scope.banc.most_eficaz"].map((k) => tr(k));
-  g.font = `600 ${12 * r}px system-ui, sans-serif`;
+  const serie = (l) => (p.series || []).find((s) => s.canal === l.dataset.c), nomeDe = (l) => { const se = serie(l); return se ? se.rot : l.dataset.c; };
+  const NUM = ["v-atual", "v-media", "v-eficaz"], letra = (k, px) => `${k ? "" : "600 "}${px * r}px system-ui, sans-serif`, vao = 8 * r;
+  const larguras = (px) => NUM.map((cl, k) => { g.font = `600 ${12 * r}px system-ui, sans-serif`; const c0 = g.measureText(cab[k + 1]).width; g.font = letra(k, px);
+    return Math.max(c0, ...linhas.map((l) => g.measureText(l.querySelector("." + cl).textContent).width)); });
+  // num painel estreito, com números compridos: a letra diminui até caber, e as colunas se encostam em vez de ficar uma em cima da outra
+  const nomes = (pn) => cols[0] + 16 * r + Math.max(0, ...linhas.map((l) => larguraMat(g, nomeDe(l), pn * r)));
+  let px = 18, pn = 13, w = larguras(px), nome = nomes(pn);
+  while (px > 9 && nome + w[0] + w[1] + w[2] + 3 * vao > cols[3]) if (px > 12 || pn <= 9) w = larguras(--px); else nome = nomes(--pn);
+  cols[1] = Math.max(cols[1], nome + vao + w[0]); cols[2] = Math.max(cols[2], cols[1] + vao + w[1]);
+  cols[2] = Math.min(cols[2], cols[3] - w[2] - vao); cols[1] = Math.min(cols[1], cols[2] - w[1] - vao);
+  g.fillStyle = C.titulo; g.font = `600 ${12 * r}px system-ui, sans-serif`;
   cab.forEach((t, k) => { g.textAlign = k ? "right" : "left"; g.fillText(t, cols[k], 42 * r); });
   linhas.forEach((l, i) => {
-    const y = (54 + 15 + i * 30) * r, se = (p.series || []).find((s) => s.canal === l.dataset.c);
+    const y = (54 + 15 + i * 30) * r, se = serie(l);
     g.textAlign = "left"; if (se) { g.fillStyle = se.cor; g.fillRect(cols[0], y - 5 * r, 10 * r, 10 * r); }
-    g.fillStyle = C.titulo; textoMat(g, se ? se.rot : l.dataset.c, cols[0] + 16 * r, y, 13 * r);
-    ["v-atual", "v-media", "v-eficaz"].forEach((cl, k) => { g.textAlign = "right"; g.font = `${k ? "" : "600 "}${18 * r}px system-ui, sans-serif`;
+    g.save(); g.beginPath(); g.rect(0, y - 15 * r, cols[1] - w[0] - vao / 2, 30 * r); g.clip();   // (um nome comprido para antes dos números)
+    g.fillStyle = C.titulo; textoMat(g, nomeDe(l), cols[0] + 16 * r, y, pn * r); g.restore();
+    g.fillStyle = C.titulo; NUM.forEach((cl, k) => { g.textAlign = "right"; g.font = letra(k, px);
       g.fillText(l.querySelector("." + cl).textContent, cols[k + 1], y); });
   });
-  g.textAlign = "left"; g.font = `${11 * r}px system-ui, sans-serif`; g.fillText(nota, 8 * r, c.height - 13 * r);
+  g.textAlign = "left"; g.font = LETRA_N; notaL.forEach((q, k) => g.fillText(q, 8 * r, c.height - (13 + 15 * (notaL.length - 1 - k)) * r));
   return c;
 }
 function canvasPainel(p) {
@@ -3688,7 +3709,11 @@ $("bt-porlinha").onclick = () => {
   for (const p of paineis()) { p.largura = larguraPadrao; aplicaLargura(p); }
   guardaLayout(); setTimeout(redimensiona, 0);
 };
-$("bt-layout").onclick = (ev) => { ev.stopPropagation(); $("menu-layout").hidden = !$("menu-layout").hidden; };
+$("bt-layout").onclick = (ev) => {
+  ev.stopPropagation(); const m = $("menu-layout"); m.hidden = !m.hidden; m.style.left = "0"; if (m.hidden) return;
+  const r = m.getBoundingClientRect(), sobra = document.documentElement.clientWidth - 8 - r.right;   // com o botão à direita (o celular), o menu
+  if (sobra < 0) m.style.left = `${Math.max(sobra, 8 - r.left)}px`;                                   // anda para a esquerda, até caber
+};
 document.addEventListener("click", (ev) => { if (!ev.target.closest("#menu-layout, #bt-layout")) $("menu-layout").hidden = true; });
 $("ml-guardar").onclick = async () => {
   $("menu-layout").hidden = true;

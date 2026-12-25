@@ -66,6 +66,38 @@ const URL = PAGINA_URL + "/maisim/scope/?a=" + encodeURIComponent(path.relative(
     await pg.waitForSelector(".sc-modal"); const ts = await pg.textContent(".sc-modal"); await pg.click(".sc-modal .sc-ok"); await pg.waitForTimeout(150);
     const n4 = await nomes();
     ok(/Apagar a seção “S1”/.test(ts) && /passa para a seção de cima/.test(ts) && !/S:S1/.test(n4) && /P:Tensão/.test(n4), `seção com painel: pergunta; sai só a seção, o painel fica (${n4})`);
+    // 5. o nome da rodada comprido: no computador, a caixa para em 360 px, sem um vão depois dela
+    const cx = await pg.evaluate(() => { const o = new Option("MaiSim / simu · um_circuito_de_nome_bem_comprido_para_a_caixa · rodada · 22/12 19:24"), s = $("sel-a"); s.add(o); const g = s.closest(".grupo").getBoundingClientRect(), r = s.getBoundingClientRect(); o.remove(); return [Math.round(r.width), Math.round(g.right - r.right)]; });
+    ok(cx[0] === 360 && cx[1] <= 2, `no computador, com o nome da rodada comprido, a caixa fica com ${cx[0]} px, e o grupo acaba nela (${cx[1]} px de sobra)`);
+    // e num celular: a página não fica mais larga que a tela, e o menu cabe nela
+    for (const w of [390, 360]) {
+      const cel = await b.newContext({ viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }), pc = await cel.newPage(); pc.on("pageerror", (e) => erros.push(e.message));
+      await pc.goto(URL); await pc.waitForFunction(() => typeof A !== "undefined" && A && A.dados && paineis().some((p) => p.u), null, { timeout: 20000 }); await pc.waitForTimeout(300);
+      await pc.evaluate(() => { document.querySelector("#sel-a").add(new Option("MaiSim / simu · um_circuito_de_nome_comprido · rodada · 22/12 19:24")); document.querySelector(".cartao .b-sinais").click(); });
+      await pc.waitForSelector(".menu"); await pc.waitForTimeout(200);
+      const c = await pc.evaluate(() => { const r = document.querySelector(".menu").getBoundingClientRect(), s = document.querySelector("#sel-a").getBoundingClientRect(); return { esq: Math.round(r.left), dir: Math.round(r.right), rod: Math.round(s.right), tela: innerWidth }; });
+      ok(c.tela === w && c.esq >= 0 && c.dir <= w && c.rod <= w, `celular de ${w} px: a página fica com ${c.tela} px, a rodada vai até ${c.rod} e o menu, de ${c.esq} a ${c.dir}`);
+      await pc.keyboard.press("Escape"); await pc.mouse.click(3, 3);
+      // o menu Layout, com o cabeçalho aberto, e na casca do celular (?movel=1), onde o botão fica à direita; e o espectro do Medir
+      const ly = []; for (const q of ["", "&movel=1"]) {
+        if (q) { await pc.goto(URL + q); await pc.waitForFunction(() => typeof A !== "undefined" && A && A.dados && paineis().some((p) => p.u), null, { timeout: 20000 }); await pc.waitForTimeout(300); }
+        await pc.evaluate(() => { if (!$("bt-layout").offsetParent) $("bt-cab").click(); $("bt-layout").click(); }); await pc.waitForTimeout(150);
+        ly.push(await pc.evaluate(() => { const r = $("menu-layout").getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), document.documentElement.scrollWidth]; })); await pc.evaluate(() => $("bt-layout").click());
+      }
+      ok(ly.every(([e, d, t]) => e >= 0 && d <= w && d - e >= 250 && t === w), `e o menu Layout cabe nela (de, até, a página: ${ly.map((q) => q.join(", ")).join("; ")})`);
+      await cel.close();
+    }
+    // num de 320 px, o espectro do Medir fica dentro do painel
+    const c3 = await b.newContext({ viewport: { width: 320, height: 800 }, isMobile: true, hasTouch: true }), p3 = await c3.newPage(); p3.on("pageerror", (e) => erros.push(e.message));
+    await p3.goto(URL + "&movel=1"); await p3.waitForFunction(() => typeof A !== "undefined" && A && A.dados && paineis().some((p) => p.u), null, { timeout: 20000 }); await p3.waitForTimeout(300);
+    await p3.evaluate(() => { const p = paineis().find((q) => q.u); p.med.aberto = p.med.fourier = true; p.med.f0 = 200; p.med.esp.aberto = true; mudaMed(p); }); await p3.waitForTimeout(400);
+    const es = await p3.evaluate(() => { const p = paineis().find((q) => q.u), c = p.el.querySelector(".esp canvas").getBoundingClientRect();
+      const eixo = () => { const P = CanvasRenderingContext2D.prototype, era = P.fillText; let cabe = null;      // o nome do eixo, no meio de x, inteiro no desenho
+        P.fillText = function (t, x, y, m) { if (/^harm/.test(t)) { const w = Math.min(m || Infinity, this.measureText(t).width) / 2; cabe = x - w >= 0 && x + w <= c.width; } return era.apply(this, arguments); };
+        try { desenhaEspectro(p); } finally { P.fillText = era; } return cabe; };
+      return [Math.round(c.width), Math.round(c.right), Math.round(p.el.getBoundingClientRect().right), document.documentElement.scrollWidth, eixo()]; });
+    ok(es[0] >= 200 && es[1] <= es[2] && es[3] === 320 && es[4] === true, `num celular de 320 px, com a barra do MaiSim, o espectro (${es[0]} px) não sai do painel (até ${es[1]}, de ${es[2]}), nem a página da tela (${es[3]} px), e o nome do eixo cabe inteiro (${es[4]})`);
+    await c3.close();
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message.split("\n")[0]}`); }
   finally { if (b) await b.close(); fs.rmSync(PASTA, { recursive: true, force: true }); }

@@ -103,6 +103,26 @@ print(pasta)
     await publica({ tipo: "bancada", ...MOSTRA, t: 11, atual: { y: 3.25, s: 0.5 } });
     await sc.waitForFunction(() => document.querySelector("[data-teste=most] tr[data-c=y] .v-atual").textContent === "3.25", null, { timeout: 10000 });
     ok(true, "o Mostrador anda a cada mensagem da bancada");
+    // num celular de 360 px, com os números mais compridos: a tabela cabe no painel e não alarga a página (mais os 56 px da barra do
+    // MaiSim, que a casca do celular não tem; com ela, a tabela rola dentro do painel)
+    const longo = { y: -3.7049e-13, s: -1.7053e-15 }; await sc.setViewportSize({ width: 416, height: 780 });
+    await publica({ tipo: "bancada", ...MOSTRA, t: 11, atual: longo, media: longo, eficaz: longo });
+    await sc.waitForFunction(() => /e-13/.test(document.querySelector("[data-teste=most] tr[data-c=y] .v-atual").textContent), null, { timeout: 10000 }); await sc.waitForTimeout(300);
+    const mede = () => sc.evaluate(() => { const c = document.querySelector("[data-teste=most]"), r = (e) => Math.round(e.getBoundingClientRect().right), a = c.querySelector(".v-atual");
+      return { pagina: document.documentElement.scrollWidth, livre: innerWidth - parseFloat(getComputedStyle(document.body).paddingLeft), rola: r(c.querySelector(".most-rola")), tabela: r(c.querySelector("table.most")), painel: r(c), linhas: Math.round(a.clientHeight / parseFloat(getComputedStyle(a).fontSize)), letra: getComputedStyle(a).fontSize }; }), cel = await mede();
+    ok(cel.livre === 360 && cel.pagina <= 416 && cel.tabela <= cel.painel && cel.linhas < 3, `num celular de 360 px, o Mostrador cabe no painel, com cada número numa linha ${JSON.stringify(cel)}`);
+    // e na figura: nenhum número em cima do outro, nem do nome
+    const escrito = await sc.evaluate(() => { const p = document.querySelector("[data-teste=most]")._painel, P = CanvasRenderingContext2D.prototype, era = P.fillText, sai = [];
+      P.fillText = function (t, x, y) { const w = this.measureText(t).width; if (String(t).trim()) sai.push({ t, y: Math.round(y), a: this.textAlign === "right" ? x - w : x, b: this.textAlign === "right" ? x : x + w }); return era.apply(this, arguments); };
+      try { const c = canvasMostrador(p); return { larg: c.width, textos: sai }; } finally { P.fillText = era; } });
+    const ns = escrito.textos.filter((q) => /e-1[35]/.test(q.t)), cobre = ns.flatMap((q) => escrito.textos.filter((o) => o !== q && Math.abs(o.y - q.y) < 8 && o.a < q.b - 0.5 && o.b > q.a + 0.5).map((o) => `${o.t} × ${q.t}`));
+    const fora = escrito.textos.filter((q) => q.a < 0 || q.b > escrito.larg).map((q) => q.t);
+    ok(ns.length === 6 && !cobre.length && !fora.length, `na figura dele, com ${escrito.larg} px, os ${ns.length} números não se cobrem, e nada é cortado na borda ${cobre.concat(fora).slice(0, 2).join("; ")}`);
+    await sc.setViewportSize({ width: 360, height: 780 }); await sc.waitForTimeout(300); await publica({ tipo: "bancada", ...MOSTRA, t: 11.5, atual: longo, media: longo, eficaz: longo }); await sc.waitForTimeout(500); const barra = await mede();
+    ok(barra.pagina <= 360 && barra.rola <= barra.painel && barra.linhas < 3, `e com a barra do MaiSim, a tabela rola dentro do painel, sem alargar a página ${JSON.stringify(barra)}`);
+    await sc.setViewportSize({ width: 1400, height: 900 }); await publica({ tipo: "bancada", ...MOSTRA, t: 11, atual: { y: 3.25, s: 0.5 } });
+    await sc.waitForFunction(() => document.querySelector("[data-teste=most] tr[data-c=y] .v-atual").textContent === "3.25", null, { timeout: 10000 });
+    const largo = await mede(); ok(largo.letra === "22px", `de volta à tela larga, a letra de sempre (${cel.letra} → ${largo.letra})`);
 
     // 4. um modo da bancada desliga o Gatilho do painel
     await sc.evaluate(() => { const p = adicionaPainel({ titulo: "Gat", sinais: ["s"], gat: { on: true, fonte: "s", borda: "subida", nivel: 0, hist: 0.05, janela: 0.005, pre: 0.1, modo: "auto", n: 1 } }); p.el.dataset.teste = "gat"; guardaLayout(); });
