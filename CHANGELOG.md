@@ -7,7 +7,7 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 ## [Unreleased]
 
 ### Fixed
-- **uPlot and marked come with their license text** (#NUM; `scope/static/uPlot-LICENSE.txt`, `simu/static/marked-LICENSE.txt`, `README.md`, `README.pt-BR.md`): both were in the repository and in the packages with only the notice at the top of the file, and the MIT license asks for its whole text to go with each copy. The two files are the ones of the versions in use (uPlot 1.6.30 and marked 12.0.2). The credits in the READMEs now also name uPlot, marked, Monaco Editor and TinyCC.
+- **uPlot and marked come with their license text** (#513; `scope/static/uPlot-LICENSE.txt`, `simu/static/marked-LICENSE.txt`, `README.md`, `README.pt-BR.md`): both were in the repository and in the packages with only the notice at the top of the file, and the MIT license asks for its whole text to go with each copy. The two files are the ones of the versions in use (uPlot 1.6.30 and marked 12.0.2). The credits in the READMEs now also name uPlot, marked, Monaco Editor and TinyCC.
 
 ## [0.8.2] - 2026-12-24
 
