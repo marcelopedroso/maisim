@@ -182,7 +182,7 @@
   // ── abrir um circuito: o editor (no iframe) abre e liga a edição; as abas do circuito acendem ──
   function abre(arq) {
     est.arq = arq; est.nome = ""; est.n = null; est.painel = est.janela = false; $("titulo").textContent = nomeDe(arq);   // o editor novo começa sem painel nem janela $("sub").textContent = tr("mv.sub_abrindo");
-    est.scope = null; fScope.src = "about:blank";             // o scope do circuito anterior não fica (a aba Scope acha a rodada deste)
+    est.scope = null; est.aoVivo = false; fScope.src = "about:blank";   // o scope do circuito anterior não fica (a aba Scope acha a rodada deste)
     document.querySelectorAll('.aba[data-tab="circuito"], .aba[data-tab="controle"], .aba[data-tab="ia"]').forEach((b) => { b.disabled = false; });
     // (null: um circuito novo, que o editor pede o nome; "": o novo sem nome que o servidor já tem, como está)
     fSimu.src = arq ? `/maisim/simu/?movel=1&modelo=${encodeURIComponent(arq)}` : arq === "" ? "/maisim/simu/?movel=1&continua=1" : "/maisim/simu/?movel=1&novo=1"; aba("circuito");
@@ -263,6 +263,9 @@
     if (m.tipo === "aberto") { est.n = m.elementos; est.camadas = m.camadas || []; if (m.arq) est.arq = m.arq; est.nome = m.nome || ""; if (est.querContas) { est.querContas = false; pedeSimu({ cmd: "contas" }); } if (est.querConta) { est.querConta = false; pedeSimu({ cmd: "conta" }); } topo(); }
     if (m.tipo === "rodada") {
       const vivo = ["preparando", "rodando", "pausada"].includes(m.estado), era = est.vivo; est.vivo = vivo;
+      // aberto no meio de uma rodada deste circuito: a aba Scope é a dela, não a da última gravada (a de outro circuito não entra)
+      const dele = !!est.arq && !!m.circuito && (m.circuito === est.arq || m.circuito.endsWith("/" + est.arq) || est.arq.endsWith("/" + m.circuito));
+      if (!vivo) est.aoVivo = false; else if (dele && !est.aoVivo) { est.aoVivo = true; est.scope = "/maisim/scope/?so=rodada&movel=1"; mostraScope(); }
       $("prog").hidden = !vivo; $("rodar").classList.toggle("ativo", vivo); $("rodar").setAttribute("aria-label", tr(vivo ? "mv.a_parar" : "mv.a_rodar"));
       $("rodar").innerHTML = vivo ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>' : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
       if (vivo && m.tfim) { $("progi").style.width = `${Math.min(100, 100 * m.t / m.tfim)}%`; $("sub").textContent = tr("mv.sub_sim", { a: si(m.t), b: si(m.tfim) }); }
