@@ -10,6 +10,7 @@ Endereços: tudo sob /maisim/scope/ (página, static/, eventos, rodadas, rodada,
 /, /maisim-scope e /maisim/scope redirecionam para /maisim/scope/ (a página usa endereços relativos a ele).
 uso (da raiz do projeto): python3 scope/servidor.py [--porta 7102]  →  abrir http://localhost:7102/maisim/scope/"""
 import argparse
+import bisect
 import json
 import os
 import struct
@@ -19,7 +20,7 @@ import queue
 import shutil
 import threading
 import urllib.request
-from collections import deque
+from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -34,6 +35,7 @@ from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentr
 from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lido até o fim antes de fechar (o RST no Windows)
 import textos_scope  # noqa: E402,F401         os textos do scope nos dois idiomas (registra o catálogo)
 import figura  # noqa: E402                     as figuras para artigo (o módulo Figuras; o matplotlib só ao gerar)
+import gatilho  # noqa: E402                    o gatilho de osciloscópio (a conta aqui; a página recebe as varreduras prontas)
 from publica import junta_tendencia  # noqa: E402   a tendência da bancada chega por pedaços
 
 AQUI = Path(__file__).parent
@@ -454,6 +456,114 @@ def le_npz_bin(caminho):
     return b"MAIS" + struct.pack("<I", len(cab)) + cab + bytes(base - 8 - len(cab)), canais, vetores, desloc
 
 
+# ---------------------------------------------------------------- o gatilho (GET gatilho, gatilho/ajuste)
+# as gravações abertas no gatilho (as duas últimas: A e B do Comparar), só os canais pedidos; e os disparos aceitos de cada
+# configuração (navegar de um disparo ao outro não refaz a conta). O .npz é lido e fechado (no Windows, um arquivo aberto
+# não se apaga)
+_cache_vetores, _cache_disparos = OrderedDict(), OrderedDict()
+trava_gat = threading.Lock()
+
+
+def vetores_da_gravacao(arq, nomes):
+    """(chave da gravação, {canal: vetor float}) dos canais pedidos que a gravação tem."""
+    st = arq.stat()
+    chave = (str(arq), st.st_mtime_ns, st.st_size)
+    with trava_gat:
+        d = _cache_vetores.pop(chave, None) or {}
+        _cache_vetores[chave] = d
+        while len(_cache_vetores) > 2:
+            _cache_vetores.popitem(last=False)
+    faltam = [k for k in nomes if k not in d and k != "meta"]
+    if faltam:
+        with np.load(arq, allow_pickle=False) as z:
+            for k in faltam:
+                if k in z.files:
+                    d[k] = np.ravel(z[k]).astype(float)
+    return chave, {k: d[k] for k in nomes if k in d}
+
+
+VIVO_PROCURA_MAX = 250_000    # ao vivo, sem as n varreduras no fim: procura para trás até tantas amostras (~60 ms), não a rodada toda
+
+
+def vetores_vivo(nomes, rodada, ultimos_s=None, desde=None, amostras=None):
+    """Da rodada ao vivo (a mesma da página: rodada = o _rodada_vivo dela), o trecho do fim: os últimos ultimos_s
+    segundos, ou desde o instante desde, ou as últimas amostras. (t, {canal: vetor}, inteira?) ou None (outra rodada)."""
+    with trava:                                  # só a cópia das listas na trava (a /publicar não espera a conta)
+        meta = vivo["meta"]
+        if meta is None or meta.get("_rodada_vivo") != rodada:
+            return None
+        d = vivo["dados"]
+        t = d.get("t") or []
+        L = min([len(t)] + [len(d[k]) for k in nomes if k in d])
+        if L == 0:
+            i0 = 0
+        elif desde is not None:
+            i0 = bisect.bisect_left(t, desde, 0, L)
+        elif ultimos_s is not None:
+            i0 = bisect.bisect_left(t, t[L - 1] - ultimos_s, 0, L)
+        else:
+            i0 = max(0, L - amostras)
+        tt = t[i0:L]
+        cs = {k: d[k][i0:L] for k in nomes if k in d}
+    return np.array(tt, dtype=float), {k: np.array(v, dtype=float) for k, v in cs.items()}, i0 == 0
+
+
+def pedido_gatilho(q):
+    """Os parâmetros do gatilho num GET: (cfg, None) ou (None, o campo errado)."""
+    def um(k, pad=None):
+        v = q.get(k, [pad])[0]
+        return pad if v in (None, "") else v
+
+    def num(k, pad, lo=-np.inf, hi=np.inf):
+        try:
+            v = float(um(k, pad))
+        except (TypeError, ValueError):
+            raise ValueError(k) from None
+        if not (np.isfinite(v) and lo <= v <= hi):
+            raise ValueError(k)
+        return v
+    try:
+        cfg = {"fonte": um("fonte", ""), "borda": um("borda", "subida"), "modo": um("modo", "auto")}
+        if not cfg["fonte"] or len(cfg["fonte"]) > 200:
+            raise ValueError("fonte")
+        if cfg["borda"] not in gatilho.BORDAS:
+            raise ValueError("borda")
+        if cfg["modo"] not in gatilho.MODOS:
+            raise ValueError("modo")
+        canais = [c for c in (um("canais", "") or "").split(",") if c]
+        if len(canais) > gatilho.CANAIS_MAX or any(len(c) > 200 for c in canais):
+            raise ValueError("canais")
+        cfg["canais"] = list(dict.fromkeys(canais))
+        cfg["nivel"] = num("nivel", 0)
+        cfg["hist"] = num("hist", 0, 0)
+        cfg["janela"] = num("janela", 0.02, 1e-12, 1e6)
+        cfg["pre"] = num("pre", 0.1, 0, 1)
+        cfg["holdoff"] = num("holdoff", 0, 0, 1e6)
+        cfg["n"] = int(num("n", 1, 1, gatilho.N_MAX))
+        cfg["k"] = int(num("k", -1, -1e9, 1e9))
+        cfg["pontos"] = int(num("pontos", 1000, 1, 1e5))
+        cfg["desde"] = None if um("desde") is None else num("desde", 0)
+        cfg["de"] = None if um("de") is None else num("de", 0)        # Único: os dados a partir daqui (a página já viu antes)
+        cfg["em"] = None if um("em") is None else num("em", 0)
+    except ValueError as e:
+        return None, str(e)
+    return cfg, None
+
+
+def corpo_gatilho(r, canais, extra):
+    """A resposta em binário: b"MAIG", uint32 com o tamanho do cabeçalho JSON, o cabeçalho, zeros até um múltiplo de 4 e
+    os float32 little-endian: o eixo (s, relativo ao disparo; n_x valores) e, por varredura (da mais velha à mais nova),
+    cada canal de "canais" na ordem (NaN: sem amostra)."""
+    tem = [c for c in canais if c in r["y"]]
+    cab = dict(extra, estado=r["estado"], disparos=r["disparos"], k=r["k"], t=r["t"], t_fim=r["t_fim"], env=r["env"],
+               n_x=int(r["x"].size), canais=tem, faltam=[c for c in canais if c not in r["y"]])
+    cab = json.dumps(cab, separators=(",", ":")).encode()
+    partes = [r["x"]] + [r["y"][c][i] for i in range(len(r["t"])) for c in tem]
+    dados = np.concatenate(partes).astype("<f4").tobytes() if partes else b""
+    base = (8 + len(cab) + 3) // 4 * 4
+    return b"MAIG" + struct.pack("<I", len(cab)) + cab + bytes(base - 8 - len(cab)) + dados
+
+
 class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -550,6 +660,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 self.wfile.write(memoryview(v).cast("B"))
                 pos = c["desloc"] + v.nbytes
             return
+        if rota in ("/gatilho", "/gatilho/ajuste"):
+            return self._gatilho(parse_qs(u.query), rota == "/gatilho/ajuste")
         if rota == "/eventos":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -681,6 +793,64 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if sem_inicio and tipo != "fim":         # (um publicador de antes, sem o número, não conhece o 409: para ele, 200)
             return self._resposta(409 if numerada else 200, {"erro": lingua.tr("scope_srv.sem_inicio"), "codigo": "sem_inicio"})
         return self._resposta(200, {"ok": True})
+
+    def _gatilho(self, q, ajuste):
+        """As varreduras do gatilho (ou, no ajuste, o nível, a histerese e a janela sugeridos) de uma gravação (arq) ou da
+        rodada ao vivo (rodada: o _rodada_vivo da página; outra rodada → 409, a página espera a dela)."""
+        cfg, errado = pedido_gatilho(q)
+        if cfg is None:
+            return self._resposta(400, {"erro": lingua.tr("scope_srv.gatilho_campo", campo=errado)})
+        rel, rodada = q.get("arq", [""])[0], q.get("rodada", [""])[0]
+        nomes = list(dict.fromkeys(["t", cfg["fonte"]] + cfg["canais"]))
+        janela, antes = cfg["janela"], cfg["janela"] * cfg["pre"]
+        if rel:
+            arq = gravacao(rel)
+            if arq is None or not arq.is_file():
+                return self._resposta(400, {"erro": lingua.tr("scope_srv.arquivo_invalido")})
+            chave, vs = vetores_da_gravacao(arq, nomes)
+            vivo_ = False
+        else:
+            if ajuste:
+                got = vetores_vivo(nomes, rodada, amostras=1_000_000)
+            elif cfg["modo"] == "unico" and cfg["desde"] is not None:   # armado: desde o clique (ou de onde a página já olhou)
+                got = vetores_vivo(nomes, rodada, desde=max(cfg["desde"], cfg["de"] or 0))
+            else:                                   # do fim para trás, até achar as n varreduras (ou a rodada inteira)
+                got = vetores_vivo(nomes, rodada, ultimos_s=4 * cfg["n"] * (janela + cfg["holdoff"]) + 3 * janela)
+            if got is None:
+                return self._resposta(409, {"erro": lingua.tr("scope_srv.gatilho_outra_rodada")})
+            t, vs, inteira = got
+            vs["t"] = t
+            chave, vivo_ = None, True
+        if "t" not in vs or cfg["fonte"] not in vs:
+            return self._resposta(404, {"erro": lingua.tr("scope_srv.gatilho_sem_fonte", fonte=cfg["fonte"])})
+        t, fonte = vs["t"], vs[cfg["fonte"]]
+        if ajuste:
+            return self._resposta(200, {"ajuste": gatilho.sugere(t, fonte)})
+        canais = {c: vs[c] for c in cfg["canais"] if c in vs and c != "t"}
+        if vivo_:
+            r = gatilho.calcula(t, fonte, canais, cfg, vivo=True)
+            # poucos disparos: mais para trás, 4× por vez, até VIVO_PROCURA_MAX amostras (a página pede a cada ~400 ms: numa
+            # rodada longa com a fonte parada, não relê a rodada inteira a cada pedido; o Normal guarda a última na tela)
+            while not inteira and cfg["modo"] != "unico" and r["disparos"] < cfg["n"] and t.size < VIVO_PROCURA_MAX:
+                got = vetores_vivo(nomes, rodada, amostras=min(VIVO_PROCURA_MAX, max(1000, 4 * t.size)))
+                if got is None:
+                    return self._resposta(409, {"erro": lingua.tr("scope_srv.gatilho_outra_rodada")})
+                t, vs, inteira = got
+                canais = {c: vs[c] for c in cfg["canais"] if c in vs and c != "t"}
+                r = gatilho.calcula(t, vs[cfg["fonte"]], canais, cfg, vivo=True)
+            extra = {"rodada": rodada, "vivo": True}
+        else:
+            ck = (chave, cfg["fonte"], cfg["borda"], cfg["nivel"], cfg["hist"], janela - antes + cfg["holdoff"])
+            with trava_gat:
+                T = _cache_disparos.get(ck)
+            r = gatilho.calcula(t, fonte, canais, cfg, T_aceitos=T)
+            if T is None and cfg["modo"] != "unico":
+                with trava_gat:
+                    _cache_disparos[ck] = r["T_aceitos"]
+                    while len(_cache_disparos) > 8:
+                        _cache_disparos.popitem(last=False)
+            extra = {"arq": rel, "vivo": False}
+        return self._resposta(200, corpo_gatilho(r, cfg["canais"], extra), "application/octet-stream")
 
     def _figura(self):
         """A figura para artigo (figura.py): o arquivo no formato pedido, ou a prévia em PNG. Só a página do MaiSim

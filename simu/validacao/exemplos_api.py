@@ -261,6 +261,25 @@ try:
         ok(tem == quer and dq_ok and uzi_ok and len(en) == len(pt) and [x.get("xy") for x in en] == [x.get("xy") for x in pt]
            and tit_en != [x.get("titulo") or x.get("secao") for x in pt] and all(t and not re.search(r"[ãçõé]|Tensão|Corrente", t) for t in tit_en),
            f"{Path(arq).stem}: o scope abre com os painéis XY {tem} (dq a −60 Hz, U–Z·i com |Z| = 10,69 Ω e média de 200 µs); em inglês: {tit_en}")
+    # o gatilho pronto no layout padrão do TCA785 (19/12): um ciclo disparado na subida da rede v_ac, com o cursor B no começo
+    # do pulso Q2 (o ângulo α em tempo): o cursor do layout confere com a rodada (mudou o exemplo, o cursor tem de ir junto)
+    pt, en = padrao("exemplos/exemplo_tca785_ponte.ipes", "pt"), padrao("exemplos/exemplo_tca785_ponte.ipes", "en")
+    gp = [x for x in pt if (x.get("gat") or {}).get("on")]
+    z, alfa = zs.get("tca785_ponte"), None
+    if len(gp) == 1 and z is not None and all(c in z.files for c in gp[0]["sinais"] + ["v_ac"]):
+        t, v, q2 = z["t"], z["v_ac"], z["v_q2"]
+        i = np.where((v[:-1] < 0) & (v[1:] >= 0))[0]
+        T = t[i] - v[i] * (t[i + 1] - t[i]) / (v[i + 1] - v[i])                  # as subidas da rede, interpoladas
+        ds = []
+        for Ti in T[T + 1 / 60 <= t[-1]]:
+            k = np.searchsorted(t, Ti); k = k + int(np.argmax(q2[k:] > 5)); ds.append(t[k] - Ti)
+        alfa = float(np.median(ds)) * 1e3 if ds else None
+    tit_en = [x.get("titulo") for x in en if (x.get("gat") or {}).get("on")]
+    ok(len(gp) == 1 and gp[0]["gat"]["fonte"] == "v_ac" and gp[0]["gat"]["borda"] == "subida" and alfa is not None
+       and abs(gp[0]["gat"]["cur"]["b"] - alfa) < 0.03 and [x.get("gat") for x in en] == [x.get("gat") for x in pt]
+       and tit_en and not re.search(r"[ãçõé]|Rampa|Pulsos", tit_en[0]),
+       f"exemplo_tca785_ponte: o scope abre com um painel no gatilho (↑ v_ac), o cursor B em {gp[0]['gat']['cur']['b'] if gp else None} ms "
+       f"e o pulso Q2 na rodada a {alfa if alfa is None else round(alfa, 3)} ms do zero da rede; em inglês: {tit_en}")
     # a trava (Marcelo, 22/10: "não poder salvar por cima o exemplo"): um exemplo aberto não tem dono (o "salvar" vira "salvar
     # como") e o servidor só grava em circuitos/ ou subcircuitos/
     j = api("editor/abrir", {"arq": "exemplos/exemplo_buck.ipes", "modo": "descartar"})
