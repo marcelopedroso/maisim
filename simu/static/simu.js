@@ -2617,6 +2617,47 @@ async function novoCircuitoJa() {
     msg(tr("simu.novo_feito", { nome }), "ok");
   } catch (e) { msg(e.message, "erro"); }
 };
+// "Abrir o circuito desta simulação" (a lista de gravações, pelo ?novo=1&gravacao=, e o Scope, que chama daqui): o circuito e
+// o controle exatos que geraram a gravação, como um circuito novo, sem arquivo — o de origem fica como está, e Salvar pede um
+// nome. O Δt, o tempo final, a amostra e o modo (com fim ou Run) passam a ser os da gravação: rodar de novo dá as mesmas curvas
+async function abreGravacao(arq) {
+  try { let j;
+    if (ed.ligando) await ed.ligando.catch(() => {});
+    if (!(await garanteEdicao())) return false;
+    // o que foi digitado no controle há menos de um segundo ainda não foi ao servidor: vai agora, e conta na pergunta (depois,
+    // iria para o circuito da gravação)
+    if (typeof ctl !== "undefined" && ctl.timer && !(await guardaControle())) throw new Error(tr("simu.grav_controle"));
+    msg(tr("simu.abrindo"));
+    try { j = await api("editor/abrir_gravacao", { arq }); }
+    catch (e) {                                          // mudanças não salvas: a mesma pergunta do Abrir
+      const modo = await perguntaNaoSalvo(e, "abrir"); if (!modo) { msg(tr("simu.abrir_cancelado_fica"), ""); return false; }
+      j = await api("editor/abrir_gravacao", modo === "salvou" ? { arq } : { arq, modo }); }
+    const g = j.gravacao, usados = new Set(listaModelos.map((o) => o.nome.replace(/\.ipes$/, "").split("/").pop()));
+    let nome = g.nome; for (let k = 2; usados.has(nome); k++) nome = `${g.nome}_${k}`;
+    esqueceVivos(); ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
+    folhaAtual = "0"; seleciona(null); novoEstado(j); ajusta();
+    if (typeof recarregaControle === "function") recarregaControle();
+    preencheModelos(null, NOVO);
+    avisa("circuito", { arq: NOVO, outro: true, sujo: true }); avisa("controle");   // a janela do código: o controle da gravação
+    const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+    sim.par.modelo = null; const sm = usaSimulacaoDoArquivo(j);
+    if (g.amostra) Object.assign(sim.par, { amostra: String(g.amostra), amostras: String(g.amostras) });
+    sim.par.bancada = g.origem ? "1" : "0";              // (uma origem só as do Run têm: a última janela, a captura, o trecho)
+    try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* vale até recarregar */ }
+    mostraRun(); tituloPlay();
+    if (g.vivos_n) {                                     // houve movimentos ao vivo: o cartão com o "repetir", como no fim da rodada
+      vivosUi.fechado = null; delete $("vivos").dataset.chave;
+      desenhaVivos({ estado: "fim", inicio: `gravacao:${g.arq}`, vivos_n: g.vivos_n, arquivo: g.arq }); }
+    if (g.origem) anota(tr("simu.grav_run"), "ok");
+    if (!g.controle) anota(tr("simu.grav_sem_controle"), "ok");
+    msg(tr("simu.grav_aberta", { nome }) + (sm ? ` · ${sm}` : ""), "ok");
+    return true;
+  } catch (e) {                                          // numa janela: quem pediu estava na lista ou no Scope, e não na linha do cabeçalho
+    msg(e.message, "erro");
+    await modal({ titulo: escT(tr("simu.grav_nao_abriu")), texto: escT(e.message), cancelar: "" });
+    return false;
+  }
+}
 // as colunas da tela (Marcelo, 11/11: "circuito, scope, controle, IA… quatro botões; quando selecionar aparece na tela"):
 // cada botão do cabeçalho liga e desliga a sua coluna, e as ligadas dividem a tela lado a lado, sem nada por cima — o
 // circuito à esquerda, depois o Scope, o Controle e a IA. Qualquer combinação, sempre com uma ligada. O /maisim/scope abre
@@ -4355,8 +4396,9 @@ $("sel-modelo").onchange = async (e) => {
     msg(tr("simu.comp_nova_espera"));
   }
   if (pedeNovo) {                                       // "+ Novo circuito" na página inicial (Marcelo, 22/10)
-    const q = new URLSearchParams(location.search); q.delete("novo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
-    try { await ACOES.novo(); } finally { if (novoDaUrl) { novoDaUrl = false; folhaEmBranco(-1); } }
+    const q = new URLSearchParams(location.search), grav = q.get("gravacao"); q.delete("novo"); q.delete("gravacao");
+    history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+    try { await (grav ? abreGravacao(grav) : ACOES.novo()); } finally { if (novoDaUrl) { novoDaUrl = false; folhaEmBranco(-1); } }
   }
   if (new URLSearchParams(location.search).has("ia")) {       // o "pedir à IA" da janela das contas aberta sobre outra página
     const q = new URLSearchParams(location.search); q.delete("ia"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);

@@ -43,6 +43,9 @@ maisimI18n.add({
   "scope.h.t_importar": { pt: "troca os painéis, as seções e as cores pelos de um arquivo exportado (do MaiSim ou do PEW)", en: "replaces the panels, the sections and the colors with those of an exported file (from MaiSim or PEW)" },
   "scope.h.salvar": { pt: "Salvar figura", en: "Save figure" },
   "scope.h.t_salvar": { pt: "salva todos os painéis numa imagem PNG", en: "saves all panels to a PNG image" },
+  "scope.h.abrir_circuito": { pt: "Abrir o circuito desta simulação", en: "Open this simulation's circuit" },
+  "scope.h.t_abrir_circuito": { pt: "abre no simu, como um circuito novo, o circuito e o controle exatos da gravação A (o arquivo do circuito pode ter mudado desde então, e não é tocado)",
+    en: "opens in simu, as a new circuit, the exact circuit and control of recording A (the circuit's file may have changed since then, and is not touched)" },
   "scope.h.apagar": { pt: "Apagar gravações…", en: "Delete recordings…" },
   "scope.h.t_apagar": { pt: "escolher gravações (scope_*.npz) para apagar do disco", en: "choose recordings (scope_*.npz) to delete from disk" },
   "scope.h.t_ajuda": {

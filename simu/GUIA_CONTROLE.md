@@ -379,6 +379,7 @@ por estas rotas (JSON):
 | Rota | Para quê |
 |---|---|
 | `POST editor/abrir {"arq": "exemplos/exemplo_controle_pwm.ipes"}` | abre um modelo no Gecko do MaiSim (o controle dele vem junto). O servidor só recusa (e pede `"descartar": true`) quando o modelo mudou fora do editor, pela janela do Gecko. Mudança feita pelo editor e não salva se perde sem aviso: veja antes `GET editor/pendente` (`{"pendente": true}` = há o que salvar). |
+| `POST editor/abrir_gravacao {"arq": "<rodada>/scope_<nome>.npz"}` | abre, como um circuito novo (sem arquivo), o circuito exato que gerou uma gravação, com o controle dela; rodar de novo com o `dt`, o `tfim` e as `amostras` que vêm em `gravacao` dá as mesmas formas de onda. O circuito de origem não muda. Com mudanças não salvas, recusa e pede `"modo": "descartar"` ou `"salvar"` |
 | `GET editor/controle` | a configuração (`controle`), erros e avisos do código, `entradas` (as medidas), `atuadores` (com `destinos` e `atraso_gecko`) |
 | `POST editor/controle {"controle": {...}}` | grava a configuração (recusada durante a rodada) |
 | `POST editor/destino {"uid": "…", "scope": true, "controle": false}` | para onde vai o sinal de um componente (as caixinhas → Scope e → Controle; recusado durante a rodada); `GET editor/estado` traz `fora_scope` e `fora_controle` |

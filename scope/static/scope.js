@@ -2140,7 +2140,7 @@ function montaTudo() {
   document.body.classList.toggle("com-indice", indice.aberto); $("ck-unica").checked = indice.unica;
   for (const cfg of (salvo ? salvo.itens : [])) { if (cfg.secao) adicionaSecao(cfg.secao, null, cfg.recolhida); else adicionaPainel(cfg); }
   garantePainelDaRodada();
-  marcaBancadaAberta(); marcaCaptura(); marcaEscala();
+  marcaBancadaAberta(); marcaCaptura(); marcaEscala(); marcaAbrirCircuito();
   desenhaIndice(); aplicaVisibilidade(); devolveEscala(); medeCab();
 }
 
@@ -3386,6 +3386,16 @@ function marcaCaptura() {
   $("bt-captura").hidden = !bancadaAndando();
   $("bt-captura-abrir").hidden = !capturaFeita;
 }
+// "Abrir o circuito desta simulação": numa gravação do simulador (a A). Dentro do simu, é a página de fora que abre (e o
+// Scope fica com a gravação à vista, para comparar); no celular, a casca, na aba do circuito; numa janela ou aba, vai ao simu
+const marcaAbrirCircuito = () => { $("bt-abrir-circuito").hidden = !(modo !== "vivo" && A && A.arq && DO_SIMU(A.meta)); };
+function abreCircuito() {
+  if (!A || !A.arq) return;
+  let fora = null; try { fora = window.parent !== window && window.parent.location.origin === location.origin ? window.parent : null; } catch (e) { /* dentro de outro site */ }
+  if (fora && typeof fora.abreGravacao === "function") { fora.abreGravacao(A.arq); return; }
+  if (fora && document.body.classList.contains("movel")) { fora.postMessage({ maisim: "scope", tipo: "abrir_gravacao", arq: A.arq }, location.origin); return; }
+  location.href = `/maisim/simu/?novo=1&gravacao=${encodeURIComponent(A.arq)}`;
+}
 async function capturaTela() {
   const bt = $("bt-captura"); bt.disabled = true;
   try {
@@ -3737,6 +3747,7 @@ $("bt-padrao").onclick = () => {
   if (k) try { localStorage.setItem(k, JSON.stringify({ itens: [] })); } catch (e) { /* ok */ } indice = { aberto: indice.aberto, unica: false, secao: -1 }; montaTudo(); guardaLayout(); };
 $("bt-salvar").onclick = salvaTodos;
 $("bt-captura").onclick = capturaTela;
+$("bt-abrir-circuito").onclick = abreCircuito;
 $("bt-captura-abrir").onclick = abreCaptura;
 // ---- as visões (os painéis, as seções e as cores dos sinais) num arquivo: levar para outro MaiSim, mandar a um colega,
 // ou trazer as do PEW (o mesmo formato "scope-visoes")
