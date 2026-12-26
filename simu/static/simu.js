@@ -4166,8 +4166,9 @@ new ResizeObserver(() => { const h = document.querySelector("header").offsetHeig
 }).observe(document.querySelector("header"));
 const NOVO = "__novo__";
 let listaModelos = [];                           // a última lista do servidor: {arq, nome, grupo, apagavel, pasta}, já em grupos
+let foraDaLista = null;                          // o circuito aberto no servidor que a lista não traz (numa subpasta, aberto pela API)
 function preencheModelos(lst, valor) {          // grupos: o circuito novo (se houver) e os do servidor, na ordem dele
-  if (lst) listaModelos = lst;
+  if (lst) listaModelos = foraDaLista && !lst.some((o) => o.arq === foraDaLista.arq) ? [...lst, foraDaLista] : lst;
   const grupos = [...new Set(listaModelos.map((o) => o.grupo))];
   $("sel-modelo").innerHTML = (ed.novo ? `<optgroup label="${escT(tr("simu.grupo_novo"))}"><option value="${NOVO}">${tr("simu.op_novo", { nome: ed.novo })}</option></optgroup>` : "") +
     grupos.map((g) => `<optgroup label="${escT(g)}">${listaModelos.filter((o) => o.grupo === g).map((o) => `<option value="${escT(o.arq)}">${escT(o.nome)}</option>`).join("")}</optgroup>`).join("");
@@ -4289,24 +4290,32 @@ $("sel-modelo").onchange = async (e) => {
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("novo")) { novoDaUrl = true; folhaEmBranco(1); }
   const lst = await api("modelos");
   const sel = $("sel-modelo");
+  let srv = {}; try { srv = await api("editor/aberto"); } catch (e) { /* sem saber: o de sempre */ }
+  // aberto pela API numa subpasta, ele não vem na lista: entra nela, senão a página mostrava o exemplo no lugar dele
+  if (srv.aberto && srv.existe) foraDaLista = { arq: srv.aberto, nome: srv.aberto.split("/").pop(), grupo: tr("simu.grupo_aberto") };
   preencheModelos(lst);
   let quer = new URLSearchParams(location.search).get("modelo");
-  const arqs = lst.map((o) => o.arq);
+  const arqs = listaModelos.map((o) => o.arq);
   // a janela do código e o "+ Novo circuito" (?novo=1) partem do que o servidor tem aberto: o novo pergunta uma vez só
   // pelas mudanças não salvas (abrir o último deste navegador, se for outro, perguntaria antes)
   // Um circuito novo sem nome aberto no servidor: o "+ Novo" não abre nada antes (abrir perguntaria): mostra aquele
   const pedeNovo = !VISTA_CODIGO && new URLSearchParams(location.search).has("novo");
   let continua = !VISTA_CODIGO && new URLSearchParams(location.search).has("continua");   // (o celular: o circuito novo sem nome do servidor, como está)
-  // com uma simulação andando, a página recarregada (sem um arquivo no endereço) mostra o circuito dela, e não o último arquivo
+  // com uma simulação andando, a página recarregada (sem um arquivo que exista no endereço) mostra o circuito dela, e não o último arquivo
   // deste navegador: um circuito novo, ainda sem nome, sumia da tela no meio do Run
-  if (!VISTA_CODIGO && !pedeNovo && !continua && !quer) try { continua = ["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado); } catch (e) { /* o de sempre */ }
+  if (!VISTA_CODIGO && !pedeNovo && !continua && !arqs.includes(quer)) try { continua = ["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado); } catch (e) { /* o de sempre */ }
   let semNome = null;
   if (VISTA_CODIGO || pedeNovo || continua) {
-    try { const e = await api("editor/estado"); if (e && arqs.includes(e.arq)) quer = e.arq; else if ((pedeNovo || continua) && e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; }
+    try { const e = await api("editor/estado"); if (e && arqs.includes(e.arq)) quer = e.arq; else if ((pedeNovo || continua || srv.novo) && e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; }
     catch (e) { /* o último deste navegador */ } }
   try { quer = quer || localStorage.getItem("maisim-simu-modelo"); } catch (e) { /* ok */ }
-  let fechado = false;                                   // fechado no editor e nada pedido no endereço: começa vazio
-  if (!new URLSearchParams(location.search).get("modelo")) try { fechado = (await api("editor/aberto")).fechado; } catch (e) { /* o de sempre */ }
+  const fechado = !new URLSearchParams(location.search).get("modelo") && !!srv.fechado;   // fechado no editor e nada pedido no endereço: começa vazio
+  // nada pedido nem lembrado que ainda exista (outro navegador, uma janela anônima): o que o servidor tem aberto, salvo ou ainda
+  // sem nome. O exemplo, que a página abria aqui, tirava do editor o circuito que estava nele (ou perguntava se o descartava)
+  if (!fechado && !semNome && !arqs.includes(quer)) {
+    if (arqs.includes(srv.aberto)) quer = srv.aberto;
+    else if (srv.novo) try { const e = await api("editor/estado"); if (e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; } catch (e) { /* o de sempre */ }
+  }
   const arq = fechado || semNome ? null : arqs.includes(quer) ? quer : (arqs.find((a) => a.endsWith("exemplo_controle_pwm.ipes")) || arqs[0]);   // a 1ª vez: o buck com PWM
   if (arq) { sel.value = arq; mostraModelo(); await carrega(arq); }
   else if (fechado) { try { mostraFechado(await api("editor/estado")); } catch (e) { /* ok */ } }
@@ -4317,7 +4326,7 @@ $("sel-modelo").onchange = async (e) => {
   // o cadeado começa aberto (editando), a não ser que tenha sido fechado neste navegador: assim o servidor conhece o circuito
   // (as medidas e atuações do controle) sem precisar lembrar de abrir a edição
   let travado = false; try { travado = localStorage.getItem("maisim-simu-travado") === "1"; } catch (e) { /* ok */ }
-  if ((arq || fechado || (semNome && continua)) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
+  if ((arq || fechado || (semNome && !pedeNovo)) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("contas")) {   // a IA do trilho, de outra página: as contas abertas
     const q = new URLSearchParams(location.search); q.delete("contas"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof abreJanelaClaude === "function") abreJanelaClaude();
@@ -4357,7 +4366,7 @@ $("sel-modelo").onchange = async (e) => {
   }
 })().finally(() => { if (novoDaUrl) { novoDaUrl = false; folhaEmBranco(-1); } });   // (uma falha no caminho não deixa a folha escondida; um Novo aberto à mão no meio fica com a dele)
 // o título da janela do código: o circuito a que ela está ligada (sem o cabeçalho, é onde aparece)
-function tituloCodigo() { if (VISTA_CODIGO) document.title = tr("simu.titulo_codigo_de", { arq: ($("sel-modelo").value || "").split("/").pop() || tr("simu.sem_circuito") }); }
+function tituloCodigo() { if (VISTA_CODIGO) document.title = tr("simu.titulo_codigo_de", { arq: (($("sel-modelo").value === NOVO ? ed.novo : $("sel-modelo").value) || "").split("/").pop() || tr("simu.sem_circuito") }); }
 // o que vem da outra janela
 // as janelas à parte (o código, o scope) avisam a cada 3 s e, ao fechar, dizem; cada uma conta por si (duas abertas, fechar
 // uma não devolve a coluna). Sem notícia, a janela fechou: 8 s, ou 2,5 min se ela está escondida (o navegador atrasa os avisos
