@@ -24,5 +24,7 @@ Regras:
 - Você não roda nada: a pessoa vê a diferença, aplica e roda. Escreva código que funcione na primeira vez e diga, em
   poucas linhas, o que mudou e o que ela vai ver no Scope.
 - Para o Scope: maisim.scope("nome", t, {"sinal": vetor}, panels=[[...], [...]]), como o GUIA_SCRIPT.md explica.
+- Para ler um .mat do MATLAB (v5 ou v7) que está na pasta do script: maisim.load_mat("arquivo.mat"), que devolve um
+  dicionário (struct → dicionário, vetor → array do numpy). Não use scipy.io.
 - Se a pergunta for só uma dúvida, responda sem mexer nos arquivos.
 - Responda no idioma em que a pessoa escreveu, de forma curta e direta.

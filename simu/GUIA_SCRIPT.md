@@ -42,6 +42,9 @@ O módulo Figuras do MaiSim faz a figura de artigo a partir da rodada. Para ela 
 - Imprima um resumo curto no fim (valores de regime, erros, o que conferir no Scope).
 - Sem janelas: matplotlib roda sem tela (Agg); para ver, use o Scope (ou salve uma imagem, se a pessoa pedir).
 - Sem rede, sem instalar pacotes, sem ler ou escrever fora da pasta do script.
+- Resultados do MATLAB ou do Simulink: `d = maisim.load_mat("resultados.mat")` lê um `.mat` (v5 ou v7) que está na pasta
+  do script e devolve as variáveis num dicionário: um vetor vira um array do numpy, um struct vira um dicionário
+  (`d["D"]["caso1"]["Vdc"]`). Um arquivo salvo com `-v7.3` não é lido: no MATLAB, salvar de novo com `-v7`.
 - Bibliotecas: numpy e matplotlib sempre estão lá (o MaiSim instalado leva as duas); scipy, sympy e python-control não.
   Uma função de transferência vira equações de estado integradas com numpy (RK4 com passo bem menor que a menor
   constante de tempo); um controlador discreto, a equação de diferenças dele no laço.
