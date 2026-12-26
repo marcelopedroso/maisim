@@ -6,11 +6,15 @@
     t = np.arange(0, 0.05, 1e-5)
     maisim.scope("sine", t, {"v": np.sin(2 * np.pi * 60 * t)})
 
-Each call writes one run (scope_<name>.npz) in MaiSim's runs folder, which the Scope lists. The folder is set by MaiSim
+To bring results in from MATLAB or Simulink, `maisim.load_mat("results.mat")` reads a .mat file (v5 or v7) and returns
+its variables as a dict.
+
+Each call to scope() writes one run (scope_<name>.npz) in MaiSim's runs folder, which the Scope lists. The folder is set by MaiSim
 when it runs the script (MAISIM_SCRIPT_RODADAS); run by hand, it falls back to MAISIM_RODADAS, then MAISIM_DADOS/rodadas,
 then ~/.local/share/maisim/rodadas. There is no path argument on purpose: the results stay inside MaiSim.
 
 Messages here are in English: this module runs inside the user's script, outside MaiSim's translated servers."""
+import importlib.util
 import json
 import os
 import re
@@ -20,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ["scope"]
+__all__ = ["scope", "load_mat"]
 
 
 def _runs_folder():
@@ -130,3 +134,44 @@ def _write_layout(groups, cols, run=""):
         by_run[run] = layout
     Path(dest).parent.mkdir(parents=True, exist_ok=True)
     Path(dest).write_text(json.dumps({**layout, "rodadas": by_run}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+_mat = []
+
+
+def _mat_reader():
+    """MaiSim's own .mat reader (config/arquivo_mat.py: numpy and the standard library only), loaded by its path."""
+    if not _mat:
+        spec = importlib.util.spec_from_file_location("_maisim_arquivo_mat", Path(__file__).resolve().parents[2] / "config" / "arquivo_mat.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _mat.append(mod)
+    return _mat[0]
+
+
+def _simple(v):
+    if isinstance(v, dict):
+        return {k: _simple(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_simple(x) for x in v]
+    if isinstance(v, np.ndarray):
+        if v.size == 1:
+            return v.item()
+        return np.ravel(v) if v.ndim == 2 and min(v.shape) == 1 else v
+    return v
+
+
+def load_mat(path):
+    """Read a MATLAB .mat file (v5 or v7, the default of MATLAB's `save`) and return {variable name: value}.
+
+    A numeric vector comes as a 1-D numpy array, a matrix as a 2-D array, a single number as a Python number, text as str,
+    a struct as a dict with one key per field (so `d["D"]["case1"]["Vdc"]`), a struct array or a cell as a list. MATLAB
+    objects (timeseries, table, a Simulink Dataset) cannot be read and come as a placeholder: in MATLAB, store the time
+    and the signals as plain vectors before saving.
+
+    A file saved with -v7.3 (HDF5) raises ValueError: save it again in MATLAB with save('file.mat', 'vars', '-v7')."""
+    reader = _mat_reader()
+    try:
+        return _simple(reader.le(os.fspath(path)))
+    except reader.ErroMat as e:
+        raise ValueError(f"maisim.load_mat: {e}") from None

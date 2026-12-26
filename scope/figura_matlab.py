@@ -95,7 +95,7 @@ def pacote(pedido, resolve=lambda rel: Path(rel)):
     A, meta = figura.le_rodada(resolve(pedido["arq"]))
     comp = [c for c in (pedido.get("comparar") or ([{"arq": pedido["arqB"]}] if pedido.get("arqB") else [])) if c and c.get("arq")]
     rodadas = [(A, str(pedido.get("rotuloA") or ("A" if comp else "")), "A")] + \
-              [(figura.le_rodada(resolve(c["arq"]))[0], str(c.get("rotulo") or chr(66 + i)), chr(66 + i)) for i, c in enumerate(comp[:8])]
+              [(figura.casa_nomes(A, figura.le_rodada(resolve(c["arq"]))[0]), str(c.get("rotulo") or chr(66 + i)), chr(66 + i)) for i, c in enumerate(comp[:8])]
     tudo = [v[0] for v in A.values()]
     t_ini = min(float(x[0]) for x in tudo) if tudo else 0.0
     t_fim = max(float(x[-1]) for x in tudo) if tudo else 1.0
