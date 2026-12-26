@@ -9656,7 +9656,9 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             q = parse_qs(u.query)
             return self._resposta(200, scope_padrao_le(q.get("modelo", [""])[0], q.get("rodada", [""])[0]))
         if rota == "/editor/aberto":                   # leve (sem pedir nada ao Gecko): o que o editor tem aberto, ou fechado
-            return self._resposta(200, {"aberto": editor.get("aberto"), "fechado": bool(editor.get("fechado"))})
+            ab, fechado = editor.get("aberto"), bool(editor.get("fechado"))   # existe: o arquivo dele ainda está no disco; novo: um circuito novo, sem arquivo
+            return self._resposta(200, {"aberto": ab, "fechado": fechado, "existe": bool(ab) and (RAIZ / ab).is_file(),
+                                        "novo": not ab and not fechado and bool(editor.get("novo_desde"))})
         if rota == "/circuito":
             rel = parse_qs(u.query).get("arq", [""])[0]
             arq = modelo_em(RAIZ / rel)
