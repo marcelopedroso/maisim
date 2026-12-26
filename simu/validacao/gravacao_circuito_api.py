@@ -198,10 +198,15 @@ try:
     r = confere("Python", PI, rec_pi, ctl_pi, muda_pi)
     ok(r.get("cores", {}).get(canal) == "#123456", f"Python: a cor escolhida para {canal} volta ({r.get('cores', {}).get(canal)})")
 
+    # sem arquivo, o servidor diz de qual gravação ele veio (a página aberta de novo o acha com os tempos dele); salvo, não mais
+    g = api("editor/aberto").get("gravacao") or {}
+    ok(g.get("arq") == r["gravacao"]["arq"] and (g.get("dt"), g.get("tfim")) == (2e-6, 0.005), f"o circuito aberto diz de qual gravação veio, com o Δt e o tempo final ({g.get('nome')}, {g.get('dt')}, {g.get('tfim')})")
+
     # salvar: sem nome é recusado; com um nome, é um arquivo novo, com o controle e as cores, e o Δt da gravação ao reabrir
     antes = digital(do_circuito(PI))
     s0 = api("editor/salvar", {})
     s1 = certo(api("editor/salvar", {"nome": PREFIXO + "salvo", "sobrescrever": True}), "salvar o circuito da gravação")
+    ok("gravacao" not in api("editor/aberto"), "salvo, é um circuito como os outros: não diz mais de qual gravação veio")
     api("editor/novo", {"modo": "descartar"})
     r = certo(api("editor/abrir", {"arq": s1.get("salvo", ""), "modo": "descartar"}), "reabrir o salvo")
     c = api("editor/controle")["controle"]

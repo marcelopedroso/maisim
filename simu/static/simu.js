@@ -2617,6 +2617,23 @@ async function novoCircuitoJa() {
     msg(tr("simu.novo_feito", { nome }), "ok");
   } catch (e) { msg(e.message, "erro"); }
 };
+// o nome do circuito aberto de uma gravação (o de origem e a data dela) até ele ser salvo, sem repetir o de um que já existe
+function nomeDaGravacao(g) {
+  const usados = new Set(listaModelos.map((o) => o.nome.replace(/\.ipes$/, "").split("/").pop()));
+  let nome = g.nome; for (let k = 2; usados.has(nome); k++) nome = `${g.nome}_${k}`;
+  return nome;
+}
+// os parâmetros da simulação passam a ser os da gravação: o Δt e o tempo final (no circuito), a amostra e o modo. Se este
+// navegador já está com os deste circuito (a página recarregada), fica o que se escolheu nele
+function usaSimulacaoDaGravacao(j, g) {
+  if (sim.par.modelo === j.arq) return "";
+  const sm = usaSimulacaoDoArquivo(j);
+  if (g.amostra) Object.assign(sim.par, { amostra: String(g.amostra), amostras: String(g.amostras) });
+  sim.par.bancada = g.origem ? "1" : "0";                // (uma origem só as do Run têm: a última janela, a captura, o trecho)
+  try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* vale até recarregar */ }
+  mostraRun(); tituloPlay();
+  return sm;
+}
 // "Abrir o circuito desta simulação" (a lista de gravações, pelo ?novo=1&gravacao=, e o Scope, que chama daqui): o circuito e
 // o controle exatos que geraram a gravação, como um circuito novo, sem arquivo — o de origem fica como está, e Salvar pede um
 // nome. O Δt, o tempo final, a amostra e o modo (com fim ou Run) passam a ser os da gravação: rodar de novo dá as mesmas curvas
@@ -2632,19 +2649,14 @@ async function abreGravacao(arq) {
     catch (e) {                                          // mudanças não salvas: a mesma pergunta do Abrir
       const modo = await perguntaNaoSalvo(e, "abrir"); if (!modo) { msg(tr("simu.abrir_cancelado_fica"), ""); return false; }
       j = await api("editor/abrir_gravacao", modo === "salvou" ? { arq } : { arq, modo }); }
-    const g = j.gravacao, usados = new Set(listaModelos.map((o) => o.nome.replace(/\.ipes$/, "").split("/").pop()));
-    let nome = g.nome; for (let k = 2; usados.has(nome); k++) nome = `${g.nome}_${k}`;
+    const g = j.gravacao, nome = nomeDaGravacao(g);
     esqueceVivos(); ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
     folhaAtual = "0"; seleciona(null); novoEstado(j); ajusta();
     if (typeof recarregaControle === "function") recarregaControle();
     preencheModelos(null, NOVO);
     avisa("circuito", { arq: NOVO, outro: true, sujo: true }); avisa("controle");   // a janela do código: o controle da gravação
     const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
-    sim.par.modelo = null; const sm = usaSimulacaoDoArquivo(j);
-    if (g.amostra) Object.assign(sim.par, { amostra: String(g.amostra), amostras: String(g.amostras) });
-    sim.par.bancada = g.origem ? "1" : "0";              // (uma origem só as do Run têm: a última janela, a captura, o trecho)
-    try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* vale até recarregar */ }
-    mostraRun(); tituloPlay();
+    sim.par.modelo = null; const sm = usaSimulacaoDaGravacao(j, g);
     if (g.vivos_n) {                                     // houve movimentos ao vivo: o cartão com o "repetir", como no fim da rodada
       vivosUi.fechado = null; delete $("vivos").dataset.chave;
       desenhaVivos({ estado: "fim", inicio: `gravacao:${g.arq}`, vivos_n: g.vivos_n, arquivo: g.arq }); }
@@ -4371,7 +4383,8 @@ $("sel-modelo").onchange = async (e) => {
   if (arq) { sel.value = arq; mostraModelo(); await carrega(arq); }
   else if (fechado) { try { mostraFechado(await api("editor/estado")); } catch (e) { /* ok */ } }
   else if (semNome) {                                   // o que está no servidor, como um circuito novo (sem abrir nada: o novo pergunta)
-    ed.novo = "circuito_sem_nome"; ed.abertoSel = NOVO; dados = Object.assign(semNome, { arq: ed.novo }); folhaAtual = "0";
+    ed.novo = srv.gravacao ? nomeDaGravacao(srv.gravacao) : "circuito_sem_nome"; ed.abertoSel = NOVO; dados = Object.assign(semNome, { arq: ed.novo }); folhaAtual = "0";
+    if (srv.gravacao && !VISTA_CODIGO) usaSimulacaoDaGravacao(dados, srv.gravacao);   // o de uma gravação, noutro navegador: com o Δt e o tempo final dela, e não os de costume
     preencheModelos(null, NOVO); desenha(); ajusta(); marcaSujo(true);
   }
   if ((arq || fechado || (semNome && !pedeNovo)) && edita && !ed.ligado) await liga(true);

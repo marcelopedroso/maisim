@@ -133,6 +133,22 @@ const limpa = () => {
     await pm.screenshot({ path: "gravacao_celular.png" });
     ok(/grav_tela_\d/.test(m.tit) && /# o da rodada/.test(m.cod), `no celular: a aba ${m.aba} com ${m.tit}`);
 
+    // 7. ainda sem arquivo, a página aberta noutro navegador e recarregada (como o circuito novo, #518): o mesmo circuito, com o nome,
+    //    o Δt, o tempo final e as amostras da gravação, e o Play dá as mesmas curvas; o que se mudou no ⚙ fica ao recarregar
+    const co = await b.newContext({ viewport: { width: 1400, height: 900 } }), po = await co.newPage(); po.on("pageerror", (e) => erros.push("outro: " + e.message));
+    await po.goto(PAGINA_URL + "/maisim/simu/"); await abriuNovo(po); const o1 = await est(po);
+    ok(NOVO.test(o1.arq) && /# o da rodada/.test(o1.cod) && o1.cor === "#123456" && +o1.par.dt === 2e-6 && +o1.par.tfim === 0.003 && +o1.par.amostras === 150 && !o1.modal,
+      `noutro navegador, o circuito da gravação ainda sem arquivo: ${o1.arq}, Δt ${o1.par.dt}, até ${o1.par.tfim}, ${o1.par.amostras} amostras`);
+    await po.evaluate(() => iniciaSim()); await po.waitForFunction(() => sim.estado === "fim" || sim.estado === "erro", null, { timeout: 120000 });
+    const od = await api("editor/rodada"), oc = await curvas(od.arquivo);
+    ok(od.estado === "fim" && semMeta(oc) === semMeta(ca), `e o Play ali dá as mesmas curvas (${od.estado})`);
+    await po.evaluate(() => { sim.par.tfim = "0.002"; localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); });
+    await po.reload(); await abriuNovo(po); const o2 = await est(po);
+    ok(o2.arq === o1.arq && +o2.par.tfim === 0.002 && +o2.par.dt === 2e-6 && !o2.modal, `recarregada: o mesmo (${o2.arq}), com o tempo final escolhido no ⚙ (${o2.par.tfim})`);
+    await api("editor/rodar", { dt: "1e-6", tfim: "1", nome: NOME + "_anda", amostras: "100", velocidade: "0.01" });
+    await po.reload(); await abriuNovo(po); const o3 = await est(po); await api("editor/parar", {}); await fim(await api("editor/rodada"));
+    ok(o3.arq === o1.arq && /# o da rodada/.test(o3.cod) && !o3.modal, `recarregada no meio de uma simulação dele: o mesmo (${o3.arq})`);
+
     ok(disco() === noDisco, "o circuito de origem não mudou no disco");
     ok(!erros.length, `sem erro de página (${erros.slice(0, 3).join(" | ")})`);
   } catch (e) { ok(false, "o teste parou: " + (e.stack || e.message)); }

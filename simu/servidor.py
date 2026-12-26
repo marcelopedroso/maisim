@@ -100,6 +100,7 @@ def marca_fechado(sim):
 
 def marca_aberto(rel):
     editor["aberto"] = rel
+    editor["gravacao"] = None                    # (só o abre_gravacao o marca, logo depois)
     try:
         ABERTO.parent.mkdir(parents=True, exist_ok=True)
         ABERTO.write_text(rel or "")
@@ -7156,6 +7157,7 @@ def abre_gravacao(rel, modo=""):
     r["gravacao"] = {"arq": relativo(npz), "pasta": d.name, "nome": nome_da_gravacao(d, meta), "controle": bool(meta.get("controle")),
                      "origem": str(meta.get("origem") or ""), "vivos_n": n_vivos,
                      **({"dt": tempos[0], "tfim": tempos[1]} if tempos else {}), **({"amostra": passo, "amostras": amostras} if amostras else {})}
+    editor["gravacao"] = r["gravacao"]                   # até ter um arquivo: a página aberta de novo o acha com o nome e os tempos dele
     return r
 
 
@@ -9853,7 +9855,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if rota == "/editor/aberto":                   # leve (sem pedir nada ao Gecko): o que o editor tem aberto, ou fechado
             ab, fechado = editor.get("aberto"), bool(editor.get("fechado"))   # existe: o arquivo dele ainda está no disco; novo: um circuito novo, sem arquivo
             return self._resposta(200, {"aberto": ab, "fechado": fechado, "existe": bool(ab) and (RAIZ / ab).is_file(),
-                                        "novo": not ab and not fechado and bool(editor.get("novo_desde"))})
+                                        "novo": not ab and not fechado and bool(editor.get("novo_desde")),
+                                        **({"gravacao": editor["gravacao"]} if editor.get("gravacao") and not fechado else {})})
         if rota == "/circuito":
             rel = parse_qs(u.query).get("arq", [""])[0]
             arq = modelo_em(RAIZ / rel)
