@@ -186,6 +186,42 @@ try:
 except ValueError as e_:
     ok("maisim.load_mat:" in str(e_) and "-v7" in str(e_), f"load_mat no 7.3: {str(e_)[:70]}…")
 ok("load_mat" in maisim.__all__, "load_mat na API do maisim")
+# ---- o texto fora do ASCII, como o MATLAB o grava (miUTF16 = 17, miUTF32 = 18, miUTF8 = 16), e o tipo que não se conhece
+for e, nm in (("<", "IM"), (">", "MI")):
+    c16, c32 = ("utf-16-le", "utf-32-le") if e == "<" else ("utf-16-be", "utf-32-be")
+    fora = "a\U0001D49Cb"                                    # um caractere fora do BMP: duas unidades UTF-16 (o char do MATLAB)
+    tres = ["one  ", "two  ", "three"]                       # 3×5, guardado por colunas
+    col = "".join(tres[k][j] for j in range(5) for k in range(3))
+    acento = ["tensão", "saídas"]                            # 2×6 em UTF-8: as dimensões contam caracteres, não bytes
+    col_ac = "".join(acento[k][j] for j in range(6) for k in range(2))
+    b = arquivo(e, [num(e, "t", t), num(e, "v", v),
+                    mat(e, "rotulo", 4, (1, 6), el(e, 17, "tensão".encode(c16), curto=False)),
+                    mat(e, "fora", 4, (1, 4), el(e, 17, fora.encode(c16), curto=False)),
+                    mat(e, "u32", 4, (1, 6), el(e, 18, "tensão".encode(c32), curto=False)),
+                    mat(e, "linhas8", 4, (3, 5), el(e, 16, col.encode("utf-8"), curto=False)),
+                    mat(e, "linhas16", 4, (3, 5), el(e, 17, col.encode(c16), curto=False)),
+                    mat(e, "acentos8", 4, (2, 6), el(e, 16, col_ac.encode("utf-8"), curto=False)),
+                    mat(e, "uma8", 4, (1, 6), el(e, 16, "tensão".encode("utf-8"), curto=False)),
+                    mat(e, "estranho", 6, (2, 1), el(e, 99, b"\0" * 16)),
+                    mat(e, "txt_estranho", 4, (1, 2), el(e, 99, b"\0" * 8)),
+                    struct_(e, "S", [("t", num(e, "", t)), ("x", num(e, "", v)), ("ruim", mat(e, "", 6, (1, 1), el(e, 99, b"\0" * 8)))]),
+                    num(e, "depois", [7.0])], comprime=(e == ">"))
+    try:
+        V = am.le_bytes(b)
+    except am.ErroMat as e_:
+        V = {}; ok(False, f"{nm}: o arquivo com texto fora do ASCII é lido: {e_}")
+    ok(V.get("rotulo") == "tensão" and V.get("u32") == "tensão" and V.get("uma8") == "tensão", f"{nm}: o texto com acento em miUTF16, miUTF32 e miUTF8: {V.get('rotulo')!r}")
+    ok(V.get("fora") == fora, f"{nm}: um caractere fora do BMP em miUTF16 (as dimensões contam as duas unidades): {V.get('fora')!r}")
+    ok(V.get("linhas8") == tres and V.get("linhas16") == tres, f"{nm}: o texto de várias linhas (por colunas) em miUTF8 e em miUTF16: {V.get('linhas8')}")
+    ok(V.get("acentos8") == acento, f"{nm}: várias linhas com acento em miUTF8 (caracteres, não bytes): {V.get('acentos8')}")
+    ok(isinstance(V.get("estranho"), am.NaoLido) and isinstance(V.get("txt_estranho"), am.NaoLido) and isinstance((V.get("S") or {}).get("ruim"), am.NaoLido),
+       f"{nm}: os valores num tipo desconhecido tiram só aquela variável (ou aquele campo): {V.get('estranho')}")
+    ok(np.array_equal(V.get("v", np.zeros(0)).ravel(), v) and np.array_equal(V["S"]["x"].ravel(), v) and V["depois"][0, 0] == 7, f"{nm}: e o resto do arquivo é lido, antes e depois")
+    try:
+        fs = importa_mat.importa(b, "texto.mat", T)
+    except importa_mat.ErroImporta as e_:
+        fs = []; ok(False, f"{nm}: o arquivo com texto fora do ASCII importa: {e_}")
+    ok(len(fs) == 2 and all({"t"} < set(le_npz(f)[1]) for f in fs), f"{nm}: e o arquivo importa (os sinais numéricos; os textos e o que não se lê ficam de fora): {len(fs)} rodadas")
 # o nome do arquivo vem da pessoa: nada dele sai da pasta das rodadas (py/path-injection)
 T2 = Path(tempfile.mkdtemp(prefix="maisim-importa-caminho-")) / "rodadas"; T2.mkdir()
 for ruim in ("../../x.mat", "C:\\x.mat", "..", "/etc/x.mat", "..\\..\\x.mat", "a/../../b.mat"):

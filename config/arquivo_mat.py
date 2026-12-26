@@ -144,6 +144,17 @@ def _corrompido(o_que="unexpected end of data"):
     return ErroMat(f"damaged .mat file ({o_que})", "corrompido")
 
 
+class _Desconhecido(Exception):
+    """Os valores de UMA variável num tipo que este leitor não conhece: ela vira NaoLido e o resto do arquivo é lido."""
+
+    def __init__(self, tipo):
+        super().__init__(tipo)
+        self.tipo = tipo
+
+
+TEXTOS = {16: "utf-8", 17: "utf-16", 18: "utf-32"}           # miUTF8, miUTF16, miUTF32 (os dois últimos na ordem do arquivo)
+
+
 class _Leitor:
     def __init__(self, b, e, gasto):
         self.b, self.e, self.i, self.gasto = b, e, 0, gasto   # gasto: [bytes descomprimidos até aqui] (de todos os leitores)
@@ -169,11 +180,12 @@ class _Leitor:
         self.i = fim if tipo == miCOMPRESSED else fim + (-n % 8)
         return tipo, b[i + 8:fim]
 
-    def numeros(self, dtype=None):
-        """O próximo elemento como um vetor do numpy (do tipo em que foi guardado, ou convertido)."""
+    def numeros(self, dtype=None, dados=False):
+        """O próximo elemento como um vetor do numpy (do tipo em que foi guardado, ou convertido). dados: são os valores de
+        uma variável (um tipo que este leitor não conhece só tira essa variável: _Desconhecido), não a estrutura do arquivo."""
         tipo, d = self.elem()
         if tipo not in TIPOS:
-            raise _corrompido(f"data type {tipo}")
+            raise _Desconhecido(tipo) if dados else _corrompido(f"data type {tipo}")
         dt = np.dtype(self.e + TIPOS[tipo])
         a = np.frombuffer(d, dt, count=len(d) // dt.itemsize)
         return a if dtype is None else a.astype(dtype, copy=False)
@@ -196,28 +208,46 @@ class _Leitor:
         nome = bytes(nome).decode("latin-1")
         if any(x < 0 for x in dims) or len(dims) < 2:
             raise _corrompido("dimensions")
+        try:
+            return nome, self._valor(classe, logica, complexa, dims, nivel)
+        except _Desconhecido as x:                           # só esta variável (o elemento dela acaba aqui: o resto segue)
+            return nome, NaoLido(f"data type {x.tipo}")
+
+    def _valor(self, classe, logica, complexa, dims, nivel):
         n = int(np.prod(dims, dtype=object))
         if classe in CLASSES:
-            a = self.numeros()
+            a = self.numeros(dados=True)
             if complexa:
-                a = a.astype("f8") + 1j * self.numeros("f8")[:len(a)]
+                a = a.astype("f8") + 1j * self.numeros("f8", dados=True)[:len(a)]
             if len(a) != n:
                 raise _corrompido("array size")
             a = a.astype(bool) if logica else a.astype(CLASSES[classe] if not complexa else "c16", copy=False)
-            return nome, a.reshape(dims, order="F")
+            return a.reshape(dims, order="F")
         if classe == mxCHAR:
             tipo, d = self.elem()
-            if tipo == 16:                                   # UTF-8: uma linha só
-                return nome, bytes(d).decode("utf-8", "replace")
-            if tipo not in TIPOS:
-                raise _corrompido(f"char type {tipo}")
-            dt = np.dtype(self.e + TIPOS[tipo])
-            u = np.frombuffer(d, dt, count=len(d) // dt.itemsize).astype("<u2" if dt.itemsize <= 2 else "<u4")
-            if len(u) != n:
-                raise _corrompido("char size")
+            if tipo in TEXTOS:                               # o texto codificado (o MATLAB grava assim o que sai do ASCII)
+                cod = TEXTOS[tipo] + ("" if tipo == 16 else "-le" if self.e == "<" else "-be")
+                texto = bytes(d).decode(cod, "replace")
+                u = np.frombuffer(texto.encode("utf-16-le", "surrogatepass"), "<u2")   # as dimensões contam unidades UTF-16,
+                if len(u) != n:                              # como o char do MATLAB (não bytes; fora do BMP, duas)
+                    if dims[0] == 1 or len(texto) == n:      # uma linha (ou contada em caracteres): o texto como veio
+                        u = None
+                    else:
+                        raise _corrompido("char size")
+                if u is None:
+                    if dims[0] == 1:
+                        return texto
+                    u = np.array([ord(c) for c in texto], "<u4")
+            elif tipo in TIPOS:                              # os códigos como números (uint16, o comum; uint8, o ASCII)
+                dt = np.dtype(self.e + TIPOS[tipo])
+                u = np.frombuffer(d, dt, count=len(d) // dt.itemsize).astype("<u2" if dt.itemsize <= 2 else "<u4")
+                if len(u) != n:
+                    raise _corrompido("char size")
+            else:
+                raise _Desconhecido(tipo)
             cod = "utf-16-le" if u.dtype.itemsize == 2 else "utf-32-le"
             linhas = [u.reshape(dims[0], -1, order="F")[k].tobytes().decode(cod, "replace") for k in range(dims[0])] if n else [""]
-            return nome, linhas[0] if len(linhas) == 1 else linhas
+            return linhas[0] if len(linhas) == 1 else linhas
         if classe in (mxSTRUCT, 3):
             if classe == 3:                                  # objeto antigo: o nome da classe e depois como um struct
                 self.elem()
@@ -230,12 +260,12 @@ class _Leitor:
             if n * max(1, len(campos)) > len(self.b):        # cada campo ocupa pelo menos 8 bytes
                 raise _corrompido("struct size")
             itens = [{c: self.sub(nivel) for c in campos} for _ in range(n)]
-            return nome, itens[0] if dims == [1, 1] else itens
+            return itens[0] if dims == [1, 1] else itens
         if classe == 1:                                      # cell
             if n > len(self.b):
                 raise _corrompido("cell size")
-            return nome, [self.sub(nivel) for _ in range(n)]
-        return nome, NaoLido(NOMES_CLASSE.get(classe, f"class {classe}"))
+            return [self.sub(nivel) for _ in range(n)]
+        return NaoLido(NOMES_CLASSE.get(classe, f"class {classe}"))
 
     def sub(self, nivel):
         tipo, d = self.elem()
