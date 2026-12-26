@@ -5,10 +5,11 @@ fica na pasta de circuitos do servidor de teste só durante o ensaio. Resultado:
 tabela em ~/.cache/maisim_teste/exemplos_gecko.json."""
 import hashlib, json, math, os, shutil, sys, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL, PASTA_DADOS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 RAIZ = Path(__file__).resolve().parents[2]
 FONTE = RAIZ / "gecko" / "build" / "GeckoCIRCUITS"
-T = Path.home() / ".cache" / "maisim_teste"
+T = PASTA_DADOS
 SALVOS = T / "circuitos"
 def api(rota, corpo=None, espera=300):
     req = urllib.request.Request(B + rota, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"Content-Type": "application/json"})

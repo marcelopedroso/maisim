@@ -237,19 +237,42 @@ try:
     import modo_script  # noqa: E402
     ok(modo_script.NOME_OK.match("a") and not modo_script.NOME_OK.match("a\n"), "modo_script.NOME_OK: exato")
 
+    # o que uma rodada pode escrever no Gecko (F3: "poucas coisas serão interativas"): o const de um CONST do circuito e o rON
+    # das chaves de um potenciômetro; um C, o rON de outra chave ou o CONST de dentro de um CI levantam, e nada vai
+    pots = {"U1": {"aw": "U1#S_aw", "wb": "U1#S_wb"}}
+    perm = srv.escritas_da_rodada({"k": "CONST.1", "SM_k": "SM#CONST.2"}, pots)
+    ok(perm == {"CONST.1:const", "SM#CONST.2:const", "U1#S_aw:rON", "U1#S_wb:rON"}, f"escritas_da_rodada: os CONST e as chaves do potenciômetro ({sorted(perm)})")
+    boas = ["CONST.1:const:1.0", "U1#S_aw:rON:250.0", "U1#S_wb:rON:750.0"]
+    ok(srv.confere_escritas(boas, perm) == boas, "confere_escritas: as permitidas passam, na ordem")
+    for ruim in ("C.1:C:1e-06", "S.1:rON:0.01", "SM#CONST.9:const:0.0", "CONST.1:enabled:0", "U1#S_aw:rOFF:1.0"):
+        try:
+            srv.confere_escritas(["CONST.1:const:1.0", ruim], perm)
+            ok(False, f"confere_escritas: {ruim} deveria ser recusada")
+        except srv.ErroMotor as e:
+            ok(ruim.rsplit(":", 1)[0] in str(e), f"confere_escritas: {ruim} recusada ({e})")
+    ok([srv.pot_pos(x) for x in (-3, 0.2, 0.3, 33.3, 99.9, 120)] == [0.0, 0.0, 0.5, 33.5, 100.0, 100.0], "pot_pos: no degrau de 0,5 %, de 0 a 100")
+    ok(srv.pot_rons(1e3, 25) == (250.0, 750.0) and srv.pot_rons(1e3, 0) == (1e-3, 1e3) and srv.pot_rons(1e3, 100) == (1e3, 1e-3),
+       "pot_rons: R·k e R·(1 − k), no mínimo 1 mΩ")
+    ok(srv.setm_devolve({"CONST.1": "0.5", "U1#S_aw:rON": "250.0"}) == "SETM CONST.1:const:0.5 U1#S_aw:rON:250.0",
+       "setm_devolve: o CONST pelo nome e a chave do potenciômetro pelo nome:parâmetro")
+
     # o layout do scope (um .scope.json de fora): cada chave com o tipo que o scope espera
     L = srv.limpa_layout({"itens": [{"titulo": "p", "sinais": ["v1"], "altura": "300", "largura": [2], "yFixo": ["a", 1], "pFixo": [0, "5"],
                                      "ganhos": {"v1": "2", "v2": "x", "a b": 3, "v3": True, "": 2}, "modo": {}, "solto": "sim", "recolhido": 0,
                                      "med": {"aberto": 1, "t0": "1.5", "n": [], "hs": 3, "comb": "nenhum", "oculta": {"s": 1, "t": None},
                                              "imp": "x", "esp": {"hmax": "50", "log": "não", "dec": {}}, "cur": {"a": None, "b": "x", "on": 1},
-                                             "pot": {"on": 1, "pares": [{"v": "v1", "i": "i1"}, {"v": 1, "i": "i"}, "x"]}, "extra": "<b data-marca>"}},
-                                    {"titulo": "q", "sinais": [], "med": "x", "yFixo": [0, 1], "altura": 220, "largura": 1.5, "modo": "y"}]})
+                                             "pot": {"on": 1, "pares": [{"v": "v1", "i": "i1"}, {"v": 1, "i": "i"}, "x"]}, "extra": "<b data-marca>"},
+                                     "gat": {"on": 1, "fonte": "v1", "borda": "descida", "modo": "x", "nivel": "2.5", "hist": [], "janela": 0.02, "janela0": "0.05",
+                                             "n": 4, "cur": {"on": 0, "a": "1", "b": None}, "extra": "<b data-marca>"}},
+                                    {"titulo": "q", "sinais": [], "med": "x", "gat": [1], "yFixo": [0, 1], "altura": 220, "largura": 1.5, "modo": "y"}]})
     p, q = L["itens"]
     ok(p["altura"] == 300.0 and "largura" not in p and "yFixo" not in p and p["pFixo"] == [0, 5.0] and p["ganhos"] == {"v1": 2.0, "a b": 3}
        and "modo" not in p and p["solto"] is True and p["recolhido"] is False, f"layout: números, pares e modos com o tipo certo ({p})")
     ok(p["med"] == {"aberto": True, "t0": 1.5, "comb": "nenhum", "oculta": {"s": True, "t": False}, "esp": {"hmax": 50.0, "log": True},
                     "cur": {"a": None, "on": True}, "pot": {"on": True, "pares": [{"v": "v1", "i": "i1"}]}},
        f"layout: a medição só com as chaves e os tipos do scope ({p['med']})")
+    ok(p["gat"] == {"on": True, "fonte": "v1", "borda": "descida", "nivel": 2.5, "janela": 0.02, "janela0": 0.05, "n": 4, "cur": {"on": False, "a": 1.0}}
+       and "gat" not in q, f"layout: o gatilho só com as chaves e os tipos do scope ({p['gat']})")
     ok("med" not in q and q["yFixo"] == [0, 1] and q["altura"] == 220 and q["largura"] == 1.5 and q["modo"] == "y",
        f"layout: o que um MaiSim grava passa igual ({q})")
     iguais, vistos = [], 0

@@ -7,9 +7,10 @@
 //  - nenhuma janela do navegador; sem erros de JS.
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path"), { execSync } = require("child_process");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200/maisim/simu/script";
+const B = PAGINA_URL + "/maisim/simu/script";
 const ENV = require("./_servidor.js").ambiente();   // as pastas do simulador de teste (Linux: o /proc dele; Windows: o perfil)
 const CONF = ENV.MAISIM_CLAUDE_DIR;
 if (!/maisim_teste|\/tmp\//.test(CONF || "")) { console.log("FALHA MAISIM_CLAUDE_DIR não é uma pasta descartável"); process.exit(1); }

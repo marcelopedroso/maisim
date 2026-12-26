@@ -1,16 +1,22 @@
 """O "não salvo" em volta de uma rodada (simu/servidor.py: situacao_gecko, copia_da_rodada, base_depois_da_rodada), com um
-Gecko de mentira e sem servidor no ar. Ao simular, o Gecko escreve nos bornes os nomes dos nós, e o MaiSim passa a comparar com
-o circuito já com eles. A página pergunta a cada poucos segundos, também no instante em que a rodada começa ou termina: lida a
+Gecko de mentira e sem servidor no ar. Ao simular, o Gecko escreve nos bornes os nomes dos nós, e no fim o MaiSim devolve o
+circuito como estava. A página pergunta a cada poucos segundos, também no instante em que a rodada começa ou termina: lida a
 cópia num instante e a referência no outro, um circuito salvo aparecia como não salvo. As duas ordens são forçadas aqui. E o
 contrário, que perderia trabalho: a edição que passou um instante antes do ▶ e chegou ao Gecko no meio da rodada continua por
 salvar, mesmo quando parece um nome que o próprio Gecko escreveu."""
+import gzip
 import importlib.util
+import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -25,11 +31,16 @@ def ok(c, t):
     falhas += (not c)
 
 
+def _texto(arq):                                         # o .ipes pode vir comprimido (a cópia ajustada à folha)
+    b = Path(arq).read_bytes()
+    return (gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b).decode("utf-8")
+
+
 class Gecko:
     """O outro lado da conexão do motor (motor.py, de verdade): recebe a linha e responde. gancho(comando, linha) roda antes da
     resposta e pode devolver outra (ou levantar um OSError: ninguém respondeu)."""
     def __init__(self, texto):
-        self.texto, self.gancho, self.t, self.pedidos, self.r = texto, None, 0.0, [], ""
+        self.texto, self.gancho, self.t, self.pedidos, self.r, self.gz = texto, None, 0.0, [], "", False
 
     def write(self, linha):
         self.r = self.responde(linha.rstrip("\n"))       # (um gancho pode mandar outro pedido por dentro: a resposta é a deste)
@@ -47,10 +58,14 @@ class Gecko:
         elif c == "INNODE":
             self.texto = self.texto.replace(BORNE_SEM, f"labelAnfangsKnoten[] /{p[3]}", 1)
         elif c == "SAVEAS":
-            Path(linha[7:]).write_text(self.texto, encoding="utf-8")
+            Path(linha[7:]).write_bytes(gzip.compress(self.texto.encode()) if self.gz else self.texto.encode())
         r = self.gancho(c, linha) if self.gancho else None
         if r is not None:
             return r
+        if c == "OPEN" and Path(linha[5:]).is_file():
+            if self.gz and Path(linha[5:]).read_bytes()[:2] != b"\x1f\x8b":        # o que ele grava comprimido, só abre comprimido
+                return "ERR java.lang.NullPointerException"
+            self.texto = _texto(linha[5:])
         if c in ("GETM", "INICIAL"):
             return "OK " + " ".join("0" for _ in p[1:])
         if c == "GETP":
@@ -79,6 +94,7 @@ try:
     COM = srv._texto(srv.RAIZ / "exemplos" / "exemplo_controle_pwm.ipes")[0]           # o circuito depois do INIT: os bornes com nome
     SEM = COM.replace(BORNE_COM, BORNE_SEM, 1)           # e o salvo: um deles ainda sem
     assert SEM != COM
+    escritos = lambda g: g.texto.count(BORNE_COM) - SEM.count(BORNE_COM)                # quantos nomes o Gecko escreveu e ficaram
     OUTRO = lambda t: t.replace("labelEndKnoten[] /o", "labelEndKnoten[] /outro", 1)   # uma edição de verdade
     arq, copia = T / "dados" / "circuitos" / "salvo.ipes", T / "rodada.ipes"
     arq.parent.mkdir(parents=True, exist_ok=True); srv.ESTADO.parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +106,7 @@ try:
         srv.MOTOR = m
         srv.editor.update(aberto=str(arq), assinatura=srv.assinatura(srv.monta(arq)))
         srv.marca_base()
-        srv.controle_rodada["copia"] = None
+        srv.controle_rodada["copia"] = None; srv.reabriu(); srv.editor.pop("gecko_novo", None)
         srv.rodada.clear(); srv.rodada.update(estado=estado)
         return m.f
 
@@ -167,9 +183,8 @@ try:
     g = cena("parada"); r = roda(g, pergunta_no_meio)
     ok(r == "fim" and len(vistas) > 1 and vistas[0][0] == "INIT" and all(v is False for _, v in vistas), f"rodando: salvo no INIT e em cada trecho ({r}; {vistas})")
     s = srv.situacao_gecko()
-    ok(BORNE_COM in g.texto and s["circuito"] is False and s["visto"] is True, "terminada, com o nome do nó já no borne: salvo, e o editor já o viu")
-    g.texto = SEM; ok(nao_salvo() is False, "o desfazer que volta ao circuito do arquivo, sem o nome: salvo")
-    r = roda(g, None); ok(r == "fim" and nao_salvo() is False, "e outra rodada a partir dele também")
+    ok(escritos(g) == 0 and s["circuito"] is False and s["visto"] is True, "terminada: o borne sem o nome que o Gecko escreveu, salvo, e o editor já o viu")
+    r = roda(g, None); ok(r == "fim" and escritos(g) == 0 and nao_salvo() is False, "e outra rodada em seguida também")
     g.texto = OUTRO(g.texto); ok(nao_salvo() is True, "uma mudança de verdade aparece")
 
     # 4. a edição que passou pelo ocupado() antes do ▶ e chegou ao Gecko depois da cópia: um nome num borne vazio
@@ -179,9 +194,90 @@ try:
     g = cena("parada"); r = roda(g, edita)
     ok(r == "fim" and "/meu_no" in g.texto and nao_salvo() is True, f"um nome posto num borne no instante do ▶ continua por salvar ({r})")
 
+    # e a que chega no fim, entre a conferência e a reabertura do circuito do começo: espera, e vale depois dela
+    g = cena("parada"); abre, ts = srv.abre, []
+
+    def no_fim(de):
+        ts.append(threading.Thread(target=lambda: srv.MOTOR.cmd("INNODE R.1 0 meu_no"), daemon=True)); ts[-1].start(); ts[-1].join(0.4)
+        return abre(de)
+    srv.abre = no_fim
+    try:
+        r = roda(g, None)
+    finally:
+        srv.abre = abre
+    [t.join(5) for t in ts]
+    ok(r == "fim" and len(ts) == 1 and "/meu_no" in g.texto and nao_salvo() is True, f"um nome posto no instante em que a rodada acaba não se perde ({r}, {len(ts)})")
+
+    # um Gecko que normaliza um campo ao reabrir (a fonte criada agora): o circuito reaberto é a referência, e continua salvo
+    g = cena("parada"); g.gancho = None
+
+    def normaliza(c, linha):
+        if c == "OPEN" and linha.endswith("antes_da_rodada.ipes"):
+            g.texto = SEM.replace("labelEndKnoten[] /o", "labelEndKnoten[] /o\ncampoDoGecko 1", 1)
+            return "OK "
+    r = roda(g, normaliza); ok(r == "fim" and "campoDoGecko" in g.texto and nao_salvo() is False, f"um campo que o Gecko normaliza ao reabrir não o deixa por salvar ({r})")
+
+    # o Δt e o tempo final: o arquivo salvo guarda os da última rodada, e a reabertura não os leva de volta
+    TEMPOS = lambda t: (re.search(r"\ndt ([^\n]*)", t).group(1), re.search(r"\ntDURATION ([^\n]*)", t).group(1))
+    g = cena("parada"); antes = TEMPOS(g.texto)
+
+    def com_tempos(c, linha):
+        if c == "INIT":
+            dt, tfim = linha.split()[1:3]
+            g.texto = re.sub(r"\ntDURATION [^\n]*", f"\ntDURATION {tfim}", re.sub(r"\ndt [^\n]*", f"\ndt {dt}", g.texto))
+    r = roda(g, com_tempos); depois = TEMPOS(g.texto)
+    ok(r == "fim" and escritos(g) == 0 and tuple(map(float, depois)) == (1e-6, 1e-3) != tuple(map(float, antes)), f"o Δt e o tempo final da rodada ficam no circuito ({antes} → {depois})")
+
+    # o Gecko que não reabre: a 2ª tentativa; o que ele tinha no fim; e, se nada abre, a cópia, o aviso e um editor sem arquivo
+    def nao_abre(ate):
+        n = [0]
+
+        def gancho(c, linha):
+            if c == "OPEN":
+                n[0] += 1
+                if n[0] <= ate:
+                    g.texto = "folha vazia"          # o Gecko esvazia a folha antes de ler o arquivo
+                    return "ERR nao abriu"
+        return gancho
+    g = cena("parada"); r = roda(g, nao_abre(1)); ok(r == "fim" and escritos(g) == 0 and nao_salvo() is False and not srv.rodada.get("avisos"), f"o Gecko falha uma vez ao reabrir: a segunda resolve ({r})")
+    g = cena("parada"); g.gz = True; r = roda(g, None); ok(r == "fim" and escritos(g) == 0 and nao_salvo() is False, f"o arquivo comprimido, como o Gecko o grava, continua comprimido ({r}, {escritos(g)})")
+    g = cena("parada"); r = roda(g, nao_abre(2)); ok(r == "fim" and escritos(g) == 1 and nao_salvo() is False and not srv.rodada.get("avisos"), f"falha duas: fica o do fim da rodada, inteiro ({r}, {escritos(g)} nome escrito)")
+    web = ThreadingHTTPServer(("127.0.0.1", 0), srv.Manipulador); threading.Thread(target=web.serve_forever, daemon=True).start()
+
+    def salvar_da_pagina():
+        """O Salvar como a página o pede: a rota de verdade, com o nome do arquivo e sobrescrever. Devolve o código."""
+        q = urllib.request.Request(f"http://127.0.0.1:{web.server_address[1]}{srv.PREFIXO}/editor/salvar", headers={"Content-Type": "application/json", "X-MaiSim": "1"},
+                                   data=json.dumps({"nome": arq.stem, "pasta": "circuitos", "sobrescrever": True}).encode())
+        try:
+            return urllib.request.urlopen(q, timeout=30).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    vazia = lambda: srv._texto(arq)[0] == "folha vazia"
+    g = cena("parada"); r = roda(g, nao_abre(9)); av = (srv.rodada.get("avisos") or [""])[0]; guardada = Path(srv.editor.get("nao_reabriu") or "nada")
+    ok(r == "fim" and guardada.is_file() and srv.assinatura(srv.monta(guardada)) == srv.assinatura(srv.monta(copia)) and str(guardada) in av == srv.rodada.get("nao_reabriu"), f"não reabre nada: o aviso com a cópia inteira ({av[:90]}…)")
+    recusas = []
+    for grava in (lambda: srv.salva_aberto(), lambda: salvar_da_pagina()):
+        try:
+            recusas.append(grava())
+        except srv.ErroMotor as e:
+            recusas.append(e.extra.get("codigo"))
+    ok(recusas[0] == "nao_reabriu" and recusas[1] == 409 and not vazia(), f"o Salvar, o da página também, não grava a folha vazia por cima do arquivo ({recusas[0]}, {recusas[1]})")
+    srv.abre(arq); srv.estado(); srv.marca_base(); ok(salvar_da_pagina() == 200 and not vazia() and not srv.rodada.get("nao_reabriu"), "aberto de novo o arquivo, o Salvar volta a valer")
+    g = cena("parada"); metade = lambda c, l: (Path(l[7:]).write_bytes(gzip.compress(SEM.encode())[:200]) and "OK ") if c == "SAVEAS" and "reaberto" in l else None
+    r = roda(g, metade); ok(r == "fim" and srv.editor.get("nao_reabriu") and srv.rodada.get("nao_reabriu"), f"o Gecko reabre e grava pela metade: também avisa ({r})")
+    g = cena("parada"); falta = SEM.replace(SEM[SEM.index("<ElementLK>"):SEM.index("<\\ElementLK>")], "", 1); r = roda(g, lambda c, l: (setattr(g, "texto", falta) or "OK ") if c == "OPEN" else None)
+    ok(r == "fim" and srv.rodada.get("avisos") and srv.editor.get("nao_reabriu"), "o Gecko reabre sem uma das peças: também avisa, em vez de dar por salvo")
+    g = cena("parada"); r = roda(g, lambda c, l: ("ERR circuito sem referencia" if c == "INIT" else nao_abre(9)(c, l)))
+    ok(r.startswith("recusada") and srv.editor.pop("gecko_novo", [("", 0)])[0][0] == "rodada.nao_reabriu", f"recusada e sem reabrir: a página diz na próxima resposta ({r})")
+
+    # um arquivo de dados externo é procurado a partir da pasta do circuito aberto: reabrir de outra podia perdê-lo
+    bloco = lambda ext: f"\n<GeckoFile>\nhashValue 1\nabsPath /x.txt\nrelPath x.txt\nfileSep /\nisExternal {ext}\nusageList 1\n<\\GeckoFile>\n"
+    for ext in (0, 1):
+        g = cena("parada"); g.texto = SEM + bloco(ext); r = roda(g, None); ok(r == "fim" and escritos(g) == ext, f"com um arquivo de dados {'externo: não reabre' if ext else 'dentro do circuito: reabre'} ({r}, {escritos(g)})")
+
     # 5. a rodada recusada no INIT, que já escreveu os nomes
     g = cena("parada"); r = roda(g, lambda c, linha: "ERR circuito sem referencia" if c == "INIT" else None)
-    ok(r.startswith("recusada") and BORNE_COM in g.texto and nao_salvo() is False, f"a rodada recusada também não o deixa por salvar ({r})")
+    ok(r.startswith("recusada") and escritos(g) == 0 and nao_salvo() is False, f"a rodada recusada também devolve o circuito, e não o deixa por salvar ({r})")
 
     # 6. o Gecko trava no meio: nenhum pedido a mais depois do que ficou sem resposta (cada um levaria dois minutos)
     def trava(c, linha):
@@ -210,7 +306,7 @@ try:
 
     # 8. o motor.py conta o que muda o circuito, e só isso; e diz quando ninguém respondeu
     g = cena("parada"); m = srv.MOTOR
-    for linha in ("PING", f"SAVEAS {copia}", "INIT 1 2", "PREP a", "STEPA 5", "STEPCS 1", "SETM a:const:1", "GETM a", "INICIAL a", "END"):
+    for linha in ("PING", f"SAVEAS {copia}", "INIT 1 2", "INITB 1", "PREP a", "STEPA 5", "STEPCS 1", "SETM a:const:1", "GETM a", "INICIAL a", "END"):
         m.cmd(linha)
     n0 = m.mexidas
     for linha in ("INNODE R.1 0 x", "OUTNODE R.1 0 x", "SETP R.1 R 5", "CREATE R.2 1 1 R", "MOVE R.2 2 2", "DELETE R.2", "RENAME a b", "OPEN x", "CLEAR"):
@@ -223,6 +319,50 @@ try:
         except srv.ErroMotor as e:
             respostas.append(e.sem_resposta)
     ok(respostas == [False, True], f"um erro do Gecko é uma resposta; a conexão que cai, não ({respostas})")
+
+    # 9. "Virar rodada": as posições só entram no circuito com nada andando
+    def vira(gancho=None, outra_janela=False, n=2):
+        """O pedido, com a rodada que acaba enquanto ele espera. outra_janela: o ▶ dela chega logo depois do fim."""
+        g = cena("rodando"); srv.esquece(tudo=True); g.pedidos.clear(); g.gancho = gancho
+        srv.controle_rodada.update(parar=threading.Event(), posicoes=lambda: [{"alvo": f"CONST.{i}", "valor": i, "bloco": f"CONST.{i}", "pot": False} for i in range(1, n + 1)])
+        r = []
+
+        def pede():
+            try:
+                srv.virar_rodada(); r.append("virou")
+            except srv.ErroMotor as e:
+                r.append(str(e))
+        t = threading.Thread(target=pede, daemon=True); t.start(); srv.controle_rodada["parar"].wait(5)
+        with srv.trava_edicao:
+            srv.rodada["estado"] = "parada"
+            if outra_janela:
+                time.sleep(0.3); srv.rodada["estado"] = "preparando"         # (o que o rodar faz, com a trava)
+        t.join(10); g.gancho = None; srv.controle_rodada["posicoes"] = None
+        return r[0] if r else "sem resposta", g.pedidos.count("SETP"), len(srv.pilha)
+    r = vira(); ok(r == ("virou", 2, 1), f"virar rodada: as duas posições escritas, num passo do desfazer {r}")
+    esperado = srv.lingua.tr("rodada.ocupado")
+    r = vira(outra_janela=True); ok(r == (esperado, 0, 0), f"com o ▶ de outra janela logo depois do fim, nada é escrito na rodada dela {r}")
+    r = vira(outra_janela=True, n=0); ok(r == (esperado, 0, 0), f"e, sem nenhuma posição, o circuito também não é lido no meio dela {r}")
+    r = vira(lambda c, linha: "ERR nao" if c == "SETP" and "CONST.2" in linha else None); ok(r[1:] == (2, 1), f"a segunda posição recusada: o passo do desfazer fica, para a primeira poder voltar {r}")
+
+    # 10. o potenciômetro mudado em dois subcircuitos iguais, e o Gecko que falha no meio
+    def pot(falha_no):
+        g = cena("parada"); srv.esquece(tudo=True); n = [0]; de_antes = srv.pots_do_elemento
+
+        def gancho(c, linha):
+            if c == falha_no[0]:
+                n[0] += 1
+                if n[0] == falha_no[1]:
+                    return "ERR nao"
+        srv.pots_do_elemento = lambda nome, folhas: (None, [{"aw": f"S.{f}#a", "wb": f"S.{f}#b"} for f in folhas]); g.gancho = gancho
+        try:
+            srv.com_desfazer(lambda: srv.pot_muda("SM.1", ["1", "2"], 1000, None), "pot")()
+        except srv.ErroMotor:
+            return len(srv.pilha)
+        finally:
+            srv.pots_do_elemento = de_antes; g.gancho = None
+    r = pot(("SETP", 3)), pot(("GETP", 3)), pot(("GETP", 1))
+    ok(r == (1, 1, 0), f"a falha no segundo: o passo do desfazer fica, para o primeiro poder voltar; antes de escrever, não fica passo nenhum {r}")
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

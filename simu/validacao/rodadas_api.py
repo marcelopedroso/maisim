@@ -3,9 +3,10 @@ por_cima, a rodada nova, depois de terminar bem, tira a anterior com o mesmo nom
 erro, a anterior fica; sem por_cima (o padrão da API), cria outra; o mesmo nome em outro circuito não é tocado."""
 import json, os, shutil, time, urllib.request
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
-RODADAS = Path.home() / ".cache/maisim_teste/rodadas"
-CIRC = Path.home() / ".cache/maisim_teste/circuitos"
+from _servidor import SIMU_URL, PASTA_SALVOS, PASTA_RODADAS  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
+RODADAS = PASTA_RODADAS
+CIRC = PASTA_SALVOS
 NOME = "pc_teste"
 
 
@@ -94,11 +95,22 @@ try:
        f"o circuito novo salvo com nome: a IA acha a rodada dele ({un and un.name}); a do outro circuito novo não vai junto")
     for ext in (".ipes", ".controle.json", ".aparencia.json"):
         (CIRC / f"pc_salvo{ext}").unlink(missing_ok=True)
+    # uma rodada com capturas (o "Capturar a tela" da bancada, no Scope: scope_<nome>_captura<N>.npz na pasta dela) fica: a
+    # rodada por cima de mesmo nome (o "Virar rodada", com o nome de sempre) não leva a tela que o usuário pediu para guardar
+    api("editor/abrir", {"arq": str(CIRC / "exemplo_controle_pwm.ipes"), "modo": "descartar"})
+    jb = roda("0", "pc_captura"); db = RODADAS / Path(jb.get("arquivo") or "x/x").parent.name
+    if (db / "scope_pc_captura.npz").exists():
+        shutil.copy(db / "scope_pc_captura.npz", db / "scope_pc_captura_captura1.npz")
+    jb2 = roda("1", "pc_captura"); db2 = RODADAS / Path(jb2.get("arquivo") or "x/x").parent.name
+    jb3 = roda("1", "pc_captura")
+    ok(jb2.get("estado") == "fim" and not jb2.get("substituidas") and (db / "scope_pc_captura_captura1.npz").exists()
+       and [x["pasta"] for x in jb3.get("substituidas") or []] == [db2.name] and not db2.exists(),
+       f"por cima de uma rodada com captura: ela fica; a sem captura sai ({jb2.get('substituidas')} / {jb3.get('substituidas')})")
     r = api("editor/rodada/guardar", {"arq": "simu/servidor.py"})
     ok(r.get("ERRO") == 409 and "só uma rodada" in r.get("erro", ""), f"guardar o que não é rodada: recusado ({r.get('erro')})")
 finally:
     if ctl_pwm:
         api("editor/abrir", {"arq": str(CIRC / "exemplo_controle_pwm.ipes"), "modo": "descartar"})
-    for d in (set(pastas()) - antes) | set(pastas("pc_colide")) | set(pastas("pc_novo")):
+    for d in (set(pastas()) - antes) | set(pastas("pc_colide")) | set(pastas("pc_novo")) | set(pastas("pc_captura")):
         shutil.rmtree(RODADAS / d, ignore_errors=True)
 raise SystemExit(1 if falhas else 0)

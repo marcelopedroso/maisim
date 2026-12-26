@@ -46,6 +46,23 @@ GRANDEZAS = {"V": "tensao", "A": "corrente", "W": "potencia", "°C": "temperatur
              "rad/s": "vel_angular", "N·m": "torque"}
 
 
+def lingua_em(lg, chave, **params):
+    """Um texto da figura no idioma dela (com parâmetros)."""
+    with lingua.com(lg):
+        return lingua.tr(chave, **params)
+
+
+def fmt_dur(s):
+    """Um instante da bancada (horas de simulação), como a página do Scope: 12.3 s · 5 min 07 s · 2 h 05 min."""
+    if not isinstance(s, (int, float)) or s != s or s in (float("inf"), float("-inf")):
+        return "–"
+    if s < 60:
+        return f"{s:.4g} s"
+    if s < 3600:
+        return f"{int(s // 60)} min {int(s % 60):02d} s"
+    return f"{int(s // 3600)} h {int(s % 3600 // 60):02d} min"
+
+
 def rotulo(chave, lg):
     """Um rótulo da figura (o tempo, a grandeza do eixo Y) no idioma dela, não no do pedido."""
     with lingua.com(lg):
@@ -160,7 +177,7 @@ def le_rodada(arq):
     t = np.asarray(d["t"], dtype=float)
     out = {}
     for k in d.files:
-        if k in ("meta", "t"):
+        if k in ("meta", "t", "bancada"):                # bancada: o mostrador e a tendência (JSON), não um canal
             continue
         y = np.ravel(d[k]).astype(float)
         if len(y) == len(t):
@@ -215,7 +232,12 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
     t1 = float(pedido["t1"]) if pedido.get("t1") is not None else t_fim
     if not t1 > t0:
         raise ErroFigura(lingua.tr("figura.janela"))
-    esc, ut = _unidade_tempo(t0, t1)
+    # um trecho longe do zero de um Run (a janela dos 37 min, uma captura, um "Gravar daqui"): o eixo conta desde o começo do
+    # trecho ("Tempo desde 37 min 12 s (ms)"), não 2232,0001… s, em que os números do eixo nem se distinguem. A rodada com
+    # fim fica como sempre: refazer a figura de um artigo dá o mesmo eixo
+    do_run = isinstance(meta, dict) and bool(meta.get("bancada") or meta.get("origem"))
+    ref = t0 if do_run and t0 > 0 and t0 >= 10 * (t1 - t0) else 0.0
+    esc, ut = _unidade_tempo(t0 - ref, t1 - ref)
     largura = float(est["largura"])
     n = len(paineis)
     cols = max(1, min(3, int(est.get("colunas") or 1), n))     # gráficos por linha (Marcelo, 30/10: "2 ou 3 por linha")
@@ -258,10 +280,10 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
                     t, y = F[canal]
                     sel = (t >= t0) & (t <= t1)
                     tt, yy = envelope(t[sel], y[sel] * ganho + desloc)
-                    ax.plot(tt * esc, yy, color=_clareia(cor, CLARO[(i - 1) % len(CLARO)]) if i else cor,
+                    ax.plot((tt - ref) * esc, yy, color=_clareia(cor, CLARO[(i - 1) % len(CLARO)]) if i else cor,
                             linestyle=TRACOS_COMP[(i - 1) % len(TRACOS_COMP)] if i else traco, linewidth=larg,
                             label=nome_mat(canal) + (f" ({rot.replace('$', chr(92) + '$')})" if rot else ""))
-            ax.set_xlim(t0 * esc, t1 * esc)
+            ax.set_xlim((t0 - ref) * esc, (t1 - ref) * esc)
             if p.get("ymin") is not None or p.get("ymax") is not None:
                 ax.set_ylim(p.get("ymin"), p.get("ymax"))
             yl = p.get("ylabel")
@@ -291,7 +313,8 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
         for k, ax in enumerate(axs):                         # o tempo embaixo de cada coluna (o último gráfico dela); a letra
             embaixo = f"({chr(97 + k)})" if letras == "embaixo" and n > 1 else ""   # (a), (b)… embaixo de cada um, no centro
             if k + cols >= n:                                # (o padrão IEEE; no último, logo abaixo do tempo)
-                ax.set_xlabel(f"{rotulo('tempo', lg)} ({ut})" + (f"\n{embaixo}" if embaixo else ""), linespacing=1.6)
+                tempo = rotulo("tempo", lg) if not ref else lingua_em(lg, "figura.eixo.tempo_desde", t=f"{ref:.10g} s")   # exato: o eixo conta a partir dele
+                ax.set_xlabel(f"{tempo} ({ut})" + (f"\n{embaixo}" if embaixo else ""), linespacing=1.6)
                 ax.xaxis.set_tick_params(labelbottom=True)
             elif embaixo:
                 ax.set_xlabel(embaixo)

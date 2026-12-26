@@ -11,10 +11,11 @@ Termina com o Gecko de teste no Euler implícito (o padrão) e apaga o que criou
 import gzip, json, subprocess, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
+from _servidor import SIMU_URL, PASTA_DADOS  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
-B = "http://127.0.0.1:7201/maisim/simu/"
-T = Path.home() / ".cache/maisim_teste"
+B = SIMU_URL + "/maisim/simu/"
+T = PASTA_DADOS
 
 
 def api(rota, corpo=None, lingua=None):

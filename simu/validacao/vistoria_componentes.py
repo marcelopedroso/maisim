@@ -43,6 +43,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from _servidor import SIMU_URL, PASTA_RODADAS  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
 RAIZ = AQUI.parents[1]                                  # a raiz do projeto (validacao → simu → raiz)
@@ -66,17 +67,7 @@ def le_env(arq, chave):
     return m.group(1) if m else None
 
 
-def porta():                                             # a do simu no perfil de teste (config/teste.env), como o destino_api.py
-    v = le_env("teste.env", "MAISIM_PORTA_SIMU")
-    return int(v) if v and v.isdigit() else 7201
-
-
-def pasta_rodadas():
-    v = le_env("teste.env", "MAISIM_RODADAS") or "~/.cache/maisim_teste/rodadas"
-    return Path(v.replace("$HOME", "~", 1)).expanduser()
-
-
-B = f"http://127.0.0.1:{porta()}/maisim/simu/"
+B = SIMU_URL + "/maisim/simu/"                          # o simu do perfil de teste (config/teste.env)
 
 
 def api(rota, corpo=None, prazo=180):
@@ -289,7 +280,7 @@ def grava(dados, json_only):
 
 def rodadas_da_vistoria():
     """As pastas de rodada de vistorias (data_hora_vistoria_componentes), só na pasta de rodadas da instância de teste."""
-    pasta = pasta_rodadas()
+    pasta = PASTA_RODADAS
     if "maisim_teste" not in str(pasta) or not pasta.is_dir():
         return set()
     padrao = re.compile(r"^\d{4}-\d\d-\d\d_\d{6}_" + re.escape(NOME_RODADA) + "$")

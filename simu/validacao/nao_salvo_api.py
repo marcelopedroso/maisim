@@ -1,7 +1,8 @@
 """Mudanças não salvas (circuito, controle, cores) ao abrir, no novo e no pendente — instância de teste (7201)."""
 import json, urllib.request, subprocess, os, sys
 from pathlib import Path
-B = "http://127.0.0.1:7201/maisim/simu/"
+from _servidor import SIMU_URL, PASTA_SALVOS, PASTA_SIMU_CACHE  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 SOBE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "..", "tmp")   # (não usado)
 REINICIA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reinicia.py")
 def api(rota, corpo=None):
@@ -12,7 +13,7 @@ falhas = 0
 def ok(c, t):
     global falhas; print(("OK   " if c else "FALHA"), t); falhas += (not c)
 c = lambda op, args: api("editor/cmd", {"op": op, "args": args})
-SALVOS = Path.home() / ".cache/maisim_teste/circuitos"
+SALVOS = PASTA_SALVOS
 A, PI = str(SALVOS / "nao_salvo_a.ipes"), "exemplos/exemplo_controle_pi.ipes"
 # um arquivo da pasta do MaiSim (salvável), sem controle nem cores
 api("editor/novo", {"modo": "descartar"}); c("CREATE", ["R.1", 10, 10, "R"]); c("CREATE", ["U.1", 4, 10, "U"])
@@ -54,7 +55,7 @@ api("editor/abrir", {"arq": A, "modo": "descartar"}); c("MOVE", ["R.1", 14, 10])
 subprocess.run([sys.executable, REINICIA])
 r = api("editor/abrir", {"arq": A}); ok("ERRO" not in r and r.get("mantido"), "edição do editor, servidor reiniciado, reabrir: fica, sem perguntar")
 # 7. mudança que o editor não viu (simulada: o "visto" apagado e o servidor reiniciado): pergunta manter/descartar
-(Path.home() / ".cache/maisim_teste/visto.txt").write_text("outro")
+(PASTA_SIMU_CACHE / "visto.txt").write_text("outro")
 subprocess.run([sys.executable, REINICIA])
 r = api("editor/abrir", {"arq": A}); ok(r.get("ERRO") == 409 and r.get("mesmo") is True, f"mudança não vista: pergunta ({r.get('erro')})")
 r = api("editor/abrir", {"arq": A, "modo": "manter"}); x = next(e["x"] for e in r["folhas"]["0"]["elementos"] if e["nome"] == "R.1")

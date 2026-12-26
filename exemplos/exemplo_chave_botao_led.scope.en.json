@@ -1,0 +1,8 @@
+{
+ "titulos": {
+  "Chave, botão e LED": "Switch, push button and LED",
+  "Chave v_a, botão v_b e saída da porta E v_y (V)": "Switch v_a, button v_b and AND gate output v_y (V)",
+  "Cursor do potenciômetro v_w (V)": "Potentiometer wiper v_w (V)",
+  "Correntes dos LEDs i_led1 (verde) e i_led2 (vermelho) (A)": "LED currents i_led1 (green) and i_led2 (red) (A)"
+ }
+}

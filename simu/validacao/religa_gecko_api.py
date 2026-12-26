@@ -1,7 +1,7 @@
 """O lançador religa o Gecko e o motor do editor quando eles caem (Marcelo, 10/11: no celular o Gecko caiu, não voltou, e o
 app ficou "sem o motor do editor" até ele desinstalar). Um MaiSim inteiro pelo lançador (app/lancador.py --abrir, sem
-navegador), nas portas 7480–7486 e numa pasta temporária; nunca o MaiSim de uso. Os processos caem com SIGKILL, como o
-Android os mata quando falta memória.
+navegador), nas portas e na tela à parte dele (o a_parte do _servidor.py: 7240–7246 e :724 no perfil de teste) e numa
+pasta temporária; nunca o MaiSim de uso. Os processos caem com SIGKILL, como o Android os mata quando falta memória.
 - o motor cai: em segundos ele volta e uma rodada funciona;
 - o Gecko cai: enquanto religa, o erro diz que está religando (não "sem o motor"); ele volta com o mesmo circuito aberto e
   uma rodada funciona;
@@ -11,8 +11,9 @@ Android os mata quando falta memória.
 - no fim, o --parar (com a porta e a pasta do teste) e as portas livres. ~4 min."""
 import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
+from _servidor import a_parte  # noqa: E402
 R = Path(__file__).resolve().parents[2]
-B = 7480
+B, TELA = a_parte("religa_gecko_api")            # as sete portas e a tela virtual deste teste, a partir do perfil
 falhas = 0
 
 
@@ -50,7 +51,7 @@ def ate(cond, s, passo=0.5):
 T = Path(tempfile.mkdtemp(prefix="maisim-religa-"))
 EST, LOGS = T / "c" / "lancador.json", T / "c" / "logs"
 env = {k: v for k, v in os.environ.items() if not k.startswith("MAISIM_")}     # sem o perfil de teste do ci.sh
-env.update({"MAISIM_PORTA": str(B), "MAISIM_TELA_X": ":84", "MAISIM_DADOS": f"{T}/d", "MAISIM_CACHE": f"{T}/c", "MAISIM_NAVEGADOR": "nenhum",
+env.update({"MAISIM_PORTA": str(B), "MAISIM_TELA_X": TELA, "MAISIM_DADOS": f"{T}/d", "MAISIM_CACHE": f"{T}/c", "MAISIM_NAVEGADOR": "nenhum",
             "MAISIM_CLAUDE_DIR": f"{T}/claude", "MAISIM_CURSOR_DIR": f"{T}/cursor", "MAISIM_DEEPSEEK_DIR": f"{T}/deepseek",
             "MAISIM_EXEMPLOS_GECKO": "0", "MAISIM_PUBLICA_SCOPE": "nenhum", "LANG": "pt_BR.UTF-8"})
 for k, nome in enumerate(("PAGINA", "SIMU", "SCOPE", "GECKO", "MOTOR", "TELA", "VNC")):

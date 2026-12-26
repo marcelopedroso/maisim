@@ -55,7 +55,8 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
   header.recolhido h1 { margin:0; font-size:14px; flex:none; }
   header.recolhido button { flex:none; white-space:nowrap; padding:2px 7px; }
   header.recolhido #status { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
-  .sel-rodada { max-width: 360px; }
+  .sel-rodada { max-width: min(360px, calc(100vw - 76px)); }   /* no celular, a rodada não alarga a página (nem com a barra do MaiSim, de 56 px) */
+  .com-maisim-nav .sel-rodada { max-width: min(360px, calc(100vw - 132px)); }
   main { padding:10px 16px 40px; flex:1; min-width:0; }
   #corpo { display:flex; align-items:flex-start; }
   #indice { display:none; position:sticky; top:var(--cab-h, 80px); flex:0 0 240px; height:calc(100vh - var(--cab-h, 80px));
@@ -77,7 +78,7 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
   .secao { grid-column: 1 / -1; display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:14px 0 0; padding:4px 0;
            border-bottom:2px solid var(--borda); }
   .secao .titulo-secao { font-size:14px; font-weight:700; color:var(--sutil); text-transform:uppercase; letter-spacing:.04em;
-           border:1px solid transparent; background:transparent; min-width:260px; flex:1; padding:3px 6px; }
+           border:1px solid transparent; background:transparent; min-width:min(260px, 100%); flex:1; padding:3px 6px; }
   .secao .titulo-secao:hover, .secao .titulo-secao:focus { border-color:var(--borda); background:var(--campo); }
   .secao .dica { display:none; width:100%; color:var(--sutil); font-size:12px; border:1px dashed var(--borda); border-radius:6px;
            padding:14px; text-align:center; }
@@ -148,7 +149,7 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
   .medicao { border-top:1px solid var(--borda); margin-top:6px; padding:6px 4px 2px; font-size:12px; }
   .med-topo { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-bottom:4px; }
   .med-topo .m-fecha { margin-left:0; } .med-topo .med-dica { margin-left:auto; }
-  .med-modos { display:inline-flex; } .med-modos button { padding:1px 9px; font-size:12px; border-radius:0; margin-left:-1px; }
+  .med-modos { display:inline-flex; flex-wrap:wrap; row-gap:3px; } .med-modos button { padding:1px 9px; font-size:12px; border-radius:0; margin-left:-1px; }
   .med-modos button:first-child { border-radius:6px 0 0 6px; margin-left:0; } .med-modos button:last-child { border-radius:0 6px 6px 0; }
   .med-modos button.ativo { background:var(--acento); color:#fff; border-color:var(--acento); }
   .medicao.sem-fourier .med-tab, .medicao.sem-fourier .esp, .medicao.sem-fourier .so-fourier { display:none !important; }
@@ -207,7 +208,7 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
               box-shadow:0 4px 16px rgba(0,0,0,.12); padding:6px 8px; font-size:12px; pointer-events:none; white-space:nowrap; }
   .esp-dica i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; }
   button.b-solto.solto { background:var(--aviso-bg); color:var(--aviso); border-color:var(--aviso-borda); }
-  .menu { position:absolute; top:36px; right:6px; z-index:30; width:340px; max-height:420px; overflow:auto;
+  .menu { position:absolute; top:36px; right:6px; z-index:30; width:340px; max-width:calc(100vw - 90px); max-height:420px; overflow:auto;
           background:var(--cartao); border:1px solid var(--borda); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.12); padding:8px; font-size:13px; }
   .menu .menu-topo { display:flex; gap:6px; align-items:center; position:sticky; top:-8px; background:var(--cartao); margin:-8px -8px 0; padding:6px 8px 4px; z-index:1; }
   .menu input.busca { flex:1; min-width:0; padding:2px 7px; font-size:12px; height:24px; box-sizing:border-box; }
@@ -290,6 +291,38 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
   .menu-xy select { flex:1; min-width:0; } .menu-xy input[type=number] { width:76px; }
   .menu-xy .seg { display:flex; gap:4px; flex-wrap:wrap; } .menu-xy .seg button { font-size:12px; padding:2px 8px; }
   .menu-xy .rec { padding-left:20px; }
+  /* o gatilho (Gatilho ▾ e a linha embaixo do gráfico; scope.js): sem a medição e a corrente do tempo comum (o eixo é o tempo desde o disparo) */
+  .cartao.xy .b-gat, .cartao:not(.gat) .gat-barra { display:none; }
+  /* a bancada: o botão Bancada ▾ só com uma bancada aberta (ou num painel já num modo dela, para voltar); Rolagem e Mostrador */
+  .b-banc { display:none; } body.com-bancada .cartao:not(.xy) .b-banc, .cartao.banc .b-banc { display:inline-block; }
+  .cartao.banc .b-med, .cartao.banc .b-solto, .cartao.banc .medicao, .cartao.banc .b-gat, .cartao.banc .zoom { display:none !important; }
+  .menu-banc .b-modo { display:flex; flex-direction:column; align-items:flex-start; gap:1px; width:100%; text-align:left; margin:3px 0; padding:4px 8px; }
+  .menu-banc .b-modo.ativo .sutil { color:inherit; opacity:.85; }
+  .menu-banc .b-modo .sutil { font-size:11px; font-weight:normal; color:var(--sutil); }
+  .most-rola { overflow-x:auto; container-type:inline-size; }   /* num painel estreito (o celular), a tabela encolhe; se ainda não couber, rola aqui dentro */
+  table.most { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  table.most th { font-size:12px; font-weight:600; color:var(--sutil); text-align:right; padding:4px 10px; border-bottom:1px solid var(--borda); }
+  table.most th:first-child, table.most td:first-child { text-align:left; }
+  table.most td { font-size:22px; text-align:right; padding:6px 10px; border-bottom:1px solid var(--borda); } table.most td + td { white-space:nowrap; }
+  table.most td:first-child { font-size:14px; min-width:56px; overflow-wrap:anywhere; } table.most td.v-atual { font-weight:600; }
+  .aperta table.most td + td { font-size:15px; }           /* um número comprido (-3.7049e-13), que não caberia (atualizaMost) */
+  @container (max-width: 440px) { table.most td { font-size:15px; } .aperta table.most td + td { font-size:12px; } table.most th, table.most td { padding-left:5px; padding-right:5px; } }
+  table.most i.cor { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .banc-nota { font-size:12px; padding:3px 8px; color:var(--sutil); }
+  .cartao.gat .b-solto, .cartao.gat .m-modo[data-k="ct"], .cartao.gat .m-modo[data-k="cy"], .cartao.gat .med-cur { display:none !important; }   /* o gatilho tem os cursores dele */
+  .gat-barra { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; font-size:12px; padding:3px 6px; min-height:22px; }
+  .gat-barra button { font-size:12px; padding:1px 7px; } .gat-barra button:disabled { opacity:.4; cursor:default; }
+  .gat-barra .g-nav, .gat-barra .g-modos { display:inline-flex; gap:2px; } .gat-barra [hidden] { display:none; }
+  .gat-barra .g-estado { color:var(--sutil); } .gat-barra .g-estado.alerta { color:var(--aviso2); } .gat-barra .g-leitura { font-variant-numeric:tabular-nums; }
+  .menu-gat { width:330px; display:flex; flex-direction:column; gap:6px; }
+  .menu-gat label { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:12px; }
+  .menu-gat select { flex:1; min-width:0; } .menu-gat input[type=number] { width:76px; }
+  .menu-gat .seg { display:flex; gap:4px; flex-wrap:wrap; } .menu-gat .seg button { font-size:12px; padding:2px 8px; }
+  .menu-gat .g-ajusta { align-self:flex-start; } .menu-gat p { margin:2px 0 0; font-size:11.5px; color:var(--sutil); }
+  .menu-gat .g-parado { font-size:12px; color:var(--aviso); background:var(--aviso-bg); border-left:3px solid var(--aviso-borda); border-radius:4px; padding:5px 8px; }
+  .menu-gat label[hidden] { display:none; }
+  .menu-gat .g-como { font-size:12.5px; line-height:1.45; } .menu-gat .g-como summary { cursor:pointer; font-weight:600; padding:4px 0; }
+  .menu-gat .g-como p { font-size:inherit; color:inherit; } .menu-gat .g-como ul, .menu-gat .g-como ol { margin:2px 0 0; padding-left:18px; } .menu-gat .g-como li { margin:3px 0; }
   .menu-xy .xy-par, .menu-xy .xy-th { display:flex; flex-direction:column; gap:4px; border-left:2px solid var(--borda); padding-left:8px; }
   /* o celular (/movel.html, ?movel=1): o scope numa aba da casca. Painéis na largura toda, botões do tamanho do dedo, sem o
      título nem a ajuda do mouse; dois dedos dão zoom no tempo e um dedo lê os valores (scope.js, o bloco do celular) */
@@ -323,11 +356,15 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
     <div class="grupo so-aberto"><label>A <select id="sel-a" class="sel-rodada"></select></label>
       <label id="lb-b" hidden>B <select id="sel-b" class="sel-rodada"></select></label></div>
     <span id="status">aguardando…</span>   <!-- o scope.js escreve (no idioma) -->
+    <button id="bt-captura" hidden title="grava a tela do Run agora (a janela, o mostrador e a tendência) numa gravação que abre no Carregar, no Comparar e no Figuras; o Run continua" data-tr-title="scope.banc.t_captura" data-tr="scope.banc.captura">Capturar a tela</button>
+    <button id="bt-captura-abrir" hidden title="abre a última captura no Carregar (o Ao vivo volta ao Run)" data-tr-title="scope.banc.t_captura_abrir" data-tr="scope.banc.captura_abrir">Abrir a captura</button>
   </div>
   <div class="linha">
     <button id="bt-indice" title="índice das seções e painéis, ao lado (clique para ir direto a um gráfico)" data-tr-title="scope.h.t_indice" data-tr="scope.h.indice">☰ Índice</button>
     <label class="so-aberto" title="durante a rodada ao vivo, não reajusta as escalas" data-tr-title="scope.h.t_fixar" data-tr="scope.h.fixar"><input type="checkbox" id="ck-fixar"> Fixar eixos</label>
     <label class="so-aberto" title="para de redesenhar (os dados continuam chegando)" data-tr-title="scope.h.t_pausar" data-tr="scope.h.pausar"><input type="checkbox" id="ck-pausar"> Pausar</label>
+    <label id="lb-escala" class="so-aberto" hidden title="a escala de tempo do Run: quanto tempo cada painel ligado mostra, sempre terminando agora (com o Gatilho, a janela dele); arrastar no gráfico ou Ctrl + roda também mudam" data-tr-title="scope.h.t_escala"><span data-tr="scope.h.escala">Escala</span> <select id="sel-escala"></select></label>
+    <span id="escala-aviso" class="sutil"></span>
     <div class="grupo">
       <button id="bt-painel" data-tr="scope.h.painel">+ Painel</button>
       <button id="bt-painel-xy" title="painel XY: um sinal contra outro, o vetor espacial (αβ, dq) de três fases ou o diagrama U–Z·i do Gecko" data-tr-title="scope.h.t_painel_xy" data-tr="scope.h.painel_xy">+ Painel XY</button>

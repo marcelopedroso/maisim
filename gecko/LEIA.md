@@ -51,7 +51,12 @@ de dentro se chama pelo caminho, `SUBCIRCUIT.1#GATE.2`). `0014`: o fim da simula
 espera com uma delas na tela; cada rodada termina ~0,25 s antes, os números iguais bit a bit). `0015`: o erro do início
 da simulação volta a quem pediu (o `initializeSimulation` da interface remota só o imprimia: um medidor num nó que só toca
 pinos de CI ou de subcircuito — "references to a disabled component" — deixava a rodada andar num núcleo sem preparo, toda
-em zero e sem aviso; agora o simu mostra o medidor, o nó e o que fazer).
+em zero e sem aviso; agora o simu mostra o medidor, o nó e o que fazer). `0016`: a rodada sem fim (a bancada, o INITB do motor): o
+`initSimulationEndless` inicia a simulação sem o tempo final (o fim do núcleo vai para 1e30 s), desliga a cópia por passo dos
+sinais para o contêiner global do Gecko (o `writeData`: um índice `int` que parava o Gecko depois de 2³¹ passos, ~36 min com
+Δt = 1 µs, e uma memória sem fim com blocos SCOPE do Gecko — as janelas SCOPE dele ficam vazias na bancada; o MaiSim lê pelos
+medidores) e não grava o tempo final no circuito (o INIT comum o grava: o Salvar levaria o tfim enorme). Um circuito com o bloco
+CISPR16 ativo é recusado (ele guarda tfim/Δt amostras; o desativado o Gecko nem monta). O INIT seguinte é o comum de novo.
 `0017`: um voltímetro mede também um nó que só toca pinos de CI ou de subcircuito (o `findIndexFromLabelInSheet` só procurava
 o rótulo nas peças soltas da folha; o pino é um terminal de dentro, já na lista, no mesmo nó); vale o rótulo da folha e do
 domínio do medidor (um medidor de dentro de um CI pegava o nó de fora de mesmo nome, e um do circuito, o do magnético); um nó em
@@ -59,7 +64,22 @@ que nada está ligado é recusado (ele sai da rede, e o índice dele ficava no 0
 (ou de peças com todas as pontas nele) sai da rede (nada o define, e a matriz ficava singular). `0018`: um pino encostado no
 meio de um fio em U liga (a caixa que o `geometricOnSamePotential` compara antes dos pontos vinha só das duas pontas do fio, e
 um pino fora dela ficava desligado, com a bolinha de ligação no desenho); o fio de uma peça em curto vai direto de uma ponta à
-outra (numa peça virada ele passava além dela e encostava no pino vizinho).
+outra (numa peça virada ele passava além dela e encostava no pino vizinho). `0019`: o gerador retangular (a fonte de sinal
+`RECTANGLE`) sem atraso: a onda sai dos ciclos contados a partir do tempo da simulação (a subida em t = fase/(2πf) + k/f),
+e não mais de uma triangular somada passo a passo e cortada em ±1, que fazia cada meio período durar um número inteiro de
+passos (60 Hz com passo de 1 µs: 0,029° de atraso por ciclo) e achava a partida em passos de 1/1000 do período (até 0,36°);
+uma borda a menos de um milésimo de passo depois do tempo de um passo conta nele, e um PWM com período de um número inteiro de
+passos tem o mesmo número de passos em todo ciclo. `0020`: a fonte triangular (`TRIANGLE`, a portadora do PWM) sem deriva: a
+onda sai dos ciclos contados a partir do tempo da simulação, como no `0019`, e não mais de uma soma passo a passo cortada em
+±amplitude, que quase nunca caía em cima do pico e fazia cada meio período durar um número inteiro de passos, muitas vezes um a
+mais (a portadora de 20 kHz com passo de 1 µs: 52 passos por período em vez de 50, 19,2 kHz; 60 Hz com 1 µs: 0,029° por ciclo)
+e achava a partida em passos de 1/1000 do período (até 0,36°); o valor de um passo continua sendo o do fim dele (o código
+antigo andava um passo antes de escrever: a portadora que não derivava, como a de 20 kHz com 0,5 µs, fica onde estava), e um
+cruzamento a menos de um milésimo de passo depois dele conta nele (o PWM que cruza a portadora em cima de um passo tem o mesmo
+número de passos em todo ciclo). O `0020` também faz as duas fontes (a retangular do `0019` e a triangular) contarem o tempo em
+passos inteiros (`StepTime`): o Gecko soma o tempo passo a passo, e a soma se afasta de n·Δt; depois de uns 7 milhões de passos
+(0,7 s com passo de 0,1 µs) passa de um milésimo de passo, e daí em diante uma borda em cima de um passo pulava, em alguns
+ciclos, para o passo seguinte.
 
 **Tudo de uma vez (recomendado):** em `app/`, `npm run maisim` sobe o scope, o simulador, este Gecko e a página, e o
 Ctrl+C derruba o que ele subiu (o Gecko só se não houver circuito sem salvar; ver `app/scripts/maisim.sh`).

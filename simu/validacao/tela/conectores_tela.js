@@ -4,19 +4,20 @@
 // desliga, exclui o W, põe no domínio do ponto clicado, liga ao nó do mesmo nome, desfaz, o nome que o ponto já tem no
 // campo e o aviso antes de juntar dois nós, Esc)
 const { chromium } = require("playwright");
-const { entraNaEdicao, caminho } = require("./_edicao");
+const { entraNaEdicao, caminho, campoDoNome } = require("./_edicao");
+const { SIMU_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
   const b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
   await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } });   // começa travado (o padrão é editando)
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
-  const ARQ = caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/conectores_teste.ipes");   // com "/", como o servidor o lista: o ?modelo= compara o texto (no Windows, o homedir vem com "\")
+  const ARQ = caminho(PASTA_SALVOS + "/conectores_teste.ipes");   // com "/", como o servidor o lista: o ?modelo= compara o texto (no Windows, o homedir vem com "\")
   // o circuito, montado aqui: R.1 e R.2 em pé, cada um com uma conexão "a" que sai do borne de cima e termina solta (a do
   // R.1 para a direita; a do R.2 para cima, começando na ponta solta: a marca automática do voltímetro vai nela); "p"
   // liga os dois bornes de baixo (ligada dos dois lados: fica o texto); "q" desce solta do R.3 (em pé: a casinha para baixo);
   // "c", de controle, sai do CONST.1 e termina solta; o GAIN.1 (controle) com os bornes livres. O VOLT.1 mede a contra p
-  const S = "http://localhost:7201/maisim/simu/", post = (r, c) => fetch(S + r, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((x) => x.json());
+  const S = SIMU_URL + "/maisim/simu/", post = (r, c) => fetch(S + r, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((x) => x.json());
   await post("editor/novo", { modo: "descartar" });
   for (const a of [["R.1", 10, 10, "R"], ["R.2", 30, 10, "R"], ["R.3", 20, 10, "R"], ["CONST.1", 10, 22, "CONST"], ["GAIN.1", 30, 22, "GAIN"], ["VOLT.1", 44, 10, "VOLT"]]) await post("editor/cmd", { op: "CREATE", args: a });
   for (const [cantos, dom, rotulo] of [[[[14, 8], [10, 8]], "LK", "a"], [[[30, 5], [30, 8]], "LK", "a"], [[[10, 12], [10, 14], [30, 14], [30, 12]], "LK", "p"],
@@ -27,7 +28,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   await post("editor/mede", { nome: "VOLT.1", tipo: "V", no1: "a", no2: "p" });
   const mont = await post("editor/salvar", { nome: "conectores_teste", pasta: "circuitos", sobrescrever: true });
   if (!mont.salvo) { console.log("FALHA não deu para salvar o circuito do teste", JSON.stringify(mont).slice(0, 200)); process.exit(1); }
-  await pg.goto(`http://localhost:7201/maisim/simu/?modelo=${encodeURIComponent(ARQ)}`);
+  await pg.goto(`${SIMU_URL}/maisim/simu/?modelo=${encodeURIComponent(ARQ)}`);
   await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"].fios.length === 5, null, { timeout: 30000 });
   await pg.evaluate(() => { mostrar.medicoes = true; mostrar.rotulos = true; mostrar.controle = true; desenha(); ajusta(); }); await pg.waitForTimeout(300);
 
@@ -128,7 +129,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const n0 = await nFios();
   // Esc no campo do nome desiste do nome (nada muda; a ferramenta continua)
   let pt = await ponto(20, 8); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(100);
+  await campoDoNome(pg);
   await pg.keyboard.type("zz"); await pg.keyboard.press("Escape"); await pg.waitForTimeout(400);
   ok(!(await pg.$("#conector-nome")) && await nFios() === n0 && (await modo()).c, "Esc no campo: o campo some, nenhuma conexão nova, a ferramenta continua");
   // num ponto vazio: o aviso, nada muda
@@ -137,7 +138,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   ok(!(await pg.$("#conector-nome")) && await nFios() === n0 && /borne ou num ponto de conexão/.test(aviso), `num ponto sem borne nem conexão: não abre o campo, avisa (${aviso})`);
   // potência: no borne de cima do R.3, com o nome "a" (o domínio vem do ponto)
   pt = await ponto(20, 8); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(100);
+  await campoDoNome(pg);
   const lista = await pg.evaluate(() => [...document.querySelectorAll("#conector-nomes option")].map((o) => o.value));
   await pg.keyboard.type("a"); await pg.keyboard.press("Enter");
   await pg.waitForFunction((n) => dados.folhas["0"].fios.length === n + 1, n0, { timeout: 20000 }); await pg.waitForTimeout(300);
@@ -157,7 +158,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // controle: a mesma ferramenta, na entrada do GAIN.1 (28,22): a conexão de controle para a esquerda, a bandeirinha verde
   if (!(await modo()).c) await pg.keyboard.press("c");
   pt = await ponto(28, 22); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(100);
+  await campoDoNome(pg);
   const listaC = await pg.evaluate(() => [...document.querySelectorAll("#conector-nomes option")].map((o) => o.value));
   await pg.keyboard.type("c"); await pg.keyboard.press("Enter");
   await pg.waitForFunction((n) => dados.folhas["0"].fios.length === n + 1, n0, { timeout: 20000 }); await pg.waitForTimeout(300);
@@ -173,7 +174,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const p = w.pts[0], copia = JSON.parse(JSON.stringify(f)); copia.fios.find((u) => u.rotulo === "a" && u.dom === "LK" && u.pts[0].join() === p.join()).rotulo = "x";
     dados.folhas.__igual = copia; const r = { p, nomes: nomesNasFolhas(p, "LK", [folhaAtual, "__igual"]), so: nomesNasFolhas(p, "LK", [folhaAtual]) };
     window.__res = nomeNoLugar(200, 200, "LK", "a", r.nomes); return r; });
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.keyboard.press("Enter");
+  await campoDoNome(pg); await pg.keyboard.press("Enter");
   await pg.waitForSelector(".modal-fundo .modal", { timeout: 5000 }).catch(() => {});
   const avIg = await pg.evaluate(() => { const m = document.querySelector(".modal-fundo .modal"); return m ? m.textContent : ""; });
   if (avIg) { await pg.click(".modal .m-cancela"); await pg.waitForTimeout(200); }
@@ -185,7 +186,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // dois nós: o aviso do MaiSim antes (cancelar volta ao campo, sem criar; confirmar cria)
   const n1 = await nFios();
   pt = await ponto(14, 8); await pg.mouse.click(pt[0], pt[1]);
-  await pg.waitForSelector("#conector-nome input", { timeout: 5000 }); await pg.waitForTimeout(150);
+  await campoDoNome(pg);
   const pre = await pg.$eval("#conector-nome input", (i) => [i.value, i.selectionStart, i.selectionEnd]);
   await pg.keyboard.type("b"); await pg.keyboard.press("Enter");
   await pg.waitForSelector(".modal-fundo .modal", { timeout: 5000 });
@@ -209,7 +210,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   for (const [cantos, dom] of [[[[12, 10], [15, 10]], "CONTROL"], [[[12, 6], [12, 10]], "LK"]]) await post("editor/fio", { acao: "novo", cantos, dom, rotulo: "x" });
   await post("editor/salvar", { nome: "conectores_dominio", pasta: "circuitos", sobrescrever: true });
   const pg3 = await pg.context().newPage(); pg3.on("pageerror", (e) => erros.push(e.message));
-  await pg3.goto(`http://localhost:7201/maisim/simu/?modelo=${encodeURIComponent(ARQ.replace("conectores_teste", "conectores_dominio"))}`);
+  await pg3.goto(`${SIMU_URL}/maisim/simu/?modelo=${encodeURIComponent(ARQ.replace("conectores_teste", "conectores_dominio"))}`);
   await pg3.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && dados.folhas["0"].fios.length === 2 && document.querySelector("#svg .conector-rot"), null, { timeout: 30000 }).catch(() => {});
   const dm = await pg3.evaluate(() => ({ band: [...document.querySelectorAll("#svg .conector-rot")].map((c) => `${c.dataset.rot}:${c.dataset.dom}`),
     texto: [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".conector-rot") && t.textContent === "x").length }));
@@ -220,7 +221,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // nova (a de cima tem mudanças: fechar perguntaria)
   await post("editor/abrir", { arq: "exemplos/exemplo_retificador_trifasico.ipes", modo: "descartar" });
   const pg2 = await pg.context().newPage(); pg2.on("pageerror", (e) => erros.push(e.message));
-  await pg2.goto(`http://localhost:7201/maisim/simu/?modelo=${encodeURIComponent("exemplos/exemplo_retificador_trifasico.ipes")}`);
+  await pg2.goto(`${SIMU_URL}/maisim/simu/?modelo=${encodeURIComponent("exemplos/exemplo_retificador_trifasico.ipes")}`);
   await pg2.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && document.querySelectorAll("#svg text").length > 0, null, { timeout: 30000 }).catch(() => {});
   await pg2.waitForTimeout(500);
   const ex = await pg2.evaluate(() => { const txt = [...document.querySelectorAll("#svg text")].filter((t) => !t.closest(".conector-rot")).map((t) => t.textContent);
@@ -232,7 +233,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // de uma etiqueta cruza a caixa dela
   await post("editor/abrir", { arq: "exemplos/exemplo_tca785_ponte.ipes", modo: "descartar" });
   const pgT = await pg.context().newPage(); pgT.on("pageerror", (e) => erros.push(e.message));
-  await pgT.goto(`http://localhost:7201/maisim/simu/?modelo=${encodeURIComponent("exemplos/exemplo_tca785_ponte.ipes")}`);
+  await pgT.goto(`${SIMU_URL}/maisim/simu/?modelo=${encodeURIComponent("exemplos/exemplo_tca785_ponte.ipes")}`);
   await pgT.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && document.querySelectorAll("#svg .tag-scope").length >= 8, null, { timeout: 30000 }).catch(() => {});
   await pgT.waitForTimeout(500);
   const repT = await pgT.evaluate(() => {

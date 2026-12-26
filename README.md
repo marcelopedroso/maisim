@@ -148,7 +148,7 @@ logo in the side menu, or in [`VERSION`](VERSION)):
   author  = {Pedroso, Marcelo Dias},
   title   = {{MaiSim}: open-source power electronics simulation and control platform},
   year    = {2026},
-  version = {0.8.1},
+  version = {0.8.2},
   doi     = {10.5281/zenodo.24913880},
   url     = {https://github.com/marcelopedroso/maisim}
 }
@@ -165,6 +165,9 @@ logo in the side menu, or in [`VERSION`](VERSION)):
   (batch read and write through the remote interface); its source code is not part of this repository.
 - **[KaTeX](https://katex.org)** (MIT): equations in the AI answers, shipped in [`simu/static/katex/`](simu/static/katex/)
   with its license.
+- **[uPlot](https://github.com/leeoniya/uPlot)** (MIT): the Scope's charts, in [`scope/static/`](scope/static/). **[marked](https://github.com/markedjs/marked)** (MIT):
+  the control guide and the release notes, in [`simu/static/`](simu/static/). Each comes with its license.
+- **[Monaco Editor](https://microsoft.github.io/monaco-editor/)** (MIT): the code editor. **[TinyCC](https://bellard.org/tcc/)** (LGPL v2.1): compiles the control in C.
 - **[noVNC](https://novnc.com)** (MPL 2.0) and **websockify** (LGPLv3), from the system: the Gecko display in the browser.
 - **[Vite](https://vite.dev)** (MIT): the page server in the developer setup (`npm run maisim`). **[Playwright](https://playwright.dev)** (Apache 2.0): the UI
   tests.

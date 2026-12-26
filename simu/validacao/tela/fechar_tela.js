@@ -4,10 +4,11 @@
 // do aviso sai do fechado; ?modelo= abre o circuito pedido. Fechado, o controle não se edita nem se salva; fechar tira as
 // cópias do desfazer do disco (a revisão de 23/10)
 const { chromium } = require("playwright");
+const { PAGINA_URL, SIMU_URL, PASTA_SALVOS, PASTA_SIMU_CACHE } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200/maisim/simu/";
-const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
+const B = PAGINA_URL + "/maisim/simu/";
+const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(corpo) } : {}).then(async (r) => ({ st: r.status, ...(await r.json()) }));
 (async () => {
   let b;
@@ -31,7 +32,7 @@ const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, 
     // perguntar) e não se salva (gravava um arquivo vazio e o MaiSim ficava travado)
     const ctl = await api("editor/controle", { controle: { codigo: "def passo(t, m, p, e):\n    return {}\n" } });
     const coberto = await pg.evaluate(() => getComputedStyle($("painel-controle"), "::after").content);
-    const fs = require("fs"), path = require("path"), CIRC = path.join(require("os").homedir(), ".cache/maisim_teste/circuitos");
+    const fs = require("fs"), path = require("path"), CIRC = PASTA_SALVOS;
     const antesArqs = fs.readdirSync(CIRC).length;
     await pg.keyboard.press("Control+s"); await pg.waitForTimeout(800);
     const sv = await api("editor/salvar", { nome: "fechado_vazio", pasta: "circuitos" });
@@ -48,7 +49,7 @@ const api = (rota, corpo) => fetch("http://localhost:7201/maisim/simu/" + rota, 
     ok(!f3.sem && f3.vazio === "none" && !s3.fechado && /circuito_\d+/.test(f3.bt), `"+ Novo circuito" no aviso: folha em branco (${f3.bt}), não está mais fechado`);
     // 4. com mudanças não salvas: fechar pergunta (descartar e fechar)
     await pg.evaluate(async () => novoEstado(await api("editor/cmd", { op: "CREATE", args: ["R.1", 10, 10, "R"] }))); await pg.waitForTimeout(500);
-    const DESF = require("path").join(require("os").homedir(), ".cache/maisim_teste/desfazer");
+    const DESF = require("path").join(PASTA_SIMU_CACHE, "desfazer");
     const copias = () => require("fs").existsSync(DESF) ? require("fs").readdirSync(DESF).length : 0;
     const c0 = copias();
     await pg.click("#bt-fechar"); await pg.waitForSelector(".modal .m-ok"); const perg = await pg.textContent(".modal");
