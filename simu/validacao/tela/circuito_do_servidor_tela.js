@@ -23,17 +23,18 @@ const curto = (a) => (a || "nada").split("/").pop();
 (async () => {
   let b;
   // a página num navegador limpo (ou com o último circuito dele): o que ela mostra depois de abrir, e os pedidos que fez ao editor
-  const abre = async ({ url = "", ultimo = null, prepara = null, recarrega = null } = {}) => {
-    const ctx = await b.newContext({ viewport: { width: 1400, height: 850 }, locale: "pt-BR" }), pg = await ctx.newPage(), pedidos = [], erros = [];
+  const abre = async ({ url = "", ultimo = null, prepara = null, recarrega = null, travado = false } = {}) => {
+    const ctx = await b.newContext({ viewport: { width: 1500, height: 900 }, locale: "pt-BR" }), pg = await ctx.newPage(), pedidos = [], erros = [];
     if (ultimo) await ctx.addInitScript((a) => { if (!sessionStorage.getItem("t-cds")) { sessionStorage.setItem("t-cds", "1"); localStorage.setItem("maisim-simu-modelo", a); } }, ultimo);
+    if (travado) await ctx.addInitScript(() => localStorage.setItem("maisim-simu-travado", "1"));
     pg.on("pageerror", (e) => { if (e.message !== "Canceled") erros.push(e.message); });   // ("Canceled": o Monaco, ao trocar de arquivo)
     pg.on("response", (r) => { const m = /\/maisim\/simu\/(editor\/[a-z_/]+)/.exec(r.url()); if (m && r.request().method() === "POST") pedidos.push(`${m[1]} ${r.status()}`); });
     if (prepara) await prepara(pg);
     const olha = async () => {
-      await pg.waitForFunction(() => typeof ed !== "undefined" && ed.ligando && dados && dados.folhas, null, { timeout: 30000 });
+      await pg.waitForFunction(() => typeof ed !== "undefined" && (ed.ligando || localStorage.getItem("maisim-simu-travado") === "1") && dados && dados.folhas, null, { timeout: 30000 });
       await pg.evaluate(() => Promise.race([ed.ligando, new Promise((r) => setTimeout(r, 6000))])); await pg.waitForTimeout(400);   // (uma pergunta aberta não termina)
       return pg.evaluate(() => ({ titulo: document.title, url: new URLSearchParams(location.search).get("modelo"), guardado: localStorage.getItem("maisim-simu-modelo"), arq: dados.arq, lista: $("sel-modelo").value, bt: document.querySelector("#bt-modelo span").textContent, nomes: dados.folhas["0"].elementos.map((e) => e.nome),
-        editando: ed.ligado, pergunta: (document.querySelector(".modal") || { textContent: "" }).textContent.trim().slice(0, 60) }));
+        proporcao: (() => { const r = $("svg").getBoundingClientRect(); return (ver.w / ver.h) / (r.width / r.height); })(), editando: ed.ligado, pergunta: (document.querySelector(".modal") || { textContent: "" }).textContent.trim().slice(0, 60) }));
     };
     await pg.goto(S + url); let v = await olha();
     if (recarrega) { const antes = v; await recarrega(pg); pedidos.length = 0; await pg.reload(); v = { ...await olha(), antes: { ...antes, erros: [] } }; }   // (o que muda entre uma e outra; os pedidos: só os da recarregada)
@@ -57,6 +58,9 @@ const curto = (a) => (a || "nada").split("/").pop();
     v = await abre(); s = await pede("editor/estado");
     ok(v.nomes.join() === "R.77" && v.lista === "__novo__" && v.editando && !v.pergunta && !v.pedidos.length && !v.erros.length && s.folhas["0"].elementos.length === 1,
       `sem rodada, um circuito novo sem nome no editor: ele (${v.nomes.join()}; ${diz(v)})`);
+    ok(Math.abs(v.proporcao - 1) < 0.03, `e o desenho na proporção da tela: o clique cai no lugar (${v.proporcao.toFixed(3)})`);
+    v = await abre({ travado: true });
+    ok(v.arq === PWM && !v.editando && !v.pergunta && !v.pedidos.length && !v.erros.length, `com o cadeado fechado, a página só mostra: o exemplo, sem mexer no editor (${diz(v)})`);
     v = await abre({ url: "?vista=codigo&janela=1", ultimo: BUCK });
     ok(v.nomes.join() === "R.77" && !v.pergunta && !v.pedidos.length && !v.erros.length && !/__/.test(v.titulo), `a janela do código com ele, e outro circuito lembrado: a dele ("${v.titulo}"; ${diz(v)})`);
     // 4. nada no editor (a 1ª vez): o exemplo

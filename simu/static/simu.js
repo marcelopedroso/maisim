@@ -4309,6 +4309,9 @@ $("sel-modelo").onchange = async (e) => {
   // (ou do Voltar) foi quase sempre ela mesma que escreveu (lembraModelo): só o de um endereço aberto agora, um link, é um pedido e vale
   const pedido = arqs.includes(quer) && (performance.getEntriesByType("navigation")[0] || { type: "navigate" }).type === "navigate";
   if (!VISTA_CODIGO && !pedeNovo && !continua && !pedido) try { continua = ["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado); } catch (e) { /* o de sempre */ }
+  // o cadeado começa aberto (editando), a não ser que tenha sido fechado neste navegador: assim o servidor conhece o circuito
+  // (as medidas e atuações do controle) sem precisar lembrar de abrir a edição
+  let edita = true; try { edita = VISTA_CODIGO || localStorage.getItem("maisim-simu-travado") !== "1"; } catch (e) { /* ok */ }
   let semNome = null;
   if (VISTA_CODIGO || pedeNovo || continua) {
     try { const e = await api("editor/estado"); if (e && arqs.includes(e.arq)) quer = e.arq; else if ((pedeNovo || continua || srv.novo) && e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; }
@@ -4316,10 +4319,11 @@ $("sel-modelo").onchange = async (e) => {
   try { quer = quer || localStorage.getItem("maisim-simu-modelo"); } catch (e) { /* ok */ }
   const fechado = !new URLSearchParams(location.search).get("modelo") && !!srv.fechado;   // fechado no editor e nada pedido no endereço: começa vazio
   // nada pedido nem lembrado que ainda exista (outro navegador, uma janela anônima): o que o servidor tem aberto, salvo ou ainda
-  // sem nome. O exemplo, que a página abria aqui, tirava do editor o circuito que estava nele (ou perguntava se o descartava)
+  // sem nome. O exemplo, que a página abria aqui, tirava do editor o circuito que estava nele (ou perguntava se o descartava). Com o
+  // cadeado fechado a página só mostra, e não tira nada do editor: o novo sem nome, que não é um arquivo, fica para quem edita
   if (!fechado && !semNome && !arqs.includes(quer)) {
     if (arqs.includes(srv.aberto)) quer = srv.aberto;
-    else if (srv.novo) try { const e = await api("editor/estado"); if (e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; } catch (e) { /* o de sempre */ }
+    else if (srv.novo && edita) try { const e = await api("editor/estado"); if (e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; } catch (e) { /* o de sempre */ }
   }
   const arq = fechado || semNome ? null : arqs.includes(quer) ? quer : (arqs.find((a) => a.endsWith("exemplo_controle_pwm.ipes")) || arqs[0]);   // a 1ª vez: o buck com PWM
   if (arq && arq !== quer) exemploSozinho = arq;
@@ -4329,10 +4333,8 @@ $("sel-modelo").onchange = async (e) => {
     ed.novo = "circuito_sem_nome"; ed.abertoSel = NOVO; dados = Object.assign(semNome, { arq: ed.novo }); folhaAtual = "0";
     preencheModelos(null, NOVO); desenha(); ajusta(); marcaSujo(true);
   }
-  // o cadeado começa aberto (editando), a não ser que tenha sido fechado neste navegador: assim o servidor conhece o circuito
-  // (as medidas e atuações do controle) sem precisar lembrar de abrir a edição
-  let travado = false; try { travado = localStorage.getItem("maisim-simu-travado") === "1"; } catch (e) { /* ok */ }
-  if ((arq || fechado || (semNome && !pedeNovo)) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
+  if ((arq || fechado || (semNome && !pedeNovo)) && edita && !ed.ligado) await liga(true);
+  if (semNome && !pedeNovo) setTimeout(() => dados && ajusta(), 50);   // as colunas da edição abriram e nada foi aberto no editor (é onde a liga ajusta): sem isto, a peça caía fora de onde se clicou
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("contas")) {   // a IA do trilho, de outra página: as contas abertas
     const q = new URLSearchParams(location.search); q.delete("contas"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof abreJanelaClaude === "function") abreJanelaClaude();
