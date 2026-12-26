@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 import arquivo_mat
+from caminhos import dentro_de
 import lingua
 
 PLANTA = "matlab"
@@ -73,6 +74,15 @@ def _limpo(nome):
     return re.sub(r"[^A-Za-z0-9_]+", "_", str(nome)).strip("_") or "mat"
 
 
+def _pasta_nova(pasta, nome):
+    """A pasta de uma rodada importada, conferida: o nome vem do arquivo da pessoa e do que há dentro dele, e a pasta tem
+    de ficar DENTRO da das rodadas (o _limpo já só deixa letras, números e _; isto é a segunda tranca). Fora: ErroImporta."""
+    d = dentro_de(Path(pasta) / f"{time.strftime('%Y-%m-%d_%H%M%S')}_{nome}", pasta)
+    if d is None:
+        raise ErroImporta(lingua.tr("importa_mat.gravar"))
+    return d
+
+
 def rodadas(variaveis, tempo=None):
     """[(rótulo, t, {sinal: vetor})] das variáveis de um .mat (ver o cabeçalho); tempo: o nome do vetor do tempo, se a pessoa
     escolheu. Nada para importar: ErroImporta."""
@@ -116,9 +126,9 @@ def importa(dados, nome_arq, pasta, tempo=None):
         meta = {"planta": PLANTA, "rotulo": rotulo, "modelo": origem, "arquivo": origem, "dt": dt, "Ts": dt,
                 "tfim": float(t[-1]), "sinais": [{"canal": k} for k in canais]}
         nome = _limpo(f"{base}_{caminho}" if caminho else base)[:80]
-        d, k = Path(pasta) / f"{time.strftime('%Y-%m-%d_%H%M%S')}_{nome}", 2
+        d, k = _pasta_nova(pasta, nome), 2
         while d.exists():
-            d, k = d.with_name(f"{time.strftime('%Y-%m-%d_%H%M%S')}_{nome}_{k}"), k + 1
+            d, k = _pasta_nova(pasta, f"{nome}_{k}"), k + 1
         d.mkdir(parents=True)
         arq = d / f"scope_{nome}.npz"
         tmp = d / "gravando.npz"                             # só entra na lista (scope_*) depois de gravada inteira

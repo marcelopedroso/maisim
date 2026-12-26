@@ -186,4 +186,16 @@ try:
 except ValueError as e_:
     ok("maisim.load_mat:" in str(e_) and "-v7" in str(e_), f"load_mat no 7.3: {str(e_)[:70]}…")
 ok("load_mat" in maisim.__all__, "load_mat na API do maisim")
+# o nome do arquivo vem da pessoa: nada dele sai da pasta das rodadas (py/path-injection)
+T2 = Path(tempfile.mkdtemp(prefix="maisim-importa-caminho-")) / "rodadas"; T2.mkdir()
+for ruim in ("../../x.mat", "C:\\x.mat", "..", "/etc/x.mat", "..\\..\\x.mat", "a/../../b.mat"):
+    fs = importa_mat.importa(solto, ruim, T2)
+    ok(bool(fs) and all(f.is_file() and T2.resolve() in f.resolve().parents for f in fs), f"o nome {ruim!r}: a rodada fica dentro da pasta ({fs[0].parent.name[18:]})")
+ok(sorted(p.name for p in T2.parent.iterdir()) == ["rodadas"], "nada gravado fora da pasta das rodadas")
+for ruim in ("x/../../../fora", "x/../../fora", "x/../.."):           # sem a limpeza do nome (a 1ª tranca), o caminho conferido segura
+    try:
+        importa_mat._pasta_nova(T2, ruim); ok(False, f"o caminho conferido: {ruim!r}")
+    except importa_mat.ErroImporta as e_:
+        ok(bool(str(e_)), f"um nome que sairia da pasta ({ruim!r}) é recusado: {e_}")
+ok(importa_mat._pasta_nova(T2, "certo").parent == T2.resolve(), "e o nome certo passa")
 print("\nTUDO OK" if not falhas else f"\n{falhas} FALHA(S)"); sys.exit(1 if falhas else 0)
