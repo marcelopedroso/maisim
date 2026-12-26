@@ -2443,7 +2443,7 @@ def confere_limites_do_arquivo(arq_ipes):
         return
     motivo = passa_do_limite(d)
     if motivo:
-        raise ErroMotor(lingua.tr("controle.nao_abre_limite", nome=Path(arq_ipes).stem, motivo=motivo, arq=f.name))
+        raise ErroMotor(lingua.tr("controle.nao_abre_limite", nome=Path(arq_ipes).stem, motivo=motivo, arq=f.name), codigo="controle_limite")
 
 
 def limpa_controle(d):
