@@ -63,6 +63,8 @@ const curto = (a) => (a || "nada").split("/").pop();
     ok(v.arq === PWM && !v.editando && !v.pergunta && !v.pedidos.length && !v.erros.length, `com o cadeado fechado, a página só mostra: o exemplo, sem mexer no editor (${diz(v)})`);
     v = await abre({ url: "?vista=codigo&janela=1", ultimo: BUCK });
     ok(v.nomes.join() === "R.77" && !v.pergunta && !v.pedidos.length && !v.erros.length && !/__/.test(v.titulo), `a janela do código com ele, e outro circuito lembrado: a dele ("${v.titulo}"; ${diz(v)})`);
+    await pede("editor/fechar", { modo: "descartar" }); v = await abre();
+    ok(!v.lista && !v.nomes.length && !v.pedidos.length && !v.erros.length && Math.abs(v.proporcao - 1) < 0.03, `com o circuito fechado no editor: a folha vazia, na proporção da tela (${v.proporcao.toFixed(3)}; ${diz(v)})`);
     // 4. nada no editor (a 1ª vez): o exemplo
     await pede("editor/abrir", { arq: BUCK, modo: "descartar" });
     const nada = (pg) => pg.route("**/maisim/simu/editor/aberto", (r) => r.fulfill({ contentType: "application/json", body: '{"aberto": null, "fechado": false, "existe": false, "novo": false}' }));

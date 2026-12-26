@@ -4334,7 +4334,7 @@ $("sel-modelo").onchange = async (e) => {
     preencheModelos(null, NOVO); desenha(); ajusta(); marcaSujo(true);
   }
   if ((arq || fechado || (semNome && !pedeNovo)) && edita && !ed.ligado) await liga(true);
-  if (semNome && !pedeNovo) setTimeout(() => dados && ajusta(), 50);   // as colunas da edição abriram e nada foi aberto no editor (é onde a liga ajusta): sem isto, a peça caía fora de onde se clicou
+  if (fechado || (semNome && !pedeNovo)) setTimeout(() => dados && ajusta(), 50);   // as colunas da edição abriram e nada foi aberto no editor (é onde a liga ajusta): sem isto, a peça caía fora de onde se clicou
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("contas")) {   // a IA do trilho, de outra página: as contas abertas
     const q = new URLSearchParams(location.search); q.delete("contas"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof abreJanelaClaude === "function") abreJanelaClaude();
