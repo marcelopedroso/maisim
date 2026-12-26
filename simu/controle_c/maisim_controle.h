@@ -26,7 +26,8 @@ void maisim_iniciar(const maisim_real p[MAISIM_N_P], void *estado);
 /* a cada Ts: lê as medidas m[], escreve as atuações u[] (as que não escrever ficam NAN) */
 void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_real p[MAISIM_N_P], void *estado,
                   maisim_real u[MAISIM_N_U]);
-/* manda uma variável ao Scope (no SIL); no alvo, defina como vazia */
+/* manda uma variável ao Scope (no SIL); no alvo, defina como vazia. No SIL há um limite de valores por amostra, o
+   MAISIM_SIL_MAX do maisim_sil.c (vale também para as mensagens): acima dele a rodada para, com o erro */
 void maisim_scope(const char *nome, maisim_real valor);
 /* o padrão dentro da amostra (o pulso de um PWM no código: o módulo pwm da biblioteca usa): o valor o (0 … Ts/Δt − 1) da
    atuação u nesta amostra, sentido no passo seguinte à amostra + o. Uma atuação com padrão vale por ele (não pelo u[]).
