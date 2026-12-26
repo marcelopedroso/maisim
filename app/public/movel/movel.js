@@ -182,14 +182,14 @@
   // ── abrir um circuito: o editor (no iframe) abre e liga a edição; as abas do circuito acendem ──
   function abre(arq) {
     est.arq = arq; est.nome = ""; est.n = null; est.painel = est.janela = false; $("titulo").textContent = nomeDe(arq);   // o editor novo começa sem painel nem janela $("sub").textContent = tr("mv.sub_abrindo");
-    est.scope = null; fScope.src = "about:blank";             // o scope do circuito anterior não fica (a aba Scope acha a rodada deste)
+    est.scope = null; est.aoVivo = false; fScope.src = "about:blank";   // o scope do circuito anterior não fica (a aba Scope acha a rodada deste)
     document.querySelectorAll('.aba[data-tab="circuito"], .aba[data-tab="controle"], .aba[data-tab="ia"]').forEach((b) => { b.disabled = false; });
     // (null: um circuito novo, que o editor pede o nome; "": o novo sem nome que o servidor já tem, como está)
     fSimu.src = arq ? `/maisim/simu/?movel=1&modelo=${encodeURIComponent(arq)}` : arq === "" ? "/maisim/simu/?movel=1&continua=1" : "/maisim/simu/?movel=1&novo=1"; aba("circuito");
   }
   function topo() {
     const com = !!est.arq, t = est.tab;
-    $("rodar").hidden = !com || t === "inicio"; $("mais").hidden = !com || !["circuito", "controle", "ia"].includes(t);
+    $("rodar").hidden = $("run").hidden = !com || t === "inicio"; $("mais").hidden = !com || !["circuito", "controle", "ia"].includes(t);
     const marca = ATU && ATU.tipo === "online" ? "MaiSim · Online" : "MaiSim · Android";   // (nomes, não se traduzem)
     $("titulo").textContent = t === "inicio" || !com ? marca : est.nome || nomeDe(est.arq);
     if (!est.vivo) $("sub").textContent = t === "inicio" || !com ? tr("mv.sub_inicio") : est.n == null ? tr("mv.sub_abrindo") : est.n === 1 ? tr("mv.sub_edit1") : est.n ? tr("mv.sub_edit", { n: est.n }) : tr("mv.sub_vazio");   // (null: abrindo; 0: a folha em branco de um novo)
@@ -242,6 +242,7 @@
   }
   // ── o ▶ e o andamento (o editor conta pelo postMessage) ──
   $("rodar").onclick = () => pedeSimu({ cmd: est.vivo ? "parar" : "rodar" });
+  $("run").onclick = () => { est.querRun = true; pedeSimu({ cmd: "run" }); };   // o Run (sem fim), ao lado do ▶: quem guarda é o editor
   const si = (v) => v >= 1 ? `${+v.toPrecision(3)} s` : v >= 1e-3 ? `${+(v * 1e3).toPrecision(3)} ms` : `${+(v * 1e6).toPrecision(3)} µs`;
   addEventListener("message", (ev) => {
     if (ev.origin !== location.origin || ev.source !== fSimu.contentWindow) return; const m = ev.data || {};
@@ -254,6 +255,9 @@
       est.arq = null; est.nome = ""; est.n = null; est.scope = null; fScope.src = "about:blank"; fSimu.src = "about:blank";
       document.querySelectorAll('.aba[data-tab="circuito"], .aba[data-tab="controle"], .aba[data-tab="ia"]').forEach((b) => { b.disabled = true; });
       aba("inicio"); aviso(tr("mv.fechado")); }                 // o editor pede outra aba (a IA, pelos botões do Controle)   // Salvar como… (ou outro aberto no editor): o arquivo de agora
+    if (m.tipo === "run") {                                     // o Run ligado ou não (e travado, com a simulação andando)
+      $("run").setAttribute("aria-pressed", String(m.on)); $("run").disabled = m.trava;
+      if (est.querRun) { est.querRun = false; aviso(tr(m.on ? "mv.run_ligou" : "mv.run_desligou")); } }
     if (m.tipo === "painel") est.painel = m.on;
     if (m.tipo === "janela") est.janela = m.on;
     if (m.tipo === "painel" || m.tipo === "janela") $("paleta").hidden = est.painel || est.janela || est.tab !== "circuito";   // o + não cobre o painel nem a janela   // o painel ou a paleta abertos: o + sai da frente
@@ -263,9 +267,13 @@
     if (m.tipo === "aberto") { est.n = m.elementos; est.camadas = m.camadas || []; if (m.arq) est.arq = m.arq; est.nome = m.nome || ""; if (est.querContas) { est.querContas = false; pedeSimu({ cmd: "contas" }); } if (est.querConta) { est.querConta = false; pedeSimu({ cmd: "conta" }); } topo(); }
     if (m.tipo === "rodada") {
       const vivo = ["preparando", "rodando", "pausada"].includes(m.estado), era = est.vivo; est.vivo = vivo;
+      // aberto no meio de uma rodada deste circuito: a aba Scope é a dela, não a da última gravada (a de outro circuito não entra)
+      const dele = !!est.arq && !!m.circuito && (m.circuito === est.arq || m.circuito.endsWith("/" + est.arq) || est.arq.endsWith("/" + m.circuito));
+      if (!vivo) est.aoVivo = false; else if (dele && !est.aoVivo) { est.aoVivo = true; est.scope = "/maisim/scope/?so=rodada&movel=1"; mostraScope(); }
       $("prog").hidden = !vivo; $("rodar").classList.toggle("ativo", vivo); $("rodar").setAttribute("aria-label", tr(vivo ? "mv.a_parar" : "mv.a_rodar"));
       $("rodar").innerHTML = vivo ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>' : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
-      if (vivo && m.tfim) { $("progi").style.width = `${Math.min(100, 100 * m.t / m.tfim)}%`; $("sub").textContent = tr("mv.sub_sim", { a: si(m.t), b: si(m.tfim) }); }
+      if (vivo && m.bancada) { $("progi").style.width = "100%"; $("sub").textContent = tr(m.estado === "pausada" ? "mv.sub_pausada" : "mv.sub_bancada", { a: si(m.t) }); }   // a bancada: sem fim, sem %
+      else if (vivo && m.tfim) { $("progi").style.width = `${Math.min(100, 100 * m.t / m.tfim)}%`; $("sub").textContent = tr("mv.sub_sim", { a: si(m.t), b: si(m.tfim) }); }
       if (!vivo && era) { if (m.estado === "fim") $("sub").textContent = tr("mv.sub_fim", { n: m.amostras }); else topo();
         if (m.estado === "fim") {
           aviso(tr("mv.pronta", { n: m.amostras }), tr("mv.ver_scope"), () => aba("scope"), 6000); } }

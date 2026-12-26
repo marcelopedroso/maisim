@@ -103,7 +103,8 @@ def pacote(pedido, resolve=lambda rel: Path(rel)):
     t1 = float(pedido["t1"]) if pedido.get("t1") is not None else t_fim
     if not t1 > t0:
         raise figura.ErroFigura(lingua.tr("figura.janela"))
-    esc, ut = figura._unidade_tempo(t0, t1)
+    ref = figura.ref_tempo(meta, t0, t1)                     # um trecho longe do zero de um Run: o eixo conta desde o começo dele
+    esc, ut = figura._unidade_tempo(t0 - ref, t1 - ref)
     nome = arquivo_mat.nome_valido(pedido.get("nome") or "figura_maisim", "figura")   # o script chama-se pelo nome: um nome do MATLAB
 
     # ---- os dados: um struct por rodada, só com os sinais da figura, na janela
@@ -145,7 +146,7 @@ def pacote(pedido, resolve=lambda rel: Path(rel)):
         variaveis[letra] = dict(sorted(S.items(), key=lambda kv: kv[0] != "t"))   # o t primeiro
     variaveis["info"] = {"origem": "MaiSim (maisim.org)", "rodada": Path(str(pedido.get("arq") or "")).name,
                          "modelo": str(meta.get("modelo") or "") if isinstance(meta, dict) else "",
-                         "t0": t0, "t1": t1, "unidade_t": "s",
+                         "t0": t0, "t1": t1, "t_ref": ref, "unidade_t": "s",
                          "sinais": "; ".join(f"{campos[c]} = {c}" for c in canais)}
     mat = arquivo_mat.conteudo(variaveis, "MaiSim")
 
@@ -155,7 +156,7 @@ def pacote(pedido, resolve=lambda rel: Path(rel)):
         L = [f"% {T('titulo', nome=nome)}", f"% {T('dados', mat=nome + '.mat')}", f"% {T('versao')}"]
         if reduzido:
             L.append(f"% {T('reduzido', n=MAX_PONTOS_MAT)}")
-        tempo = figura.rotulo("tempo", lg)
+        tempo = figura.rotulo("tempo", lg) if not ref else lingua.tr("figura.eixo.tempo_desde", t=f"{ref:.10g} s")
     n = len(paineis)
     cols = max(1, min(3, int(est.get("colunas") or 1), n))
     linhas = -(-n // cols)
@@ -193,14 +194,17 @@ def pacote(pedido, resolve=lambda rel: Path(rel)):
                     continue
                 ct, cy = onde[(letra, canal)]
                 y = f"S.{letra}.{cy}" + (f" * {_num(ganho)}" if ganho != 1 else "") + (f" + {_num(desloc)}" if desloc else "")
-                x = f"S.{letra}.{ct}" + (f" * {_num(esc)}" if esc != 1 else "")
+                x = f"S.{letra}.{ct}"
+                if ref:
+                    x = f"({x} - {_num(ref)})"
+                x += f" * {_num(esc)}" if esc != 1 else ""
                 c = _clareia(rgb, figura.CLARO[(i - 1) % len(figura.CLARO)]) if i else rgb
                 tr_ = TRACOS_COMP_M[(i - 1) % len(TRACOS_COMP_M)] if i else TRACOS_M.get(traco, "-")
                 rotulo = nome_tex(canal) + (f" ({_esc_tex(rot)})" if rot else "")
                 L.append(f"plot({a}, {x}, {y}, 'Color', [{c[0]:.4f} {c[1]:.4f} {c[2]:.4f}], 'LineStyle', '{tr_}', "
                          f"'LineWidth', {_num(larg)}, 'DisplayName', {_txt(rotulo)});")
                 nlinhas += 1
-        L.append(f"xlim({a}, [{_num(t0 * esc)} {_num(t1 * esc)}]);")
+        L.append(f"xlim({a}, [{_num((t0 - ref) * esc)} {_num((t1 - ref) * esc)}]);")
         if p.get("ymin") is not None or p.get("ymax") is not None:
             lim = lambda v, inf: _num(v) if v is not None else inf   # noqa: E731
             L.append(f"ylim({a}, [{lim(p.get('ymin'), '-Inf')} {lim(p.get('ymax'), 'Inf')}]);")

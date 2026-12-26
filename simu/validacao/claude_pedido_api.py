@@ -4,9 +4,9 @@ Confere o uso da conta, as opções com que o claude roda (restrito, só os trê
 o contexto, a proposta (validada e testada, sem mexer no controle guardado), os erros, parar, anexos e a proteção das rotas."""
 import base64, json, os, subprocess, time, urllib.request
 from pathlib import Path
+from _servidor import ambiente, SIMU_URL  # noqa: E402
 
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com MAISIM_CLAUDE_BIN=…/claude_falso.py"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])

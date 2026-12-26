@@ -147,7 +147,7 @@ aparece embaixo da marca, no menu lateral, ou a do [`VERSION`](VERSION)):
   author  = {Pedroso, Marcelo Dias},
   title   = {{MaiSim}: open-source power electronics simulation and control platform},
   year    = {2026},
-  version = {0.8.1},
+  version = {0.8.2},
   doi     = {10.5281/zenodo.24913880},
   url     = {https://github.com/marcelopedroso/maisim}
 }
@@ -164,6 +164,9 @@ aparece embaixo da marca, no menu lateral, ou a do [`VERSION`](VERSION)):
   (leitura e escrita em lote pela interface remota); o código-fonte dele não faz parte deste repositório.
 - **[KaTeX](https://katex.org)** (MIT): as equações nas respostas da IA, em [`simu/static/katex/`](simu/static/katex/)
   com a licença dele.
+- **[uPlot](https://github.com/leeoniya/uPlot)** (MIT): os gráficos do Scope, em [`scope/static/`](scope/static/). **[marked](https://github.com/markedjs/marked)** (MIT):
+  o guia do controle e as notas de versão, em [`simu/static/`](simu/static/). Cada um vai com a licença dele.
+- **[Monaco Editor](https://microsoft.github.io/monaco-editor/)** (MIT): o editor de código. **[TinyCC](https://bellard.org/tcc/)** (LGPL v2.1): compila o controle em C.
 - **[noVNC](https://novnc.com)** (MPL 2.0) e **websockify** (LGPLv3), do sistema: a tela do Gecko no navegador.
 - **[Vite](https://vite.dev)** (MIT): o servidor da página na versão de programador (`npm run maisim`). **[Playwright](https://playwright.dev)** (Apache 2.0): os
   testes de tela.

@@ -2,6 +2,7 @@
 // próprio Chrome dizendo que dá para instalar (Page.getInstallabilityErrors, do protocolo de depuração) — instalado, o MaiSim
 // abre como programa, com as janelas (código, scope) sem barra de endereço
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -11,7 +12,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     /* o Gecko saiu do trilho (18/10) e a página dele depende do MaiSim do Marcelo no ar (a instância de teste não tem tela do Gecko) */
     for (const [nome, url] of [["início", "/"], ["simu", "/maisim/simu/"], ["scope", "/maisim/scope/"]]) {
       const pg = await ctx.newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } });
-      await pg.goto("http://localhost:7200" + url, { waitUntil: "load" }); await pg.waitForTimeout(1500);
+      await pg.goto(PAGINA_URL + url, { waitUntil: "load" }); await pg.waitForTimeout(1500);
       const cdp = await ctx.newCDPSession(pg);
       const man = await cdp.send("Page.getAppManifest");
       const inst = await cdp.send("Page.getInstallabilityErrors");

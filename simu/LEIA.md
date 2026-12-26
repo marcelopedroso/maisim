@@ -40,6 +40,12 @@ As portas e as pastas ficam em [`config/padrao.env`](../config/padrao.env).
 - Os sinais são as saídas dos medidores e dos blocos de controle (nome = rótulo da saída; dentro de um subcircuito, com
   o nome dele na frente; um bloco de várias saídas, como abc>>dq, DEMUX ou Java, dá um sinal por saída, sem rótulo
   `<bloco>_<saída>`, e as caixinhas → Scope/→ Controle valem para o bloco inteiro). Eles aparecem ao vivo no scope, que abre ao lado ou embaixo, na mesma janela.
+- **∞ Run**, ao lado do ▶: ligado, a simulação anda até o **Parar**, sem tempo final (o tempo final do ⚙ vira a janela do
+  Scope). As peças da aba **Interativos** (chave, botão de apertar, resistor variável, potenciômetro, LED) e os CONST da tabela
+  **Ao vivo** se mexem com a rodada andando, no desenho ou no cartão; também numa rodada com fim. O limite de velocidade (⚙ ou
+  o cartão) dá tempo para isso. **● Gravar daqui…** grava um trecho em resolução cheia, e **Virar rodada** passa as posições
+  de agora para o circuito. Os movimentos ficam em `vivos.jsonl`, na pasta da rodada, e **↻ repetir** roda de novo com eles.
+  Ver `GUIA_CONTROLE.md`.
 - Cada rodada fica em `~/.local/share/maisim/rodadas/<data>_<nome>/`, com o circuito exato, o `.npz` do scope e um
   `resumo.md` (média, pico a pico, eficaz, fasor de cada canal). No scope, o **Comparar** põe duas rodadas lado a lado.
 
@@ -115,6 +121,7 @@ Em [`exemplos/`](../exemplos/), abertos pelo **Abrir**:
 - `exemplo_ina240_meia_ponte.ipes`: o CI INA240A2 da paleta lendo um shunt no nó chaveado de uma meia ponte com SPWM (24 V, 60 Hz, portadora de 20 kHz); a saída em torno de 2,5 V segue a corrente nos dois sentidos.
 - `exemplo_mc34063_buck.ipes`: o CI MC34063 da paleta no abaixador da folha de dados (25 V → 5 V com 500 mA), com o limite de corrente pelo shunt de 0,33 Ω.
 - `exemplo_74hc_logica.ipes`: três CIs lógicos da paleta (74HC14 oscilador RC, 74HC74 divisor por 2, 74HC08 com ENABLE).
+- `exemplo_chave_botao_led.ipes`: as peças da aba Interativos (5 V): a chave E o botão, num 74HC08, acendem o LED verde; o potenciômetro muda o brilho do vermelho. Para mexer com a simulação andando (modo Run).
   Montados por `validacao/exemplos_monta.py` e conferidos com a teoria por `validacao/exemplos_api.py`.
 
 Os CIs da paleta (aba **CI**) ficam em `ci/<id>.ipes` (o número de cada pino em `ci/ci.json`), montados por

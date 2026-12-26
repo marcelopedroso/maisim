@@ -5,6 +5,7 @@
 // que comandam; "todas as medidas" vira um bloco; clicar num DSP abre o código; o código muda e o diagrama acompanha;
 // mensagens em ciclo (21/10: o MMC) em duas colunas, o "ajustar" à vista, o mouse acendendo os ligados
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const CTL = (corpo = "    pass\n") => `def iniciar(p, e):\n    pass\n\n\ndef passo(t, m, p, e):\n${corpo}    return {}\n`;
@@ -15,7 +16,7 @@ const ORQ = CTL('    envia("dsp_a", {"theta": 1.0, "w_ref": 2.0})\n    envia("ds
     b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 2300, height: 1000 } })).newPage();
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-ctl-vista", "arq"); localStorage.removeItem("maisim-simu-ctl-tabelas"); } catch (e) { /* ok */ } });
-    await pg.goto("http://localhost:7200/maisim/simu/");
+    await pg.goto(PAGINA_URL + "/maisim/simu/");
     for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(500); }
     const monta = (todasB) => pg.evaluate(async ([orq, ctl0, todasB]) => {
       const q = (nome, arquivo, medidas, atuacoes, todas = false) => ({ nome, arquivo, todas, medidas, atuacoes, subcircuitos: [] });

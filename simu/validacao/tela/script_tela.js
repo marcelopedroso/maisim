@@ -7,9 +7,10 @@
 //  - Apagar: a janela de perigo (botão vermelho, foco no Cancelar); Cancelar não apaga; Apagar apaga;
 //  - descartar mudanças ao abrir outro: a janela; Cancelar fica; apagar a pasta: a janela com quantos scripts.
 const { chromium } = require("playwright");
+const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0, nativasG = [];
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
-const B = "http://localhost:7200/maisim/simu/script";
+const B = PAGINA_URL + "/maisim/simu/script";
 const PASTA = "tela_janelas";
 // abrir um exemplo pela árvore: a seção Exemplos (a barra do pé) e a pasta dele abertas, e o clique no arquivo
 async function abreExemplo(pg, nome, dois = false) {
@@ -89,7 +90,8 @@ const pede = (pg, rota, corpo) => pg.evaluate(async ([r, c]) => (await fetch(`sc
     ok(m && m.tit === "Apagar o script?" && m.perigo && m.foco.includes("m-cancela"), `Apagar: a janela de perigo (${JSON.stringify(m)})`);
     await pg.click(".modal .m-cancela"); await pg.waitForTimeout(300);
     ok(!!(await pg.$(`#lista-meus button[data-nome="${PASTA}/um"]`)), "Cancelar não apaga");
-    await pg.click("#bt-apagar"); await pg.click(".modal .m-ok"); await pg.waitForTimeout(600);
+    await pg.click("#bt-apagar"); await pg.click(".modal .m-ok");
+    await pg.waitForSelector(`#lista-meus button[data-nome="${PASTA}/um"]`, { state: "detached", timeout: 15000 }).catch(() => {});   // (600 ms fixos: numa máquina ocupada a lista ainda não tinha voltado)
     ok(!(await pg.$(`#lista-meus button[data-nome="${PASTA}/um"]`)), "Apagar apaga");
     // mover: arrastar o script aberto para a raiz ("Meus scripts") e, pelo teclado, Mover… de volta para a pasta
     await pede(pg, "/salvar", { nome: `${PASTA}/mv`, codigo: "print('mv')\n" }); await pg.goto(`${B}?nome=${PASTA}/mv`);

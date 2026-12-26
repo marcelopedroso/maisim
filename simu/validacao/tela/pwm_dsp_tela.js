@@ -2,6 +2,7 @@
 // do Ts fica só leitura com o valor tirado deles (2·TBPRD/f_clk = 100 µs) e o balão diz a conta; mudar o TBPRD na tabela
 // muda o Ts na hora; o guardado continua o Ts digitado; em inglês, o balão
 const { chromium } = require("playwright");
+const { SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
@@ -10,7 +11,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
   // carregar: a página termina de abrir e, se o editor tem algo sem salvar, pergunta antes de abrir outro (Cancelar fica)
   const carrega = async (recarga) => {
-    if (recarga) await pg.reload(); else await pg.goto("http://localhost:7201/maisim/simu/");
+    if (recarga) await pg.reload(); else await pg.goto(SIMU_URL + "/maisim/simu/");
     await pg.waitForFunction(() => typeof dados !== "undefined" && typeof api === "function", null, { timeout: 30000 });
     await pg.waitForTimeout(2500);
     for (let k = 0; k < 10 && await pg.$(".modal-fundo"); k++) { const bts = await pg.$$(".modal button"); if (bts.length) await bts[0].click(); await pg.waitForTimeout(300); }

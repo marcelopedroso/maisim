@@ -13,9 +13,10 @@
    "largura": 1
   },
   {
-   "titulo": "Rampa do C10 v_rampa (V): recomeça em cada zero",
+   "titulo": "Rampa do C10 v_rampa e o V11 v11_ref (V): o pulso sai quando a rampa passa do V11",
    "sinais": [
-    "v_rampa"
+    "v_rampa",
+    "v11_ref"
    ],
    "largura": 1
   },
@@ -26,6 +27,32 @@
     "v_q1"
    ],
    "largura": 1
+  },
+  {
+   "titulo": "Um ciclo, com gatilho na subida da rede v_ac: rampa v_rampa e pulsos v_q2, v_q1 (V)",
+   "sinais": [
+    "v_rampa",
+    "v_q2",
+    "v_q1"
+   ],
+   "largura": 1,
+   "gat": {
+    "on": true,
+    "fonte": "v_ac",
+    "borda": "subida",
+    "nivel": 0,
+    "hist": 10,
+    "janela": 0.016667,
+    "pre": 0.1,
+    "holdoff": 0,
+    "modo": "auto",
+    "n": 4,
+    "cur": {
+     "on": true,
+     "a": 0,
+     "b": 2.812
+    }
+   }
   },
   {
    "titulo": "Corrente na carga i_dc (A)",

@@ -6,8 +6,9 @@
 const { chromium } = require("playwright");
 const path = require("path");
 const { entraNaEdicao, ate } = require("./_edicao");
-const B = "http://localhost:7200/maisim/simu/";
-const FOTOS = path.join(process.env.MAISIM_DADOS || path.join(require("os").homedir(), ".cache/maisim_teste"), "bateria");
+const { PAGINA_URL, PASTA_DADOS } = require("./_servidor.js");
+const B = PAGINA_URL + "/maisim/simu/";
+const FOTOS = path.join(process.env.MAISIM_DADOS || PASTA_DADOS, "bateria");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const EN = process.env.MAISIM_TESTE_LINGUA === "en";

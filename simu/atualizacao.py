@@ -633,7 +633,7 @@ def instala_windows(exe):
 def lancador_no_ar():
     """O lancador.json do lançador que abriu este MaiSim, se ele está no ar; None se não (o MaiSim subido à mão)."""
     try:
-        e = json.loads((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text())
+        e = json.loads(arquivos.de_novo((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text))   # (Windows: lancador.do_registro)
         pid = int(e.get("lancador") or 0)
     except (KeyError, OSError, ValueError, TypeError):
         return None

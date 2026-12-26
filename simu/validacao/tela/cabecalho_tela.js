@@ -1,23 +1,24 @@
-// cabeçalho só de ícones (pedido de Marcelo): Arquivo | topo | Ver (ajustar, olho, camadas) | Simulação (⚙ $x ▶ ⏸ ⏹) | Scope/Controle | IA;
+// cabeçalho só de ícones (pedido de Marcelo): Arquivo | topo | Ver (ajustar, olho, camadas) | Simulação (⚙ $x Run ▶ ⏸ ⏹) | Scope/Controle | IA;
 // quebra em linhas quando não cabe, com a tela acompanhando; dicas no padrão do MaiSim (instância de teste)
 const { chromium } = require("playwright");
 const { caminho } = require("./_edicao");
+const { SIMU_URL, PASTA_SALVOS } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1500, height: 900 } }); const pg = await ctx.newPage(); await pg.addInitScript(() => { try { localStorage.setItem("maisim-simu-travado", "1"); } catch (e) { /* ok */ } }); /* começa travado (o padrão é editando; estes testes clicam no cadeado) */
   const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
   // começa limpo: o que um teste anterior deixou sem salvar faria a página perguntar antes de trocar de circuito
-  await fetch("http://localhost:7201/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arq: caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes"), modo: "descartar" }) }).then((r) => r.text());
-  await pg.goto("http://localhost:7201/maisim/simu/?modelo=" + encodeURIComponent(caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_cascata_hb.ipes")));
+  await fetch(SIMU_URL + "/maisim/simu/editor/abrir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arq: caminho(PASTA_SALVOS + "/exemplo_cascata_hb.ipes"), modo: "descartar" }) }).then((r) => r.text());
+  await pg.goto(SIMU_URL + "/maisim/simu/?modelo=" + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_cascata_hb.ipes")));
   await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
   const c = await pg.evaluate(() => ({ menus: document.querySelectorAll(".menu-sup").length,
     grupos: [...document.querySelectorAll("header > *")].filter((x) => x.offsetParent !== null || x.id === "trilha").map((x) => x.id || x.tagName).join(" "),
     arquivo: [...document.querySelectorAll("#g-arquivo button")].map((x) => x.id).join(" "), ver: [...document.querySelectorAll("#g-ver button")].map((x) => x.id).join(" "),
     sim: [...document.querySelectorAll("#g-sim button")].map((x) => x.id).join(" "),
-    texto: [...document.querySelectorAll("header button")].filter((x) => x.id !== "bt-modelo" && x.id !== "bt-globais" && x.textContent.trim()).map((x) => x.id) }));
+    texto: [...document.querySelectorAll("header button")].filter((x) => x.id !== "bt-modelo" && x.id !== "bt-globais" && x.id !== "bt-run" && x.textContent.trim()).map((x) => x.id) }));
   ok(c.menus === 0 && c.arquivo === "bt-modelo bt-novo bt-salvar bt-salvar-como bt-fechar bt-editar" && c.ver === "bt-ajustar bt-tudo bt-controle bt-rotulos bt-medicoes bt-corrente"
-     && c.sim === "bt-param bt-globais bt-play bt-pausa bt-parar" && !c.texto.length, `grupos: ${c.grupos} · botões com texto: ${c.texto.join(",") || "nenhum"}`);
+     && c.sim === "bt-param bt-globais bt-run bt-play bt-pausa bt-parar" && !c.texto.length, `grupos: ${c.grupos} · botões com texto: ${c.texto.join(",") || "nenhum"}`);
   const t = await pg.evaluate(() => ({ svg: !!document.querySelector("#trilha .topo svg"), title: document.querySelector("#trilha .topo").getAttribute("title") }));
   ok(t.svg && /folha principal/.test(t.title), `Main virou o ícone de topo ("${t.title}")`);
   // ⚙, $x, novo, salvar como abrem os diálogos

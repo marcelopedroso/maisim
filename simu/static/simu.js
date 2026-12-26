@@ -140,6 +140,7 @@ function siPartes(v, dig = 4) {                       // [número, prefixo]: 0.0
 }
 function si(v, u, dig = 4) {
   if (v == null || !isFinite(v)) return "–";
+  if (u === "%") return `${+v.toPrecision(dig)} %`;       // 0,5 %, não "500 m%"
   const [x, p] = siPartes(v, dig);
   return `${x} ${p}${u || ""}`.trim();
 }
@@ -577,7 +578,7 @@ function tagScope(g, x, y, canal, cor, destino = "ambos", { larg = Infinity, fim
 // componente). Devolve a caixa ocupada [x0, x1, y0, y1], em quadrados da grade
 function conector(g, x, y, nome, lado, dom, dica, at = {}) {
   const cor = corFio(dom), H = 0.3, A = 0.28, PAD = 0.2;   // 0,6 de altura: abaixo da etiqueta do scope de uma saída (y − 0,62)
-  const gg = no("g", Object.assign({ class: "conector-rot", "data-rot": nome, "data-dom": dom, tabindex: 0, "aria-label": dica,
+  const gg = no("g", Object.assign({ class: "conector-rot", "data-rot": nome, "data-dom": dom, "data-p": `${x},${y}`, tabindex: 0, "aria-label": dica,
     style: `color:${cor}`, transform: `translate(${x * G},${y * G})` }, at), g);
   // a dica no atributo title: a caixinha do MaiSim (maisim-dica.js) a mostra; um <title> dentro do SVG daria a do navegador
   gg.setAttribute("title", dica);
@@ -640,6 +641,29 @@ function setaCorrente(g, e) {
   no("line", Object.assign({ x1: a[0] * G, y1: a[1] * G, x2: b[0] * G, y2: b[1] * G }, at), g);
   no("polygon", { class: "seta-i", points: [b, p1, p2].map(P).join(" "), fill: COR.seta }, g);
 }
+// uma peça em curto (os dois terminais no mesmo nó: folhas[f].curtos, do servidor): um contorno tracejado em volta dela, no grupo
+// da peça, para andar com ela no arrasto, e sem receber o clique, que é do fio ou da peça debaixo. Devolve onde vai a etiqueta
+// "em curto" (escreveCurto): embaixo (deitada, máquina ou bloco) ou em cima (de pé: ao lado ficam o nome, o valor e a corrente)
+function marcaCurto(g, e, c) {
+  const [a, b] = c.bornes, pe = a[0] === b[0] && !e.tamanho, meia = e.grandezas ? 1.25 : 0.75, gg = no("g", { class: "em-curto", "data-nome": e.nome, "pointer-events": "none" }, g);
+  let x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  if (e.tamanho) { x0 = Math.min(x0, e.x - 0.5); x1 = Math.max(x1, e.x + e.tamanho[0] - 0.5); y0 = Math.min(y0, e.y - 0.5); y1 = Math.max(y1, e.y + e.tamanho[1] - 0.5); }
+  const dx = pe ? meia : 0.25, dy = pe || e.tamanho ? 0.25 : meia;
+  no("rect", { x: (x0 - dx) * G, y: (y0 - dy) * G, width: (x1 - x0 + 2 * dx) * G, height: (y1 - y0 + 2 * dy) * G, rx: 0.3 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.8, "stroke-dasharray": "5 3" }, gg);
+  return { gg, x: (x0 + x1) / 2, y: pe ? y0 - 0.65 : (e.grandezas ? Math.max(y1 + dy, e.y + 2.5) : y1 + dy) + 0.7, sobe: pe };
+}
+// a etiqueta, depois das bandeirinhas e das marcas dos voltímetros (caixas: [x0, x1, y0, y1] de cada uma): afasta-se até ficar livre
+function escreveCurto({ gg, x, y, sobe }, caixas) {
+  const txt = tr("simu.em_curto"), m = txt.length * 0.18;
+  for (let n = 0; n < 20; n++) {
+    const bate = caixas.find(([a0, a1, b0, b1]) => x - m < a1 && a0 < x + m && y - 0.3 < b1 && b0 < y + 0.3);
+    if (!bate) break;
+    y = sobe ? bate[2] - 0.35 : bate[3] + 0.35;
+  }
+  texto(gg, x, y, txt, { fill: COR.erro, "font-size": 0.55 * G, "font-weight": 700, "text-anchor": "middle", stroke: "var(--cartao)", "stroke-width": 3, "paint-order": "stroke" });
+}
+const curtoDe = (e) => (dados.folhas[folhaAtual].curtos || {})[e.nome];
+const textoCurto = (c) => tr(c.causa === "nome" ? "simu.curto_nome" : c.corta ? "simu.curto_fio" : "simu.curto_volta", { no: c.no });
 function doisPinos(g, e) {
   const [t1, t2] = e.terminais.map((t) => [t.x, t.y]);
   const u = [(t2[0] - t1[0]) / 4, (t2[1] - t1[1]) / 4], n = [-u[1], u[0]], c = [(t1[0] + t2[0]) / 2, (t1[1] + t2[1]) / 2];
@@ -949,12 +973,14 @@ function desenha() {
   for (const e of f.elementos) for (const t of e.terminais || [])           // nó medido só por rótulo de terminal (sem conexão com o rótulo)
     if (mostrar.medicoes && t.rotulo && (t.dom || e.dom) === "LK" && medidos.V.has(t.rotulo) && !nosMarcados.has(t.rotulo)) { nosMarcados.add(t.rotulo); marcas.push([t.x, t.y - 0.5, medidos.V.get(t.rotulo)]); }
   let n = 0;
+  const curtos = f.curtos || {}, etiquetas = [];
   f.elementos.forEach((e, i) => {
     if (e.tipo === "SCOPE") return;                                    // o /maisim/scope faz esse papel
     if (e.dom === "CONTROL" && e.tipo !== "TERM" && !mostrar.controle) return;
     n++;
     const g = no("g", { class: (e.tipo === "SUBCIRCUIT" ? "el sub" : "el") + (ed.sel === e.nome || ed.multi.has(e.nome) ? " sel" : "") + (e.ativo === false ? " desativado" : ""), "data-i": i }, camEl);
     if (e.ativo === false) no("title", {}, g).textContent = tr(e.curto ? "simu.el_curto" : "simu.el_desativado", { nome: e.nome });
+    if (curtos[e.nome]) etiquetas.push(marcaCurto(g, e, curtos[e.nome]));
     if (e.dom === "LK" && (e.grandezas || ehTrafo(e))) {
       if (e.grandezas) desenhaMaquina(g, e); else desenhaTrafo(g, e);
       // o rótulo do borne só quando nenhuma conexão chega nele (a da conexão já o mostra; ligado só pelo nome, como no Gecko)
@@ -1000,6 +1026,8 @@ function desenha() {
       if (pt && pt.junto) no("circle", { class: "junto", cx: e.x * G, cy: e.y * G, r: 0.75 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
     } else if (e.tipo === "SUBCIRCUIT") {
       const [bx, by] = e.tamanho;
+      if (PECAS[e.ci]) { desenhaPeca(e, g, { rotulo: (t, x, y, at, lado) => { if (mostrar.rotulos && t.rotulo) rotBorne(e, i, t, t.rotulo, x, y, at, lado); } }); }
+      else {
       no("rect", { class: "caixa corpo", x: (e.x - 0.5) * G, y: (e.y - 0.5) * G, width: bx * G, height: by * G, fill: COR.subFundo, stroke: COR.sub, "stroke-width": 1.6, rx: 3 }, g);
       // o nome do bloco: no meio, ou na linha livre de nomes de borne mais perto do meio (linha k: y = e.y + k)
       const linhaDe = (t) => t.lado === "e" || t.lado === "d" ? t.y - e.y : t.lado === "c" ? 0 : by - 1;
@@ -1036,6 +1064,7 @@ function desenha() {
           const po = t.lado === "e" ? [t.x - 0.3, t.y - 0.45] : t.lado === "b" ? [t.x + 0.3, t.y + 0.9] : [t.x + 0.3, t.y - 0.45];   // embaixo: abaixo do borne, fora do bloco
           rotBorne(e, i, t, t.rotulo, po[0], po[1], { "text-anchor": t.lado === "e" ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, ["e", "d", "c"].includes(t.lado) ? t.lado : "b");
         }
+      }
       }
     } else if (e.dom !== "CONTROL") {                                   // tipo sem símbolo próprio: caixa com o nome curto
       no("rect", { class: "corpo", x: (e.x - 1) * G, y: (e.y - 1) * G, width: 2 * G, height: 2 * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.4, rx: 3 }, g);
@@ -1133,6 +1162,7 @@ function desenha() {
     }
     postas.push(mk); marcaNo(camRot, mk[0], mk[1], mk[2]);
   }
+  for (const q of etiquetas) escreveCurto(q, postas.map(caixa));
   $("info").textContent = [ed.ligado && tr("simu.info_editando"), tr("simu.info_elementos", { n }), tr("simu.info_conexoes", { n: f.fios.length }),
     folhaAtual === "0" && tr("simu.info_encaixe", { a: dados.encaixe.pontas - dados.encaixe.soltas.length, b: dados.encaixe.pontas })].filter(Boolean).join(" · ");
   ed.fantasma = no("g", { "pointer-events": "none", style: "display:none" }, svg);
@@ -1141,7 +1171,7 @@ function desenha() {
   $("trilha").innerHTML = folhaAtual === "0" ? `<span class="topo" title="${escT(tr("simu.t_topo"))}">${ICONE_TOPO}</span>`
     : `<a id="volta" title="${escT(tr("simu.t_volta"))}">${ICONE_TOPO}</a> › ${escT(nomeSub(f.nome))}${nomeSub(f.nome) !== f.nome ? ` (${escT(f.nome)})` : ""}`;
   if ($("volta")) $("volta").onclick = () => abre("0");
-  previaFio(); faixaSM();
+  previaFio(); faixaSM(); pintaPecas();
   aplicaVer();
 }
 function ajusta() {
@@ -1225,7 +1255,7 @@ function dica(ev, e) {
   if (e.tipo === "FLOW" && e.mede[0]) linhas.unshift(txt(tr("simu.h_mede"), `${e.mede[0]} · ${tr("simu.perda_" + (PERDAS_FLOW.includes(e.losscomp) ? e.losscomp : "total"))}`));
   if (e.entradas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no1" : "simu.dica_entradas"), e.entradas.map((s) => s || "·").join(", ")));
   if (e.saidas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no2" : "simu.dica_saidas"), e.saidas.map((s) => s || "·").join(", ")));
-  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => t.interno + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
+  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => pinoDito(e, t) + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
   const d = $("dica");
   d.innerHTML = `<b>${escT(e.nome)}</b> <span class="t">· ${escT(nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
   d.style.display = "block";
@@ -1264,13 +1294,13 @@ function dica(ev, e) {
     if (!arrasto.el && !arrasto.shift) svg.classList.add("arrastando");
   });
   addEventListener("mousemove", (ev) => {
-    if (ed.fio.modo && !(arrasto && arrasto.moveu) && ev.target.closest && ev.target.closest("#svg")) { ed.fio.mouse = grade(ev); previaFio(); }
+    if (ed.fio.modo && !(arrasto && arrasto.moveu) && ev.target.closest && ev.target.closest("#svg")) { ed.fio.mouse = pontoFio(ev); previaFio(); }
     if (ed.colocar && ed.fantasma) {                                     // fantasma do componente a pôr, na grade
       const [gx, gy] = grade(ev); ed.fantasma.style.display = ""; ed.fantasma.setAttribute("transform", `translate(${gx * G},${gy * G})`);
     }
     if (arrasto && arrasto.fioTerm) {                                    // puxando a conexão de um terminal: a prévia segue o mouse
       if (Math.abs(ev.clientX - arrasto.x) + Math.abs(ev.clientY - arrasto.y) > 3) arrasto.moveu = true;
-      if (ed.fio.modo) { ed.fio.mouse = grade(ev); previaFio(); } esconde(); return;
+      if (ed.fio.modo) { ed.fio.mouse = pontoFio(ev); previaFio(); } esconde(); return;
     }
     if (arrasto) {
       const r = svg.getBoundingClientRect(), dx = (ev.clientX - arrasto.x) / r.width * ver.w, dy = (ev.clientY - arrasto.y) / r.height * ver.h;
@@ -1343,6 +1373,8 @@ function dica(ev, e) {
     const g = ev.target.closest && ev.target.closest(".el");
     const e = g ? dados.folhas[folhaAtual].elementos[+g.dataset.i] : null;
     const ja = e && ed.sel === e.nome && !ed.multi.size;              // clicar de novo no selecionado: abre o painel da direita
+    // parada, dois cliques na chave a abrem ou fecham (pelo detail: o 1º clique refaz o desenho, e um dblclick cairia fora da peça)
+    if (ed.ligado && e && e.ci === "CHAVE" && ev.detail === 2 && !simulando()) { mudaPeca(e, { ligada: !ligadaParada(e) }); return; }
     if (ed.ligado) { seleciona(e); if (ja && !(e.tipo === "SUBCIRCUIT" && !e.ci && ev.detail >= 2)) mostraPainelProps();
       if (!e || e.tipo !== "SUBCIRCUIT" || e.ci) return; if (!ev.detail || ev.detail < 2) return; }   // editando: duplo clique abre o SM (o CI não abre)
     if (e && e.tipo === "SUBCIRCUIT" && !e.ci && dados.folhas[e.uid]) abre(e.uid);
@@ -1595,8 +1627,16 @@ async function desfazer() {
   catch (e) { msg(e.message, "erro"); }
 }
 document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#bt-desfazer")) desfazer(); });
-function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true); desenha(); if (semNada()) aplicaVer(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
+function novoEstado(j) { const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0"; marcaSujo(true);
+  // um fio da seleção que foi cortado: os pedaços continuam nela (o próximo arrasto do grupo leva todos)
+  for (const [antes, fica] of (j.fios_trocados || {})[folhaAtual] || []) if (ed.multiFios.delete(JSON.stringify(antes))) fica.forEach((p) => ed.multiFios.add(JSON.stringify(p)));
+  desenha(); if (semNada()) aplicaVer(); mostraProps(); avisa("circuito", { arq: ed.abertoSel, sujo: true });
   if (typeof ligacoesMudaram === "function") ligacoesMudaram();
+  // a peça que acabou de cortar um fio e saiu dali: ele voltou a ficar inteiro
+  if (j.refeitos && j.refeitos.length) setTimeout(() => msg(tr("simu.refez", { n: j.refeitos.length, lista: j.refeitos.join(", ") }), "ok"), 0);
+  // o servidor cortou o fio debaixo de uma peça posta em cima dele (ou de um fio passado por cima dela): diz qual, depois do "ok"
+  if (j.cortados && j.cortados.length) setTimeout(() => msg(tr(!j.cortados.some((c) => c.fio) ? "simu.separou" : j.cortados.some((c) => c.no) ? "simu.cortou_no" : "simu.cortou",
+    { n: j.cortados.length, lista: [...new Set(j.cortados.map((c) => c.nome))].join(", "), no: [...new Set(j.cortados.map((c) => c.no).filter(Boolean))].join(", ") }), "ok"), 0);
   if (j.renomeados && j.renomeados.length) setTimeout(() => perguntaRenomes(j.renomeados), 120); }   // depois do "ok" de quem pediu
 // um sinal que o controle usa mudou de nome (Marcelo, 19/10: "quando a gente muda uma variável de nome e ela está sendo usada
 // em algum código, tem como mudar todos os lugares? ou pelo menos alertar num modal e confirmar"): o servidor diz quais e
@@ -1653,7 +1693,7 @@ function foraDaFolha(p) {                            // a folha de um SM tem tam
   msg(tr("simu.fora_folha", { p, sm: nomeSM(folhaAtual), x: t[0] - 1, y: t[1] - 1 }), "erro"); return true;
 }
 function assinaturaFolha(f) {
-  return JSON.stringify([f.elementos.map((e) => JSON.stringify([e.nome, e.tipo, e.x, e.y, e.dir])).sort(), f.fios.map((w) => JSON.stringify([w.dom, w.pts])).sort()]);
+  return JSON.stringify([f.elementos.map((e) => JSON.stringify([e.nome, e.tipo, e.x, e.y, e.dir, e.ci || ""])).sort(), f.fios.map((w) => JSON.stringify([w.dom, w.pts])).sort()]);
 }
 function iguaisA(f) {                                  // a folha f primeiro, depois as iguais a ela (em ordem de número)
   const a = assinaturaFolha(dados.folhas[f]), num = (k) => +(dados.folhas[k].nome.match(/\d+$/) || [0])[0];
@@ -1727,6 +1767,13 @@ async function perguntaNaoSalvo(e, acao) {
 function poeCadeado(on) { $("bt-editar").classList.toggle("ativo", on); $("bt-editar").title = tr(on ? "simu.t_cadeado_aberto" : "simu.t_cadeado_fechado"); }
 // a edição sendo ligada ou desligada (o abrir no servidor ainda indo): quem só pode seguir com o circuito aberto de verdade no
 // editor do servidor espera por ela (o celular conta o circuito como aberto; uma peça posta antes ia para o circuito de antes)
+// a página recarregada no meio da simulação deste circuito: abrir seria recusado (a rodada anda), e o editor já está com ele
+async function jaRodando(alvo) {
+  try {
+    if (!["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado) || (await api("editor/aberto")).aberto !== alvo) return null;
+    const j = await api("editor/estado"); return j && j.editor && j.arq === alvo ? Object.assign(j, { mantido: (await api("editor/pendente")).pendente }) : null;
+  } catch (e) { return null; }                           // o abrir diz o que houve
+}
 function liga(on) { const p = ligaJa(on); ed.ligando = p; return p; }
 async function ligaJa(on) {
   ed.ligado = on; document.body.classList.toggle("editando", on); poeCadeado(on);
@@ -1750,7 +1797,7 @@ async function ligaJa(on) {
   msg(tr("simu.abrindo"));
   try {
     let j; const alvo = $("sel-modelo").value;
-    try { j = await api("editor/abrir", { arq: alvo }); }
+    try { j = await jaRodando(alvo) || await api("editor/abrir", { arq: alvo }); }
     catch (e) {
       const modo = await perguntaNaoSalvo(e, "abrir");
       if (!modo) {                                       // cancelou: tudo fica como estava (o Gecko e a lista no modelo aberto)
@@ -1761,7 +1808,8 @@ async function ligaJa(on) {
       if (modo === "salvou") { $("sel-modelo").value = alvo; mostraModelo(); }
       j = await api("editor/abrir", modo === "salvou" ? { arq: alvo } : { arq: alvo, modo });
     }
-    ed.abertoSel = alvo;
+    if (ed.abertoSel !== alvo) esqueceVivos();
+    ed.abertoSel = alvo; lembraModelo(alvo);
     folhaAtual = "0"; dados = j; marcaSujo(!!j.mantido); desenha(); ajusta();
     const sm = usaSimulacaoDoArquivo(j);
     msg(tr("simu.aberto", { arq: j.arq }) + (sm ? ` · ${sm}` : ""), "ok");
@@ -1795,8 +1843,16 @@ const tituloItem = (i) => tr("simu.t_item", { nome: i.gecko && i.gecko !== i.nom
   + (i.dom === "CONTROL" && ajudaTipo(i.id) ? "\n" + ajudaTipo(i.id) : "");
 // a aba dos medidores vira o botão "Medição", fixo na linha toda embaixo do Conector (Marcelo 14/12): fora da fileira das abas
 const ABA_MEDICAO = "Measure";
+// o que se mexe (ou acende) com a simulação rodando, numa aba só: a chave, o botão, o LED e o potenciômetro (Marcelo, 21/12: "vc
+// não criou o potenciômetro e as chaves?" — o potenciômetro estava no meio dos chips, na aba CI)
+const ABA_AO_VIVO = "ao_vivo", AO_VIVO = ["CHAVE", "BOTAO", "LED", "RVAR", "POT"];
+// a mesma peça com 2 pinos: não entra na lista (Marcelo, 23/12: "ele ser só potenciômetro"); vem das propriedades do Potenciômetro
+const SO_PELAS_PROPS = ["RVAR"];
+// o nome de uma peça para mostrar: o dos chips é o número deles; o da chave, do botão, do LED e do potenciômetro, no idioma
+const nomeCI = (id) => (maisimI18n.tem(`simu.ci.${id}.nome`) ? tr(`simu.ci.${id}.nome`) : id);
 function desenhaPaleta() {
-  const c = { abas: ed.catalogo.abas.concat([{ aba: "CI", itens: ed.cis || [] }, { aba: tr("simu.aba_biblioteca"), itens: ed.lib }]) }, q = $("busca").value.trim().toLowerCase();
+  const c = { abas: ed.catalogo.abas.concat([{ aba: ABA_AO_VIVO, itens: (ed.cis || []).filter((i) => AO_VIVO.includes(i.ci)) },
+    { aba: "CI", itens: (ed.cis || []).filter((i) => !AO_VIVO.includes(i.ci)) }, { aba: tr("simu.aba_biblioteca"), itens: ed.lib }]) }, q = $("busca").value.trim().toLowerCase();
   // a aba com tudo "oculto" (a Reluctance) não aparece; o índice das outras fica o mesmo (ed.aba)
   const vazia = (a) => a.itens.length && a.itens.every((i) => i.oculto);
   if (vazia(c.abas[ed.aba] || { itens: [] })) ed.aba = 0;
@@ -1806,12 +1862,12 @@ function desenhaPaleta() {
   $("bt-medicao").onclick = () => { ed.aba = kMed; $("busca").value = ""; desenhaPaleta(); };
   $("abas").innerHTML = c.abas.map((a, k) => vazia(a) || k === kMed ? "" : `<button data-k="${k}" data-aba="${escT(a.aba)}" class="${k === ed.aba && !q ? "ativo" : ""}">${escT(nomeAba(a.aba))}</button>`).join("");
   $("abas").querySelectorAll("button").forEach((b) => b.onclick = () => { ed.aba = +b.dataset.k; $("busca").value = ""; desenhaPaleta(); });
-  const itens = (q ? c.abas.flatMap((a) => a.itens.map((i) => Object.assign({ aba: a.aba }, i))).filter((i) => `${i.nome} ${i.gecko || ""} ${i.id}`.toLowerCase().includes(q))
+  const itens = (q ? c.abas.flatMap((a) => a.itens.map((i) => Object.assign({ aba: a.aba }, i))).filter((i) => `${i.nome} ${i.gecko || ""} ${i.id} ${PECAS[i.ci] ? i.info : ""}`.toLowerCase().includes(q))
                     : c.abas[ed.aba].itens).filter((i) => i.id !== "SCOPE" && !i.oculto);   // regra do MaiSim: medidor vai para o
   // /maisim/scope; "oculto": o que o MaiSim não oferece (catalogo_gecko.py, ESCONDIDOS) — um circuito que já o tem abre e roda
   $("itens").innerHTML = itens.map((i) => `<div class="item${ed.colocar && ed.colocar.id === i.id ? " ativo" : ""}${i.lib || i.ci ? " lib" : ""}" data-id="${escT(i.id)}" draggable="true"
     title="${escT(i.lib ? tr("simu.t_item_lib", { nome: i.nome, info: i.info }) : i.ci ? tr("simu.t_item_ci", { nome: i.nome, info: i.info }) : tituloItem(i))}">
-    ${icone(i)}<span>${escT(i.nome)}</span>${i.lib || i.ci ? `<small>${escT(i.info)}</small>` : ""}</div>`).join("") ||
+    ${icone(i)}<span>${escT(i.nome)}</span>${(i.lib || i.ci) && i.info !== i.nome ? `<small>${escT(i.info)}</small>` : ""}</div>`).join("") ||
     (ed.aba === c.abas.length - 1 && !q ? `<div class="dica-paleta">${escT(tr("simu.lib_vazia"))}</div>` : `<i>${escT(tr("simu.nada"))}</i>`);
   const acha = (id) => c.abas.flatMap((a) => a.itens).find((i) => i.id === id);
   $("itens").querySelectorAll(".item").forEach((d) => {
@@ -1845,11 +1901,39 @@ function folhaDeDados(id) {
   const lista = (s) => `<ul>${tr(k(s)).split("\n").map((l) => `<li>${escT(l)}</li>`).join("")}</ul>`;
   const pinos = Object.entries(info.pinos || {}).sort((a, b) => a[1] - b[1]);
   return `${tem("resumo") ? `<div class="aviso descr-bloco">${escT(tr(k("resumo")))}</div>` : ""}
-    <details class="folha-ci" id="p-folha-ci"${ed.folhaCiAberta ? " open" : ""}><summary>${escT(tr("simu.ci.folha", { id }))}</summary>
+    <details class="folha-ci" id="p-folha-ci"${ed.folhaCiAberta ? " open" : ""}><summary>${escT(tr("simu.ci.folha", { id: nomeCI(id) }))}</summary>
     <h5>${escT(tr("simu.ci.h_pinos"))}</h5><table class="pinos-ci"><thead><tr><th>${escT(tr("simu.ci.col_pino"))}</th><th>${escT(tr("simu.ci.col_nome"))}</th><th>${escT(tr("simu.ci.col_funcao"))}</th></tr></thead>
     <tbody>${pinos.map(([n, num]) => `<tr><td>${num}</td><td>${escT(n)}</td><td>${tem("pino." + n) ? escT(tr(k("pino." + n))) : ""}</td></tr>`).join("")}</tbody></table>
     ${SECOES_CI.filter(tem).map((s) => `<h5>${escT(tr("simu.ci.h_" + s))}</h5>${lista(s)}`).join("")}</details>
     ${info.exemplo ? `<div class="botoes"><button id="p-ci-exemplo" data-exemplo="${escT(info.exemplo)}">${escT(tr("simu.ci.abre_exemplo"))}</button></div>` : ""}`;
+}
+// o potenciômetro (o CI POT): o R e a posição do cursor, lidos do servidor (o rON das duas chaves de dentro) e escritos por
+// editor/pot (com desfazer). Com a rodada andando o servidor recusa: a posição muda pelo controle ao vivo do painel Controle
+async function camposPot(e, iR, iP, vez) {
+  const folha = folhaAtual, q = `nome=${encodeURIComponent(e.nome)}&folha=${encodeURIComponent(folha)}`;
+  let j;
+  try { j = await api(`editor/pot?${q}`); } catch (er) { msg(er.message, "erro"); return; }
+  if (ed.sel !== e.nome || vez !== vezProps) return;
+  iR.value = j.R; iP.value = j.pos; iR.disabled = iP.disabled = simulando();   // com a rodada andando, só o controle ao vivo
+  campoNumero(iR, { un: "Ω" }); campoNumero(iP);
+  const muda = async (campo, i) => {
+    const x = lerNumero(i.value);
+    if (!Number.isFinite(x)) { if (i._confere) i._confere(true); msg(tr("simu.par_numero", { p: tr(campo === "R" ? "simu.pot.r" : "simu.pot.pos") }), "erro"); return; }
+    try { await mudaPot(e.nome, folha, { [campo]: x }, tr(campo === "R" ? "simu.pot.d_r" : "simu.pot.d_pos", { nome: e.nome, v: campo === "R" ? si(x, "Ω") : `${x} %` })); }
+    catch (er) { msg(er.message, "erro"); i.value = j[campo]; if (i._confere) i._confere(); }
+  };
+  iR.onchange = () => muda("R", iR); iP.onchange = () => muda("pos", iP);
+}
+// a mudança num potenciômetro (R, pos ou pinos): dentro de um subcircuito, nele só ou em todos os iguais, como as outras
+async function mudaPot(nome, folha, campos, descr) {
+  const fs = folha === folhaAtual ? alvos() : [folha]; descr += nosSMs(fs);
+  const r = await api("editor/pot", { nome, folhas: fs, ...campos, descr }); novoEstado(r);
+  if (r.aviso) msg(`${descr} — ${r.aviso}`, "erro"); else msg(descr, "ok");
+}
+async function mudaPinos(e, caixa) {                     // 3 pinos ou só 2 (o W ligado no B por dentro): a mesma peça, com o nome, o R e a posição
+  caixa.disabled = true;
+  try { await mudaPot(e.nome, folhaAtual, { pinos: caixa.checked ? 2 : 3 }, tr(caixa.checked ? "simu.pot.d_2p" : "simu.pot.d_3p", { nome: e.nome })); }
+  catch (er) { caixa.checked = !caixa.checked; caixa.disabled = false; msg(er.message, "erro"); }
 }
 // abrir o circuito de exemplo do CI pela lista de circuitos (o mesmo caminho da troca de circuito: pergunta antes de perder
 // o que não foi salvo)
@@ -1867,7 +1951,7 @@ async function carregaCIs() {
     try {
       const lst = (await (await fetch("ci")).json()).filter((c) => !c.erro);
       ed.ciInfo = Object.fromEntries(lst.map((c) => [c.id, c]));
-      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, nome: c.id, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
+      ed.cis = lst.map((c) => ({ id: "CI:" + c.id, ci: c.id, oculto: SO_PELAS_PROPS.includes(c.id), get nome() { return nomeCI(c.id); }, typ: "CI", dom: "ci", get info() { return tr(`simu.ci.${c.id}.descr`); } }));
     } catch (e) { ed.cis = []; ed.ciInfo = {}; ed.ciCarga = null; }   // (sem resposta: tenta de novo no próximo pedido)
     if (dados && dados.folhas && dados.folhas[folhaAtual]) desenha();
   })();
@@ -1897,9 +1981,9 @@ async function coloca(ev) {
   }
   if (ed.colocar.ci) {                                  // um CI do MaiSim: o servidor copia o subcircuito dele (nome U1, U2…)
     const it = ed.colocar; escolhe(null);
-    const descr = tr("simu.d_ci", { id: it.ci, x, y }) + (naFolhaPrincipal() ? "" : " " + tr("simu.so_no", { sm: nomeSM(folhaAtual) }));
+    const descr = (AO_VIVO.includes(it.ci) ? tr("simu.d_peca", { nome: it.nome, x, y }) : tr("simu.d_ci", { id: it.ci, x, y })) + (naFolhaPrincipal() ? "" : " " + tr("simu.so_no", { sm: nomeSM(folhaAtual) }));
     try { const j = await api("editor/ci", { acao: "inserir", id: it.ci, x, y, folha: folhaAtual, descr });
-      ed.sel = j.inserido; novoEstado(j); msg(`${descr}: ${j.inserido} · ${tr("simu.ci_ligue")}`, "ok"); }
+      ed.sel = j.inserido; novoEstado(j); msg(AO_VIVO.includes(it.ci) ? `${j.inserido}: ${tr(`simu.ci.${it.ci}.descr`)}` : `${descr}: ${j.inserido} · ${tr("simu.ci_ligue")}`, "ok"); }
     catch (e) { msg(e.message, "erro"); }
     return;
   }
@@ -2110,18 +2194,34 @@ async function montaProps() {
   const e = selecionado();
   if (!e) { P.innerHTML = `<div class="t">${tr("simu.props_vazio_html")}</div>${caixaHist()}`; return; }
   const vars = Object.keys(e.par).filter((k) => k.endsWith("_var")).map((k) => e.par[k]);
-  P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : e.ci ? escT(tr("simu.ci_tipo", { id: e.ci, descr: tr(`simu.ci.${e.ci}.descr`) })) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
+  P.innerHTML = `<h3>${escT(e.nome)}</h3><div class="t">${ehTag(e) ? escT(tr("simu.tag_descr")) : e.ci ? escT(PECAS[e.ci] ? tr(`simu.ci.${e.ci}.descr`) : tr("simu.ci_tipo", { id: e.ci, descr: tr(`simu.ci.${e.ci}.descr`) })) : escT(nomeTipo(e))} · (${e.x}, ${e.y})</div>
+    ${curtoDe(e) ? `<div class="em-curto"><b>${escT(tr("simu.em_curto"))}</b>: ${escT(textoCurto(curtoDe(e)))}${curtoDe(e).corta ? `<div class="botoes"><button id="p-separa">${escT(tr(curtoDe(e).causa === "nome" ? "simu.bt_separa" : "simu.bt_corta"))}</button></div>` : ""}</div>` : ""}
     <label><span>${escT(tr("simu.p_nome"))}</span><input id="p-nome" value="${escT(e.nome)}"></label>
     <label><span>${escT(tr("simu.p_pos"))}</span><input id="p-pos" value="${e.x}, ${e.y}"></label>
     <div class="botoes">${podeGirar(e) ? `<button id="p-gira"${e.dom === "CONTROL" ? ` title="${escT(tr("simu.t_gira_bloco"))}"` : ""}>${escT(tr("simu.girar_r"))}</button>` : naoGira(e) ? `<button id="p-nao-gira" class="nao-gira" title="${escT(tr(motivoNaoGira(e)))}">${escT(tr("simu.girar"))}</button>` : ""}<button id="p-apaga" class="perigo">${escT(tr("simu.apagar"))}</button></div>
     ${e.tipo !== "TERM" ? `<label class="p-desat" title="${escT(tr(e.tipo === "SUBCIRCUIT" ? "simu.t_desat_sub" : "simu.t_desat"))}"><input type="checkbox" id="p-desat" ${e.ativo === false ? "checked" : ""}> ${escT(tr("simu.desativado"))}${e.curto ? ` <small>${escT(tr("simu.curto_gecko"))}</small>` : ""}</label>` : ""}
     ${e.ci ? folhaDeDados(e.ci) : ""}
+    ${e.ci === "CHAVE" ? `<h4>${escT(tr("simu.peca.h_chave"))}</h4>
+      <label title="${escT(tr("simu.peca.t_posicao"))}"><span>${escT(tr("simu.peca.posicao"))}</span><select id="p-peca-chave"${simulando() ? " disabled" : ""}>
+        ${[false, true].map((x) => `<option value="${x ? 1 : 0}"${ligadaParada(e) === x ? " selected" : ""}>${escT(tr(x ? "simu.peca.fechada" : "simu.peca.aberta"))}</option>`).join("")}</select></label>
+      <div class="aviso">${escT(tr("simu.peca.aviso_chave"))}</div>` : ""}
+    ${e.ci === "BOTAO" ? `<div class="aviso">${escT(tr("simu.peca.aviso_botao"))}</div>` : ""}
+    ${e.ci === "LED" ? `<h4>${escT(tr("simu.peca.h_led"))}</h4>
+      <label title="${escT(tr("simu.peca.t_cor"))}"><span>${escT(tr("simu.peca.cor"))}</span><select id="p-peca-cor"${simulando() ? " disabled" : ""}>
+        ${Object.keys(COR_LED).map((c) => `<option value="${c}"${corLed(e) === c ? " selected" : ""}>${escT(tr("simu.peca.cor_" + c))}</option>`).join("")}</select></label>
+      <div class="aviso">${escT(tr("simu.peca.aviso_led"))}</div>` : ""}
+    ${GIRA.includes(e.ci) ? `<h4>${escT(tr("simu.ci.POT.nome"))}</h4>
+      <label title="${escT(tr("simu.pot.t_r"))}"><span>${escT(tr("simu.pot.r"))} [Ω]</span><input id="p-pot-r" autocomplete="off" disabled></label>
+      <label title="${escT(tr(e.ci === "RVAR" ? "simu.pot.t_pos_2p" : "simu.pot.t_pos"))}"><span>${escT(tr("simu.pot.pos"))} [%]</span><input id="p-pot-pos" autocomplete="off" disabled></label>
+      <label class="p-desat" title="${escT(tr("simu.pot.t_2p"))}"><input type="checkbox" id="p-pot-2p"${e.ci === "RVAR" ? " checked" : ""}${simulando() ? " disabled" : ""}> ${escT(tr("simu.pot.so_2p"))}</label>
+      ${cursorDe(e, folhaAtual) === "solto" ? `<div class="aviso" id="p-pot-solto">${escT(tr("simu.pot.aviso_solto"))}</div>` : ""}
+      <div class="aviso">${escT(tr("simu.pot.aviso"))}</div>` : ""}
     ${e.tipo === "SUBCIRCUIT" ? `${e.ci ? "" : `<div class="botoes"><button id="p-lib" title="${escT(tr("simu.t_p_lib"))}">${escT(tr("simu.p_lib"))}</button></div>`}
       <h4>${escT(tr("simu.h_bloco"))}</h4><label><span>${escT(tr("simu.p_larg_alt"))}</span><input id="p-bloco" value="${e.tamanho[0]} × ${e.tamanho[1]}" title="${escT(tr("simu.t_p_bloco"))}"></label>
       <div class="aviso">${resumoBornes(e)}</div>
       ${naFolhaPrincipal() ? caixaIguais(e) : ""}
       ${naFolhaPrincipal() && e.terminais.length ? `<h4>${tr("simu.h_rot_bornes_html")}</h4>
-      ${e.terminais.map((t) => `<label class="p-borne"><span title="${escT(tr("simu.t_borne", { nome: t.interno || "" }))}">${escT(nomeTerm(t.interno || ""))}</span><input data-borne="${escT(t.interno || "")}" value="${escT(t.rotulo || "")}" placeholder="${escT(tr("simu.sem_rotulo"))}" spellcheck="false"></label>`).join("")}
+      ${e.terminais.map((t) => `<label class="p-borne"><span title="${escT(tr("simu.t_borne", { nome: pinoDito(e, t) }))}">${escT(nomeTerm(pinoDito(e, t)))}</span><input data-borne="${escT(t.interno || "")}" value="${escT(t.rotulo || "")}" placeholder="${escT(tr("simu.sem_rotulo"))}" spellcheck="false"></label>`).join("")}
       <div class="aviso">${escT(tr("simu.bornes_aviso", { nome: nomeSub(e.nome) }))}</div>` : ""}` : ""}
     ${e.tipo === "TERM" && !naFolhaPrincipal() ? `<div class="aviso">${infoTerminal(e)}</div>` : ""}
     ${naFolhaPrincipal() ? "" : `<div class="aviso">${textoAlvos()}</div>`}
@@ -2188,6 +2288,10 @@ async function montaProps() {
   const v = (id) => P.querySelector(id);
   if (v("#p-nome")) v("#p-nome").onchange = (ev) => pede("RENAME", [qualificado(e), ev.target.value.trim()], tr("simu.d_renomeado", { nome: e.nome, novo: ev.target.value.trim() }));
   if (v("#p-pos")) v("#p-pos").onchange = (ev) => { const [x, y] = ev.target.value.split(/[ ,;]+/).map(Number); if (isFinite(x) && isFinite(y)) pede("MOVE", [qualificado(e), x, y], tr("simu.d_movido", { nome: e.nome })); };
+  if (v("#p-separa")) v("#p-separa").onclick = async () => {              // corta o fio debaixo dela (e tira o nome repetido de um lado)
+    msg(tr("simu.aplicando")); const fs = alvos().filter((f) => ((dados.folhas[f].curtos || {})[e.nome] || {}).corta), ok = tr("simu.d_separado", { nome: e.nome }) + nosSMs(fs);
+    try { novoEstado(await api("editor/separar", { nome: e.nome, folhas: fs, descr: ok })); msg(ok, "ok"); } catch (er) { msg(er.message, "erro"); }
+  };
   if (v("#p-gira")) v("#p-gira").onclick = () => pede("ROTATE", [qualificado(e)], tr("simu.d_girado", { nome: e.nome }));
   if (v("#p-nao-gira")) v("#p-nao-gira").onclick = () => msg(tr(motivoNaoGira(e)));
   // desativar (Marcelo, 19/10: "um check: preparado no circuito, mas desabilitado, na cor cinza"): o enabled do Gecko
@@ -2196,6 +2300,9 @@ async function montaProps() {
   if (v("#p-lib")) v("#p-lib").onclick = () => salvaNaBiblioteca(e);
   if (v("#p-folha-ci")) v("#p-folha-ci").ontoggle = (ev) => { ed.folhaCiAberta = ev.target.open; };   // fica aberta de um CI para outro
   if (v("#p-ci-exemplo")) v("#p-ci-exemplo").onclick = (ev) => abreExemploCI(ev.currentTarget.dataset.exemplo);
+  if (v("#p-peca-chave")) v("#p-peca-chave").onchange = (ev) => mudaPeca(e, { ligada: ev.target.value === "1" });
+  if (v("#p-peca-cor")) v("#p-peca-cor").onchange = (ev) => mudaPeca(e, { cor: ev.target.value });
+  if (v("#p-pot-r")) { camposPot(e, v("#p-pot-r"), v("#p-pot-pos"), vez); v("#p-pot-2p").onchange = (ev) => mudaPinos(e, ev.target); }
   // o rótulo de fora de cada borne do subcircuito (Marcelo, 19/10: um "+Vcc" ficou preso no borne depois de apagar o fio — era
   // a ligação por rótulo, que a tela não deixava tirar): o Gecko guarda no terminal de dentro (OUTNODE no SM#terminal)
   P.querySelectorAll("[data-borne]").forEach((inp) => inp.onchange = () => {
@@ -2469,8 +2576,17 @@ $("bt-editar").onclick = async () => {
   await liga(!ed.ligado);
   try { localStorage.setItem("maisim-simu-travado", ed.ligado ? "0" : "1"); } catch (e) { /* vale até recarregar */ }
 };
-if (!VISTA_JANELA) (async () => { try { const j = await api("editor/rodada"); sim.ultimo = j.arquivo || j.ultimo || null;
-  if (j.estado === "rodando" || j.estado === "pausada") acompanha(j); } catch (e) { /* sem rodada */ } })();
+// a página aberta (ou recarregada) no meio de uma rodada a acompanha; o arquivo dela, que o servidor já diz, só é gravado no fim.
+// No preparo a resposta ainda não tem o nome dela, e se ela for recusada volta a de antes: espera calada até ela começar
+if (!VISTA_JANELA) (async () => { try {
+  let j = await api("editor/rodada");
+  while (j.estado === "preparando") { sim.ultimo = null; sim.estado = j.estado; estadoBotoesSim(); mostraRun(); await new Promise((r) => setTimeout(r, 300));
+    if (sim.estado !== "preparando") return;               // outra janela avisou da rodada, e esta já a acompanha
+    j = await api("editor/rodada"); }
+  const viva = j.estado === "rodando" || j.estado === "pausada", esperou = sim.estado === "preparando";
+  sim.ultimo = viva ? null : j.arquivo || j.ultimo || null;
+  if (viva) acompanha(j); else if (esperou) { sim.estado = j.estado; estadoBotoesSim(); mostraRun(); }
+} catch (e) { /* sem rodada */ } })();
 // enquanto o nome é pedido (e a pergunta das mudanças não salvas do de antes), a folha em branco atrás, não o circuito de
 // antes (Marcelo, 13/12); cancelado, ele volta como estava
 // (quem pede a folha em branco conta: o ?novo=1 do começo e cada Novo aberto; ela volta quando o último termina)
@@ -2488,11 +2604,12 @@ async function novoCircuitoJa() {
   const nome = r && r.nome.trim(); if (!nome) return;
   if (!/^[A-Za-z0-9_\-]{1,60}$/.test(nome)) { msg(tr("simu.nome_circuito_erro"), "erro"); return; }
   try { let j;
+    if (ed.ligando) await ed.ligando.catch(() => {});    // a página ainda abria o circuito de antes: sem esperar, ele chegava depois e tomava o lugar do novo
     try { j = await api("editor/novo", {}); }
     catch (e) {                                          // mudanças não salvas: salvar e criar, salvar como… e criar, ou descartar e criar
       const modo = await perguntaNaoSalvo(e, "criar"); if (!modo) { msg(tr("simu.novo_cancelado"), ""); return; }
       j = await api("editor/novo", modo === "salvou" ? {} : { modo }); }
-    ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
+    esqueceVivos(); ed.novo = nome; ed.abertoSel = NOVO; dados = Object.assign(j, { arq: nome });
     folhaAtual = "0"; seleciona(null); novoEstado(j); folhaVazia();
     if (typeof recarregaControle === "function") recarregaControle();
     preencheModelos(null, NOVO);
@@ -2508,6 +2625,7 @@ const tela = { ws: null, wc: null, wi: null };          // as larguras arrastada
 try { Object.assign(tela, JSON.parse(localStorage.getItem("maisim-simu-tela") || "{}")); } catch (e) { /* ok */ }
 try { const w = parseFloat(localStorage.getItem("maisim-simu-ia-w")); if (w > 0 && !tela.wi) tela.wi = w; } catch (e) { /* a de antes */ }
 const urlScope = (arq, so = true) => `/maisim/scope/?${so ? "so=rodada" : ""}${arq ? `${so ? "&" : ""}a=${encodeURIComponent(arq)}` : ""}`.replace(/\?$/, "");
+const scopeDeAgora = () => urlScope(simulando() ? null : sim.ultimo);   // com uma rodada andando, ela ao vivo; senão, a última gravada
 function guardaTela() { try { localStorage.setItem("maisim-simu-tela", JSON.stringify(tela)); } catch (e) { /* ok */ } }
 const col = { circuito: true, scope: false, controle: false };   // a IA: body.com-ia (ccAbre, claude_chat.js)
 const IA_ESTREITA = 440;                                 // a IA estreita; a larga é metade da janela (o ⇔)
@@ -2585,7 +2703,7 @@ function mostraDoca(aba) {                               // liga a coluna (não 
   if (VISTA_CODIGO) aba = "controle";
   if (!col[aba]) ultimaCol = aba;
   abaDoca = aba; col[aba] = true;
-  if (aba === "scope" && !$("if-scope").getAttribute("src")) $("if-scope").src = urlScope(sim.ultimo);
+  if (aba === "scope" && !$("if-scope").getAttribute("src")) $("if-scope").src = scopeDeAgora();
   if (aba === "controle" && typeof abreControle === "function") abreControle();
   distribui(); reajusta();
 }
@@ -2593,7 +2711,7 @@ function escondeDoca(aba) { col[aba] = false; if (abaDoca === aba) abaDoca = col
 function mostraScope(on, url) {                          // liga ou desliga só o Scope (o fim da rodada o abre ao lado do Controle)
   if (VISTA_CODIGO) { mostraDoca("controle"); return; }
   const f = $("if-scope");
-  if (on) { abaDoca = "scope"; col.scope = true; if (url) f.src = url; else if (!f.getAttribute("src")) f.src = urlScope(sim.ultimo); }
+  if (on) { abaDoca = "scope"; col.scope = true; if (url) f.src = url; else if (!f.getAttribute("src")) f.src = scopeDeAgora(); }
   else { col.scope = false; if (abaDoca === "scope") abaDoca = "controle"; }
   distribui(); reajusta();
 }
@@ -2947,8 +3065,14 @@ function emL(a, b, ant) {                          // a → b: o canto do L (hor
   if (a[0] === b[0] || a[1] === b[1]) return [b];
   return [ant && ant[1] === a[1] && ant[0] !== a[0] ? [a[0], b[1]] : [b[0], a[1]], b];
 }
+// o ponto da grade de um clique do fio. Em cima da bandeirinha de um nome vale a ponta dela: ela é desenhada ao lado do terminal, e
+// o fio começado ali ficava um quadrado fora dele, sem ligar em nada (Marcelo, 24/12). Um ponto de ligação embaixo do mouse vale antes
+function pontoFio(ev) {
+  const p = grade(ev), b = ev.target.closest && ev.target.closest(".conector-rot");
+  return b && !pontosDeLigacao().has(p.join(",")) ? b.dataset.p.split(",").map(Number) : p;
+}
 async function cliqueFio(ev) {
-  const F = ed.fio, p = grade(ev), d = pontosDeLigacao().get(p.join(","));
+  const F = ed.fio, p = pontoFio(ev), d = pontosDeLigacao().get(p.join(","));
   if (!F.cantos.length) {
     F.cantos = [p]; F.dom = d || null; previaFio();
     msg(tr("simu.fio_comeca")); return;
@@ -3154,7 +3278,7 @@ async function fechaCircuito() {
   } catch (e) { msg(e.message, "erro"); }
 }
 function mostraFechado(j) {
-  ed.novo = null; ed.abertoSel = null; $("sel-modelo").value = ""; mostraModelo();
+  esqueceVivos(); ed.novo = null; ed.abertoSel = null; $("sel-modelo").value = ""; mostraModelo();
   dados = j; folhaAtual = "0"; seleciona(null); marcaSujo(false); desenha(); folhaVazia();
   try { localStorage.removeItem("maisim-simu-modelo"); } catch (e) { /* ok */ }
   const q = new URLSearchParams(location.search); q.delete("modelo"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
@@ -3185,6 +3309,22 @@ delete sim.par.solver;                                 // a escolha guardada no 
 // pergunta ou no ⚙). Fica neste navegador, fora do sim.par (que vai ao servidor a cada rodada)
 const perguntaSalvar = () => { try { return localStorage.getItem("maisim-simu-salvar-antes") !== "0"; } catch (e) { return true; } };
 const guardaPerguntaSalvar = (sim_) => { try { localStorage.setItem("maisim-simu-salvar-antes", sim_ ? "1" : "0"); } catch (e) { /* vale até recarregar */ } };
+// o Run (a rodada sem fim; o nome técnico é bancada) é um botão ao lado do ▶ (Marcelo, 21/12/2026: ficava no meio do ⚙, e quem não
+// sabia dele não o achava): ligado, o ▶ anda até o Parar, e o tempo final é a janela do Scope. Andando, ele trava e mostra o modo
+// DESTA rodada (a do Virar rodada tem fim, mesmo com o botão ligado)
+const modoRun = () => sim.par.bancada === "1";
+function mostraRun() {
+  const viva = simulando(), on = viva && sim.ultimaRodada ? !!sim.ultimaRodada.bancada : modoRun(), b = $("bt-run");
+  b.classList.toggle("ativo", on); b.setAttribute("aria-pressed", String(on)); b.disabled = viva;
+  b.title = tr(viva ? (on ? "simu.t_run_andando" : "simu.t_run_andando_fim") : on ? "simu.t_run_ligado" : "simu.t_run_desligado");
+}
+function poeRun(on) {
+  if (simulando()) return;
+  sim.par.bancada = on ? "1" : "0"; try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* vale até recarregar */ }
+  mostraRun(); tituloPlay(); msg(tr(on ? "simu.run_ligou" : "simu.run_desligou", { tfim: si(lerNumero(sim.par.tfim), "s") }), "ok");
+}
+$("bt-run").onclick = () => poeRun(!modoRun());
+mostraRun(); tituloPlay();
 // ⚙ Parâmetros da simulação, em duas abas: "simulação" (Δt, tempo final… — valem ao iniciar) e "variáveis globais ($)", como
 // o Tools > Parameters do Gecko: criar, mudar, apagar (cada mudança vale na hora; Ctrl+Z desfaz). O $x abre na segunda aba
 // o nome da próxima depois de guardar uma rodada: rodada_teste → rodada_teste_2 → rodada_teste_3
@@ -3201,12 +3341,16 @@ function intervaloAmostra() {
 // a frequência da fonte de sinal mais rápida (a portadora do PWM): a mesma conta do f_sinais do servidor (o aviso do scope)
 const fPortadora = () => Math.max(0, ...Object.values((dados && dados.folhas) || {}).flatMap((f) => f.elementos
   .filter((e) => e.tipo === "SIGNAL" && e.ativo !== false).map((e) => Number(e.par && e.par.frequenz) || 0)));
+// o tempo de uma bancada (horas de simulação): 12,3 s · 5 min 07 s · 2 h 05 min
+const duracao = (x) => (x < 60 ? si(x, "s") : x < 3600 ? `${Math.floor(x / 60)} min ${String(Math.floor(x % 60)).padStart(2, "0")} s`
+  : `${Math.floor(x / 3600)} h ${String(Math.floor((x % 3600) / 60)).padStart(2, "0")} min`);
 const milhar = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");   // 10 000 (o espaço fino: nem ponto nem vírgula)
 async function parametrosSim(aba = "sim", op = {}) {
   const intervalo = intervaloAmostra();
-  const SIM = [{ nome: "dt", rotulo: escT(tr("simu.m_dt")), valor: numCampo(sim.par.dt) }, { nome: "tfim", rotulo: escT(tr("simu.m_tfim")), valor: numCampo(sim.par.tfim) },
+  const SIM = [{ nome: "dt", rotulo: escT(tr("simu.m_dt")), valor: numCampo(sim.par.dt) }, { nome: "tfim", rotulo: escT(tr(modoRun() ? "simu.m_janela" : "simu.m_tfim")), valor: numCampo(sim.par.tfim), dica: modoRun() ? escT(tr("simu.dica_janela")) : "" },
                { nome: "nome", rotulo: escT(tr("simu.m_nome_rodada")), valor: sim.par.nome, dica: escT(tr("simu.dica_nome")) },
-               { nome: "amostra", rotulo: escT(tr("simu.m_amostra")), valor: numCampo(intervalo), dica: escT(tr("simu.dica_amostra")) }];
+               { nome: "amostra", rotulo: escT(tr("simu.m_amostra")), valor: numCampo(intervalo), dica: escT(tr("simu.dica_amostra")) },
+               { nome: "velocidade", rotulo: escT(tr("simu.m_velocidade")), valor: sim.par.velocidade ? numCampo(sim.par.velocidade) : "", dica: escT(tr("simu.dica_velocidade")) }];
   const inicial = Object.fromEntries(SIM.map((c) => [c.nome, c.valor])), conf = {};
   const comVars = !!(dados && dados.editor);
   // simulando: só para ver (Marcelo, 22/10) — as variáveis mexem no circuito na hora, e a rodada usa o do início; os
@@ -3248,6 +3392,8 @@ async function parametrosSim(aba = "sim", op = {}) {
       };
       conf.dt = campoNumero(campo("dt"), { un: "s", positivo: true }); conf.tfim = campoNumero(campo("tfim"), { un: "s", positivo: true });
       conf.amostra = campoNumero(campo("amostra"), { un: "s", positivo: true, extra: extraAmostra });
+      conf.velocidade = campoNumero(campo("velocidade"), { un: "s", positivo: true, extra: () => tr("simu.velocidade_lida") });
+      campo("velocidade").placeholder = tr("simu.ph_sem_limite");
       const refaz = () => { if (!conf.amostra()) avAm.hidden = true; };
       ["dt", "tfim", "amostra"].forEach((k) => campo(k).addEventListener("input", refaz)); refaz();
       conf.aba = () => mostra("sim");
@@ -3256,8 +3402,10 @@ async function parametrosSim(aba = "sim", op = {}) {
       mostra(comVars ? aba : "sim");
     },
     // um número que não deu para entender: o ⚙ fica aberto, no campo (com o erro embaixo), e nada é guardado
-    valida: () => roda || ["dt", "tfim", "amostra"].every((k) => { if (conf[k](true)) return true;
-      conf.aba(); const i = document.querySelector(`.modal input[name="${k}"]`); if (i) setTimeout(() => i.focus(), 0); return false; }) });
+    valida: () => roda || ["dt", "tfim", "amostra", "velocidade"].every((k) => {   // a velocidade vazia: sem limite
+      const i = document.querySelector(`.modal input[name="${k}"]`);
+      if ((k === "velocidade" && i && !i.value.trim()) || conf[k](true)) return true;
+      conf.aba(); if (i) setTimeout(() => i.focus(), 0); return false; }) });
   if (!r) return false;
   if (roda) return true;
   r.por_cima = porCima ? "1" : "0";
@@ -3265,7 +3413,8 @@ async function parametrosSim(aba = "sim", op = {}) {
   // o que vai ao servidor é o número (o texto que não mudou fica com o valor exato de antes: o campo o mostra arredondado)
   const valor = (k, antes) => (r[k] === inicial[k] ? antes : lerNumero(r[k]));
   const dtN = valor("dt", lerNumero(sim.par.dt)), tfimN = valor("tfim", lerNumero(sim.par.tfim)), I = valor("amostra", intervalo);
-  Object.assign(r, { dt: String(dtN), tfim: String(tfimN), amostra: String(I), amostras: String(amostrasDe(tfimN, I)) });
+  Object.assign(r, { dt: String(dtN), tfim: String(tfimN), amostra: String(I), amostras: String(amostrasDe(tfimN, I)),
+    velocidade: !String(r.velocidade || "").trim() ? "" : String(valor("velocidade", lerNumero(sim.par.velocidade))) });
   const mudouSolver = solver !== solverAtual();
   if (mudouSolver) {                                     // vai já para o circuito (como uma variável global): Salvar grava, Ctrl+Z desfaz
     if (!(await garanteEdicao())) return false;
@@ -3274,15 +3423,15 @@ async function parametrosSim(aba = "sim", op = {}) {
     catch (e) { msg(e.message, "erro"); return false; }
   }
   const igual = (k) => r[k] === undefined || String(r[k]) === String(sim.par[k]) || (["dt", "tfim", "amostra"].includes(k) && lerNumero(r[k]) === lerNumero(sim.par[k]));
-  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima"].every(igual)) {   // nada mais mudou
+  if (["dt", "tfim", "nome", "amostras", "amostra", "por_cima"].every(igual) && String(r.velocidade) === String(sim.par.velocidade || "")) {   // nada mais mudou
     if (mudouSolver) msg(tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) }), "ok");
     return true;
   }
   Object.assign(sim.par, r); try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* ok */ }
   if (typeof infoTs === "function" && $("ctl-ts")) { infoTs(); infoAtraso(); }   // Ts = n × Δt no painel do controle
-  msg(tr("simu.sim_par", { dt: si(dtN, "s"), tfim: si(tfimN, "s"), amostra: si(I, "s") }) + (mudouSolver ? ` · ${tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) })}` : ""), "ok"); return true;
+  msg(tr(modoRun() ? "simu.sim_par_run" : "simu.sim_par", { dt: si(dtN, "s"), tfim: si(tfimN, "s"), amostra: si(I, "s") }) + (mudouSolver ? ` · ${tr("simu.solver_escolhido", { nome: tr(`simu.solver_${solver}`) })}` : ""), "ok"); return true;
 }
-async function iniciaSim() {
+async function iniciaSim(extra = null) {                 // extra: o que vai junto só nesta rodada (vivos_de: repetir os movimentos)
   if (VISTA_CODIGO) { msg(tr("simu.play_no_circuito"), "erro"); return; }
   if (sim.iniciando || sim.estado === "rodando" || sim.estado === "pausada") return;    // um clique só
   sim.iniciando = true; $("bt-play").disabled = true;
@@ -3293,7 +3442,7 @@ async function iniciaSim() {
       msg(tr("simu.controle_nao_gravou"), "erro"); mostraDoca("controle"); return; }
     msg(tr("simu.iniciando"));
     if (!document.body.classList.contains("com-scope") || /[?&]a=/.test($("if-scope").src)) mostraScope(true, urlScope(null));   // ao vivo
-    try { const j = await api("editor/rodar", sim.par); acompanha(j); }
+    try { const j = await api("editor/rodar", extra ? { ...sim.par, ...extra } : sim.par); acompanha(j); }
     catch (e) { msg(e.message, "erro"); }
   } finally { sim.iniciando = false; estadoBotoesSim(); }
 }
@@ -3325,7 +3474,7 @@ function estadoBotoesSim() {
 }
 function tituloPlay() {                                 // antes do primeiro estado, o título do HTML (que também fala do continuar)
   const st = sim.estado;
-  $("bt-play").title = tr(st === "pausada" ? "simu.t_play_continuar" : st === "rodando" ? "simu.t_play_simulando" : sim.botoes ? "simu.t_play" : "simu.t_play_ini");
+  $("bt-play").title = tr(st === "pausada" ? "simu.t_play_continuar" : st === "rodando" ? "simu.t_play_simulando" : modoRun() ? "simu.t_play_run" : sim.botoes ? "simu.t_play" : "simu.t_play_ini");
 }
 // "guardar esta rodada": o título diz se a desta rodada já foi guardada
 function tituloGuardar() {
@@ -3337,32 +3486,53 @@ $("bt-pausa").onclick = () => controlaSim("pausar");
 $("bt-guardar").onclick = () => guardaRodada(sim.guardarJ);
 $("bt-parar").onclick = () => controlaSim("parar");
 function acompanha(j) {
-  sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso");
+  sim.estado = j.estado; estadoBotoesSim(); const pg = $("progresso"), deAntes = sim.ultimaRodada;
+  sim.ultimaRodada = j; mostraRun(); desenhaVivos(j); pintaPecas(); avisaTrechos(j);
   if (typeof travaControle === "function") travaControle(j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando");
   if (j.avisos && j.avisos.length) {
     let vistos = {}; try { vistos = JSON.parse(sessionStorage.getItem("maisim-simu-avisos") || "{}"); } catch (e) { /* ok */ }
     const chave = `${j.nome}|${j.inicio}`, ja = vistos[chave] || 0;
-    for (const a of j.avisos.slice(ja)) anota(a, "erro");
+    for (const a of j.avisos.slice(ja)) if (a !== j.nao_reabriu) anota(a, "erro");
     if (j.avisos.length > ja) { vistos = { [chave]: j.avisos.length }; try { sessionStorage.setItem("maisim-simu-avisos", JSON.stringify(vistos)); } catch (e) { /* ok */ } }
   }
   const vivo = j.estado === "rodando" || j.estado === "pausada" || j.estado === "preparando", estavaViva = sim.vivoAntes; sim.vivoAntes = vivo;
   if (vivo && !estavaViva) { $("bt-guardar").hidden = true; $("bt-guardar").classList.remove("ativo"); sim.guardarDe = null; tituloGuardar(); }   // uma rodada nova: o "guardar" é da próxima (o título volta: não é mais a “x” guardada)
+  // a rodada que outra janela começou: um Scope parado numa gravação passa para ela (como o ▶ desta faz)
+  if (vivo && !estavaViva && !VISTA_JANELA && !MOVEL && document.body.classList.contains("com-scope") && /[?&]a=/.test($("if-scope").src)) mostraScope(true, urlScope(null));
   if (vivo && !sim.avisou) { sim.avisou = true; avisa("rodada"); } else if (!vivo) sim.avisou = false;   // a outra janela acompanha
   pg.classList.toggle("ativo", vivo); pg.classList.toggle("pausada", j.estado === "pausada");
   const dd = pg.querySelector(".sim-diodo");              // o diodo animado (claude.js), o "carregando" do MaiSim
   if (vivo && !dd.firstChild && typeof diodoIA === "function") dd.innerHTML = diodoIA(18);
-  if (j.tfim) { pg.querySelector("i").style.width = `${Math.min(100, 100 * (j.t || 0) / j.tfim)}%`;
+  if (j.bancada) {                                       // a bancada não tem fim: o tempo que já andou, sem a barra de %
+    pg.querySelector("i").style.width = "100%"; pg.classList.add("bancada");
+    pg.querySelector(".sim-t").textContent = tr("simu.bancada_t", { icone: j.estado === "pausada" ? "⏸" : "▶", t: duracao(j.t || 0), janela: si(j.tfim, "s") });
+  } else if (j.tfim) { pg.classList.remove("bancada"); pg.querySelector("i").style.width = `${Math.min(100, 100 * (j.t || 0) / j.tfim)}%`;
     pg.querySelector(".sim-t").textContent = `${j.estado === "pausada" ? "⏸" : "▶"} ${si(j.t || 0, "s")} / ${si(j.tfim, "s")}`; }
-  if (vivo) { if (!(sim.avisoAte > Date.now())) msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); clearTimeout(sim.timer);
-    sim.timer = setTimeout(async () => {
-      try { const r = await api("editor/rodada"); sim.falhas = 0; acompanha(r); }
+  // o Run online pausou sozinho (o teto do plano, ninguém olhando): o porquê na linha de baixo e, uma vez, no histórico
+  const motivo = j.estado === "pausada" && j.pausa_motivo ? `${j.inicio}:${j.pausa_motivo}` : "";
+  const txtMotivo = motivo ? (j.pausa_motivo === "teto" ? tr("simu.run_pausa_teto", { min: Math.round(j.pausa_teto_min || 0) }) : tr("simu.run_pausa_sem_ninguem")) : "";
+  if (motivo && sim.pausaMotivo !== motivo) { sim.pausaMotivo = motivo; anota(txtMotivo, "erro"); }
+  else if (!motivo) sim.pausaMotivo = "";
+  if (j.erro_pausa && sim.erroPausa !== j.inicio) {        // a bancada pausou num erro do código: a linha, uma vez
+    sim.erroPausa = j.inicio; anota(tr("simu.bancada_erro", { erro: j.erro_pausa.erro }), "erro");
+    if (typeof mostraErroControle === "function") mostraErroControle({ ...j.erro_pausa, saida_controle: "" });
+  }
+  if (vivo) { if (!(sim.avisoAte > Date.now())) { if (j.erro_pausa || txtMotivo) { $("msg").textContent = j.erro_pausa ? tr("simu.bancada_erro", { erro: j.erro_pausa.erro }) : txtMotivo; $("msg").className = "erro"; } else if (j.nome) msg(j.estado === "pausada" ? tr("simu.sim_pausada") : tr("simu.simulando", { nome: j.nome })); } clearTimeout(sim.timer);
+    const pergunta = async () => {
+      try { const r = await api("editor/rodada?vista=1"); sim.falhas = 0; acompanha(r); }   // vista: esta página está olhando (o Run online pausa sem ninguém)
       catch (e) {
         sim.falhas = (sim.falhas || 0) + 1;
         if (sim.falhas <= 10) { msg(tr("simu.sim_sem_resposta", { erro: e.message }), "erro"); sim.timer = setTimeout(() => acompanha(j), 500 * sim.falhas); }
-        else { msg(tr("simu.sim_perdi"), "erro"); sim.estado = "desconhecido"; estadoBotoesSim();
+        else {                                           // 35 s sem resposta: diz, e continua perguntando de 5 em 5 s (o Run pode estar andando lá)
+          if (sim.falhas === 11) msg(tr("simu.sim_perdi"), "erro");
+          sim.estado = "desconhecido"; estadoBotoesSim(); mostraRun(); pintaPecas(); $("vivos").hidden = true; sim.timer = setTimeout(pergunta, 5000);
           $("progresso").classList.remove("ativo"); if (typeof travaControle === "function") travaControle(false); }
       }
-    }, 400); return; }
+    };
+    sim.timer = setTimeout(pergunta, 400); return; }
+  // o servidor reiniciou no meio: ele responde só "parada", sem a rodada (dizia "rodada undefined: undefined amostras")
+  // (sem o "inicio" de antes também: uma rodada recusada ainda no preparo, vista de outra página; nada a dizer)
+  if (estavaViva && !j.inicio) { if (deAntes && deAntes.inicio) msg(tr("simu.sim_reiniciou"), "erro"); return; }
   if ((j.estado === "fim" || j.estado === "parada") && estavaViva && typeof atualizaVistas === "function") atualizaVistas();   // o que foi nas mensagens
   if (j.estado === "fim" || j.estado === "parada") {
     const subst = (j.substituidas || []).reduce((a, x) => a + x.tamanho, 0);
@@ -3373,10 +3543,446 @@ function acompanha(j) {
       ` · <a href="${urlScope(j.arquivo, false)}" target="_blank">${escT(tr("simu.nova_aba"))}</a>${(j.substituidas || []).length ? " · " + escT(tr("simu.substituiu", { mb: (subst / 1e6).toFixed(1) })) : ""}`;
     // "guardar esta rodada": um botão do cabeçalho (na mensagem, ele ficava depois do corte "…" quando a linha é curta)
     if (j.arquivo && sim.guardarDe !== j.arquivo) { sim.guardarDe = j.arquivo; sim.guardarJ = j; $("bt-guardar").hidden = false; $("bt-guardar").classList.remove("ativo"); tituloGuardar(); }
-    $("msg").className = "ok"; anota(tr(j.estado === "fim" ? "simu.anota_fim" : "simu.anota_parada", p), "ok");
+    $("msg").className = "ok";
+    const fimDe = `${j.inicio}|${j.estado}`;             // uma linha por rodada (o Virar rodada e a consulta da página podem
+    if (sim.fimAnotado !== fimDe) { sim.fimAnotado = fimDe; anota(tr(j.estado === "fim" ? "simu.anota_fim" : "simu.anota_parada", p), "ok"); }   // ver o mesmo fim)
     if (j.arquivo) { sim.ultimo = j.arquivo; mostraScope(true, urlScope(j.arquivo)); }
   } else if (j.estado === "erro") { msg(tr("simu.sim_nao_rodou", { erro: j.erro }), "erro"); if (j.erro_controle && typeof mostraErroControle === "function") mostraErroControle(j); }
+  if (j.nao_reabriu) msg(j.nao_reabriu, "erro");          // a folha do Gecko ficou vazia: em vermelho no topo, no lugar do "terminou"
   if ((j.estado === "fim" || j.estado === "parada") && j.saida_controle !== undefined && typeof saidaControle === "function") saidaControle(j.saida_controle || "");
+}
+// ---------------------------------------------------------------- os controles ao vivo (Marcelo, 19/12/2026: o V11 do TCA785 num
+// potenciômetro). Com a rodada andando, um cartão embaixo do desenho com o botão, a chave e o pulso de cada controle ao vivo (a
+// tabela "Ao vivo" do painel Controle) e o limite de velocidade. Cada mexida vai ao servidor (editor/vivo), que a escreve no
+// CONST no começo do bloco seguinte e a anota (vivos.jsonl, na pasta da rodada); no fim, "↻ repetir os movimentos" roda de novo
+// com os mesmos valores nos mesmos passos (o resultado sai igual). Arrastar manda no máximo ~12 valores por segundo (o último
+// sempre vai); o seq põe em ordem um pedido que a rede atrasou. O valor que o servidor devolve não passa por cima do que a
+// mão está mexendo (1,5 s depois da última mexida)
+const vivosUi = { rodada: null, quem: Math.random().toString(36).slice(2, 12), seq: 0, mexeu: {}, fila: {}, indo: {}, fechado: null, ultimo: null };
+const RITMOS = [1, 0.1, 0.01, 1e-3, 1e-4, 1e-5];
+const textoRitmo = (v) => (v === 1 ? tr("simu.vv_tempo_real") : tr("simu.vv_vel_op", { t: si(v, "s") }));
+function desenhaVivos(j) {
+  const box = $("vivos"), viva = j.estado === "rodando" || j.estado === "pausada", lista = (viva && j.vivos) || [];
+  const repetir = !viva && (j.estado === "fim" || j.estado === "parada") && j.vivos_n > 0 && !!j.arquivo && vivosUi.fechado !== j.inicio
+    && (j.circuito === undefined || !dados || !dados.chave_layout || j.circuito === dados.chave_layout);   // o "repetir" de outro circuito rodaria neste os movimentos dele
+  if (!(viva && (lista.length || j.velocidade || j.bancada)) && !repetir) { box.hidden = true; if (!viva) vivosUi.rodada = null; return; }
+  const chave = `${j.inicio}|${viva ? "rodando" : "fim"}|${tr("simu.vv_titulo")}`;   // monta uma vez por rodada (e no fim; e no idioma novo)
+  if (box.dataset.chave !== chave) {
+    box.dataset.chave = chave; vivosUi.rodada = viva ? j.inicio : null; vivosUi.mexeu = {}; vivosUi.fila = {};
+    if (!viva) {
+      vivosUi.ultimo = j;
+      box.innerHTML = `<div class="vv-cab"><b>${escT(tr("simu.vv_titulo"))}</b><span>${escT(tr("simu.vv_movimentos", { n: j.vivos_n }))}</span>
+        <button type="button" class="vv-repetir" title="${escT(tr("simu.t_vv_repetir"))}">${escT(tr("simu.vv_repetir"))}</button>
+        <button type="button" class="vv-fecha" title="${escT(tr("simu.t_vv_fecha"))}" aria-label="${escT(tr("simu.t_vv_fecha"))}">✕</button></div>`;
+    } else {
+      const vel = j.velocidade || null, opts = !vel || RITMOS.includes(vel) ? RITMOS : [...RITMOS, vel].sort((a, b) => b - a);
+      const linha = (v) => { const nome = `<span class="vv-nome" title="${escT(v.alvo)}">${htmlMat(v.alvo)}</span>`, un = v.unidade || "";
+        const fx = { min: si(v.min, un), max: si(v.max, un) };
+        if (v.tipo === "botao") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<input type="range" min="${v.min}" max="${v.max}" step="${v.passo > 0 ? v.passo : (v.max - v.min) / 1000}"
+          value="${v.valor}" title="${escT(tr("simu.t_vv_botao", fx))}" aria-label="${escT(v.alvo)}"><output${GIRA.includes(v.ci) ? ' class="vv-pot"' : ""}></output></div>`;
+        if (v.tipo === "chave") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-chave" aria-pressed="false" title="${escT(tr("simu.t_vv_chave", fx))}"></button><output></output></div>`;
+        if (v.tipo === "aperta") return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-aperta" title="${escT(tr("simu.t_vv_aperta"))}">${escT(tr("simu.vv_aperta"))}</button></div>`;
+        return `<div class="vv" data-alvo="${escT(v.alvo)}">${nome}<button type="button" class="vv-pulso" title="${escT(tr("simu.t_vv_pulso", { ...fx, largura: si(v.largura, "s") }))}">⏵ ${escT(tr("simu.vv_pulso"))}</button></div>`; };
+      box.innerHTML = `<div class="vv-cab"><b>${escT(tr("simu.vv_titulo"))}</b>
+        <label title="${escT(tr("simu.t_vv_velocidade"))}">${escT(tr("simu.vv_velocidade"))} <select class="vv-vel"><option value="">${escT(tr("simu.vv_sem_limite"))}</option>${opts.map((v) =>
+          `<option value="${v}"${v === vel ? " selected" : ""}>${escT(textoRitmo(v))}</option>`).join("")}</select></label><span class="vv-medido"></span></div>
+        ${lista.length ? `<div class="vv-lista">${lista.map(linha).join("")}</div>` : ""}
+        ${j.bancada ? `<div class="vv-banc"><button type="button" class="vv-gravar" title="${escT(tr("simu.t_vv_gravar"))}">${escT(tr("simu.vv_gravar"))}</button>
+          <button type="button" class="vv-virar" title="${escT(tr("simu.t_vv_virar"))}">${escT(tr("simu.vv_virar"))}</button><button type="button" class="vv-continuar" hidden title="${escT(tr("simu.t_vv_continuar"))}">▶ ${escT(tr("simu.vv_continuar"))}</button><span class="vv-trecho" role="status"></span></div>` : ""}`;
+    }
+  }
+  box.hidden = false;
+  if (!viva) return;
+  const agora = Date.now(), med = box.querySelector(".vv-medido"), gt = box.querySelector(".vv-trecho"), g = j.gravando;
+  if (gt) {                                              // o "Gravar daqui" em andamento: quanto já foi (o botão espera ele acabar)
+    gt.textContent = g ? tr("simu.vv_gravando", { n: g.n, feito: duracao(Math.max(0, Math.min(g.segundos, g.feito || 0))), total: duracao(g.segundos) }) : "";
+    box.querySelector(".vv-gravar").disabled = !!g;
+  }
+  const bc = box.querySelector(".vv-continuar"); if (bc) bc.hidden = !(j.estado === "pausada" && !j.erro_pausa);   // o Run online que pausou sozinho, no celular (sem o ▶ do cabeçalho)
+  if (med) { const lento = j.velocidade && j.ritmo && j.ritmo < 0.7 * j.velocidade;
+    med.innerHTML = j.estado === "rodando" && j.ritmo ? `${escT(tr("simu.vv_medido", { t: si(j.ritmo, "s") }))}${lento ? ` · <span class="vv-lento">${escT(tr("simu.vv_lento"))}</span>` : ""}` : ""; }
+  for (const v of lista) {
+    const lin = box.querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"]`); if (!lin) continue;
+    const mexendo = agora - (vivosUi.mexeu[v.alvo] || 0) < 1500, rg = lin.querySelector("input[type=range]"), ch = lin.querySelector(".vv-chave");
+    if (rg && !mexendo) rg.value = v.valor;                // (com o foco também: girado no desenho ou noutra página, o cartão acompanha)
+    if (ch && !mexendo) ch.setAttribute("aria-pressed", String(v.valor === v.max));
+    mostraVivo(lin, v, mexendo ? undefined : v.valor);
+  }
+}
+// outro circuito na página (aberto, novo, fechado): o "repetir os movimentos" era do anterior
+function esqueceVivos() { if (simulando()) return; vivosUi.fechado = (vivosUi.ultimo || {}).inicio ?? vivosUi.fechado; vivosUi.ultimo = null; $("vivos").hidden = true; }
+function mostraVivo(lin, v, real) {                      // o valor ao lado do controle: o real (do servidor: o do circuito pode estar fora da faixa do botão) ou o do campo, que a mão pôs
+  const out = lin.querySelector("output"), rg = lin.querySelector("input[type=range]"), ch = lin.querySelector(".vv-chave"), contato = v.elemento && !v.pot;
+  if (ch) ch.textContent = tr(ch.getAttribute("aria-pressed") === "true" ? (contato ? "simu.peca.fechada" : "simu.vv_ligado") : contato ? "simu.peca.aberta" : "simu.vv_desligado");
+  if (!out || contato) return;
+  const x = real !== undefined ? Number(real) : rg ? Number(rg.value) : ch && ch.getAttribute("aria-pressed") === "true" ? v.max : v.min;
+  out.textContent = GIRA.includes(v.ci) && v.r ? `${si(potAgora(v.r, x, cursorDe(v, v.folha)), "Ω")} · ${si(x, "%")}` : si(x, v.unidade || "");
+}
+// um movimento ao servidor. A rede que falha (sem resposta, ou a de erro de um proxy) repete o mesmo pedido enquanto for a mesma
+// rodada: a soltura de um botão perdida deixava o contato fechado no circuito. A recusa do servidor vai para quem chamou.
+// desiste(): já há um valor mais novo do mesmo controle
+async function enviaVivo(corpo, desiste) {
+  for (let k = 0; ; k++) {
+    try { return await api("editor/vivo", { ...corpo, quem: vivosUi.quem }); }
+    catch (e) {
+      if (e.dados || k >= 20 || vivosUi.rodada !== corpo.rodada) throw e;
+      if (desiste && desiste()) return null;
+      vivosUi.mexeu[corpo.alvo] = Date.now(); if (pecasMao[corpo.alvo]) pecasMao[corpo.alvo].t = Date.now();   // o desenho espera com o valor da mão
+      await new Promise((ok) => setTimeout(ok, Math.min(3000, 300 * (k + 1))));
+    }
+  }
+}
+function mandaVivo(alvo, valor) {                       // o último valor de cada controle; um pedido por vez, com ~80 ms entre eles
+  vivosUi.mexeu[alvo] = Date.now(); vivosUi.fila[alvo] = valor;
+  if (vivosUi.indo[alvo]) return;
+  vivosUi.indo[alvo] = true;
+  (async () => {
+    try {
+      while (alvo in vivosUi.fila && vivosUi.rodada != null) {
+        const x = vivosUi.fila[alvo], rodada = vivosUi.rodada; delete vivosUi.fila[alvo];
+        const seq = vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now());   // a ordem entre os pedidos desta página (quem)
+        try { await enviaVivo({ alvo, valor: x, rodada, seq }, () => alvo in vivosUi.fila); }
+        catch (e) {
+          if (vivosUi.rodada !== rodada) continue;       // o pedido era da rodada que acabou: o que a mão mexeu nesta ainda vai
+          msg(e.message, "erro"); break;
+        }
+        await new Promise((ok) => setTimeout(ok, 80));
+      }
+    } finally { vivosUi.indo[alvo] = false; }
+  })();
+}
+// ---------------------------------------------------------------- a chave, o botão de apertar e o LED no desenho (Marcelo, 21/12:
+// "leds também, para eletrônica digital, muito útil ele acender e apagar"). São CIs de dois pinos (ci/CHAVE, BOTAO e LED) com
+// símbolo próprio. Com a rodada andando, um clique na chave a abre ou fecha e o botão fica fechado enquanto a mão segura (pelo
+// caminho dos controles ao vivo, sem nada no painel Controle); o LED mostra a corrente média que o servidor mede entre duas
+// consultas. Parada, a chave muda com dois cliques ou nas propriedades (um clique só a seleciona, como as outras peças)
+const PECAS = { CHAVE: "chave", BOTAO: "aperta", LED: "led", RVAR: "gira", POT: "gira" };
+// o potenciômetro (Marcelo, 23/12: "a bolinha é ruim de mexer com o mouse e no celular vai ser pior; se for a seta em cima do
+// resistor, arrastando no sentido do resistor, e ele ser só potenciômetro, faz mais sentido"): a seta do cursor corre ao longo do
+// corpo (0 %: no A; 100 %: no B) e acompanha o mouse ou o dedo. Com a rodada andando, a peça inteira serve para arrastar (e a roda do
+// mouse, para o ajuste fino), pelo caminho dos controles ao vivo; parada, a seta muda a posição no circuito. Com 3 pinos (o CI POT),
+// o fio do W desce até a seta; com 2 (o CI RVAR, a mesma peça com o W ligado no B por dentro), o fio da seta volta para o B
+const GIRA = ["RVAR", "POT"];
+const cursorDe = (e, folha) => (e.ci === "RVAR" ? "B" : (((dados || {}).cursores || {})[folha] || {})[e.elemento || e.nome] || "");
+// a resistência que o circuito vê no potenciômetro (Marcelo, 23/12: "se é de 10k e está no 50 %, mostrar 5k [10k] · 50 %"): do A
+// ao W; com o W ligado no A (reostato) ou o A solto, do W ao B; com o W solto, a seta não muda nada: o R inteiro, e o desenho diz por quê
+const potAgora = (R, pos, cursor) => cursor === "solto" ? R : R * (cursor === "A" ? 100 - pos : pos) / 100;
+const giroTexto = (R, pos, cursor) => cursor === "solto" ? `${si(R, "Ω")} · ${si(pos, "%")} · ${tr("simu.pot.w_solto")}`
+  : `${si(potAgora(R, pos, cursor), "Ω")} [${si(R, "Ω")}] · ${si(pos, "%")}`;
+// o nome de um pino para mostrar: um circuito salvo com o resistor variável de antes (22/12) tem os dois com os nomes 1 e 2
+const pinoDito = (e, t) => (e.ci === "RVAR" && { 1: "A", 2: "B" }[t.interno]) || t.interno || "";
+const CORPO_POT = 0.4;                                   // meia altura do corpo, em quadrados
+function cursorGira(g, pos, cursor) {                    // a seta na posição (%), o fio dela e o trecho do resistor que o circuito vê
+  const f = g.querySelector(".gira-cursor"); if (!f) return;
+  const [cx, cy, meio, curso, wx, wy, bx] = ["cx", "cy", "meio", "curso", "wx", "wy", "bx"].map((k) => +g.dataset[k]), p = Math.min(100, Math.max(0, pos)), x = cx + (p - 50) / 50 * curso, base = cy - 1.2;
+  const yv = g.dataset.wy ? Math.max(wy, cy - 1.55) : cy - 1.55, pts = g.dataset.wy ? [[wx, wy], [wx, yv], [x, yv], [x, base]] : [[bx - 0.25, cy], [bx - 0.25, yv], [x, yv], [x, base]];
+  f.setAttribute("points", pts.map(([a, b]) => `${a * G},${b * G}`).join(" "));
+  g.querySelector(".gira-seta").setAttribute("points", `${(x - 0.42) * G},${base * G} ${(x + 0.42) * G},${base * G} ${x * G},${(cy - CORPO_POT - 0.02) * G}`);
+  const xk = cx - meio + 2 * meio * p / 100, [x0, x1] = cursor === "solto" ? [cx - meio, cx + meio] : cursor === "A" ? [xk, cx + meio] : [cx - meio, xk], t = g.querySelector(".gira-trecho");
+  t.setAttribute("x", x0 * G); t.setAttribute("width", Math.max(0, x1 - x0) * G);
+}
+function desenhaGira(e, g, op) {
+  const [bx, by] = e.tamanho, dt = (l) => e.terminais.find((t) => t.lado === l), a = dt("e"), b = dt("d"), w = dt("c"); if (!a || !b) return;
+  // o corpo ocupa quase tudo entre o A e o B: quanto mais comprido, mais curso para a mão
+  const cx = (a.x + b.x) / 2, cy = a.y, meio = Math.max(0.5, (b.x - a.x) / 2 - 0.5), L = { stroke: COR.lk, "stroke-width": 1.6, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  const linha = (x1, y1, x2, y2) => no("line", { x1: x1 * G, y1: y1 * G, x2: x2 * G, y2: y2 * G, ...L }, g), corpo = { y: (cy - CORPO_POT) * G, height: 2 * CORPO_POT * G };
+  no("rect", { class: "caixa corpo caixa-peca", x: (e.x - 0.5) * G, y: (e.y - 0.5) * G, width: bx * G, height: by * G, fill: "transparent", stroke: "transparent", "stroke-width": 1.6, rx: 4 }, g);
+  g.classList.add("peca", `peca-${e.ci}`); Object.assign(g.dataset, { peca: `${folhaAtual}|${e.nome}`, cx, cy, meio, curso: meio - 0.1, wx: w ? w.x : "", wy: w ? w.y : "", bx: b.x });
+  linha(a.x, cy, cx - meio, cy); linha(cx + meio, cy, b.x, cy);
+  no("rect", { ...corpo, x: (cx - meio) * G, width: 2 * meio * G, fill: COR.corpo, stroke: "none" }, g);
+  no("rect", { class: "gira-trecho", ...corpo, x: (cx - meio) * G, width: 0, fill: COR.lk, "fill-opacity": 0.25, stroke: "none" }, g);
+  no("rect", { class: "gira-corpo", ...L, ...corpo, x: (cx - meio) * G, width: 2 * meio * G }, g);
+  no("polyline", { class: "gira-cursor", ...L }, g);     // o fio da seta (os pontos: cursorGira)
+  no("polygon", { class: "gira-seta", fill: "#d64545", stroke: "#d64545", "stroke-width": 1, "stroke-linejoin": "round" }, g);
+  for (const t of e.terminais) {
+    const s = t.lado === "d" ? 1 : -1;
+    texto(g, t.lado === "c" ? t.x + 0.45 : t.x - 0.4 * s, t.lado === "c" ? t.y + 0.45 : t.y + 0.78, pinoDito(e, t), { "text-anchor": "middle", fill: COR.rot, "font-size": 0.5 * G });
+    op.rotulo(t, t.x + 0.3 * s, t.y - 0.45, { "text-anchor": s < 0 ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, s < 0 ? "e" : "d");
+    if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
+  }
+  no("title", {}, g);
+  texto(g, cx, cy + 0.84, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });   // os textos no meio dos
+  texto(g, cx, cy + 1.27, "", { class: "gira-valor", "text-anchor": "middle", fill: COR.nome, "font-size": 0.45 * G, stroke: COR.cartao, "stroke-width": 0.16 * G, "paint-order": "stroke" });    // dois pinos (um valor comprido passa por cima do fio que desce de um deles)
+}
+function pintaGira(e, g) {
+  const v = vivoDaPeca(g.dataset.peca), mao = v && pecasMao[v.alvo], p = e.peca || {}, cursor = cursorDe(e, folhaAtual);
+  const pos = v ? (mao && mao.pos !== undefined && Date.now() - mao.t < 1500 ? mao.pos : v.valor) : p.pos === undefined ? 50 : p.pos, R = v && v.r ? v.r : p.R || 0;
+  if (!g.querySelector(".gira-seta")) return;
+  g.dataset.pos = pos; cursorGira(g, pos, cursor);
+  g.querySelector(".gira-valor").textContent = R ? giroTexto(R, pos, cursor) : "";
+  const viva = !!v && v.tipo === "botao", parada = !viva && ed.ligado && !simulando(); g.classList.toggle("mao", viva); g.classList.toggle("gira", viva); g.classList.toggle("giravel", parada);
+  g.querySelector("title").textContent = (viva || parada ? tr(viva ? "simu.peca.dica_gira_viva" : "simu.peca.dica_gira", { nome: e.nome }) : e.nome) + (R && e.ci === "POT" ? `\nA–W: ${si(R * pos / 100, "Ω")} · W–B: ${si(R * (100 - pos) / 100, "Ω")}` : "");
+}
+// mexer pela mão no desenho, com a rodada andando: a posição nova (no degrau do controle), o cartão junto e o servidor pelo mandaVivo
+const giroBruto = {};                                    // a posição sem o degrau: vários passos pequenos da roda somam
+function poeGiro(v, pedida) {
+  const m = pecasMao[v.alvo], passo = v.passo > 0 ? v.passo : 0.5, noCurso = (x) => Math.min(v.max, Math.max(v.min, x)), x = noCurso(pedida), pos = noCurso(Math.round(x / passo) * passo);
+  const mudou = pos !== (m && m.pos !== undefined && Date.now() - m.t < 1500 ? m.pos : v.valor);   // (a posição da mão numa rodada anterior não conta)
+  giroBruto[v.alvo] = x; pecasMao[v.alvo] = { pos, t: Date.now() }; if (!mudou) return;
+  const lin = $("vivos").querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"]`), rg = lin && lin.querySelector("input[type=range]");
+  if (rg) { rg.value = pos; mostraVivo(lin, v); }
+  pintaPecas(); mandaVivo(v.alvo, pos);
+}
+function gira(v, delta) {
+  const m = pecasMao[v.alvo]; poeGiro(v, (giroBruto[v.alvo] !== undefined && m && Date.now() - m.t < 1500 ? giroBruto[v.alvo] : v.valor) + delta);
+}
+// quantos pixels da tela a seta anda de 0 a 100 % (com o zoom de agora): a mão e a seta andam juntas
+const cursoPx = (g) => Math.max(1, 2 * +g.dataset.curso * G * $("svg").getBoundingClientRect().width / ver.w);
+const COR_LED = { vermelho: "#ff3b30", amarelo: "#ffc400", verde: "#22d65b", azul: "#2f8bff", branco: "#f4f7ff" };
+const LED_CHEIO = 0.01, LED_DEMAIS = 0.05;               // A: brilho cheio e corrente que queimaria um LED comum
+const pecasMao = {};                                     // o que a mão pôs há pouco (até o servidor responder igual)
+const ligadaParada = (e) => !!(e.peca && e.peca.ligada), corLed = (e) => (e.peca && COR_LED[e.peca.cor] ? e.peca.cor : "vermelho");
+function desenhaPeca(e, g, op) {
+  if (GIRA.includes(e.ci)) { desenhaGira(e, g, op); return; }
+  const [bx, by] = e.tamanho, cx = e.x - 0.5 + bx / 2, cy = (e.terminais[0] || { y: e.y + 1 }).y, L = { stroke: COR.lk, "stroke-width": 1.8, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  const q = (x, y) => `${(cx + x) * G},${(cy + y) * G}`, titulo = (txt) => { const t = no("title", {}, g); t.textContent = txt; };
+  no("rect", { class: "caixa corpo caixa-peca", x: (e.x - 0.5) * G, y: (e.y - 0.5) * G, width: bx * G, height: by * G, fill: "transparent", stroke: "transparent", "stroke-width": 1.6, rx: 4 }, g);
+  g.classList.add("peca", `peca-${e.ci}`); g.dataset.peca = `${folhaAtual}|${e.nome}`;
+  const ab = e.ci === "LED" ? 0.62 : 0.85;               // meia abertura do símbolo
+  for (const t of e.terminais) {
+    const s = t.lado === "d" ? 1 : -1;
+    no("line", { x1: t.x * G, y1: t.y * G, x2: (cx + s * ab) * G, y2: cy * G, ...L }, g);
+    op.rotulo(t, t.x + 0.3 * s, t.y - 0.45, { "text-anchor": s < 0 ? "end" : "start", fill: COR.rot, "font-size": 0.55 * G }, s < 0 ? "e" : "d");
+    if (t.junto) no("circle", { class: "junto", cx: t.x * G, cy: t.y * G, r: 0.45 * G, fill: "none", stroke: COR.erro, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, g);
+  }
+  if (e.ci === "LED") {
+    no("circle", { class: "led-halo", cx: cx * G, cy: cy * G, r: 1.45 * G, fill: COR_LED[corLed(e)], opacity: 0 }, g);
+    no("circle", { class: "led-lente", cx: cx * G, cy: cy * G, r: 0.92 * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.4 }, g);
+    no("circle", { class: "led-luz", cx: cx * G, cy: cy * G, r: 0.86 * G, fill: COR_LED[corLed(e)], opacity: 0.16 }, g);
+    no("polygon", { points: `${q(-0.42, -0.46)} ${q(-0.42, 0.46)} ${q(0.4, 0)}`, ...L, fill: COR.lk }, g);
+    no("polyline", { points: `${q(0.4, -0.48)} ${q(0.4, 0.48)}`, ...L }, g);
+    no("polyline", { points: `${q(-0.62, 0)} ${q(-0.42, 0)}`, ...L }, g); no("polyline", { points: `${q(0.4, 0)} ${q(0.62, 0)}`, ...L }, g);
+    for (const dx of [0.75, 1.15]) no("polyline", { points: `${q(dx, -0.8 + (dx - 0.75) * 0.9)} ${q(dx + 0.42, -1.22 + (dx - 0.75) * 0.9)} ${q(dx + 0.16, -1.2 + (dx - 0.75) * 0.9)} ${q(dx + 0.42, -1.22 + (dx - 0.75) * 0.9)} ${q(dx + 0.4, -0.96 + (dx - 0.75) * 0.9)}`, ...L, "stroke-width": 1.2 }, g);
+    titulo("");
+  } else {
+    if (e.ci === "CHAVE") no("line", { class: "peca-braco", x1: (cx - ab) * G, y1: cy * G, x2: (cx + ab) * G, y2: cy * G, ...L, "stroke-width": 3 }, g);
+    else {
+      const gb = no("g", { class: "peca-embolo" }, g);
+      no("line", { x1: (cx - ab - 0.2) * G, y1: cy * G, x2: (cx + ab + 0.2) * G, y2: cy * G, ...L, "stroke-width": 3 }, gb);
+      no("line", { x1: cx * G, y1: cy * G, x2: cx * G, y2: (cy - 0.55) * G, ...L, "stroke-width": 3 }, gb);
+      no("rect", { class: "peca-tampa", x: (cx - 0.55) * G, y: (cy - 0.85) * G, width: 1.1 * G, height: 0.4 * G, rx: 3, fill: "#d64545", stroke: COR.lk, "stroke-width": 1 }, gb);
+    }
+    for (const s of [-1, 1]) no("circle", { cx: (cx + s * ab) * G, cy: cy * G, r: 0.17 * G, fill: COR.cartao, stroke: COR.lk, "stroke-width": 1.8 }, g);
+    titulo("");
+  }
+  texto(g, cx, e.y + by - 0.5 + 0.1, e.nome, { "text-anchor": "middle", fill: COR.nome, "font-size": 0.55 * G, "font-weight": 600 });
+}
+// o controle ao vivo de uma peça na rodada em andamento (null: nenhuma rodada, ou a peça não é dela)
+// (com o cadeado fechado também: recarregar a página no meio do Run, a segunda página e o celular mostram o mesmo circuito, e as
+// peças dele continuam vivas; a rodada diz de qual circuito é)
+const daRodada = () => !!dados && ["rodando", "pausada"].includes(sim.estado) && (!!dados.editor || (!!dados.do_editor && (sim.ultimaRodada || {}).circuito === dados.chave_layout));
+const vivoDaPeca = (chave) => (daRodada() && ((sim.ultimaRodada || {}).vivos || []).find((v) => v.elemento && `${v.folha}|${v.elemento}` === chave)) || null;
+function pintaPecas() {                                  // a posição das chaves e o brilho dos LEDs, sem refazer o desenho
+  const gs = $("svg").querySelectorAll(".el.peca"); if (!gs.length || !dados || !dados.folhas[folhaAtual]) return;
+  const leds = new Map(((daRodada() && (sim.ultimaRodada || {}).leds) || []).map((l) => [`${l.folha}|${l.elemento}`, l.i]));
+  for (const g of gs) {
+    const e = dados.folhas[folhaAtual].elementos[+g.dataset.i]; if (!e) continue;
+    if (GIRA.includes(e.ci)) { pintaGira(e, g); continue; }
+    const dica = g.querySelector("title");
+    if (e.ci === "LED") {
+      const i = leds.get(g.dataset.peca), b = i > 2e-5 ? Math.min(1, i / LED_CHEIO) ** 0.45 : 0, demais = i > LED_DEMAIS;   // o olho: a raiz, e não a corrente
+      g.dataset.brilho = b.toFixed(3); g.classList.toggle("led-demais", demais);
+      g.querySelector(".led-luz").setAttribute("opacity", (0.16 + 0.84 * b).toFixed(3)); g.querySelector(".led-halo").setAttribute("opacity", (0.38 * b).toFixed(3));
+      dica.textContent = i === undefined ? tr("simu.peca.dica_led", { nome: e.nome }) : tr(demais ? "simu.peca.dica_led_demais" : "simu.peca.dica_led_i", { nome: e.nome, i: si(Math.abs(i) < 1e-6 ? 0 : i, "A") });
+      continue;
+    }
+    const v = vivoDaPeca(g.dataset.peca), mao = v && pecasMao[v.alvo], ligada = v ? (mao && Date.now() - mao.t < 1500 ? mao.ligada : v.valor === v.max) : ligadaParada(e);
+    g.classList.toggle("ligada", ligada); g.classList.toggle("mao", !!v);
+    const cx = e.x - 0.5 + e.tamanho[0] / 2, cy = (e.terminais[0] || { y: e.y + 1 }).y;
+    if (e.ci === "CHAVE") { const br = g.querySelector(".peca-braco"); br.setAttribute("x2", (cx + (ligada ? 0.85 : 0.6)) * G); br.setAttribute("y2", (cy - (ligada ? 0 : 0.85)) * G); }
+    else g.querySelector(".peca-embolo").setAttribute("transform", `translate(0,${(ligada ? 0 : -0.45) * G})`);
+    dica.textContent = tr(e.ci === "BOTAO" ? (v ? "simu.peca.dica_botao_viva" : "simu.peca.dica_botao") : v ? "simu.peca.dica_chave_viva" : "simu.peca.dica_chave", { nome: e.nome });
+  }
+}
+async function mudaPeca(e, muda) {                        // parada: a posição da chave ou a cor do LED (com desfazer)
+  const fs = alvos(), descr = ("cor" in muda ? tr("simu.peca.d_cor", { nome: e.nome, cor: tr("simu.peca.cor_" + muda.cor) }) : tr(muda.ligada ? "simu.peca.d_fechada" : "simu.peca.d_aberta", { nome: e.nome })) + nosSMs(fs);
+  try { const r = await api("editor/peca", { nome: e.nome, folha: folhaAtual, folhas: fs, ...muda, descr }); novoEstado(r); msg(descr, "ok"); }
+  catch (er) { msg(er.message, "erro"); }
+}
+// o botão de apertar: cada aperto e cada soltura vão ao servidor, na ordem (o último valor sozinho perderia um clique rápido)
+let filaAperta = Promise.resolve();
+function mandaAperta(alvo, ligada) {
+  const rodada = vivosUi.rodada; if (rodada == null) return;
+  const seq = vivosUi.seq = Math.max(vivosUi.seq + 1, Date.now());
+  pecasMao[alvo] = { ligada, t: Date.now() }; pintaPecas();
+  filaAperta = filaAperta.then(() => enviaVivo({ alvo, valor: ligada, rodada, seq })).catch((e) => { if (vivosUi.rodada === rodada) msg(e.message, "erro"); });
+}
+// quem segura cada botão agora: o ponteiro (cada dedo tem o seu número) ou "tecla". O dedo que solta é o que apertou: outro dedo
+// na tela não abre o contato
+const apertados = new Map();
+const aperta = (alvo, quem) => { solta(quem); const ja = [...apertados.values()].includes(alvo); apertados.set(quem, alvo); if (!ja) mandaAperta(alvo, true); };
+const solta = (quem) => { if (!apertados.has(quem)) return; const a = apertados.get(quem); apertados.delete(quem); if (![...apertados.values()].includes(a)) mandaAperta(a, false); };
+const soltaTudo = () => { for (const q of [...apertados.keys()]) solta(q); girando.clear(); };
+const girando = new Map();                               // a seta de um potenciômetro na mão, com a rodada andando: anda junto com o ponteiro (cada dedo com a sua)
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (ev) => { solta(ev.pointerId); girando.delete(ev.pointerId); }, true);
+addEventListener("blur", soltaTudo);
+document.addEventListener("visibilitychange", () => { if (document.hidden) soltaTudo(); });
+addEventListener("keyup", (ev) => { if (ev.key === " " || ev.key === "Enter") solta("tecla"); }, true);   // onde quer que o foco esteja
+addEventListener("pointermove", (ev) => {
+  // solto fora do alcance da página (sobre o Scope, que é outra página, ou outra janela): o movimento seguinte já vem sem o botão
+  if (!(ev.buttons & 1) && (apertados.has(ev.pointerId) || girando.has(ev.pointerId))) { solta(ev.pointerId); girando.delete(ev.pointerId); return; }
+  const g = girando.get(ev.pointerId); if (!g) return;
+  const v = ((sim.ultimaRodada || {}).vivos || []).find((q) => q.alvo === g.alvo); if (!v || !["rodando", "pausada"].includes(sim.estado)) { girando.delete(ev.pointerId); return; }
+  if (ev.clientX !== g.x || g.moveu) { g.moveu = true; poeGiro(v, g.pos + (ev.clientX - g.x) / g.px * 100); }
+}, true);
+// a roda do mouse sobre a peça move a seta dela, em vez de dar zoom (Shift: de 0,5 em 0,5 %; o navegador manda o Shift no deltaX)
+addEventListener("wheel", (ev) => {
+  const g = ev.target.closest && ev.target.closest("#svg .el.peca.gira"), v = g && !ev.ctrlKey && !ev.metaKey && vivoDaPeca(g.dataset.peca); if (!v) return;
+  ev.preventDefault(); ev.stopPropagation(); esconde();
+  const d = -(ev.deltaY || ev.deltaX) * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1); if (!d) return;
+  gira(v, ev.shiftKey ? Math.sign(d) * (v.passo || 0.5) : Math.max(-10, Math.min(10, d * 0.04)));
+}, { capture: true, passive: false });
+{ // a mão numa peça do desenho, com a rodada andando: antes do resto (não arrasta a folha, não seleciona, nem o toque do celular)
+  const daMao = (ev) => { const g = ev.target.closest && ev.target.closest("#svg .el.peca.mao"); return g && ev.button !== 1 && ev.button !== 2 && !ev.shiftKey ? g : null; };
+  // enquanto a mão segura, os eventos do ponteiro vêm para o desenho (o Scope ao lado é outra página: solto em cima dele, o botão
+  // ficava apertado); o clique do fim vem então do próprio desenho, e não é um clique na folha
+  let cliqueNosso = false;
+  const segura = (ev) => { cliqueNosso = true; try { $("svg").setPointerCapture(ev.pointerId); } catch (e) { /* o ponteiro já se foi */ } };
+  addEventListener("pointerdown", (ev) => {
+    cliqueNosso = false;
+    const g = daMao(ev), v = g && vivoDaPeca(g.dataset.peca); if (!v) return;
+    ev.stopPropagation(); esconde();
+    if (v.tipo === "aperta") { segura(ev); aperta(v.alvo, ev.pointerId); return; }
+    if (v.pot) { segura(ev); girando.set(ev.pointerId, { alvo: v.alvo, x: ev.clientX, pos: +g.dataset.pos, px: cursoPx(g) }); if (ev.cancelable) ev.preventDefault(); return; }
+    const liga = !g.classList.contains("ligada"), ch = $("vivos").querySelector(`.vv[data-alvo="${CSS.escape(v.alvo)}"] .vv-chave`);
+    pecasMao[v.alvo] = { ligada: liga, t: Date.now() }; pintaPecas(); mandaVivo(v.alvo, liga);
+    if (ch) { ch.setAttribute("aria-pressed", String(liga)); mostraVivo(ch.closest(".vv"), v); }   // o cartão acompanha na hora
+  }, true);
+  for (const t of ["mousedown", "click", "dblclick", "touchstart", "contextmenu"]) addEventListener(t, (ev) => { if (daMao(ev) || (cliqueNosso && ev.target === $("svg"))) { ev.stopPropagation(); if (ev.cancelable && t !== "touchstart") ev.preventDefault(); } }, { capture: true, passive: t === "touchstart" });
+}
+let setaMao = null;                                       // a seta de um potenciômetro na mão, com a simulação parada
+{ // arrastá-la muda a posição no circuito (ao soltar, um passo do desfazer); o resto da peça continua a selecionar e a mudar de lugar.
+  // No dedo, a seta vale com folga em volta; num desenho pequeno demais para acertar, o dedo arrasta a folha, como em tudo o mais
+  const livre = (ev) => ed.ligado && !simulando() && !ed.colocar && !ed.fio.modo && !ed.conector && !ev.button && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !($("mv-faixa") && !$("mv-faixa").hidden);
+  const naSeta = (ev) => {
+    const g = ev.target.closest && ev.target.closest("#svg .el.peca.giravel"), q = g && g.querySelector(".gira-seta").getBoundingClientRect(); if (!q || !livre(ev)) return null;
+    const dedo = ev.pointerType === "touch", raio = Math.max(0.75 * q.width, dedo ? Math.min(24, 1.7 * q.width) : 0);   // (a seta tem 0,84 quadrado)
+    return Math.hypot(ev.clientX - q.x - q.width / 2, ev.clientY - q.y - q.height / 2) <= raio && !(dedo && cursoPx(g) < 36) && !terminalSob(ev) ? g : null;
+  };
+  // (a peça é procurada a cada vez: a resposta de um pedido anterior pode trocar o estado no meio do arrasto)
+  const pinta = (s, pos) => {
+    const fl = dados.folhas[s.folha], e = fl && fl.elementos.find((q) => q.nome === s.nome); if (!e) return;
+    e.peca = { ...e.peca, pos }; pintaPecas(); const i = ed.sel === s.nome && folhaAtual === s.folha && $("p-pot-pos"); if (i) i.value = pos;
+  };
+  const larga = () => { const s = setaMao; setaMao = null; if (s) pinta(s, s.pos); };   // desistir: a seta volta
+  addEventListener("pointerdown", (ev) => {
+    if (setaMao) { larga(); return; }                    // o segundo dedo: é o zoom, e não a seta
+    const g = naSeta(ev); if (!g) return;
+    esconde(); realcaTerminal(null);
+    setaMao = { nome: g.dataset.peca.slice(g.dataset.peca.indexOf("|") + 1), folha: folhaAtual, x: ev.clientX, pos: +g.dataset.pos, px: cursoPx(g), id: ev.pointerId };
+    if (ev.pointerType === "touch") return;              // (os gestos da folha também precisam do primeiro dedo)
+    ev.stopPropagation(); try { $("svg").setPointerCapture(ev.pointerId); } catch (e) { /* o ponteiro já se foi */ }
+  }, true);
+  addEventListener("mousedown", (ev) => { if (setaMao) ev.stopPropagation(); }, true);
+  addEventListener("pointermove", (ev) => {
+    if (!setaMao || ev.pointerId !== setaMao.id) return;
+    const s = setaMao; if (!s.moveu && Math.abs(ev.clientX - s.x) < 3) return;
+    s.moveu = true; if (ev.pointerType !== "touch") ev.stopPropagation(); esconde(); s.nova = Math.round(Math.min(100, Math.max(0, s.pos + (ev.clientX - s.x) / s.px * 100)) * 2) / 2; pinta(s, s.nova);
+  }, true);
+  addEventListener("pointerup", async (ev) => {
+    if (!setaMao || ev.pointerId !== setaMao.id) return;
+    const s = setaMao; setaMao = null;
+    if (!s.moveu) {                                      // um clique na peça (o do dedo, o navegador manda em seguida)
+      const e = ev.pointerType !== "touch" && s.folha === folhaAtual && dados.folhas[s.folha].elementos.find((q) => q.nome === s.nome); if (!e) return;
+      const ja = ed.sel === e.nome && !ed.multi.size; seleciona(e); if (ja) mostraPainelProps(); return;
+    }
+    if (s.nova === s.pos) return;
+    try { await mudaPot(s.nome, s.folha, { pos: s.nova }, tr("simu.pot.d_pos", { nome: s.nome, v: `${s.nova} %` })); }
+    catch (er) { pinta(s, s.pos); msg(er.message, "erro"); }
+  }, true);
+  for (const t of ["pointercancel", "blur"]) addEventListener(t, (ev) => { if (t !== "blur" || ev.target === window) larga(); }, true);   // (o blur de um campo também passa aqui)
+  addEventListener("keydown", (ev) => { if (ev.key === "Escape" && setaMao) { ev.stopPropagation(); larga(); } }, true);
+}
+$("vivos").addEventListener("pointerdown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (b && ev.button === 0) { try { b.setPointerCapture(ev.pointerId); } catch (e) { /* ok */ } aperta(b.closest(".vv").dataset.alvo, ev.pointerId); } });
+$("vivos").addEventListener("keydown", (ev) => { const b = ev.target.closest(".vv-aperta"); if (!b || (ev.key !== " " && ev.key !== "Enter")) return;
+  ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) aperta(b.closest(".vv").dataset.alvo, "tecla"); });
+$("vivos").addEventListener("keyup", (ev) => { if (ev.target.closest(".vv-aperta") && (ev.key === " " || ev.key === "Enter")) ev.preventDefault(); });
+const vivoDe = (lin) => ((sim.ultimaRodada && sim.ultimaRodada.vivos) || []).find((v) => v.alvo === lin.dataset.alvo);
+$("vivos").addEventListener("input", (ev) => {
+  const rg = ev.target.closest("input[type=range]"), lin = rg && rg.closest(".vv"); if (!lin) return;
+  const v = vivoDe(lin); if (v) mostraVivo(lin, v);
+  if (v && v.pot) { pecasMao[v.alvo] = { pos: Number(rg.value), t: Date.now() }; giroBruto[v.alvo] = Number(rg.value); pintaPecas(); }   // o desenho acompanha
+  mandaVivo(lin.dataset.alvo, Number(rg.value));
+});
+$("vivos").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  const lin = b.closest(".vv");
+  if (b.classList.contains("vv-chave")) {
+    const liga = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(liga));
+    const v = vivoDe(lin); if (v) mostraVivo(lin, v);
+    pecasMao[lin.dataset.alvo] = { ligada: liga, t: Date.now() }; pintaPecas();
+    mandaVivo(lin.dataset.alvo, liga);
+  } else if (b.classList.contains("vv-pulso")) {
+    b.classList.add("vv-aceso"); setTimeout(() => b.classList.remove("vv-aceso"), 300);
+    mandaVivo(lin.dataset.alvo, true);
+  } else if (b.classList.contains("vv-gravar")) {
+    gravaDaqui();
+  } else if (b.classList.contains("vv-continuar")) {
+    controlaSim("continuar");
+  } else if (b.classList.contains("vv-virar")) {
+    viraRodada();
+  } else if (b.classList.contains("vv-repetir")) {
+    const j = vivosUi.ultimo; if (j && j.arquivo) iniciaSim({ vivos_de: j.arquivo });
+  } else if (b.classList.contains("vv-fecha")) {
+    vivosUi.fechado = vivosUi.ultimo && vivosUi.ultimo.inicio; $("vivos").hidden = true;
+  }
+});
+$("vivos").addEventListener("change", async (ev) => {     // a velocidade no meio da rodada: vale já, e para as próximas (o ⚙)
+  const s = ev.target.closest(".vv-vel"); if (!s) return;
+  sim.par.velocidade = s.value; try { localStorage.setItem("maisim-simu-sim", JSON.stringify(sim.par)); } catch (e) { /* ok */ }
+  try { await api("editor/ritmo", { velocidade: s.value || null }); } catch (e) { msg(e.message, "erro"); }
+});
+// ---------------------------------------------------------------- da bancada para o artigo (F5b; Marcelo, 19/12/2026: "o scope já
+// salva prints… para um resultado de artigo"). A bancada é para explorar; a figura sai de algo gravado e reproduzível:
+// "Gravar daqui" grava os próximos N s simulados em resolução cheia numa pasta de rodada à parte (o Comparar, o Figuras e o
+// resumo a leem como uma rodada); "Virar rodada" põe as posições de agora dos controles no circuito (Ctrl+Z desfaz), para a
+// bancada e roda de t = 0 até o fim pedido: o resultado se refaz só com o .ipes
+async function gravaDaqui() {
+  const j = sim.ultimaRodada; if (!j || !j.bancada || j.gravando) return;
+  const I = intervaloAmostra(); let conf = null;
+  const r = await modal({ titulo: escT(tr("simu.trecho_titulo")), texto: escT(tr("simu.trecho_texto")), ok: escT(tr("simu.trecho_ok")),
+    campos: [{ nome: "segundos", rotulo: escT(tr("simu.trecho_segundos")), valor: escT(numCampo(10 * (j.tfim || I * 100))) }],
+    monta: (fundo) => { conf = campoNumero(fundo.querySelector('input[name="segundos"]'), { un: "s", positivo: true,
+      extra: (s) => tr("simu.trecho_amostras", { n: milhar(Math.floor(s / I + 1e-9) + 1) }) }); conf(); },
+    valida: () => !conf || conf(true) });
+  if (!r) return;
+  try {
+    const g = await api("editor/gravar_daqui", { segundos: lerNumero(r.segundos) });
+    sim.avisoAte = Date.now() + 4000; msg(tr("simu.trecho_comecou", { n: g.trecho, s: duracao(g.segundos) }));
+  } catch (e) { sim.avisoAte = Date.now() + 8000; msg(e.message, "erro"); }
+}
+// cada trecho gravado: uma linha no histórico e, na mensagem, o link para abrir no Scope (uma vez por trecho)
+function avisaTrechos(j) {
+  const ts = j.trechos || []; if (!ts.length) return;
+  const vistos = sim.trechosVistos && sim.trechosVistos.inicio === j.inicio ? sim.trechosVistos : (sim.trechosVistos = { inicio: j.inicio, n: 0 });
+  for (const t of ts.slice(vistos.n)) {
+    const p = { n: t.n, dur: duracao(t.t1 - t.t0), t0: duracao(t.t0) }, chave = t.completo ? "simu.trecho_gravado" : "simu.trecho_parado";
+    anota(tr(chave, p), "ok"); sim.avisoAte = Date.now() + 8000;
+    $("msg").innerHTML = `${escT(tr(chave, p))} · <a href="${urlScope(t.arq, false)}" target="_blank">${escT(tr("simu.nova_aba"))}</a>`; $("msg").className = "ok";
+  }
+  vistos.n = ts.length;
+}
+async function viraRodada() {
+  const j = sim.ultimaRodada; if (!j || !j.bancada) return;
+  const pos = (j.vivos || []).filter((v) => v.tipo !== "pulso" && v.tipo !== "aperta"), I = intervaloAmostra(); let conf = null;
+  const tfim0 = Number(dados && dados.simulacao && dados.simulacao.tfim) > 0 ? Number(dados.simulacao.tfim) : 10 * (j.tfim || I * 100);
+  const lista = pos.length ? `<ul class="m-virar">${pos.map((v) => `<li>${htmlMat(v.alvo)} = ${escT(si(v.valor, v.unidade || ""))}</li>`).join("")}</ul>`
+    : `<p class="sutil">${escT(tr("simu.virar_sem_controles"))}</p>`;
+  const r = await modal({ titulo: escT(tr("simu.virar_titulo")), ok: escT(tr("simu.virar_ok")),
+    html: `<p>${escT(tr(pos.length ? "simu.virar_texto" : "simu.virar_texto_sem"))}</p>${lista}`,
+    campos: [{ nome: "tfim", rotulo: escT(tr("simu.virar_tfim")), valor: escT(numCampo(tfim0)) }],
+    monta: (fundo) => { conf = campoNumero(fundo.querySelector('input[name="tfim"]'), { un: "s", positivo: true,
+      extra: (s) => tr("simu.amostras_n", { n: milhar(amostrasDe(s, I)) }) }); conf(); },
+    valida: () => !conf || conf(true) });
+  if (!r) return;
+  const tfim = lerNumero(r.tfim);
+  msg(tr("simu.virar_parando"));
+  let v;
+  try { v = await api("editor/virar_rodada", {}); }
+  catch (e) { msg(e.message, "erro"); return; }
+  if (v.rodada) acompanha(v.rodada);                     // a bancada parada (antes da linha do que mudou, como aconteceu)
+  if (v.posicoes && v.posicoes.length) { novoEstado(v); anota(tr("simu.virar_feito", { lista: v.posicoes.map((q) => `${q.alvo} = ${si(q.valor, "")}`).join(", ") }), "ok"); }
+  await iniciaSim({ bancada: "0", tfim: String(tfim), amostras: String(amostrasDe(tfim, I)) });
 }
 // guardar a rodada (Marcelo, 22/10: "caso queira comparar ou salvar um resultado"): a pasta dela ganha .guardada e a ⚙ abre
 // com o nome da próxima (rodada_teste → rodada_teste_2), para a próxima não cair por cima desta
@@ -3451,6 +4057,7 @@ function listaGlobais(caixa, travada = false) {       // a aba "variáveis globa
 }
 addEventListener("keydown", (ev) => {      // atalhos que o navegador não usa: Ctrl+Enter inicia; Espaço pausa e continua
   if (document.querySelector(".modal-fundo") || (ev.target.closest && ev.target.closest("input, select, textarea, [contenteditable], #ctl-editor"))) return;
+  if (ev.key === " " && ev.target.closest && ev.target.closest("#vivos button")) return;   // o espaço num botão do cartão é dele (não pausa)
   if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); iniciaSim(); }
   else if (((ev.key === "s" || ev.key === "S") || (ev.key === "z" || ev.key === "Z") && ed.ligado) && (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && simulando()) { ev.preventDefault(); avisaTrava(); }
   else if ((ev.key === "s" || ev.key === "S") && (ev.ctrlKey || ev.metaKey) && !ev.shiftKey) { ev.preventDefault(); if (ed.ligado) salvar(); }
@@ -3482,9 +4089,16 @@ const IC = {
   SUBCIRCUIT: '<rect x="6" y="3" width="18" height="12" rx="2"/><path d="M2 7h4M2 11h4M24 7h4M24 11h4"/>',
   SIGNAL: '<rect x="4" y="3" width="22" height="12" rx="2"/><path d="M7 9q2-5 4 0t4 0t4 0t4 0"/>',
 };
+const IC_PECA = {
+  CHAVE: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M10.7 11.2l8.6-6"/>',
+  BOTAO: '<path d="M1 12h8M21 12h8"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M8 7.5h14M15 7.5v-4M12 3h6"/>',
+  POT: '<path d="M1 13h5M24 13h5M15 1v4"/><path d="M12 5h6l-3 4.4z" fill="currentColor"/><rect x="6" y="10.4" width="18" height="5.2" rx="1"/>',
+  LED: '<path d="M1 10h9M18 10h11"/><path d="M10 5v10l8-5z" fill="currentColor"/><path d="M18 5v10M19.5 5l3-3M22.5 7l3-3"/>',
+};
 function icone(it) {
   // a cor própria (SM roxo, controle verde) vai em --ic e o desenho usa currentColor: segue o tema e fica branca no item selecionado
   if (it.lib) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.sub}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC.SUBCIRCUIT}<circle cx="15" cy="9" r="1.6" fill="currentColor"/></svg>`;
+  if (IC_PECA[it.ci]) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC_PECA[it.ci]}</svg>`;
   if (it.ci) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.sub}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="12" height="14" rx="1.5"/><path d="M13.5 2a1.5 1.5 0 0 0 3 0M5 5h4M5 9h4M5 13h4M21 5h4M21 9h4M21 13h4"/></svg>`;
   if (it.id === "TAG") return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" style="--ic:${COR.ct}" stroke-width="1.4" stroke-linejoin="round"><path d="M1 9h4"/><path d="M5 3.5h15.5L27 9l-6.5 5.5H5z"/><circle cx="20.5" cy="9" r="1.5" fill="currentColor"/></svg>`;
   if (IC[it.id]) return `<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${IC[it.id]}</svg>`;
@@ -3513,17 +4127,23 @@ async function leCircuito(arq) {
   try { const e = await api("editor/aberto");
     if (e && !e.fechado && e.aberto === arq) { const j = await api("editor/estado");
       // (o mesmo circuito ainda: outra janela pode ter aberto outro entre as duas perguntas)
-      if (j && j.editor && j.folhas && j.arq === arq) { delete j.editor; return j; } }   // (dados.editor continua querendo dizer "editando")
+      if (j && j.editor && j.folhas && j.arq === arq) { delete j.editor; j.do_editor = true; return j; } }   // (dados.editor continua querendo dizer "editando"; do_editor: é o circuito do editor)
   } catch (er) { /* sem o editor: o arquivo */ }
   return api("circuito?arq=" + encodeURIComponent(arq));
+}
+// o circuito à vista, na URL e neste navegador: recarregar a página volta nele (abrir pela lista com o cadeado aberto não
+// escrevia, e recarregar no meio da simulação mostrava o circuito de antes, com o cartão deste)
+function lembraModelo(arq) {
+  try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
+  const q = new URLSearchParams(location.search); q.set("modelo", arq); history.replaceState(null, "", "?" + q.toString());
 }
 async function carrega(arq) {
   $("erro").textContent = ""; $("svg").innerHTML = ""; $("info").textContent = tr("simu.lendo_modelo");
   let j; try { j = await leCircuito(arq); }   // leitura: repete uma vez se a conexão cair
   catch (e) { $("erro").textContent = e.message || tr("simu.erro_ler_modelo"); $("info").textContent = ""; return; }
+  if (dados && dados.arq !== arq) esqueceVivos();         // (o "repetir os movimentos" era do outro)
   dados = j; folhaAtual = "0"; desenha(); ajusta();
-  try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
-  const q = new URLSearchParams(location.search); q.set("modelo", arq); history.replaceState(null, "", "?" + q.toString());
+  lembraModelo(arq);
   confereControleDoCircuito();
 }
 $("bt-ajustar").onclick = ajusta;
@@ -3676,7 +4296,10 @@ $("sel-modelo").onchange = async (e) => {
   // pelas mudanças não salvas (abrir o último deste navegador, se for outro, perguntaria antes)
   // Um circuito novo sem nome aberto no servidor: o "+ Novo" não abre nada antes (abrir perguntaria): mostra aquele
   const pedeNovo = !VISTA_CODIGO && new URLSearchParams(location.search).has("novo");
-  const continua = !VISTA_CODIGO && new URLSearchParams(location.search).has("continua");   // (o celular: o circuito novo sem nome do servidor, como está)
+  let continua = !VISTA_CODIGO && new URLSearchParams(location.search).has("continua");   // (o celular: o circuito novo sem nome do servidor, como está)
+  // com uma simulação andando, a página recarregada (sem um arquivo no endereço) mostra o circuito dela, e não o último arquivo
+  // deste navegador: um circuito novo, ainda sem nome, sumia da tela no meio do Run
+  if (!VISTA_CODIGO && !pedeNovo && !continua && !quer) try { continua = ["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado); } catch (e) { /* o de sempre */ }
   let semNome = null;
   if (VISTA_CODIGO || pedeNovo || continua) {
     try { const e = await api("editor/estado"); if (e && arqs.includes(e.arq)) quer = e.arq; else if ((pedeNovo || continua) && e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; }
@@ -3694,7 +4317,7 @@ $("sel-modelo").onchange = async (e) => {
   // o cadeado começa aberto (editando), a não ser que tenha sido fechado neste navegador: assim o servidor conhece o circuito
   // (as medidas e atuações do controle) sem precisar lembrar de abrir a edição
   let travado = false; try { travado = localStorage.getItem("maisim-simu-travado") === "1"; } catch (e) { /* ok */ }
-  if ((arq || fechado) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
+  if ((arq || fechado || (semNome && continua)) && (VISTA_CODIGO || !travado) && !ed.ligado) await liga(true);
   if (!VISTA_CODIGO && new URLSearchParams(location.search).has("contas")) {   // a IA do trilho, de outra página: as contas abertas
     const q = new URLSearchParams(location.search); q.delete("contas"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof abreJanelaClaude === "function") abreJanelaClaude();
@@ -3763,6 +4386,8 @@ async function circuitoMudou(m) {                       // a outra janela mudou 
     const j = await api("editor/estado"), outro = !!(m.outro && m.arq && m.arq !== ed.abertoSel);   // a mesma janela reabrindo o mesmo: nada a refazer
     if (j.fechado) { mostraFechado(j); return; }                                        // a outra janela fechou o circuito
     if (outro && m.arq !== $("sel-modelo").value && [...$("sel-modelo").options].some((o) => o.value === m.arq)) { $("sel-modelo").value = m.arq; mostraModelo(); }
+    if (outro) esqueceVivos();
+    if (outro && $("sel-modelo").value === m.arq) lembraModelo(m.arq);
     if (m.arq) ed.abertoSel = m.arq;
     const fol = folhaAtual; dados = j; if (!dados.folhas[fol]) folhaAtual = "0";
     if (m.sujo !== undefined) marcaSujo(m.sujo);
@@ -3782,12 +4407,14 @@ if (canal) canal.onmessage = async (ev) => {
 addEventListener("storage", (ev) => {                   // Δt e tempo final mudados na outra janela (o Ts do controle depende deles)
   if (ev.key !== "maisim-simu-sim") return;
   try { Object.assign(sim.par, JSON.parse(ev.newValue || "{}")); } catch (e) { /* ok */ }
+  mostraRun(); tituloPlay();                             // o botão Run e o ▶ desta janela também
   if (typeof infoTs === "function" && $("ctl-ts")) { infoTs(); infoAtraso(); }
 });
 // o idioma mudou (o PT/EN do trilho, nesta janela ou noutra): o que este arquivo escreve na página volta no idioma novo (o HTML
 // estático o aplica() já trocou). A linha de mensagens e o histórico ficam como foram escritos
 maisimI18n.aoMudar(() => {
-  titulosCabecalho(); titulosPaineis(); estadoVer(); textosRede();
+  titulosCabecalho(); titulosPaineis(); estadoVer(); textosRede(); mostraRun();
+  if (sim.ultimaRodada && !$("vivos").hidden) desenhaVivos(sim.ultimaRodada);   // o cartão (com a rodada parada, ninguém mais o redesenha)
   document.querySelectorAll(".num-lido").forEach((n) => { if (n._campo && n._campo._confere) n._campo._confere(); });   // as notas dos números
   if (typeof marcaColunas === "function") marcaColunas();   // os títulos do ⇔ da IA
   const op = $("sel-modelo").querySelector(`option[value="${NOVO}"]`);   // o circuito novo, na lista escondida e no botão do modelo
@@ -3857,7 +4484,7 @@ if (MOVEL) (() => {
     casca({ tipo: "painel", on: ha });
     if (!ha) { document.body.classList.remove("mv-cheia"); return; }
     document.body.classList.remove("mv-paleta"); alca($("props"), fechaProps); $("props").scrollTop = 0; mostraSelecionado();
-    const e = selecionado && selecionado(), bts = $("props").querySelector(".botoes");   // o Mover, ao lado do Girar
+    const e = selecionado && selecionado(), bts = [...$("props").querySelectorAll(".botoes")].find((q) => !q.closest(".em-curto"));   // o Mover, ao lado do Girar
     if (e && bts && !bts.querySelector("#mv-mover") && ed.ligado && !simulando()) {
       const b = document.createElement("button"); b.id = "mv-mover"; b.type = "button"; b.textContent = tr("simu.mv_mover");
       b.onclick = () => comecaAMover(e); bts.prepend(b); }
@@ -3900,7 +4527,7 @@ if (MOVEL) (() => {
   svg.addEventListener("pointerdown", (ev) => { if (ev.pointerType !== "touch") return; toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     const r = svg.getBoundingClientRect(), p = [...toques.values()], cx = p.reduce((a, q) => a + q.x, 0) / p.length, cy = p.reduce((a, q) => a + q.y, 0) / p.length;
     ini = { v: Object.assign({}, ver), r, cx, cy, d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0, n: p.length, moveu: false }; });
-  svg.addEventListener("pointermove", (ev) => { if (!toques.has(ev.pointerId) || !ini) return; toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  svg.addEventListener("pointermove", (ev) => { if (!toques.has(ev.pointerId) || !ini) return; toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); if (setaMao) return;
     const p = [...toques.values()], cx = p.reduce((a, q) => a + q.x, 0) / p.length, cy = p.reduce((a, q) => a + q.y, 0) / p.length;
     if (p.length !== ini.n) return;
     if (!ini.moveu && Math.hypot(cx - ini.cx, cy - ini.cy) < 8 && p.length === 1) return; ini.moveu = true;
@@ -3923,11 +4550,14 @@ if (MOVEL) (() => {
   const ajustaOriginal = ajusta;
   ajusta = function () { if ($("svg").getBoundingClientRect().height < 20) return; return ajustaOriginal.apply(this, arguments); };
   // o scope é a aba Scope da casca (não o da doca daqui): a rodada ao vivo e a terminada vão para lá
-  mostraScope = function (on, url) { if (on) casca({ tipo: "scope", url: url || urlScope(sim.ultimo) }); };
+  mostraScope = function (on, url) { if (on) casca({ tipo: "scope", url: url || scopeDeAgora() }); };
   // o andamento da rodada, para a barra de cima da casca
   const acompanhaOriginal = acompanha;
   acompanha = function (j) { const r = acompanhaOriginal.apply(this, arguments);
-    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0 }); return r; };
+    casca({ tipo: "rodada", estado: j.estado, t: j.t || 0, tfim: j.tfim || 0, nome: j.nome || "", amostras: j.amostras || 0, bancada: !!j.bancada, circuito: j.circuito || "" }); return r; };
+  // o Run: o botão ao lado do ▶ da casca acompanha o desta página
+  const mostraRunOriginal = mostraRun;
+  mostraRun = function () { mostraRunOriginal(); casca({ tipo: "run", on: $("bt-run").classList.contains("ativo"), trava: $("bt-run").disabled }); };
   // dentro de um subcircuito: o "‹ principal" (no PC, a trilha do cabeçalho, que aqui não aparece)
   const volta = document.createElement("button"); volta.id = "mv-volta"; volta.type = "button"; volta.hidden = true; volta.onclick = () => abre("0");
   document.body.append(volta);
@@ -3945,7 +4575,7 @@ if (MOVEL) (() => {
   }
   addEventListener("message", (ev) => {
     if (ev.origin !== location.origin || ev.source !== parent) return; const m = ev.data || {};
-    const pedidos = { vista: () => vista(m.vista), rodar: () => $("bt-play").click(), pausar: () => $("bt-pausa").click(), parar: () => $("bt-parar").click(),
+    const pedidos = { vista: () => vista(m.vista), run: () => $("bt-run").click(), rodar: () => $("bt-play").click(), pausar: () => $("bt-pausa").click(), parar: () => $("bt-parar").click(),
       paleta: () => { document.body.classList.remove("mv-props"); alca($("paleta"), () => { document.body.classList.remove("mv-paleta", "mv-cheia"); casca({ tipo: "painel", on: false }); });
         casca({ tipo: "painel", on: document.body.classList.toggle("mv-paleta") }); },
       // fechar: o mesmo do PC (com algo sem salvar, a pergunta: salvar, salvar como ou descartar); fechado, a casca volta ao Início
@@ -3975,14 +4605,17 @@ if (MOVEL) (() => {
     else if (ed.ligando) { try { await ed.ligando; } catch (e) { /* só ver */ } }   // a página já está abrindo a edição: o "aberto" vai quando o servidor abriu
     if (typeof ccAbre === "function") { const ccAbreOriginal = ccAbre;   // (o claude_chat.js carrega depois deste arquivo: aqui ele já está)
       ccAbre = function (on) { const r = ccAbreOriginal.apply(this, arguments); if (typeof cc !== "undefined" && cc.aberto && document.body.classList.contains("vm-controle")) casca({ tipo: "aba", aba: "ia" }); return r; }; }
-    casca({ tipo: "aberto", arq: $("sel-modelo").value || "", nome: $("sel-modelo").value === NOVO ? ed.novo : "", scope: urlScope(sim.ultimo), elementos: dados.folhas[folhaAtual].elementos.length, camadas: ["bt-controle", "bt-rotulos", "bt-medicoes", "bt-corrente"].map((id) => ({ id, on: $(id).classList.contains("ativo") })) });
+    mostraRun();                                            // a casca começa sem saber do Run
+    casca({ tipo: "aberto", arq: $("sel-modelo").value || "", nome: $("sel-modelo").value === NOVO ? ed.novo : "", scope: scopeDeAgora(), elementos: dados.folhas[folhaAtual].elementos.length, camadas: ["bt-controle", "bt-rotulos", "bt-medicoes", "bt-corrente"].map((id) => ({ id, on: $(id).classList.contains("ativo") })) });
     setTimeout(ajusta, 80);
     // o arquivo do circuito muda sem a casca pedir (Salvar como…, Novo, abrir outro aqui dentro): ela fica sabendo (o título,
     // o Exportar .msd e o Início usam o arquivo de agora)
-    let arq = "";                                          // o arquivo e, num circuito novo, o nome dele (de um novo para outro novo o arquivo não muda)
+    // (o arquivo e, num circuito novo, o nome dele: de um novo para outro novo o arquivo não muda). Parte do que o "aberto" acabou
+    // de contar: um nome dado antes da 1ª conferência também vai (o título ficava no circuito de antes)
+    const deAgora = () => { const a = $("sel-modelo").value || ""; return a + "|" + (a === NOVO ? ed.novo || "" : ""); }; let arq = deAgora();
     let nEls = dados.folhas[folhaAtual].elementos.length;   // as peças que o "aberto" já contou: a 1ª diferença já vai (Codex, #217)
-    setInterval(() => { const a = $("sel-modelo").value || "", k = a + "|" + (a === NOVO ? ed.novo || "" : "");
-      if (k !== arq) { const primeira = !arq; arq = k; if (!primeira) casca({ tipo: "arquivo", arq: a, nome: a === NOVO ? ed.novo : "" }); }
+    setInterval(() => { const a = $("sel-modelo").value || "", k = deAgora();
+      if (k !== arq) { arq = k; casca({ tipo: "arquivo", arq: a, nome: a === NOVO ? ed.novo : "" }); }
       const n = dados && dados.folhas[folhaAtual] ? dados.folhas[folhaAtual].elementos.length : -1;   // as peças da folha à vista
       if (n >= 0 && n !== nEls) { nEls = n; casca({ tipo: "elementos", n }); } }, 700);
   })();

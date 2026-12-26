@@ -1,6 +1,6 @@
 """Os CIs do MaiSim (ci/), sem servidor: cada CI de ci/ci.json tem o seu ci/<id>.ipes, com a marca "MaiSim CI: <id>"
 (o que o reconhece), os terminais iguais aos pinos do catálogo (os números de 1 a N, sem repetir), nenhum CONST dentro
-(um CONST viraria atuador do controle), nenhum caminho da máquina de quem o montou; o exemplo do catálogo existe e usa o
+(só o CMD da chave e do botão), nenhum caminho da máquina de quem o montou; o exemplo do catálogo existe e usa o
 CI; e os textos da folha de dados existem nos dois idiomas (simu.ci.<id>.descr, .resumo e um por pino)."""
 import gzip
 import json
@@ -53,7 +53,8 @@ for ident, info in sorted(cat.items()):
     ok(sorted(terms) == sorted(pinos) and sorted(list(pinos.values()) + nc) == list(range(1, len(pinos) + len(nc) + 1)),
        f"{ident}: os terminais {terms} são os pinos do catálogo, numerados de 1 a {len(pinos) + len(nc)} sem repetir ({pinos}; sem ligação {nc})")
     dentro = sub[0][1]["elementos"] if sub else []
-    ok(not [e for e in dentro if e["tipo"] == "CONST"], f"{ident}: nenhum CONST dentro (as referências são SIGNAL com amplitude 0)")
+    esperado = ["CMD"] if ident in ("CHAVE", "BOTAO") else []   # o contato, que os controles ao vivo escrevem
+    ok([e["nome"] for e in dentro if e["tipo"] == "CONST"] == esperado, f"{ident}: nenhum CONST dentro{' além do CMD' if esperado else ''} (as referências são SIGNAL com amplitude 0)")
     caminhos = [l for l in txt.splitlines() if l.startswith("path ")]
     ok(caminhos == [f"path {ident}.ipes"] and "/home/" not in txt and "C:\\" not in txt,
        f"{ident}: sem caminho da máquina de quem montou ({caminhos})")

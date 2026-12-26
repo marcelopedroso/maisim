@@ -210,6 +210,8 @@ def main():
     FAMILIA, programa = p["PackageFamilyName"], Path(p["InstallLocation"])
     fala(f"instalou em {time.time() - t0:.0f} s em {programa} (família {FAMILIA}, versão {p['Version']})")
     antes = {x.relative_to(programa) for x in programa.rglob("*")}
+    if Path("jre/legal/java.base/LICENSE") not in antes:
+        falhou(f"falta a licença do Java em {programa / 'jre' / 'legal'}")
 
     # 2. abre como o menu Iniciar
     est = abre()

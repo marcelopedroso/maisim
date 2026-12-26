@@ -10,9 +10,9 @@
 - nova conversa limpa o histórico; um exemplo (não está nos seus) é recusado; sem X-MaiSim: 403."""
 import json, os, subprocess, time, urllib.parse, urllib.request
 from pathlib import Path
+from _servidor import ambiente, SIMU_URL  # noqa: E402
 
-B = "http://127.0.0.1:7201/maisim/simu/"
-from _servidor import ambiente  # noqa: E402
+B = SIMU_URL + "/maisim/simu/"
 ENV = ambiente()
 assert ENV.get("MAISIM_CLAUDE_BIN", "").endswith("claude_falso.py"), "suba o servidor de teste com MAISIM_CLAUDE_BIN=…/claude_falso.py"
 CONF = Path(ENV["MAISIM_CLAUDE_DIR"])

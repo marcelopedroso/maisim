@@ -10,7 +10,7 @@ desenho feito com o Claude.
 | `maisim-icone-escuro.svg` | sobre fundo escuro (`#c4b5fd`, triângulo `#2b2440`), como no trilho |
 | `maisim-icone-uma-cor.svg` | impressão em uma cor (preto, triângulo branco) |
 | `maisim-favicon.svg` | o ícone da aba (diodo branco num quadrado lilás); é o `../favicon.svg` |
-| `maisim-logo.svg` | o ícone com "MaiSim" e "Open-source power electronics simulation and control platform" (texto em Inter/system-ui: para impressão, converter o texto em curvas) |
+| `maisim-logo.svg` | o ícone com "MaiSim" e "Open-source circuit simulator with AI: power, analog, digital" (texto em Inter/system-ui: para impressão, converter o texto em curvas) |
 
 - Cores: lilás `#6d28d9` (claro) e `#8b5cf6`/`#c4b5fd` (escuro), as do MaiSim.
 - **Claude do MaiSim** usa outro ícone: um balão de conversa com o brilho dentro, desenhado aqui. **Nunca** o logotipo da

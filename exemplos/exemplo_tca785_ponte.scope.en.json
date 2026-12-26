@@ -2,8 +2,9 @@
  "titulos": {
   "TCA785 — disparando uma ponte de tiristores": "TCA785 — firing a thyristor bridge",
   "Rede v_ac e tensão na carga v_dc (V)": "Mains v_ac and load voltage v_dc (V)",
-  "Rampa do C10 v_rampa (V): recomeça em cada zero": "C10 ramp v_rampa (V): restarts at every zero",
+  "Rampa do C10 v_rampa e o V11 v11_ref (V): o pulso sai quando a rampa passa do V11": "C10 ramp v_rampa and V11 v11_ref (V): the pulse comes out when the ramp passes V11",
   "Pulsos Q2 v_q2 (meia onda positiva) e Q1 v_q1 (negativa) (V)": "Pulses Q2 v_q2 (positive half-wave) and Q1 v_q1 (negative) (V)",
+  "Um ciclo, com gatilho na subida da rede v_ac: rampa v_rampa e pulsos v_q2, v_q1 (V)": "One cycle, triggered on the rising mains v_ac: ramp v_rampa and pulses v_q2, v_q1 (V)",
   "Corrente na carga i_dc (A)": "Load current i_dc (A)"
  }
 }

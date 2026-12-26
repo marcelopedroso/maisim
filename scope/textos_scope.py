@@ -8,16 +8,31 @@ T = {
     "scope_srv.nao_achei": {"pt": "não achei", "en": "not found"},
     "scope_srv.arquivo_invalido": {"pt": "arquivo inválido", "en": "invalid file"},
     "scope_srv.rota_desconhecida": {"pt": "rota desconhecida", "en": "unknown route"},
+    "scope_srv.sem_inicio": {"pt": "a rodada ao vivo não começou aqui (falta o início)", "en": "the live run did not start here (the start is missing)"},
+    "scope_srv.outra_rodada": {"pt": "outra rodada passou a publicar ao vivo depois desta", "en": "another run started publishing live after this one"},
     "scope_srv.so_maisim": {"pt": "só a página do MaiSim, nesta máquina, pode fazer isso", "en": "only the MaiSim page, on this machine, can do that"},
     # apagar gravações: por que uma ficou (o "por" de cada recusada; o "codigo" ao lado não muda com o idioma)
     "scope_srv.nao_gravacao": {"pt": "não é uma gravação do scope", "en": "not a scope recording"},
     "scope_srv.rodando": {"pt": "está rodando", "en": "running"},
     "scope_srv.guardada": {"pt": "guardada", "en": "kept"},
+    # o gatilho (GET gatilho): o pedido com um campo fora do lugar, a fonte que a rodada não tem, a rodada que já mudou
+    "scope_srv.gatilho_campo": {"pt": "gatilho: o campo {campo} está fora do esperado", "en": "trigger: the {campo} field is out of range"},
+    "scope_srv.gatilho_sem_fonte": {"pt": "gatilho: a rodada não tem o sinal {fonte}", "en": "trigger: the run has no signal {fonte}"},
+    "scope_srv.gatilho_sem_captura": {"pt": "gatilho: esta captura já não está guardada", "en": "trigger: this capture is no longer kept"},
+    "scope_srv.gatilho_outra_rodada": {"pt": "gatilho: a rodada ao vivo já é outra", "en": "trigger: the live run is another one now"},
+    "scope_srv.xy_campo": {"pt": "XY: o campo {campo} está fora do esperado", "en": "XY: the {campo} field is out of range"},
+    "scope_srv.xy_outra_rodada": {"pt": "XY: a rodada ao vivo já é outra", "en": "XY: the live run is another one now"},
     # o nome de uma rodada gravada na lista (planta · circuito · pasta · data e hora · intervalo)
     "scope_srv.planta_python": {"pt": "planta Python", "en": "Python plant"},
     "scope_srv.planta_script": {"pt": "MaiSim / script", "en": "MaiSim / script"},
     "scope_srv.quando": {"pt": "{dia}/{mes} {hora}:{min}", "en": "{mes}/{dia} {hora}:{min}"},
     "scope_srv.circuito_novo": {"pt": "novo (sem arquivo)", "en": "new (no file)"},
+    # de onde veio uma gravação da bancada (na lista de rodadas e no Figuras: uma captura não é uma rodada completa)
+    # (a janela é o último quadro em resolução cheia: numa bancada rápida, de antes do "agora" da captura — o texto diz os dois)
+    "scope_srv.origem_bancada": {"pt": "Run: a última janela ({jan} em {t0})", "en": "Continuous: the last window ({jan} at {t0})"},
+    "scope_srv.origem_trecho": {"pt": "trecho {n} do Run: {dur} a partir de {t0}", "en": "stretch {n} of the continuous run: {dur} from {t0}"},
+    "scope_srv.origem_trecho_parado": {"pt": " (parado antes do fim)", "en": " (stopped before the end)"},
+    "scope_srv.origem_captura": {"pt": "captura {n} do Run em {t} (janela de {jan} em {t0})", "en": "continuous-run capture {n} at {t} ({jan} window at {t0})"},
     # o módulo Figuras (figura.py)
     "figura.sem_matplotlib": {"pt": "as figuras para artigo usam o matplotlib, que não está instalado (na versão de programador: pip install matplotlib)",
                               "en": "the paper figures use matplotlib, which is not installed (in the developer version: pip install matplotlib)"},
@@ -26,6 +41,7 @@ T = {
     "figura.janela": {"pt": "a janela de tempo está vazia (o fim tem de vir depois do começo)", "en": "the time window is empty (the end must come after the start)"},
     "figura.sem_tempo": {"pt": "a gravação não tem o tempo (t)", "en": "the recording has no time (t)"},
     "figura.eixo.tempo": {"pt": "Tempo", "en": "Time"},
+    "figura.eixo.tempo_desde": {"pt": "Tempo desde t = {t}", "en": "Time since t = {t}"},
     "figura.eixo.tensao": {"pt": "Tensão", "en": "Voltage"},
     "figura.eixo.corrente": {"pt": "Corrente", "en": "Current"},
     "figura.eixo.potencia": {"pt": "Potência", "en": "Power"},

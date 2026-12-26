@@ -6,8 +6,9 @@ const { chromium } = require("playwright");
 const { caminho } = require("./_edicao");
 const { execFileSync } = require("child_process");
 const fs = require("fs"), path = require("path");
+const { PAGINA_URL, PASTA_SALVOS } = require("./_servidor.js");
 const SM = path.resolve(__dirname, "../../.."), PASTA = path.join(__dirname, "..", "tmp_scope_tema");
-const B = "http://localhost:7200";
+const B = PAGINA_URL;
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 const ESCURO = { fundo: "rgb(15, 17, 21)", cartao: "rgb(23, 26, 33)" }, CLARO = { fundo: "rgb(247, 248, 250)", cartao: "rgb(255, 255, 255)" };
@@ -51,7 +52,7 @@ np.savez(${JSON.stringify(arq)}, meta=np.array(json.dumps(meta)), t=t, Va=180*np
     // 2) dentro do simu (a aba scope): o simu escuro → o scope escuro; o botão de tema do trilho → os dois mudam juntos
     const ps = await ctx.newPage(); ps.on("pageerror", (e) => erros.push(e.message));
     await ps.addInitScript(() => { try { localStorage.setItem("maisim-tema", "escuro"); } catch (e) { /* ok */ } });
-    await ps.goto(`${B}/maisim/simu/?modelo=` + encodeURIComponent(caminho(require("os").homedir() + "/.cache/maisim_teste/circuitos/exemplo_controle_pwm.ipes")));
+    await ps.goto(`${B}/maisim/simu/?modelo=` + encodeURIComponent(caminho(PASTA_SALVOS + "/exemplo_controle_pwm.ipes")));
     await ps.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas && document.getElementById("maisim-nav"), null, { timeout: 30000 });
     await ps.evaluate((u) => mostraScope(true, u), url);
     let fr = null;
