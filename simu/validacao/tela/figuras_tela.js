@@ -4,6 +4,7 @@
 //    correntes e os sem unidade); a prévia (uma "folha" branca) e o tamanho da figura;
 //  - a lista dos sinais com filtro (só os escolhidos aparecem, como etiquetas); o estilo de um sinal (a cor) muda só a figura;
 //  - trocar o estilo (IEEE 2 colunas) muda a largura; 2 por linha; o PDF baixa com o nome figura_maisim_<circuito>_<data>.pdf;
+//    o pacote MATLAB baixa como .zip, com o .mat e o .m;
 //  - os cartões que recolhem (guardado ao recarregar); o "Abrir no Figuras" do scope chega com os painéis e o zoom;
 //  - em inglês, os textos trocam e a figura sai com "Time"; no tema escuro, a página escura e a prévia continua branca
 const { chromium } = require("playwright");
@@ -60,6 +61,11 @@ const espera = (pg, f, arg) => pg.waitForFunction(f, arg ?? null, { timeout: 600
     const [dl] = await Promise.all([pg.waitForEvent("download", { timeout: 60000 }), pg.click('#exportar [data-formato="pdf"]')]);
     const p = await dl.path(), cab = fs.readFileSync(p).subarray(0, 5).toString();
     ok(/^figura_maisim_exemplo_buck_\d{8}-\d{4}\.pdf$/.test(dl.suggestedFilename()) && cab === "%PDF-", `o PDF baixado: ${dl.suggestedFilename()} (${cab})`);
+    // o pacote MATLAB: o botão ao lado dos formatos, e o .zip com um nome que o MATLAB aceita para o script (sem hífen)
+    const [dm] = await Promise.all([pg.waitForEvent("download", { timeout: 60000 }), pg.click('#exportar [data-formato="matlab"]')]);
+    const zm = fs.readFileSync(await dm.path()), nm = dm.suggestedFilename().replace(/\.zip$/, "");
+    ok(/^figura_maisim_exemplo_buck_\d{8}_\d{4}\.zip$/.test(dm.suggestedFilename()) && zm.subarray(0, 2).toString() === "PK"
+      && zm.includes(nm + ".mat") && zm.includes(nm + ".m"), `o pacote MATLAB baixado: ${dm.suggestedFilename()} (com o .mat e o .m)`);
     // a página não rola, só a coluna dos ajustes; a prévia ocupa a moldura (mais larga que o tamanho real)
     const rola = await pg.evaluate(() => ({ pag: document.documentElement.scrollHeight <= innerHeight + 1, aj: getComputedStyle(document.getElementById("lado-ajustes")).overflowY }));
     ok(rola.pag && rola.aj === "auto", `a página não rola, a coluna dos ajustes sim (${JSON.stringify(rola)})`);
@@ -92,8 +98,8 @@ const espera = (pg, f, arg) => pg.waitForFunction(f, arg ?? null, { timeout: 600
     await pg.evaluate(() => { localStorage.setItem("maisim-tema", "escuro"); window.dispatchEvent(new Event("maisim-tema")); window.maisimI18n.muda("en"); });
     await pg.waitForTimeout(600);
     const en = await pg.evaluate(() => ({ h1: document.querySelector("header h1").textContent, g: document.querySelector('[data-sec="graficos"] .dobra').textContent.trim(),
-      tema: document.documentElement.dataset.tema, fundo: getComputedStyle(document.body).backgroundColor, folha: getComputedStyle(document.getElementById("previa")).backgroundColor }));
-    ok(en.h1 === "Figures" && /Plots/.test(en.g) && en.tema === "escuro" && en.fundo !== "rgb(247, 248, 250)" && en.folha === "rgb(255, 255, 255)",
+      mat: document.querySelector('#exportar [data-formato="matlab"]').title, tema: document.documentElement.dataset.tema, fundo: getComputedStyle(document.body).backgroundColor, folha: getComputedStyle(document.getElementById("previa")).backgroundColor }));
+    ok(en.h1 === "Figures" && /Plots/.test(en.g) && /script that redraws it in MATLAB/.test(en.mat) && en.tema === "escuro" && en.fundo !== "rgb(247, 248, 250)" && en.folha === "rgb(255, 255, 255)",
        `em inglês e no tema escuro: ${JSON.stringify(en)}`);
     const time = await pg.evaluate(async (rel) => { const r = await fetch("figura", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" },
       body: JSON.stringify({ arq: rel, paineis: [{ sinais: [{ canal: "v_o" }] }], estilo: { preset: "ieee1", lingua: "en" }, formato: "svg" }) }); return (await r.text()).includes("Time"); }, REL);

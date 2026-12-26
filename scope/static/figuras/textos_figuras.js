@@ -110,8 +110,11 @@ maisimI18n.add({
   "fig.exp.baixar": { pt: "Baixar:", en: "Download:" },
   "fig.exp.png": { pt: "PNG 600 dpi", en: "PNG 600 dpi" },
   "fig.exp.tiff": { pt: "TIFF 600 dpi", en: "TIFF 600 dpi" },
-  "fig.exp.info": { pt: "PDF, SVG e EPS são vetoriais, com as fontes embutidas; PNG e TIFF a 600 dpi.",
-    en: "PDF, SVG and EPS are vector files with embedded fonts; PNG and TIFF at 600 dpi." },
+  "fig.exp.info": { pt: "PDF, SVG e EPS são vetoriais, com as fontes embutidas; PNG e TIFF a 600 dpi. MATLAB: os dados e o script que redesenha a figura.",
+    en: "PDF, SVG and EPS are vector files with embedded fonts; PNG and TIFF at 600 dpi. MATLAB: the data and the script that redraws the figure." },
+  "fig.exp.matlab": { pt: "MATLAB (.mat + .m)", en: "MATLAB (.mat + .m)" },
+  "fig.exp.t_matlab": { pt: "um .zip com os dados da figura (.mat) e o script que a redesenha no MATLAB (.m)",
+    en: "a .zip with the figure's data (.mat) and the script that redraws it in MATLAB (.m)" },
   "fig.exp.gerando": { pt: "gerando o {formato}…", en: "making the {formato}…" },
   "fig.exp.baixado": { pt: "{arq} baixado", en: "{arq} downloaded" },
 });

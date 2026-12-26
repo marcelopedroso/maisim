@@ -255,15 +255,15 @@ $("bt-tudo").onclick = () => { paineis = tudo(); mudou(true); };
 $("bt-grandeza").onclick = () => { paineis = porGrandeza(); mudou(true); };
 
 // ---- a prévia e os arquivos
-function pedido(formato) {
+function pedido(formato, nome) {
   const ps = paineis.filter((p) => p.sinais.length).map((p) => ({ sinais: p.sinais.map((c) => estiloSinal(c, p)), ylabel: p.ylabel, ymin: p.ymin, ymax: p.ymax,
     legenda_xy: p.legenda_xy || null }));
   const lg = estilo.lingua || (maisimI18n.lingua() === "en" ? "en" : "pt");
   return { arq: R.arq, rotuloA, comparar: comparar.filter((c) => c.arq), t0: janela.t0, t1: janela.t1, paineis: ps,
-    estilo: { ...estilo, lingua: lg, fonte: $("sel-fonte").value || estilo.fonte }, formato };   // a fonte que a lista mostra
+    estilo: { ...estilo, lingua: lg, fonte: $("sel-fonte").value || estilo.fonte }, formato, ...(nome ? { nome } : {}) };   // a fonte que a lista mostra
 }
-async function gera(formato) {
-  const r = await fetch("figura", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(pedido(formato)) });
+async function gera(formato, nome) {                   // nome: o dos arquivos do pacote MATLAB (o .m chama o .mat por ele)
+  const r = await fetch("figura", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(pedido(formato, nome)) });
   if (!r.ok) { let m = ""; try { m = (await r.json()).erro; } catch (e) { /* sem corpo */ } throw new Error(m || `HTTP ${r.status}`); }
   if (formato === "previa") {
     try { eixos = JSON.parse(r.headers.get("X-Eixos") || "[]"); legendas = JSON.parse(r.headers.get("X-Legendas") || "[]"); }
@@ -363,10 +363,12 @@ document.querySelectorAll("#exportar button").forEach((bt) => bt.addEventListene
   const f = bt.dataset.formato; if (!R.arq) return;
   bt.disabled = true; estado(tr("fig.exp.gerando", { formato: bt.textContent }));
   try {
-    const b = await gera(f), d = new Date();
+    const d = new Date();
     // figura_maisim_<circuito>_<data> (o circuito pelo arquivo do modelo; a "planta" das rodadas do Gecko é "gecko": fora, Marcelo 30/10)
     const circ = String(R.meta.modelo || "").split(/[\\/]/).pop().replace(/\.ipes$/i, "").replace(/[^\w-]+/g, "_");
-    const nome = `figura_maisim${circ ? "_" + circ : ""}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.${f === "tiff" ? "tif" : f}`;
+    const nome = `figura_maisim${circ ? "_" + circ : ""}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`.replace(/-/g, f === "matlab" ? "_" : "-")
+      + `.${{ tiff: "tif", matlab: "zip" }[f] || f}`;   // (o pacote MATLAB: um nome que o MATLAB aceita para o script, sem hífen)
+    const b = await gera(f, f === "matlab" ? nome.replace(/\.zip$/, "") : "");
     const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = nome; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     estado(tr("fig.exp.baixado", { arq: nome }));

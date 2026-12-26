@@ -63,6 +63,12 @@ def fmt_dur(s):
     return f"{int(s // 3600)} h {int(s % 3600 // 60):02d} min"
 
 
+def ref_tempo(meta, t0, t1):
+    """O instante de onde o eixo do tempo conta: o começo do trecho, num trecho longe do zero de um Run; senão 0."""
+    do_run = isinstance(meta, dict) and bool(meta.get("bancada") or meta.get("origem"))
+    return t0 if do_run and t0 > 0 and t0 >= 10 * (t1 - t0) else 0.0
+
+
 def rotulo(chave, lg):
     """Um rótulo da figura (o tempo, a grandeza do eixo Y) no idioma dela, não no do pedido."""
     with lingua.com(lg):
@@ -235,8 +241,7 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
     # um trecho longe do zero de um Run (a janela dos 37 min, uma captura, um "Gravar daqui"): o eixo conta desde o começo do
     # trecho ("Tempo desde 37 min 12 s (ms)"), não 2232,0001… s, em que os números do eixo nem se distinguem. A rodada com
     # fim fica como sempre: refazer a figura de um artigo dá o mesmo eixo
-    do_run = isinstance(meta, dict) and bool(meta.get("bancada") or meta.get("origem"))
-    ref = t0 if do_run and t0 > 0 and t0 >= 10 * (t1 - t0) else 0.0
+    ref = ref_tempo(meta, t0, t1)
     esc, ut = _unidade_tempo(t0 - ref, t1 - ref)
     largura = float(est["largura"])
     n = len(paineis)
