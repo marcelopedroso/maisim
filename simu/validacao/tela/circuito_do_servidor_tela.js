@@ -1,7 +1,8 @@
 // qual circuito a página abre sem ?modelo= no endereço (instância de teste: página → simu; Marcelo, 26/12: o Scope mostrava ao
 // vivo a rodada pedida pela API, e o desenho era o do exemplo). Num navegador limpo: com uma rodada andando, o circuito dela,
 // também fora da lista do Abrir (numa subpasta), e o último deste navegador não passa na frente; sem rodada, o que o editor tem
-// aberto, salvo ou ainda sem nome, antes do exemplo; o exemplo só quando não há nada. Um ?modelo= que existe continua valendo.
+// aberto, salvo ou ainda sem nome, antes do exemplo; o exemplo só quando não há nada, e sem ficar gravado como o último. Um
+// ?modelo= que existe continua valendo, mas a página recarregada (o ?modelo= dela foi ela mesma que escreveu) segue a rodada.
 // Durante a rodada, a página não abre nem descarta nada no motor: confere os pedidos dela e o que o servidor tem
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
@@ -22,7 +23,7 @@ const curto = (a) => (a || "nada").split("/").pop();
 (async () => {
   let b;
   // a página num navegador limpo (ou com o último circuito dele): o que ela mostra depois de abrir, e os pedidos que fez ao editor
-  const abre = async ({ url = "", ultimo = null, prepara = null, recarrega = false } = {}) => {
+  const abre = async ({ url = "", ultimo = null, prepara = null, recarrega = null } = {}) => {
     const ctx = await b.newContext({ viewport: { width: 1400, height: 850 }, locale: "pt-BR" }), pg = await ctx.newPage(), pedidos = [], erros = [];
     if (ultimo) await ctx.addInitScript((a) => { if (!sessionStorage.getItem("t-cds")) { sessionStorage.setItem("t-cds", "1"); localStorage.setItem("maisim-simu-modelo", a); } }, ultimo);
     pg.on("pageerror", (e) => { if (e.message !== "Canceled") erros.push(e.message); });   // ("Canceled": o Monaco, ao trocar de arquivo)
@@ -31,11 +32,11 @@ const curto = (a) => (a || "nada").split("/").pop();
     const olha = async () => {
       await pg.waitForFunction(() => typeof ed !== "undefined" && ed.ligando && dados && dados.folhas, null, { timeout: 30000 });
       await pg.evaluate(() => Promise.race([ed.ligando, new Promise((r) => setTimeout(r, 6000))])); await pg.waitForTimeout(400);   // (uma pergunta aberta não termina)
-      return pg.evaluate(() => ({ titulo: document.title, arq: dados.arq, lista: $("sel-modelo").value, bt: document.querySelector("#bt-modelo span").textContent, nomes: dados.folhas["0"].elementos.map((e) => e.nome),
+      return pg.evaluate(() => ({ titulo: document.title, url: new URLSearchParams(location.search).get("modelo"), guardado: localStorage.getItem("maisim-simu-modelo"), arq: dados.arq, lista: $("sel-modelo").value, bt: document.querySelector("#bt-modelo span").textContent, nomes: dados.folhas["0"].elementos.map((e) => e.nome),
         editando: ed.ligado, pergunta: (document.querySelector(".modal") || { textContent: "" }).textContent.trim().slice(0, 60) }));
     };
     await pg.goto(S + url); let v = await olha();
-    if (recarrega) { await pg.reload(); v = await olha(); }
+    if (recarrega) { const antes = v; await recarrega(pg); pedidos.length = 0; await pg.reload(); v = { ...await olha(), antes: { ...antes, erros: [] } }; }   // (o que muda entre uma e outra; os pedidos: só os da recarregada)
     await ctx.close(); return { ...v, pedidos: pedidos.splice(0), erros };
   };
   const diz = (v) => `${curto(v.arq)}${v.pergunta ? `, perguntando "${v.pergunta}"` : ""}; pedidos: ${v.pedidos.join(", ") || "nenhum"}${v.erros.length ? "; ERROS " + v.erros.join(" ; ") : ""}`;
@@ -60,8 +61,13 @@ const curto = (a) => (a || "nada").split("/").pop();
     ok(v.nomes.join() === "R.77" && !v.pergunta && !v.pedidos.length && !v.erros.length && !/__/.test(v.titulo), `a janela do código com ele, e outro circuito lembrado: a dele ("${v.titulo}"; ${diz(v)})`);
     // 4. nada no editor (a 1ª vez): o exemplo
     await pede("editor/abrir", { arq: BUCK, modo: "descartar" });
-    v = await abre({ prepara: (pg) => pg.route("**/maisim/simu/editor/aberto", (r) => r.fulfill({ contentType: "application/json", body: '{"aberto": null, "fechado": false, "existe": false, "novo": false}' })) });
-    ok(mostra(v, PWM), `nada aberto no editor: o exemplo, como antes (${diz(v)})`);
+    const nada = (pg) => pg.route("**/maisim/simu/editor/aberto", (r) => r.fulfill({ contentType: "application/json", body: '{"aberto": null, "fechado": false, "existe": false, "novo": false}' }));
+    v = await abre({ prepara: nada });
+    ok(mostra(v, PWM) && !v.url && !v.guardado, `nada aberto no editor: o exemplo, como antes, sem ficar no endereço nem como o último (${v.url}, ${v.guardado}; ${diz(v)})`);
+    v = await abre({ prepara: nada, recarrega: async (pg) => { await pg.unroute("**/maisim/simu/editor/aberto"); await pede("editor/abrir", { arq: BUCK, modo: "descartar" }); } });
+    ok(v.antes.arq === PWM && mostra(v, BUCK), `do exemplo que ela escolheu sozinha, outro aberto no editor e a página recarregada: o do editor (${diz(v)})`);
+    v = await abre({ url: "?modelo=" + encodeURIComponent(PWM), recarrega: () => pede("editor/abrir", { arq: BUCK, modo: "descartar" }) });
+    ok(mostra(v, PWM) && v.url === PWM, `sem rodada, a página de um circuito recarregada: ele, como antes (${diz(v)})`);
     // 5. uma rodada andando: o circuito dela, com o navegador limpo ou com outro circuito lembrado; nada é aberto no motor
     await pede("editor/abrir", { arq: BUCK, modo: "descartar" });
     const meu = caminho((await pede("editor/salvar", { nome: NOME, pasta: "circuitos", sobrescrever: true })).salvo);
@@ -76,6 +82,9 @@ const curto = (a) => (a || "nada").split("/").pop();
     // 6. o ?modelo= de outro circuito continua valendo: o desenho dele, travado; o abrir é recusado e a rodada segue
     v = await abre({ url: "?modelo=" + encodeURIComponent(PWM) });
     ok(v.arq === PWM && !v.editando && !v.pergunta && !v.erros.length && v.pedidos.join() === "editor/abrir 409" && await igual(meu), `com a rodada andando e o ?modelo= de outro: o pedido, sem edição, e a rodada como estava (${diz(v)})`);
+    // 6b. a mesma página recarregada: o circuito da rodada (Marcelo, 26/12: o endereço que ela escreveu trazia sempre o exemplo)
+    v = await abre({ url: "?modelo=" + encodeURIComponent(PWM), recarrega: () => {} });
+    ok(v.antes.arq === PWM && mostra(v, meu) && v.url === meu && !v.pedidos.length && await igual(meu), `ela recarregada: o circuito da rodada, sem abrir nada (${diz(v)})`);
     await para();
     // 7. o circuito da rodada numa subpasta (aberto pela API: a lista do Abrir não o traz): ele, também ao recarregar e no código
     fs.mkdirSync(SUB, { recursive: true }); fs.copyFileSync(path.join(PASTA_SALVOS, NOME + ".ipes"), path.join(SUB, "na_subpasta.ipes"));
@@ -83,8 +92,8 @@ const curto = (a) => (a || "nada").split("/").pop();
     const naLista = (await pede("modelos")).some((m) => m.arq === fora);
     v = await abre();
     ok(!naLista && mostra(v, fora), `sem rodada, um circuito fora da lista aberto no editor: ele (${diz(v)})`);
-    r0 = await roda(); v = await abre({ recarrega: true });
-    ok(mostra(v, fora) && v.bt === "na_subpasta.ipes" && !v.pedidos.length && await igual(fora), `a rodada de um circuito fora da lista, aberta e recarregada: ele, sem abrir nada (${diz(v)})`);
+    r0 = await roda(); v = await abre({ recarrega: () => {} });
+    ok(mostra(v.antes, fora) && mostra(v, fora) && v.bt === "na_subpasta.ipes" && !v.pedidos.length && await igual(fora), `a rodada de um circuito fora da lista, aberta e recarregada: ele, sem abrir nada (${diz(v)})`);
     v = await abre({ url: "?vista=codigo&janela=1" });
     ok(v.arq === fora && !v.pedidos.length && !v.erros.length && await igual(fora), `a janela do código, com ela andando: a do circuito da rodada (${diz(v)})`);
     await para();

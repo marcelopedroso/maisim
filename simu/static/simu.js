@@ -4133,9 +4133,12 @@ async function leCircuito(arq) {
 }
 // o circuito à vista, na URL e neste navegador: recarregar a página volta nele (abrir pela lista com o cadeado aberto não
 // escrevia, e recarregar no meio da simulação mostrava o circuito de antes, com o cartão deste)
+let exemploSozinho = null;                       // o exemplo que a página abriu por não haver outro: não foi escolha de ninguém, e não é lembrado
 function lembraModelo(arq) {
-  try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
-  const q = new URLSearchParams(location.search); q.set("modelo", arq); history.replaceState(null, "", "?" + q.toString());
+  const q = new URLSearchParams(location.search), sozinho = arq === exemploSozinho;
+  if (!sozinho) try { localStorage.setItem("maisim-simu-modelo", arq); } catch (e) { /* ok */ }
+  if (sozinho) q.delete("modelo"); else q.set("modelo", arq);   // (o endereço de um arquivo que sumiu também não fica)
+  history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
 }
 async function carrega(arq) {
   $("erro").textContent = ""; $("svg").innerHTML = ""; $("info").textContent = tr("simu.lendo_modelo");
@@ -4271,7 +4274,7 @@ $("sel-modelo").onchange = async (e) => {
   if (e.target.value === NOVO) return;
   if (ed.novo && !(await confirma(escT(tr("simu.novo_nao_salvo")), tr("simu.abrir_descarta_html", { nome: ed.novo }), escT(tr("simu.descartar")), true))) {
     e.target.value = NOVO; mostraModelo(); return; }
-  ed.novo = null; await recarregaModelos(e.target.value);
+  ed.novo = null; exemploSozinho = null; await recarregaModelos(e.target.value);
   ed.ligado ? liga(true) : carrega(e.target.value);
 };
 (async () => {
@@ -4301,9 +4304,11 @@ $("sel-modelo").onchange = async (e) => {
   // Um circuito novo sem nome aberto no servidor: o "+ Novo" não abre nada antes (abrir perguntaria): mostra aquele
   const pedeNovo = !VISTA_CODIGO && new URLSearchParams(location.search).has("novo");
   let continua = !VISTA_CODIGO && new URLSearchParams(location.search).has("continua");   // (o celular: o circuito novo sem nome do servidor, como está)
-  // com uma simulação andando, a página recarregada (sem um arquivo que exista no endereço) mostra o circuito dela, e não o último arquivo
-  // deste navegador: um circuito novo, ainda sem nome, sumia da tela no meio do Run
-  if (!VISTA_CODIGO && !pedeNovo && !continua && !arqs.includes(quer)) try { continua = ["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado); } catch (e) { /* o de sempre */ }
+  // com uma simulação andando, a página recarregada (ou sem um arquivo que exista no endereço) mostra o circuito dela, e não o último
+  // arquivo deste navegador: um circuito novo, ainda sem nome, sumia da tela no meio do Run. O ?modelo= de uma página recarregada
+  // (ou do Voltar) foi quase sempre ela mesma que escreveu (lembraModelo): só o de um endereço aberto agora, um link, é um pedido e vale
+  const pedido = arqs.includes(quer) && (performance.getEntriesByType("navigation")[0] || { type: "navigate" }).type === "navigate";
+  if (!VISTA_CODIGO && !pedeNovo && !continua && !pedido) try { continua = ["preparando", "rodando", "pausada"].includes((await api("editor/rodada")).estado); } catch (e) { /* o de sempre */ }
   let semNome = null;
   if (VISTA_CODIGO || pedeNovo || continua) {
     try { const e = await api("editor/estado"); if (e && arqs.includes(e.arq)) quer = e.arq; else if ((pedeNovo || continua || srv.novo) && e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; }
@@ -4317,6 +4322,7 @@ $("sel-modelo").onchange = async (e) => {
     else if (srv.novo) try { const e = await api("editor/estado"); if (e && !e.fechado && /^\(/.test(e.arq || "")) semNome = e; } catch (e) { /* o de sempre */ }
   }
   const arq = fechado || semNome ? null : arqs.includes(quer) ? quer : (arqs.find((a) => a.endsWith("exemplo_controle_pwm.ipes")) || arqs[0]);   // a 1ª vez: o buck com PWM
+  if (arq && arq !== quer) exemploSozinho = arq;
   if (arq) { sel.value = arq; mostraModelo(); await carrega(arq); }
   else if (fechado) { try { mostraFechado(await api("editor/estado")); } catch (e) { /* ok */ } }
   else if (semNome) {                                   // o que está no servidor, como um circuito novo (sem abrir nada: o novo pergunta)
