@@ -1879,6 +1879,7 @@ maisimI18n.add({
   "simu.t_esconder_tudo": { pt: "esconder tudo: controle, rótulos, medições e corrente", en: "hide everything: control, labels, measurements and current" },
   "simu.t_mostrar_tudo": { pt: "mostrar tudo: controle, rótulos, medições e corrente", en: "show everything: control, labels, measurements and current" },
   "simu.grupo_novo": { pt: "novo", en: "new" },
+  "simu.grupo_aberto": { pt: "aberto no editor", en: "open in the editor" },
   "simu.op_novo": { pt: "✱ {nome} (novo, não salvo)", en: "✱ {nome} (new, not saved)" },
   "simu.nenhum_aberto": { pt: "nenhum circuito aberto", en: "no circuit open" },
   "simu.nao_listou": { pt: "não consegui listar os modelos: {erro}", en: "could not list the circuits: {erro}" },
