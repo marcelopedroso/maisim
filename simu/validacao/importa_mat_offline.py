@@ -250,5 +250,5 @@ for ruim in ("x/../../../fora", "x/../../fora", "x/../.."):           # sem a li
         importa_mat._pasta_nova(T2, ruim); ok(False, f"o caminho conferido: {ruim!r}")
     except importa_mat.ErroImporta as e_:
         ok(bool(str(e_)), f"um nome que sairia da pasta ({ruim!r}) é recusado: {e_}")
-ok(importa_mat._pasta_nova(T2, "certo").parent == T2.resolve(), "e o nome certo passa")
+ok(importa_mat._pasta_nova(T2, "certo").parent == T2, "e o nome certo passa, na pasta como foi pedida")
 print("\nTUDO OK" if not falhas else f"\n{falhas} FALHA(S)"); sys.exit(1 if falhas else 0)
