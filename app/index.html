@@ -133,10 +133,10 @@
         footer a { color:var(--acento); text-decoration:none; } footer a:hover { text-decoration:underline; }
         #sobre-versao { margin:8px 0 0; font-size:13px; opacity:.85; } #sobre-versao[hidden] { display:none; }
         #creditos { margin-top:12px; line-height:1.55; } #creditos[hidden] { display:none; } #creditos ul { margin:6px 0 10px; padding-left:18px; }
-        /* os botões de uma simulação: juntos, ao lado do nome ou, se não couberem, na linha de baixo */
-        .rodada:has(.acoes) { flex-wrap:wrap; } .rodada:has(.acoes) .info { flex-basis:150px; }
-        .rodada .acoes { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px 12px; min-width:0; } .rodada .acoes a.da-gravacao { flex:0 1 auto; }
-        @media (max-width:560px) { .rodada { flex-wrap:wrap; } .rodada .info, .rodada:has(.acoes) .info { flex-basis:100%; } .rodada .acoes { justify-content:flex-start; } }
+        /* uma simulação: o nome na linha dele, sempre inteiro (nomes parecidos só diferem no fim; se não couber, quebra), e os botões embaixo, com a lixeira na ponta */
+        .rodada:has(.acoes) { flex-wrap:wrap; row-gap:8px; } .rodada:has(.acoes) .info { flex-basis:100%; } .rodada:has(.acoes) b { white-space:normal; overflow-wrap:anywhere; }
+        .rodada .acoes { flex:1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; min-width:0; } .rodada .acoes a.da-gravacao { flex:0 1 auto; } .rodada .acoes .apagar { margin-left:auto; }
+        @media (max-width:560px) { .rodada { flex-wrap:wrap; } .rodada .info { flex-basis:100%; } }
     </style>
 </head>
 
@@ -500,7 +500,7 @@
                         (n > 1 ? `<button class="n-rodadas" type="button" data-circ="${esc(r.modelo)}" title="${esc(tr("inicio.n_rodadas_title"))}">${esc(tr("inicio.n_rodadas", { n }))}</button>` : "") +
                         (r.pasta ? `<button class="guardar" type="button" data-guardar="${r.guardada ? 0 : 1}" title="${esc(tr(r.guardada ? "inicio.desguardar_title" : "inicio.guardar_title"))}">${esc(tr(r.guardada ? "inicio.desguardar" : "inicio.guardar"))}</button>` : "") +
                         `<a href="/maisim/scope/?a=${encodeURIComponent(r.arq)}">${esc(tr("inicio.ver_scope"))}</a>` +
-                        (c ? `<a href="/maisim/simu/?modelo=${encodeURIComponent(c.arq)}">${esc(tr("inicio.abrir_circuito"))}</a>` : "") +
+                        (c ? `<a href="/maisim/simu/?modelo=${encodeURIComponent(c.arq)}" title="${esc(tr("inicio.abrir_circuito_title"))}">${esc(tr("inicio.abrir_circuito"))}</a>` : "") +
                         (r.do_simu && r.pasta ? `<a class="da-gravacao" href="/maisim/simu/?novo=1&gravacao=${encodeURIComponent(r.arq)}" title="${esc(tr("inicio.abrir_gravacao_title"))}">${esc(tr("inicio.abrir_gravacao"))}</a>` : "") +
                         `<button class="apagar" type="button" title="${esc(tr(r.pasta ? "inicio.apagar_title_pasta" : "inicio.apagar_title_npz"))}" aria-label="${esc(tr("inicio.apagar_aria", { nome: r.nome }))}">${LIXO}</button></div></div>`; };
                 let listaVis = [], apagando = false, soCirc = "";   // soCirc: o caminho do circuito do "N rodadas" ("" = todos)

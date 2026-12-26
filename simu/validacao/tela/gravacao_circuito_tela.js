@@ -14,8 +14,9 @@ const api = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const fim = async (j) => { while (["rodando", "pausada", "preparando"].includes(j.estado)) { await espera(200); j = await api("editor/rodada"); } return j; };
 const curvas = (arq) => fetch(`${SCOPE_URL}/maisim/scope/rodada?arq=${encodeURIComponent(arq)}`).then((r) => r.json());
-const T = { pt: "Abrir o circuito desta simulação", en: "Open this simulation's circuit" };
-const NOME = "grav_tela", NOVO = /^grav_tela_\d{4}-\d\d-\d\d_\d{6}(_\d+)?$/;
+const T = { pt: "Abrir o circuito desta simulação", en: "Open this simulation's circuit" };   // no Scope
+const L = { pt: ["Circuito de hoje", "Circuito desta simulação"], en: ["Today's circuit", "This simulation's circuit"] };   // na lista
+const NOME = "grav_tela", LONGO = NOME + "_E05b_angulo_a_cada_1ms_em_C_v2" /* 40 letras, o máximo de uma rodada */, NOVO = /^grav_tela_\d{4}-\d\d-\d\d_\d{6}(_\d+)?$/;
 const da = (d) => (fs.existsSync(d) ? fs.readdirSync(d) : []);   // (numa instância nova as pastas ainda não existem)
 const limpa = () => {
   for (const f of da(PASTA_SALVOS)) if (f.startsWith(NOME)) fs.rmSync(path.join(PASTA_SALVOS, f), { force: true });
@@ -30,7 +31,7 @@ const limpa = () => {
     const c0 = (await api("editor/controle")).controle; c0.codigo += "\n# o da rodada\n";
     await api("editor/controle", { controle: c0 }); await api("editor/cor", { canal: "i_L", cor: "#123456" });
     const salvo = (await api("editor/salvar", { nome: NOME, pasta: "circuitos", sobrescrever: true })).salvo;
-    const rec = await fim(await api("editor/rodar", { dt: "2e-6", tfim: "0.003", nome: NOME, amostras: "150" }));
+    const rec = await fim(await api("editor/rodar", { dt: "2e-6", tfim: "0.003", nome: LONGO, amostras: "150" }));
     await api("editor/controle", { controle: { ...c0, codigo: c0.codigo.replace("# o da rodada", "# o de depois") } });
     await api("editor/salvar", { nome: NOME, pasta: "circuitos", sobrescrever: true });
     const disco = () => fs.readFileSync(path.join(PASTA_SALVOS, NOME + ".controle.json"), "utf8") + fs.readFileSync(path.join(PASTA_SALVOS, NOME + ".ipes")).toString("latin1"), noDisco = disco();
@@ -47,19 +48,21 @@ const limpa = () => {
     // 1. a lista de gravações, nos dois idiomas; a de um script não tem o botão
     const lista = async (P) => { await P.goto(PAGINA_URL + "/"); await P.waitForSelector("#recentes:not([hidden]) .rodada", { timeout: 30000 });
       await P.click("#bt-todas"); await P.fill("#filtro-todas", NOME); await P.waitForTimeout(300);
-      return P.evaluate(() => { const r = document.querySelector("#lista-todas .rodada"), a = r.querySelector("a.da-gravacao"), q = r.getBoundingClientRect();
-        return { txt: a && a.textContent, title: a && a.title, href: a && a.getAttribute("href"), cabe: r.scrollWidth <= r.clientWidth + 1 && [...r.querySelectorAll(".info, .acoes, .acoes > *")].every((x) => x.getBoundingClientRect().right <= q.right + 1),
+      return P.evaluate(() => { const r = document.querySelector("#lista-todas .rodada"), a = r.querySelector("a.da-gravacao"), h = r.querySelector("a[href*='modelo=']"), n = r.querySelector("b"), q = r.getBoundingClientRect(), dir = q.right - parseFloat(getComputedStyle(r).paddingRight);
+        return { txt: a && a.textContent, title: a && a.title, href: a && a.getAttribute("href"), hoje: h && h.textContent, hojeT: h && h.title, rot: n.textContent,
+          inteiro: n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1, cabe: r.scrollWidth <= r.clientWidth + 1 && [...r.querySelectorAll(".info, .acoes, .acoes > *")].every((x) => x.getBoundingClientRect().right <= dir + 1),
           nome: Math.round(r.querySelector("b").getBoundingClientRect().width) }; }); };
     const l = await lista(pg);
-    ok(l.txt === T.pt && /circuito novo/.test(l.title) && l.href === "/maisim/simu/?novo=1&gravacao=" + encodeURIComponent(rec.arquivo) && l.cabe && l.nome >= 100, `a lista de gravações: "${l.txt}" (cabe na linha: ${l.cabe}; o nome com ${l.nome} px)`);
+    ok(l.txt === L.pt[1] && l.hoje === L.pt[0] && /como ele está hoje/.test(l.hojeT) && /circuito novo/.test(l.title) && l.href === "/maisim/simu/?novo=1&gravacao=" + encodeURIComponent(rec.arquivo) && l.cabe, `a lista de gravações: "${l.hoje}" e "${l.txt}", cada um com a sua explicação (cabe na linha: ${l.cabe}; o nome com ${l.nome} px)`);
     const foto = async (nome) => { await pg.evaluate(() => document.querySelector("#recentes").scrollIntoView()); await pg.screenshot({ path: nome }); };
     await foto("gravacao_lista.png");
-    for (const w of [1000, 760, 600, 400]) { await pg.setViewportSize({ width: w, height: 900 }); const x = await lista(pg); await foto(`gravacao_lista_${w}.png`);
-      ok(x.cabe && x.nome >= 100, `a linha cabe numa janela de ${w} px (o nome com ${x.nome} px)`); }
+    for (const [w, min] of [[1500, 425], [1100, 425], [760, 425], [600, 300], [400, 180], [360, 140]]) {   // (425 px: o que o nome tinha na v0.8.2)
+      await pg.setViewportSize({ width: w, height: 900 }); const x = await lista(pg); await foto(`gravacao_lista_${w}.png`);
+      ok(x.cabe && x.rot === LONGO && x.inteiro && x.nome >= min, `numa janela de ${w} px a linha cabe e o nome comprido aparece inteiro (${x.rot}, com ${x.nome} px)`); }
     await pg.setViewportSize({ width: 1400, height: 900 });
     const cen = await b.newContext({ viewport: { width: 1400, height: 900 }, locale: "en-US" }); await cen.addInitScript(() => localStorage.setItem("maisim-lingua", "en"));
     const pen = await cen.newPage(); pen.on("pageerror", (e) => erros.push("en: " + e.message));
-    const le = await lista(pen); ok(le.txt === T.en && /new circuit/.test(le.title), `em inglês: "${le.txt}"`);
+    const le = await lista(pen); ok(le.txt === L.en[1] && le.hoje === L.en[0] && /as it is today/.test(le.hojeT) && /new circuit/.test(le.title) && le.cabe, `em inglês: "${le.hoje}" e "${le.txt}"`);
     await pg.route("**/maisim/scope/rodadas", async (r) => { const j = await (await r.fetch()).json(); await r.fulfill({ json: j.map((x) => x.arq === rec.arquivo ? { ...x, do_simu: false } : x) }); });
     const ls = await lista(pg); await pg.unroute("**/maisim/scope/rodadas");
     ok(ls.txt === null, "uma gravação que não é do simulador (um script): sem o botão");
