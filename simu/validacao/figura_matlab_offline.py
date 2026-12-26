@@ -143,6 +143,20 @@ figura_matlab.MAX_PONTOS_MAT = antes
 y = (10 + (car - 0.5))[sel]
 ok(len(V["A"]["i_L"]) <= 100 and V["A"]["i_L"].max() == y.max() and V["A"]["i_L"].min() == y.min() and "t_i_L" in V["A"] and "envelope" in m,
    f"uma curva grande demais vai pelo envelope ({len(V['A']['i_L'])} pontos, os mesmos extremos) e o script avisa")
+# um trecho longe do zero de um Run: o eixo conta desde o começo do trecho, como na figura do MaiSim; os dados ficam como estão
+def de_run(origem):
+    a = T / f"scope_run_{origem or 'fim'}.npz"
+    tt = np.arange(0.4, 0.42, 1e-5)
+    np.savez(a, meta=json.dumps(dict({"planta": "gecko"}, **({"origem": origem} if origem else {}))), t=tt, v_o=tt)
+    z, _ = figura_matlab.pacote({"arq": str(a), "paineis": [{"sinais": [{"canal": "v_o"}]}], "estilo": {"preset": "ieee1", "lingua": "en"}, "nome": "f"})
+    zf = zipfile.ZipFile(io.BytesIO(z))
+    return le_mat(zf.read("f.mat")), zf.read("f.m").decode("utf-8")
+V, m = de_run("captura")
+ok("plot(ax(1), (S.A.t - 0.4) * 1000, S.A.v_o" in m and "xlim(ax(1), [0 " in m and "'Time since t = 0.4 s (ms)'" in m and all(fecha(x) for x in m.splitlines()),
+   "o trecho de um Run: o eixo conta desde o começo do trecho")
+ok(V["A"]["t"][0, 0] == 0.4 and V["info"]["t_ref"][0, 0] == 0.4, "o .mat guarda o tempo como foi gravado, e o info diz de onde o eixo conta")
+V, m = de_run("")
+ok("plot(ax(1), S.A.t * 1000, S.A.v_o" in m and "'Time (ms)'" in m and V["info"]["t_ref"][0, 0] == 0, "a rodada com fim: o eixo de sempre")
 # os pedidos inválidos
 for ped, nome in (({"arq": A, "paineis": []}, "sem sinais"), ({"arq": A, "paineis": P, "t0": 1, "t1": 0}, "a janela vazia"),
                   ({"arq": A, "paineis": [{"sinais": [{"canal": "nao_existe"}]}]}, "só um sinal que não existe")):
