@@ -50,6 +50,28 @@ T = {
     "figura.eixo.angulo": {"pt": "Ângulo", "en": "Angle"},
     "figura.eixo.vel_angular": {"pt": "Velocidade angular", "en": "Angular speed"},
     "figura.eixo.torque": {"pt": "Torque", "en": "Torque"},
+    # o script .m do pacote MATLAB (figura_matlab.py): os comentários do começo, no idioma da figura
+    "figura.m.titulo": {"pt": "{nome}: figura feita no MaiSim (maisim.org)", "en": "{nome}: figure made with MaiSim (maisim.org)"},
+    "figura.m.dados": {"pt": "Os dados estão em {mat}, na mesma pasta: um struct por rodada (A, B…), com o tempo t em segundos e um campo por sinal.",
+                       "en": "The data is in {mat}, in the same folder: one struct per run (A, B…), with the time t in seconds and one field per signal."},
+    "figura.m.versao": {"pt": "Rode este script no MATLAB R2020b ou mais novo; ele salva a figura em PDF e em PNG ao lado dele.",
+                        "en": "Run this script in MATLAB R2020b or newer; it saves the figure as PDF and PNG next to it."},
+    "figura.m.reduzido": {"pt": "Uma curva com mais de {n} pontos na janela foi reduzida ao envelope (o mínimo e o máximo de cada trecho).",
+                          "en": "A curve with more than {n} points in the window was reduced to its envelope (the minimum and the maximum of each stretch)."},
+    # importar um .mat do MATLAB (importa_mat.py)
+    "importa_mat.v73": {"pt": "este arquivo é do formato 7.3 do MATLAB (HDF5), que o MaiSim ainda não lê. No MATLAB, salve de novo com save('arquivo.mat', 'variaveis', '-v7')",
+                        "en": "this file is in MATLAB's 7.3 format (HDF5), which MaiSim does not read yet. In MATLAB, save it again with save('file.mat', 'variables', '-v7')"},
+    "importa_mat.nao_mat": {"pt": "este arquivo não é um .mat do MATLAB (formato v5 ou v7)", "en": "this file is not a MATLAB .mat file (v5 or v7 format)"},
+    "importa_mat.corrompido": {"pt": "o arquivo .mat está incompleto ou estragado", "en": "the .mat file is incomplete or damaged"},
+    "importa_mat.grande": {"pt": "o arquivo .mat é grande demais (o limite é 256 MB). No MATLAB, salve só os sinais de que precisa",
+                           "en": "the .mat file is too large (the limit is 256 MB). In MATLAB, save only the signals you need"},
+    "importa_mat.sem_tempo": {"pt": "não achei o vetor do tempo no arquivo (procurei t, time, tempo e tout): escolha qual é",
+                              "en": "could not find the time vector in the file (looked for t, time, tempo and tout): choose which one it is"},
+    "importa_mat.sem_sinais": {"pt": "o arquivo não tem sinais: nenhum vetor numérico com um vetor de tempo do mesmo tamanho",
+                               "en": "the file has no signals: no numeric vector with a time vector of the same size"},
+    "importa_mat.so_objetos": {"pt": "o arquivo só tem objetos do MATLAB (timeseries, Dataset, tabela), que o MaiSim não lê. No MATLAB, guarde o tempo e os sinais como vetores (num struct, por exemplo) e salve de novo",
+                               "en": "the file only has MATLAB objects (timeseries, Dataset, table), which MaiSim does not read. In MATLAB, store the time and the signals as vectors (in a struct, for example) and save again"},
+    "importa_mat.gravar": {"pt": "não deu para gravar a rodada importada", "en": "could not write the imported run"},
     "figura.so_maisim": {"pt": "só a página do MaiSim gera figuras", "en": "only the MaiSim page makes figures"},
 }
 

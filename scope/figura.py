@@ -63,6 +63,12 @@ def fmt_dur(s):
     return f"{int(s // 3600)} h {int(s % 3600 // 60):02d} min"
 
 
+def ref_tempo(meta, t0, t1):
+    """O instante de onde o eixo do tempo conta: o começo do trecho, num trecho longe do zero de um Run; senão 0."""
+    do_run = isinstance(meta, dict) and bool(meta.get("bancada") or meta.get("origem"))
+    return t0 if do_run and t0 > 0 and t0 >= 10 * (t1 - t0) else 0.0
+
+
 def rotulo(chave, lg):
     """Um rótulo da figura (o tempo, a grandeza do eixo Y) no idioma dela, não no do pedido."""
     with lingua.com(lg):
@@ -187,6 +193,19 @@ def le_rodada(arq):
     return out, meta
 
 
+def _chave_nome(nome):
+    return str(nome).replace("_", "").lower()
+
+
+def casa_nomes(A, F):
+    """Uma rodada comparada (F) vista com os nomes da rodada A: o sinal de mesmo nome e, sem ele, o que só difere nas
+    maiúsculas e nos _ (v_dc e Vdc: a rodada que veio de um .mat do MATLAB e a do MaiSim)."""
+    por = {}
+    for k in F:
+        por.setdefault(_chave_nome(k), k)
+    return {**{a: F[por[_chave_nome(a)]] for a in A if a not in F and _chave_nome(a) in por}, **F}
+
+
 def _clareia(cor, f=0.45):
     from matplotlib.colors import to_rgb
     r, g, b = to_rgb(cor)
@@ -224,7 +243,7 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
     # as rodadas comparadas (Marcelo, 30/10: "um + para comparar mais de 2 casos"), cada uma com o rótulo da legenda (B, C… sem um)
     comp = [c for c in (pedido.get("comparar") or ([{"arq": pedido["arqB"]}] if pedido.get("arqB") else [])) if c and c.get("arq")]
     RODADAS = [(A, str(pedido.get("rotuloA") or ("A" if comp else "")), 0)] + \
-              [(le_rodada(resolve(c["arq"]))[0], str(c.get("rotulo") or chr(66 + i)), i + 1) for i, c in enumerate(comp[:8])]
+              [(casa_nomes(A, le_rodada(resolve(c["arq"]))[0]), str(c.get("rotulo") or chr(66 + i)), i + 1) for i, c in enumerate(comp[:8])]
     tudo = [v[0] for v in A.values()]
     t_ini = min(float(x[0]) for x in tudo) if tudo else 0.0
     t_fim = max(float(x[-1]) for x in tudo) if tudo else 1.0
@@ -235,8 +254,7 @@ def figura(pedido, resolve=lambda rel: Path(rel), info=None):
     # um trecho longe do zero de um Run (a janela dos 37 min, uma captura, um "Gravar daqui"): o eixo conta desde o começo do
     # trecho ("Tempo desde 37 min 12 s (ms)"), não 2232,0001… s, em que os números do eixo nem se distinguem. A rodada com
     # fim fica como sempre: refazer a figura de um artigo dá o mesmo eixo
-    do_run = isinstance(meta, dict) and bool(meta.get("bancada") or meta.get("origem"))
-    ref = t0 if do_run and t0 > 0 and t0 >= 10 * (t1 - t0) else 0.0
+    ref = ref_tempo(meta, t0, t1)
     esc, ut = _unidade_tempo(t0 - ref, t1 - ref)
     largura = float(est["largura"])
     n = len(paineis)

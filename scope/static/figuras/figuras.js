@@ -244,6 +244,31 @@ async function abreRodada(arq, de = null) {
   desenhaRodadas(); desenhaPaineis(); desenhaJanela(); desenhaEstilo(); mudou(false, true);
 }
 $("sel-a").addEventListener("change", (e) => abreRodada(e.target.value));
+// ---- importar um .mat do MATLAB (Marcelo, 23/12: comparar o resultado de um coautor com as rodadas daqui): o servidor grava
+// cada grupo de sinais do arquivo como uma rodada (scope/importa_mat.py); a primeira entra na figura (a A, ou mais uma para
+// comparar). Sem um vetor de tempo com nome conhecido, o servidor devolve os candidatos e a pessoa escolhe
+let matPendente = null;
+function infoMat(txt, erro) { const e = $("info-mat"); e.textContent = txt || ""; e.className = erro ? "erro" : "info"; }
+async function importaMat(arq, tempo) {
+  infoMat(tr("fig.mat.lendo", { arq: arq.name })); $("bt-importar-mat").disabled = $("bt-tempo-mat").disabled = true;
+  try {
+    const r = await fetch(`importar_mat?nome=${encodeURIComponent(arq.name)}${tempo ? "&tempo=" + encodeURIComponent(tempo) : ""}`,
+      { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-MaiSim": "1" }, body: arq });
+    const j = await r.json().catch(() => ({})), cand = j.candidatos || [];
+    matPendente = !r.ok && cand.length ? arq : null; $("escolhe-tempo").hidden = !matPendente;
+    if (matPendente) $("sel-tempo-mat").innerHTML = cand.map((c) => `<option>${escH(c)}</option>`).join("");
+    if (!r.ok) throw new Error(j.erro || tr("fig.mat.erro"));
+    const novas = j.rodadas || [];
+    RODADAS = await fetch("rodadas").then((x) => x.json()).catch(() => RODADAS);
+    if (!R.arq) await abreRodada(novas[0].arq);
+    else { if (comparar.length < 8) comparar.push({ arq: novas[0].arq, rotulo: novas[0].rotulo || "" }); desenhaRodadas(); mudou(); }
+    infoMat(tr("fig.mat.importado", { n: novas.length, arq: arq.name }));
+  } catch (e) { infoMat(e.message, true); }
+  $("bt-importar-mat").disabled = $("bt-tempo-mat").disabled = false;
+}
+$("bt-importar-mat").onclick = () => $("arq-mat").click();
+$("arq-mat").addEventListener("change", (e) => { const a = e.target.files[0]; e.target.value = ""; if (a) importaMat(a); });
+$("bt-tempo-mat").onclick = () => { if (matPendente) importaMat(matPendente, $("sel-tempo-mat").value); };
 $("rot-a").addEventListener("input", (e) => { rotuloA = e.target.value; mudou(); });
 $("bt-comparar").onclick = () => {                     // a próxima rodada da lista (a mais recente que ainda não está na figura)
   const usadas = new Set([R.arq, ...comparar.map((c) => c.arq)]), prox = RODADAS.find((r) => !usadas.has(r.arq)) || RODADAS[0];
@@ -255,15 +280,15 @@ $("bt-tudo").onclick = () => { paineis = tudo(); mudou(true); };
 $("bt-grandeza").onclick = () => { paineis = porGrandeza(); mudou(true); };
 
 // ---- a prévia e os arquivos
-function pedido(formato) {
+function pedido(formato, nome) {
   const ps = paineis.filter((p) => p.sinais.length).map((p) => ({ sinais: p.sinais.map((c) => estiloSinal(c, p)), ylabel: p.ylabel, ymin: p.ymin, ymax: p.ymax,
     legenda_xy: p.legenda_xy || null }));
   const lg = estilo.lingua || (maisimI18n.lingua() === "en" ? "en" : "pt");
   return { arq: R.arq, rotuloA, comparar: comparar.filter((c) => c.arq), t0: janela.t0, t1: janela.t1, paineis: ps,
-    estilo: { ...estilo, lingua: lg, fonte: $("sel-fonte").value || estilo.fonte }, formato };   // a fonte que a lista mostra
+    estilo: { ...estilo, lingua: lg, fonte: $("sel-fonte").value || estilo.fonte }, formato, ...(nome ? { nome } : {}) };   // a fonte que a lista mostra
 }
-async function gera(formato) {
-  const r = await fetch("figura", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(pedido(formato)) });
+async function gera(formato, nome) {                   // nome: o dos arquivos do pacote MATLAB (o .m chama o .mat por ele)
+  const r = await fetch("figura", { method: "POST", headers: { "Content-Type": "application/json", "X-MaiSim": "1" }, body: JSON.stringify(pedido(formato, nome)) });
   if (!r.ok) { let m = ""; try { m = (await r.json()).erro; } catch (e) { /* sem corpo */ } throw new Error(m || `HTTP ${r.status}`); }
   if (formato === "previa") {
     try { eixos = JSON.parse(r.headers.get("X-Eixos") || "[]"); legendas = JSON.parse(r.headers.get("X-Legendas") || "[]"); }
@@ -363,10 +388,12 @@ document.querySelectorAll("#exportar button").forEach((bt) => bt.addEventListene
   const f = bt.dataset.formato; if (!R.arq) return;
   bt.disabled = true; estado(tr("fig.exp.gerando", { formato: bt.textContent }));
   try {
-    const b = await gera(f), d = new Date();
+    const d = new Date();
     // figura_maisim_<circuito>_<data> (o circuito pelo arquivo do modelo; a "planta" das rodadas do Gecko é "gecko": fora, Marcelo 30/10)
     const circ = String(R.meta.modelo || "").split(/[\\/]/).pop().replace(/\.ipes$/i, "").replace(/[^\w-]+/g, "_");
-    const nome = `figura_maisim${circ ? "_" + circ : ""}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.${f === "tiff" ? "tif" : f}`;
+    const nome = `figura_maisim${circ ? "_" + circ : ""}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`.replace(/-/g, f === "matlab" ? "_" : "-")
+      + `.${{ tiff: "tif", matlab: "zip" }[f] || f}`;   // (o pacote MATLAB: um nome que o MATLAB aceita para o script, sem hífen)
+    const b = await gera(f, f === "matlab" ? nome.replace(/\.zip$/, "") : "");
     const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = nome; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     estado(tr("fig.exp.baixado", { arq: nome }));

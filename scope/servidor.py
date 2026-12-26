@@ -38,6 +38,8 @@ from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentr
 from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lido até o fim antes de fechar (o RST no Windows)
 import textos_scope  # noqa: E402,F401         os textos do scope nos dois idiomas (registra o catálogo)
 import figura  # noqa: E402                     as figuras para artigo (o módulo Figuras; o matplotlib só ao gerar)
+import figura_matlab  # noqa: E402              o pacote MATLAB de uma figura (.mat + .m)
+import importa_mat  # noqa: E402                um .mat do MATLAB como rodadas daqui
 import gatilho  # noqa: E402                    o gatilho de osciloscópio (a conta aqui; a página recebe as varreduras prontas)
 from publica import junta_tendencia  # noqa: E402   a tendência da bancada chega por pedaços
 
@@ -74,6 +76,7 @@ PREFIXO = "/maisim/scope"
 # as portas da página do MaiSim (a de uso, a isolada dos testes) e, no main(), a deste servidor: as origens que podem mandar
 # os pedidos que mudam algo (apagar, figura); um site qualquer, não (Marcelo, 01/11: "os furos, temos que executar já")
 PORTAS_PAGINA = {int(os.environ["MAISIM_PORTA_PAGINA"])} | {int(v) for v in [os.environ.get("MAISIM_PORTA_PAGINA_ISOLADA", "")] if v.isdigit()}
+LIMITE_MAT = 256 << 20                      # bytes: o maior .mat que o Figuras importa
 LIMITE_PUBLICAR = 256 << 20                  # bytes: o maior lote da publicação ao vivo (uma rodada longa manda vários)
 FIGURAS = "/maisim/figuras"                 # o módulo Figuras (figuras para artigo): a página e a figura, com as rodadas daqui
 vivo = {"meta": None, "dados": {}, "fim": False, "n": 0, "janela": 0, "bancada": None, "quando": 0.0,
@@ -331,7 +334,7 @@ GUARDADA = ".guardada"
 def pasta_da_rodada(f, meta, reais=None):
     """A pasta inteira da rodada, se a gravação é de uma rodada do simu (senão None: só o .npz). reais: os caminhos já
     resolvidos nesta varredura (a lista resolve cada pasta uma vez, não uma por gravação)."""
-    if not (meta.get("planta") in DO_SIMU or meta.get("planta") == DO_SCRIPT):
+    if not (meta.get("planta") in DO_SIMU or meta.get("planta") in (DO_SCRIPT, importa_mat.PLANTA)):   # (a importada de um .mat: uma pasta por rodada)
         return None
     try:
         reais = {} if reais is None else reais
@@ -489,6 +492,9 @@ def rotulo_rodada(f, meta=None, st=None):
     if meta.get("planta") == DO_SCRIPT:                  # o script de origem no lugar do circuito
         planta, pasta, circuito = lingua.tr("scope_srv.planta_script"), meta.get("rotulo", pasta), \
             meta.get("script") or Path(str(meta.get("modelo") or "")).stem   # o caminho dele nos scripts (projeto/main)
+    if meta.get("planta") == importa_mat.PLANTA:         # a importada de um .mat: o arquivo de origem e o grupo dele
+        planta, pasta, circuito = "MATLAB", meta.get("rotulo", pasta), str(meta.get("arquivo") or "")
+        pasta = "" if Path(circuito).stem == pasta else pasta
     if meta.get("planta") in DO_SIMU:
         pasta = meta.get("rotulo", pasta)
         mod = str(meta.get("modelo") or "")
@@ -1045,6 +1051,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return self._apagar()
         if rota == "/figura":
             return self._figura()
+        if rota == "/importar_mat":
+            return self._importar_mat()
         if rota != "/publicar":
             return self._resposta(404, {"erro": lingua.tr("scope_srv.rota_desconhecida")})
         if not publicacao_valida(self):
@@ -1342,11 +1350,37 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             return arq
         try:
             info = {}
-            dados, tipo = figura.figura(corpo, resolve, info)
+            if corpo.get("formato") == "matlab":         # o pacote MATLAB: os dados (.mat) e o script que redesenha (.m)
+                dados, tipo = figura_matlab.pacote(corpo, resolve)
+            else:
+                dados, tipo = figura.figura(corpo, resolve, info)
         except figura.ErroFigura as e:
             return self._resposta(503 if "matplotlib" in str(e) else 400, {"erro": str(e)})
         return self._resposta(200, dados, tipo, {"X-Eixos": json.dumps(info.get("eixos") or []),
                                                      "X-Legendas": json.dumps(info.get("legendas") or [])})   # onde ficou cada gráfico e cada legenda
+
+    def _importar_mat(self):
+        """Um .mat do MATLAB (o corpo do pedido, os bytes do arquivo; ?nome= o nome dele, ?tempo= o vetor do tempo, se a
+        pessoa escolheu) vira rodadas daqui (importa_mat.py). Só a página do MaiSim (X-MaiSim): grava nas rodadas."""
+        if not pedido_local(self, True):
+            return self._resposta(403, {"erro": lingua.tr("scope_srv.so_maisim")})
+        try:
+            tam = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            tam = 0
+        if tam <= 0:
+            return self._resposta(400, {"erro": lingua.tr("scope_srv.arquivo_invalido")})
+        if tam > LIMITE_MAT:
+            return self._resposta(413, {"erro": lingua.tr("importa_mat.grande")})
+        q = parse_qs(urlparse(self.path).query)
+        dados = self.rfile.read(tam)
+        try:
+            feitos = importa_mat.importa(dados, q.get("nome", [""])[0], BUSCA[0], q.get("tempo", [""])[0] or None)
+        except importa_mat.ErroImporta as e:
+            return self._resposta(400, {"erro": str(e), "candidatos": e.candidatos})
+        except OSError:
+            return self._resposta(500, {"erro": lingua.tr("importa_mat.gravar")})
+        return self._resposta(200, {"rodadas": [{"arq": nome(f), "rotulo": le_meta(f).get("rotulo", "")} for f in feitos]})
 
     def _apagar(self):
         """Apaga gravações pedidas pela tela: só scope_*.npz das pastas do scope; de uma rodada do simu, a pasta inteira
