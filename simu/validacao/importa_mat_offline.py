@@ -123,6 +123,23 @@ feitos = importa_mat.importa(b7, "C:\\dados\\Dados Figuras.mat", T)
 metas = [le_npz(a) for a in feitos]
 ok(len(feitos) == 2 and [m["rotulo"] for m, _ in metas] == ["D.none", "D.aes"] and all(a.name.startswith("scope_") and a.parent.parent == T for a in feitos),
    f"um struct por caso: uma rodada por caso ({[a.name for a in feitos]})")
+# a pasta das rodadas atrás de um link simbólico (ou num nome curto do Windows): os arquivos vêm sob a pasta PEDIDA, não
+# sob o caminho real dela, que é o nome que a lista do Scope dá à rodada
+try:
+    real = Path(tempfile.mkdtemp(prefix="maisim-importa-real-")); elo = real.parent / (real.name + "-link")
+    elo.symlink_to(real, target_is_directory=True)
+except (OSError, NotImplementedError):
+    elo = None; print("  (sem link simbólico aqui: pulado)")
+if elo is not None:
+    pelo_link = importa_mat.importa(b7, "Dados Figuras.mat", elo)
+    ok(len(pelo_link) == 2 and all(a.parent.parent == elo and a.is_file() and (real / a.parent.name / a.name).is_file() for a in pelo_link),
+       "a pasta das rodadas atrás de um link: os arquivos devolvidos ficam sob a pasta pedida")
+    try:
+        importa_mat._pasta_nova(elo, "x/../../fora"); saiu = False
+    except importa_mat.ErroImporta:
+        saiu = True
+    ok(saiu, "atrás de um link, a pasta que sairia das rodadas continua recusada")
+    elo.unlink()
 m, d = metas[1]
 ok(m["planta"] == "matlab" and m["arquivo"] == "Dados Figuras.mat" and set(d) == {"t", "Vdc", "P_Rede"} and np.array_equal(d["Vdc"], v * 2)
    and d["t"].ndim == 1 and abs(m["dt"] - 1e-5) < 1e-12 and [s["canal"] for s in m["sinais"]] == ["Vdc", "P_Rede"], "a rodada: a planta matlab, o arquivo de origem, o tempo e os sinais")

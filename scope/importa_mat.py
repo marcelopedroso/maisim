@@ -8,6 +8,7 @@ grupo de cima, se o tamanho casa. Os sinais: os vetores reais do tamanho do temp
 do tempo, uma coluna por sinal (nome_1, nome_2…). Sem tempo em grupo nenhum, ErroImporta com os candidatos (os vetores
 crescentes), para a página perguntar qual é."""
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -76,11 +77,13 @@ def _limpo(nome):
 
 def _pasta_nova(pasta, nome):
     """A pasta de uma rodada importada, conferida: o nome vem do arquivo da pessoa e do que há dentro dele, e a pasta tem
-    de ficar DENTRO da das rodadas (o _limpo já só deixa letras, números e _; isto é a segunda tranca). Fora: ErroImporta."""
+    de ficar DENTRO da das rodadas (o _limpo já só deixa letras, números e _; isto é a segunda tranca). Fora: ErroImporta.
+    Devolve a pasta como foi PEDIDA (pasta / nome), não o caminho real do dentro_de: com a pasta das rodadas atrás de um link
+    (ou num nome curto do Windows) o real é outro, e o nome da rodada tem de ser o mesmo que a lista do Scope dá."""
     d = dentro_de(Path(pasta) / f"{time.strftime('%Y-%m-%d_%H%M%S')}_{nome}", pasta)
-    if d is None:
+    if d is None or d.parent != Path(os.path.realpath(pasta)):   # (uma pasta logo abaixo da das rodadas, nada mais fundo)
         raise ErroImporta(lingua.tr("importa_mat.gravar"))
-    return d
+    return Path(pasta) / d.name
 
 
 def rodadas(variaveis, tempo=None):
