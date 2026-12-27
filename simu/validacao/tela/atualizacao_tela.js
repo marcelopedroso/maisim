@@ -59,11 +59,15 @@ const post = (pg, rota, corpo) => pg.evaluate(([r, c]) => fetch(`/maisim/simu/at
     const cx = await pg.evaluate(() => { const l = document.querySelector("#maisim-atu .sozinho"); return { vis: !!l.offsetParent, marcada: l.querySelector("input").checked, txt: l.textContent }; });
     ok(cx.vis && cx.marcada && /Procurar versões novas sozinho/.test(cx.txt) && /a cada 6 horas/.test(cx.txt), `a caixa da procura sozinha: marcada, "${cx.txt}"`);
     const servidor = () => pg.evaluate(() => fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json()).then((e) => e.sozinho));
-    await pg.click("#maisim-atu .sozinho input");
-    await pg.waitForFunction(() => fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json()).then((e) => e.sozinho === false), null, { timeout: 5000 }).catch(() => {});
+    // cada clique espera a resposta do próprio pedido: o servidor grava antes de responder, e uma resposta atrasada (a
+    // máquina ocupada) chegava depois da situação de mentira logo abaixo e pintava a de verdade por cima dela
+    const clicaCaixa = async () => {
+      const resposta = pg.waitForResponse((r) => r.url().endsWith("/maisim/simu/atualizacao/sozinho"), { timeout: 15000 });
+      await pg.click("#maisim-atu .sozinho input"); await (await resposta).finished(); await pg.waitForTimeout(50);   // (e a página a pinta)
+    };
+    await clicaCaixa();
     const desligou = await servidor();
-    await pg.click("#maisim-atu .sozinho input");
-    await pg.waitForFunction(() => fetch("/maisim/simu/atualizacao", { cache: "no-store" }).then((r) => r.json()).then((e) => e.sozinho === true), null, { timeout: 5000 }).catch(() => {});
+    await clicaCaixa();
     ok(desligou === false && await servidor() === true, `desmarcar desliga no servidor (${desligou}); marcar religa`);
     await pg.keyboard.press("Escape");
     await pg.route("**/maisim/simu/atualizacao", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...E, nova: null, verificado: null, sem_rede: false, sozinho: false }) }));
