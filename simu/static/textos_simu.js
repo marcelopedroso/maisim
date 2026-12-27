@@ -257,6 +257,8 @@ maisimI18n.add({
   "simu.sair_sem_salvar": { pt: "Sair sem salvar", en: "Leave without saving" },
   "simu.abrindo": { pt: "abrindo…", en: "opening…" },
   "simu.abrir_cancelado_fica": { pt: "abrir cancelado: continua o que está aberto", en: "open cancelled: the open one stays" },
+  "simu.abrir_recusado": { pt: "O circuito não abriu", en: "The circuit was not opened" },
+  "simu.abrir_recusado_fica": { pt: "não abriu: continua o que está aberto", en: "not opened: the open one stays" },
   "simu.abrir_cancelado": { pt: "abrir cancelado", en: "open cancelled" },
   "simu.aberto": { pt: "aberto: {arq}", en: "opened: {arq}" },
   "simu.sim_do_arquivo": { pt: "Δt = {dt}, tempo final {tfim} (do arquivo; mude na ⚙ ao lado do ▶)", en: "Δt = {dt}, end time {tfim} (from the file; change it in the ⚙ next to ▶)" },
