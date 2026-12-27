@@ -120,18 +120,11 @@ def compila(fontes, sinais, precisao):
     dll.maisim_iniciar.argtypes = [vet, ctypes.c_void_p]
     dll.maisim_passo.restype = None
     dll.maisim_passo.argtypes = [real, vet, vet, ctypes.c_void_p, vet]
-    dll.maisim_sil_n.restype = ctypes.c_int
-    dll.maisim_sil_nome.restype = ctypes.c_char_p
-    dll.maisim_sil_nome.argtypes = [ctypes.c_int]
-    dll.maisim_sil_valor.restype = ctypes.c_double
-    dll.maisim_sil_valor.argtypes = [ctypes.c_int]
-    for f in ("maisim_sil_env_para", "maisim_sil_env_chave"):
-        getattr(dll, f).restype = ctypes.c_char_p
-        getattr(dll, f).argtypes = [ctypes.c_int]
-    dll.maisim_sil_env_valor.restype = ctypes.c_double
-    dll.maisim_sil_env_valor.argtypes = [ctypes.c_int]
-    dll.maisim_sil_recebida.restype = None
-    dll.maisim_sil_recebida.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_double]
+    for f in ("maisim_sil_scope_nomes", "maisim_sil_scope_valores", "maisim_sil_env_nomes", "maisim_sil_env_valores"):
+        getattr(dll, f).restype = ctypes.c_void_p
+        getattr(dll, f).argtypes = []
+    dll.maisim_sil_recebidas.restype = ctypes.c_int
+    dll.maisim_sil_recebidas.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(ctypes.c_double)]
     dll.maisim_sil_passos.restype = ctypes.c_int            # o padrão dentro da amostra (maisim_padrao)
     dll.maisim_sil_passos.argtypes = [ctypes.c_int]
     dll.maisim_sil_padrao_usado.restype = ctypes.c_int
@@ -142,38 +135,75 @@ def compila(fontes, sinais, precisao):
     return dll
 
 
+NOME = 64                                                    # o MAISIM_SIL_NOME: um nome de até 63 bytes, completado com zeros
+_nomes_rec = [[], b""]                                       # os últimos (de, chave) recebidos e o bloco deles, pronto para o C
+_nomes_c = {"scope": (b"", []), "env": (b"", [])}            # o último bloco de nomes lido do C e os nomes dele
+
+
 def recebidas(msgs):
     """As mensagens que chegaram nesta amostra, para o maisim_recebeu: (de, chave, valor), na ordem; None fica de fora (sem
-    valor ainda); o C só recebe números."""
-    n = 0
+    valor ainda); o C só recebe números. Os nomes quase sempre são os da amostra anterior: o bloco deles é reaproveitado."""
+    nomes_, valores = [], []
     for msg in msgs:
+        de = str(msg.get("de"))
         for chave, v in (msg.get("dados") or {}).items():
             if v is None:
                 continue
             if isinstance(v, (list, tuple)):
                 raise ErroC(lingua.tr("worker_c.msg_lista", de=msg.get("de"), k=chave))
-            for nome in (str(msg.get("de")), str(chave)):     # o calço guarda até 63 bytes: cortado, seria outro nome
-                if len(nome.encode()) >= 64:
+            nomes_.append((de, chave))
+            valores.append(float(v))
+    if not nomes_:
+        return
+    if nomes_ != _nomes_rec[0]:
+        bloco = []
+        for par in nomes_:
+            for nome in par:                                 # o calço guarda até 63 bytes: cortado, seria outro nome
+                b = nome.encode()
+                if len(b) >= NOME:
                     raise ErroC(lingua.tr("worker_c.nome_longo", nome=nome))
-            n += 1
-            if n > 256:
-                raise ErroC(lingua.tr("worker_c.msgs_demais"))
-            lib.maisim_sil_recebida(str(msg.get("de")).encode(), str(chave).encode(), float(v))
+                bloco.append(b.ljust(NOME, b"\0"))
+        _nomes_rec[:] = [nomes_, b"".join(bloco)]
+    if not lib.maisim_sil_recebidas(len(valores), _nomes_rec[1], (ctypes.c_double * len(valores))(*valores)):
+        raise ErroC(lingua.tr("worker_c.msgs_demais", n=lib.maisim_sil_max()))
+
+
+def le_tabela(qual):
+    """O que o controle pôs numa tabela do calço ("scope" ou "env") nesta amostra: os nomes, (para, chave) ou ("", nome), e
+    os valores. Lidos em bloco; os nomes só são separados quando mudam de uma amostra para a outra."""
+    n = getattr(lib, f"maisim_sil_{qual}_n")()
+    if not n:
+        return [], []
+    bruto = ctypes.string_at(getattr(lib, f"maisim_sil_{qual}_nomes")(), n * 2 * NOME)
+    if bruto != _nomes_c[qual][0]:
+        ns = [bruto[k:k + NOME].rstrip(b"\0").decode("utf-8", "replace") for k in range(0, len(bruto), NOME)]
+        _nomes_c[qual] = (bruto, list(zip(ns[::2], ns[1::2])))
+    return _nomes_c[qual][1], (ctypes.c_double * n).from_address(getattr(lib, f"maisim_sil_{qual}_valores")())[:]
+
+
+def no_scope():
+    """O que o controle mandou com maisim_scope nesta amostra: {nome: valor}."""
+    if lib.maisim_sil_scope_estouro():
+        raise ErroC(lingua.tr("worker_c.scope_demais", n=lib.maisim_sil_max()))
+    pre = f"{cfg['nome']}_" if cfg["prefixar"] else ""       # o nome da instância na frente, como no Python
+    nomes_, valores = le_tabela("scope")
+    return {pre + nome: v for (_, nome), v in zip(nomes_, valores)}
 
 
 def enviadas():
     """O que o controle mandou com maisim_envia nesta amostra: uma mensagem por destino, {"para", "dados": {chave: valor}}."""
     if lib.maisim_sil_env_estouro():
-        raise ErroC(lingua.tr("worker_c.msgs_demais"))
+        raise ErroC(lingua.tr("worker_c.msgs_demais", n=lib.maisim_sil_max()))
     if lib.maisim_sil_nome_longo():
         raise ErroC(lingua.tr("worker_c.nome_longo", nome="maisim_envia / maisim_scope"))
     por = {}
-    for i in range(lib.maisim_sil_env_n()):
-        para = lib.maisim_sil_env_para(i).decode("utf-8", "replace")
-        if para not in cfg["nomes"] or para == cfg["nome"]:
-            raise ErroC(lingua.tr("worker.envia_sem_controlador", d=repr(para),
-                                  outros=", ".join(x for x in cfg["nomes"] if x != cfg["nome"]) or lingua.tr("worker.nenhum")))
-        por.setdefault(para, {})[lib.maisim_sil_env_chave(i).decode("utf-8", "replace")] = lib.maisim_sil_env_valor(i)
+    for (para, chave), v in zip(*le_tabela("env")):
+        if para not in por:
+            if para not in cfg["nomes"] or para == cfg["nome"]:
+                raise ErroC(lingua.tr("worker.envia_sem_controlador", d=repr(para),
+                                      outros=", ".join(x for x in cfg["nomes"] if x != cfg["nome"]) or lingua.tr("worker.nenhum")))
+            por[para] = {}
+        por[para][chave] = v
     return [{"para": p_, "dados": d} for p_, d in por.items()]
 
 
@@ -276,9 +306,7 @@ with lingua.com(LINGUA):
                     if not math.isfinite(v):
                         raise ErroC(lingua.tr("worker.nao_finito", k=nome, v=v))
                     out[mapa.get(nome, nome) if mapa is not None else nome] = v
-                pre = f"{cfg['nome']}_" if cfg["prefixar"] else ""   # o nome da instância na frente, como no Python
-                sc = {pre + lib.maisim_sil_nome(i).decode("utf-8", "replace"): lib.maisim_sil_valor(i) for i in range(lib.maisim_sil_n())}
-                responde({"ok": True, "a": out, "s": sc, "env": enviadas()})
+                responde({"ok": True, "a": out, "s": no_scope(), "env": enviadas()})
             elif pedido["op"] == "parametros":
                 poe_parametros({**{n: p_arr[k] for k, n in enumerate(nomes["p"])}, **pedido["p"]})
                 responde({"ok": True})
