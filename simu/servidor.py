@@ -2407,6 +2407,45 @@ def valor_do_vivo(v, x):
     return float(x)
 
 
+# os limites do código do controle, os mesmos ao guardar (confere_controle) e ao abrir: caracteres por arquivo, arquivos .py,
+# arquivos .c e .h, e o controle inteiro
+ARQ_TAM_MAX, ARQS_PY_MAX, ARQS_C_MAX, CONTROLE_TAM_MAX = 200_000, 1000, 50, 20_000_000
+ARQS_C_DO_MAISIM = ("maisim_controle.h", "maisim_sinais.h", "maisim_sil.c")
+
+
+def passa_do_limite(d):
+    """O que, no controle lido do disco (o JSON), passa dos limites do código: a frase, ou None. O limpa_controle deixaria de
+    fora o que passa; sem dizer nada, o circuito abria sem parte do código, e o próximo Salvar o apagava do arquivo."""
+    if not isinstance(d, dict):
+        return None
+    dic = lambda x: x if isinstance(x, dict) else {}
+    cod = d.get("codigo") if isinstance(d.get("codigo"), str) else ""
+    py = {k: v for k, v in dic(d.get("arquivos")).items() if ARQ_PY.match(k) and k != "controle.py" and isinstance(v, str)}
+    em_c = {k: v for k, v in dic(dic(d.get("c")).get("arquivos")).items() if ARQ_C.match(k) and k not in ARQS_C_DO_MAISIM and isinstance(v, str)}
+    grandes = [k for k, v in {"controle.py": cod, **py, **em_c}.items() if len(v) > ARQ_TAM_MAX]
+    if grandes:
+        return lingua.tr("controle.arquivo_grande", arq=", ".join(grandes[:5]) + (", …" if len(grandes) > 5 else ""))
+    if len({k.lower() for k in em_c}) > ARQS_C_MAX:
+        return lingua.tr("controle.arquivos_c_demais", n=len(em_c), max=ARQS_C_MAX)
+    if len(py) > ARQS_PY_MAX:
+        return lingua.tr("controle.arquivos_demais")
+    if len(cod) + sum(len(v) for v in py.values()) > CONTROLE_TAM_MAX:
+        return lingua.tr("controle.controle_grande")
+    return None
+
+
+def confere_limites_do_arquivo(arq_ipes):
+    """Antes de abrir um circuito: se o controle salvo com ele passa dos limites, o erro diz qual (nada abre nem muda)."""
+    f = arquivo_controle(arq_ipes)
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError, RecursionError):        # sem controle, ou ilegível: abre com o padrão, como sempre
+        return
+    motivo = passa_do_limite(d)
+    if motivo:
+        raise ErroMotor(lingua.tr("controle.nao_abre_limite", nome=Path(arq_ipes).stem, motivo=motivo, arq=f.name), codigo="controle_limite")
+
+
 def limpa_controle(d):
     """Um controle lido do disco (o <nome>.controle.json ao lado do circuito, que pode ter vindo de outra pessoa, e o
     controle de trabalho): as regras do confere_controle sem recusar — a linha ou a chave que não passa sai, o resto fica,
@@ -2426,7 +2465,7 @@ def limpa_controle(d):
     lista = lambda x: x if isinstance(x, list) else []
     texto = lambda x, n: texto_limpo(x[:n]) if isinstance(x, str) else ""
     out = {}
-    out["codigo"] = texto_limpo(d["codigo"]) if isinstance(d["codigo"], str) and len(d["codigo"]) <= 200_000 else controle_padrao()["codigo"]
+    out["codigo"] = texto_limpo(d["codigo"]) if isinstance(d["codigo"], str) and len(d["codigo"]) <= ARQ_TAM_MAX else controle_padrao()["codigo"]
     if "ativo" in d:
         out["ativo"] = bool(d["ativo"])
     if "Ts" in d:
@@ -2470,8 +2509,8 @@ def limpa_controle(d):
     if "arquivos" in d:
         total = len(out["codigo"])
         for k, v in (d["arquivos"] if isinstance(d["arquivos"], dict) else {}).items():
-            if ARQ_PY.match(k) and k != "controle.py" and isinstance(v, str) and len(v) <= 200_000 and len(arqs) < 1000 \
-                    and total + len(v) <= 20_000_000:
+            if ARQ_PY.match(k) and k != "controle.py" and isinstance(v, str) and len(v) <= ARQ_TAM_MAX and len(arqs) < ARQS_PY_MAX \
+                    and total + len(v) <= CONTROLE_TAM_MAX:
                 arqs[k] = texto_limpo(v)
                 total += len(v)
         out["arquivos"] = arqs
@@ -2500,8 +2539,8 @@ def limpa_controle(d):
         cc = d["c"] if isinstance(d["c"], dict) else {}
         arqs_c = {}
         for k, v in (cc.get("arquivos") if isinstance(cc.get("arquivos"), dict) else {}).items():
-            if ARQ_C.match(k) and k not in ("maisim_controle.h", "maisim_sinais.h", "maisim_sil.c") and isinstance(v, str) \
-                    and len(v) <= 200_000 and len(arqs_c) < 50 and not any(a.lower() == k.lower() for a in arqs_c):
+            if ARQ_C.match(k) and k not in ARQS_C_DO_MAISIM and isinstance(v, str) \
+                    and len(v) <= ARQ_TAM_MAX and len(arqs_c) < ARQS_C_MAX and not any(a.lower() == k.lower() for a in arqs_c):
                 arqs_c[k] = texto_limpo(v)
         sinc = cc.get("sinc") if isinstance(cc.get("sinc"), dict) else {}
         out["c"] = {**({"usar": bool(cc["usar"])} if "usar" in cc else {}),
@@ -5067,20 +5106,20 @@ def confere_controle(c):
             raise ErroMotor(lingua.tr("controle.vivo_repetido", alvo=v["alvo"]))
         out["vivos"].append(v)
     codigo = str(c.get("codigo", ""))
-    if len(codigo) > 200_000:
+    if len(codigo) > ARQ_TAM_MAX:
         raise ErroMotor(lingua.tr("controle.codigo_grande"))
     out["codigo"] = codigo
     arqs = {}
     for k, v in (c.get("arquivos") or {}).items():
         if not ARQ_PY.match(str(k)) or k == "controle.py":
             raise ErroMotor(lingua.tr("controle.arquivo_invalido", arq=repr(k)))
-        if not isinstance(v, str) or len(v) > 200_000:
+        if not isinstance(v, str) or len(v) > ARQ_TAM_MAX:
             raise ErroMotor(lingua.tr("controle.arquivo_grande", arq=k))
         arqs[str(k)] = v
     # limites só contra um pedido desgovernado (Marcelo, 19/10: o MMC trifásico com 19 DSPs passou dos 30 arquivos de antes)
-    if len(arqs) > 1000:
+    if len(arqs) > ARQS_PY_MAX:
         raise ErroMotor(lingua.tr("controle.arquivos_demais"))
-    if len(codigo) + sum(len(v) for v in arqs.values()) > 20_000_000:
+    if len(codigo) + sum(len(v) for v in arqs.values()) > CONTROLE_TAM_MAX:
         raise ErroMotor(lingua.tr("controle.controle_grande"))
     out["arquivos"] = arqs
     ctls = []
@@ -5116,16 +5155,16 @@ def confere_controle(c):
         raise ErroMotor(lingua.tr("controle.config_malformada"))
     arqs_c = {}
     for k, v in (cc.get("arquivos") or {}).items():
-        if not ARQ_C.match(str(k)) or str(k) in ("maisim_controle.h", "maisim_sinais.h", "maisim_sil.c"):
+        if not ARQ_C.match(str(k)) or str(k) in ARQS_C_DO_MAISIM:
             raise ErroMotor(lingua.tr("controle.arquivo_c_invalido", arq=repr(k)))
-        if not isinstance(v, str) or len(v) > 200_000:
+        if not isinstance(v, str) or len(v) > ARQ_TAM_MAX:
             raise ErroMotor(lingua.tr("controle.arquivo_grande", arq=k))
         igual = next((a for a in arqs_c if a.lower() == str(k).lower()), None)
         if igual:                                      # foo.c e Foo.c: no Windows seriam o mesmo arquivo (e a guarda FOO_H, a mesma)
             raise ErroMotor(lingua.tr("controle.arquivo_c_repetido", a=igual, b=k))
         arqs_c[str(k)] = v
-    if len(arqs_c) > 50:
-        raise ErroMotor(lingua.tr("controle.arquivos_demais"))
+    if len(arqs_c) > ARQS_C_MAX:
+        raise ErroMotor(lingua.tr("controle.arquivos_c_demais", n=len(arqs_c), max=ARQS_C_MAX))
     sinc = cc.get("sinc") if isinstance(cc.get("sinc"), dict) else {}   # a última comparação Python × C (as impressões dos dois)
     out["c"] = {"usar": bool(cc.get("usar")), "precisao": "float" if cc.get("precisao") == "float" else "double", "arquivos": arqs_c,
                 "sinc_auto": bool(cc.get("sinc_auto")),
@@ -9966,6 +10005,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     return r
                 if modo == "manter":
                     raise ErroMotor(lingua.tr("editor.manter_so_aberto"))
+                confere_limites_do_arquivo(arq)         # antes de salvar ou trocar qualquer coisa
                 if modo == "salvar":                    # grava o modelo do Gecko no arquivo dele e então abre o pedido
                     salva_aberto()
                 elif modo == "" and not editor.get("fechado"):   # fechado: nada a perder

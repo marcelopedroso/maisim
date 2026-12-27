@@ -60,6 +60,25 @@ subprocess.run([sys.executable, REINICIA])
 r = api("editor/abrir", {"arq": A}); ok(r.get("ERRO") == 409 and r.get("mesmo") is True, f"mudança não vista: pergunta ({r.get('erro')})")
 r = api("editor/abrir", {"arq": A, "modo": "manter"}); x = next(e["x"] for e in r["folhas"]["0"]["elementos"] if e["nome"] == "R.1")
 ok(r.get("mantido") and x == 14, f"manter: fica o que está no Gecko (x = {x})")
+# 8. um circuito com mais arquivos em C do que o limite: não abre e diz por quê; o aberto fica como estava (nem o "salvar e
+# abrir" grava nada) e o arquivo do outro não muda. Antes ele abria sem os arquivos a mais, e o próximo Salvar os apagava
+MUITOS = SALVOS / "nao_salvo_muitos_c.ipes"
+MUITOS.write_bytes(Path(A).read_bytes())
+FC = MUITOS.with_name("nao_salvo_muitos_c.controle.json")
+FC.write_text(json.dumps({"codigo": "x = 1\n", "c": {"usar": True, "arquivos": {f"sm{k}.c": f"int a{k};\n" for k in range(55)}}}), encoding="utf-8")
+antes_c, antes_a, ctl_a = FC.read_bytes(), Path(A).read_bytes(), api("editor/controle")["controle"]
+for modo in ("descartar", "salvar"):
+    r = api("editor/abrir", {"arq": str(MUITOS), "modo": modo})
+    ok(r.get("ERRO") == 409 and "55" in r.get("erro", "") and "50" in r.get("erro", ""), f"55 arquivos em C, {modo}: não abre e diz por quê ({r.get('erro')})")
+r = api("editor/abrir", {"arq": A}); x = next(e["x"] for e in r["folhas"]["0"]["elementos"] if e["nome"] == "R.1")
+ok(r.get("mantido") and x == 14 and api("editor/controle")["controle"] == ctl_a and Path(A).read_bytes() == antes_a,
+   f"o circuito aberto fica como estava, com a mudança por salvar (x = {x})")
+ok(FC.read_bytes() == antes_c, "o arquivo de controle do outro não mudou")
+d = json.loads(antes_c); d["c"]["arquivos"] = {k: v for k, v in d["c"]["arquivos"].items() if int(k[2:-2]) < 50}
+FC.write_text(json.dumps(d), encoding="utf-8")
+r = api("editor/abrir", {"arq": str(MUITOS), "modo": "descartar"}); n = len(api("editor/controle")["controle"]["c"]["arquivos"])
+ok("ERRO" not in r and n == 50, f"com 50, no limite: abre com todos ({n})")
+api("editor/abrir", {"arq": A, "modo": "descartar"}); MUITOS.unlink(); FC.unlink()
 # um circuito novo (a folha em branco, o controle padrão, que já traz o leitura.py e o escrita.py de modelo) não tem nada por
 # salvar: antes os arquivos-modelo contavam como controle em uso, e todo circuito novo parecia ter controle sem salvar
 api("editor/novo", {"modo": "descartar"})

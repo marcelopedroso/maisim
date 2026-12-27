@@ -1816,7 +1816,15 @@ async function ligaJa(on) {
     if (typeof recarregaControle === "function") recarregaControle();
     avisa("circuito", { arq: alvo, outro: true, sujo: ed.sujo });
   }
-  catch (e) { msg(e.message, "erro"); ed.ligado = false; document.body.classList.remove("editando"); poeCadeado(false); confereControleDoCircuito(); }
+  catch (e) {
+    // recusado antes de mexer em qualquer coisa (o controle passa dos limites): o motivo inteiro numa janela (no alto ele saía
+    // cortado) e, com outro circuito aberto no editor, a página volta a ele, em vez de mostrar o nome do que não abriu
+    const recusado = e.dados && e.dados.codigo === "controle_limite", era = ed.abertoSel;
+    if (recusado) modal({ titulo: escT(tr("simu.abrir_recusado")), texto: escT(e.message), cancelar: "" });
+    if (recusado && era && era !== NOVO && era !== $("sel-modelo").value && dados && dados.editor) {
+      $("sel-modelo").value = era; mostraModelo(); msg(tr("simu.abrir_recusado_fica"), ""); }
+    else { msg(e.message, "erro"); ed.ligado = false; document.body.classList.remove("editando"); poeCadeado(false); confereControleDoCircuito(); }
+  }
   setTimeout(() => dados && ajusta(), 50);
 }
 // a integração no Gecko (o solverType do .ipes): 0 Euler implícito, 1 trapézio, 2 Gear (BDF2). É do circuito, como uma

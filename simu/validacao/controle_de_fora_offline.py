@@ -106,6 +106,42 @@ try:
         except Exception as e:  # noqa: BLE001
             ok(False, f"{nome}: levantou {type(e).__name__}: {str(e)[:80]}")
 
+    # os limites do código: no limite abre com tudo; acima, abrir é um erro que diz o quê (antes, o que passava sumia sem
+    # aviso, e o próximo Salvar o apagava do arquivo). O arquivo no disco não muda
+    def abre_com(**muda):
+        srv.arquivo_controle(arq).write_text(json.dumps({"codigo": "x = 1\n", **muda}))
+        antes = srv.arquivo_controle(arq).read_bytes()
+        try:
+            srv.confere_limites_do_arquivo(arq)
+            erro = None
+        except srv.ErroMotor as e:
+            erro = str(e)
+        return erro, srv.arquivo_controle(arq).read_bytes() == antes
+    em_c = lambda n: {"usar": True, "arquivos": {f"sm{k}.c": f"int a{k};\n" for k in range(n)}}
+    erro, _ = abre_com(c=em_c(srv.ARQS_C_MAX))
+    ok(erro is None and len(srv.controle_do_arquivo(arq)["c"]["arquivos"]) == 50, f"50 arquivos em C: abre, com os 50 ({erro})")
+    erro, igual = abre_com(c=em_c(55))
+    ok(erro and "55" in erro and "50" in erro and "de_fora" in erro and igual, f"55 arquivos em C: não abre e diz quantos são e o máximo ({erro})")
+    grande = "x" * (srv.ARQ_TAM_MAX + 1)
+    erro, igual = abre_com(c={"arquivos": {"controle.c": "int x;\n", "tabela.h": grande}})
+    ok(erro and "tabela.h" in erro and "controle.c" not in erro and igual, f"um .h grande demais: não abre e diz qual ({erro})")
+    erro, igual = abre_com(arquivos={"bom.py": "x = 1\n", "tabela.py": grande})
+    ok(erro and "tabela.py" in erro and "bom.py" not in erro and igual, f"um .py grande demais: não abre e diz qual ({erro})")
+    erro, igual = abre_com(codigo=grande)
+    ok(erro and "controle.py" in erro and igual, f"o controle.py grande demais: não abre, em vez de abrir com o modelo no lugar ({erro})")
+    erro, igual = abre_com(arquivos={f"m{k}.py": "" for k in range(srv.ARQS_PY_MAX + 1)})
+    ok(erro and "1000" in erro and igual, f"1001 arquivos .py: não abre ({erro})")
+    erro, igual = abre_com(arquivos={f"m{k}.py": "x" * srv.ARQ_TAM_MAX for k in range(101)})
+    ok(erro and "20" in erro and igual, f"o controle inteiro grande demais: não abre ({erro})")
+    try:                                                 # e guardar pela página diz o limite do C, não o dos .py (dizia 1000)
+        srv.confere_controle({**srv.controle_padrao(), "c": em_c(55)})
+        erro = None
+    except srv.ErroMotor as e:
+        erro = str(e)
+    ok(erro and "55" in erro and "50" in erro and "1000" not in erro, f"guardar 55 arquivos em C: o erro diz o limite certo ({erro})")
+    acima = [f.name for f in sorted((RAIZ / "exemplos").rglob("*.controle.json")) if srv.passa_do_limite(json.loads(f.read_text()))]
+    ok(not acima, f"nenhum exemplo passa dos limites {acima}")
+
     # os outros arquivos ao lado do circuito (aparência, layout do scope): aninhado demais dá o padrão, sem erro
     FUNDO = "[" * 200000 + "]" * 200000
     srv.arquivo_aparencia(arq).write_text(FUNDO)
