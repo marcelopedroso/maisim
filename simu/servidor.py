@@ -7119,6 +7119,9 @@ def controle_da_gravacao(d, meta):
         # a rodada o grava com write_text: no Windows, cada fim de linha ganha um "\r". Aqui ele volta como era
         limpo = cru.replace("\r\n", "\n")
         cod, outro = (limpo, cru) if os.name == "nt" else (cru, limpo)
+        motivo = passa_do_limite({**cj, "codigo": cod})      # como no abrir (#520): o motivo certo, antes de a limpeza deixar código de fora
+        if motivo:
+            raise ErroMotor(lingua.tr("gravacao.controle_limite", pasta=d.name, motivo=motivo), codigo="controle_limite")
         c = enxuga_controladores(limpa_controle({**cj, "codigo": cod}))
         # o que a limpeza recusou (um arquivo mexido à mão, grande demais): abrir sem ele seria abrir pela metade
         c_antes = cj.get("c") if isinstance(cj.get("c"), dict) else {}

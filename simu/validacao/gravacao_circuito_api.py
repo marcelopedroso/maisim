@@ -355,6 +355,23 @@ try:
     cj["c"]["arquivos"]["../fora.c"] = "int x;\n"
     (d / "controle.json").write_text(json.dumps(cj), encoding="utf-8")
     recusa("um arquivo do controle que o MaiSim não aceita", str(npz), r"controle ligado.*fora\.c", antes)
+    # o controle além dos limites do código (#520): o motivo é o limite, e não "falta, ou não dá para ler"; no limite, abre inteiro
+    d, npz = gravacao_copiada(rec_c, "c_demais")
+    cj = json.loads((d / "controle.json").read_text(encoding="utf-8"))
+    meus = [k for k in cj["c"]["arquivos"] if not k.startswith("maisim_")]
+    extras = {f"extra_{i:02d}.c": f"/* {i} */\n" for i in range(50 - len(meus))}
+    cj["c"]["arquivos"].update({**extras, "a_mais.c": "/* o 51º */\n"})
+    (d / "controle.json").write_text(json.dumps(cj), encoding="utf-8")
+    recusa("um controle em C com arquivos demais", str(npz), r"passa dos limites.*o controle em C tem 51 arquivos.*nada foi aberto", antes)
+    cj["c"]["arquivos"].pop("a_mais.c")
+    (d / "controle.json").write_text(json.dumps(cj), encoding="utf-8")
+    r = api("editor/abrir_gravacao", {"arq": str(npz), "modo": "descartar"})
+    abertos = api("editor/controle")["controle"]["c"]["arquivos"]
+    ok("ERRO" not in r and set(extras) <= set(abertos), f"com 50 arquivos em C, o máximo, abre inteiro ({len(abertos)} arquivos; {r.get('erro')})")
+    api("editor/abrir", {"arq": arq_pi, "modo": "descartar"})
+    d, npz = gravacao_copiada(rec_pi, "py_demais")
+    (d / "controle.py").write_text("# grande\n" + "#" * 200_000, encoding="utf-8", newline="\n")
+    recusa("um controle.py grande demais", str(npz), r"passa dos limites.*controle\.py: código grande demais.*nada foi aberto", antes)
     d, npz = gravacao_copiada(rec_pi, "npz_cortado")
     npz.write_bytes(npz.read_bytes()[:300])
     recusa("a gravação cortada", str(npz), "não consegui ler a gravação", antes)

@@ -612,6 +612,8 @@ T = {
                                "en": "the circuit kept with this recording ({pasta}) is incomplete or damaged: nothing was opened"},
     "gravacao.sem_controle": {"pt": "esta simulação rodou com o controle ligado, e na pasta dela ({pasta}) falta, ou não dá para ler: {lista}. Sem isso o circuito abriria pela metade, e nada foi aberto",
                               "en": "this simulation ran with control on, and in its folder ({pasta}) these are missing or unreadable: {lista}. Without them the circuit would open incomplete, so nothing was opened"},
+    "gravacao.controle_limite": {"pt": "o controle desta simulação ({pasta}) passa dos limites do MaiSim: {motivo}. Para não perder código, nada foi aberto, e a gravação continua como estava",
+                                 "en": "the control of this simulation ({pasta}) exceeds MaiSim's limits: {motivo}. So that no code is lost, nothing was opened, and the recording is unchanged"},
     "gravacao.modo": {"pt": "modo: descartar ou salvar", "en": "mode: descartar or salvar"},
     "modelos.nao_leu": {"pt": "não consegui ler {arq}: {erro}", "en": "could not read {arq}: {erro}"},
     "editor.itens_sem_salvar": {"pt": "{itens} sem salvar", "en": "{itens} not saved"},
