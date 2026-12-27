@@ -6,73 +6,92 @@
 #include <stdlib.h>
 #include "maisim_controle.h"
 
-#define MAISIM_SIL_MAX 256
+/* quantos valores DIFERENTES cabem numa amostra, em cada um dos três: o maisim_scope, o maisim_envia e o que chegou (o worker
+   lê daqui, com o maisim_sil_max). Um central com 28 valores por submódulo passa de 580 submódulos */
+#define MAISIM_SIL_MAX 16384
 #define MAISIM_SIL_NOME 64
-static char sil_nome[MAISIM_SIL_MAX][MAISIM_SIL_NOME];
-static double sil_valor[MAISIM_SIL_MAX];
-static int sil_n;
+#define MAISIM_SIL_CASAS (2 * MAISIM_SIL_MAX)      /* potência de 2, com folga: a busca acha quase sempre na 1ª casa */
+
+/* os valores de uma amostra, na ordem em que apareceram, com o nome de cada um: (o outro controlador, a chave) nas
+   mensagens, ("", o nome) no scope. A casa vem de um hash do nome (guarda o índice + 1; 0 é vazia): com milhares de valores,
+   comparar com todos os nomes a cada chamada custava dezenas de ms por amostra. A memória é zerada e só se gasta a que se usa */
+typedef struct {
+    int n, estouro;
+    int casa[MAISIM_SIL_CASAS], onde[MAISIM_SIL_MAX];   /* onde: a casa de cada valor, para limpar só as usadas */
+    double valor[MAISIM_SIL_MAX];
+    char nome[MAISIM_SIL_MAX][2][MAISIM_SIL_NOME];
+} Tabela;
+static Tabela tab_scope, tab_env, tab_rec;
 static int nome_longo;                             /* um nome que não cabe (cortado viraria outro): o worker acusa */
 
-void maisim_scope(const char *nome, maisim_real valor) {
-    int i;
-    if (!nome) return;
-    if (strlen(nome) >= MAISIM_SIL_NOME) { nome_longo = 1; return; }
-    for (i = 0; i < sil_n; i++)
-        if (strncmp(sil_nome[i], nome, MAISIM_SIL_NOME - 1) == 0) { sil_valor[i] = (double)valor; return; }
-    if (sil_n < MAISIM_SIL_MAX) {
-        strncpy(sil_nome[sil_n], nome, MAISIM_SIL_NOME - 1);
-        sil_nome[sil_n][MAISIM_SIL_NOME - 1] = 0;
-        sil_valor[sil_n++] = (double)valor;
-    }
+static unsigned mistura(unsigned h, const char *s) {   /* FNV-1a */
+    while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+    return (h ^ 0xffu) * 16777619u;                    /* o fim do nome conta: ("ab", "c") não é ("a", "bc") */
 }
 
-int maisim_sil_n(void) { return sil_n; }
-const char *maisim_sil_nome(int i) { return sil_nome[i]; }
-double maisim_sil_valor(int i) { return sil_valor[i]; }
+/* a casa deste nome: a dele ou, se ele ainda não apareceu, a vazia onde entra (sempre há: metade das casas sobra) */
+static int acha(const Tabela *t, const char *a, const char *b) {
+    int c = (int)(mistura(mistura(2166136261u, a), b) & (MAISIM_SIL_CASAS - 1)), i;
+    while ((i = t->casa[c]) != 0 && (strcmp(t->nome[i - 1][1], b) != 0 || strcmp(t->nome[i - 1][0], a) != 0))
+        c = (c + 1) & (MAISIM_SIL_CASAS - 1);
+    return c;
+}
 
-/* as mensagens: (o outro controlador, a chave, o valor) */
-static char env_para[MAISIM_SIL_MAX][MAISIM_SIL_NOME], env_chave[MAISIM_SIL_MAX][MAISIM_SIL_NOME];
-static double env_valor[MAISIM_SIL_MAX];
-static int env_n, env_estouro;
-static char rec_de[MAISIM_SIL_MAX][MAISIM_SIL_NOME], rec_chave[MAISIM_SIL_MAX][MAISIM_SIL_NOME];
-static double rec_valor[MAISIM_SIL_MAX];
-static int rec_n;
+static void poe(Tabela *t, const char *a, const char *b, double valor) {
+    int c;
+    if (strlen(a) >= MAISIM_SIL_NOME || strlen(b) >= MAISIM_SIL_NOME) { nome_longo = 1; return; }
+    c = acha(t, a, b);
+    if (t->casa[c]) { t->valor[t->casa[c] - 1] = valor; return; }   /* o mesmo nome de novo nesta amostra: vale o último */
+    if (t->n >= MAISIM_SIL_MAX) { t->estouro = 1; return; }
+    strncpy(t->nome[t->n][0], a, MAISIM_SIL_NOME);     /* o strncpy completa com zeros: o worker compara os nomes em bloco */
+    strncpy(t->nome[t->n][1], b, MAISIM_SIL_NOME);
+    t->valor[t->n] = valor;
+    t->onde[t->n] = c;
+    t->casa[c] = ++t->n;
+}
 
-static void copia(char *dst, const char *src) { strncpy(dst, src, MAISIM_SIL_NOME - 1); dst[MAISIM_SIL_NOME - 1] = 0; }
+static void limpa(Tabela *t) {
+    int i;
+    for (i = 0; i < t->n; i++) t->casa[t->onde[i]] = 0;
+    t->n = 0; t->estouro = 0;
+}
+
+void maisim_scope(const char *nome, maisim_real valor) {
+    if (nome) poe(&tab_scope, "", nome, (double)valor);
+}
 
 void maisim_envia(const char *para, const char *chave, maisim_real valor) {
-    int i;
-    if (!para || !chave) return;
-    if (strlen(para) >= MAISIM_SIL_NOME || strlen(chave) >= MAISIM_SIL_NOME) { nome_longo = 1; return; }
-    for (i = 0; i < env_n; i++)                    /* a mesma chave ao mesmo controlador nesta amostra: vale a última */
-        if (strncmp(env_para[i], para, MAISIM_SIL_NOME - 1) == 0 && strncmp(env_chave[i], chave, MAISIM_SIL_NOME - 1) == 0) {
-            env_valor[i] = (double)valor; return;
-        }
-    if (env_n >= MAISIM_SIL_MAX) { env_estouro = 1; return; }
-    copia(env_para[env_n], para); copia(env_chave[env_n], chave); env_valor[env_n++] = (double)valor;
+    if (para && chave) poe(&tab_env, para, chave, (double)valor);
 }
 
 int maisim_recebeu(const char *de, const char *chave, maisim_real *valor) {
     int i;
     if (!de || !chave) return 0;
-    for (i = rec_n - 1; i >= 0; i--)               /* a mais recente */
-        if (strncmp(rec_de[i], de, MAISIM_SIL_NOME - 1) == 0 && strncmp(rec_chave[i], chave, MAISIM_SIL_NOME - 1) == 0) {
-            if (valor) *valor = (maisim_real)rec_valor[i];
-            return 1;
-        }
-    return 0;
+    i = tab_rec.casa[acha(&tab_rec, de, chave)];
+    if (!i) return 0;
+    if (valor) *valor = (maisim_real)tab_rec.valor[i - 1];
+    return 1;
 }
 
-int maisim_sil_env_n(void) { return env_n; }
-int maisim_sil_env_estouro(void) { return env_estouro; }
+/* o que o worker lê e escreve, em bloco (uma chamada por valor pesava mais que o controle): os nomes são 2 × 64 bytes por
+   valor, completados com zeros */
+int maisim_sil_max(void) { return MAISIM_SIL_MAX; }
 int maisim_sil_nome_longo(void) { return nome_longo; }
-const char *maisim_sil_env_para(int i) { return env_para[i]; }
-const char *maisim_sil_env_chave(int i) { return env_chave[i]; }
-double maisim_sil_env_valor(int i) { return env_valor[i]; }
-void maisim_sil_recebida(const char *de, const char *chave, double valor) {
-    if (rec_n >= MAISIM_SIL_MAX) return;
-    copia(rec_de[rec_n], de); copia(rec_chave[rec_n], chave); rec_valor[rec_n++] = valor;
+int maisim_sil_scope_n(void) { return tab_scope.n; }
+int maisim_sil_scope_estouro(void) { return tab_scope.estouro; }
+const void *maisim_sil_scope_nomes(void) { return tab_scope.nome; }
+const void *maisim_sil_scope_valores(void) { return tab_scope.valor; }
+int maisim_sil_env_n(void) { return tab_env.n; }
+int maisim_sil_env_estouro(void) { return tab_env.estouro; }
+const void *maisim_sil_env_nomes(void) { return tab_env.nome; }
+const void *maisim_sil_env_valores(void) { return tab_env.valor; }
+int maisim_sil_recebidas(int n, const char *nomes, const double *valores) {   /* na ordem de chegada; 0: não couberam */
+    int i;
+    for (i = 0; i < n; i++)
+        poe(&tab_rec, nomes + (size_t)i * 2 * MAISIM_SIL_NOME, nomes + ((size_t)i * 2 + 1) * MAISIM_SIL_NOME, valores[i]);
+    return !tab_rec.estouro;
 }
+
 /* o padrão dentro da amostra (maisim_padrao): Ts/Δt valores por atuação, guardados aqui até o worker ler */
 static double *pad_valor[MAISIM_N_U];
 static int pad_usado[MAISIM_N_U], pad_n, pad_fora;
@@ -101,6 +120,7 @@ int maisim_sil_padrao_fora(void) { return pad_fora; }
 
 void maisim_sil_limpa(void) {
     int u;
-    sil_n = 0; env_n = 0; env_estouro = 0; rec_n = 0; nome_longo = 0; pad_fora = 0;
+    limpa(&tab_scope); limpa(&tab_env); limpa(&tab_rec);
+    nome_longo = 0; pad_fora = 0;
     for (u = 0; u < MAISIM_N_U; u++) pad_usado[u] = 0;
 }
