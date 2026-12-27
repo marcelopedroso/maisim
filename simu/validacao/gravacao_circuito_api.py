@@ -300,7 +300,7 @@ try:
        f"uma captura do Run abre o circuito da pasta, com o controle ao vivo ({r.get('gravacao')})")
 
     # ---------------------------------------------------------------- as mudanças não salvas: como no abrir
-    arq_pi = str(PASTA_SALVOS / f"{PI}.ipes")
+    arq_pi = (PASTA_SALVOS / f"{PI}.ipes").as_posix()    # como o servidor o diz (no Windows também com "/")
     api("editor/abrir", {"arq": arq_pi, "modo": "descartar"})
     r = api("editor/abrir_gravacao", {"arq": rec_int["arquivo"]})
     ok("ERRO" not in r, f"sem nada por salvar, abre sem perguntar ({r.get('erro')})")
