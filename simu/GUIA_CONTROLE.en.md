@@ -401,6 +401,7 @@ through these routes (JSON):
 | Route | What for |
 |---|---|
 | `POST editor/abrir {"arq": "exemplos/exemplo_controle_pwm.ipes"}` | opens a circuit in MaiSim's Gecko (its control comes along). The server only refuses (and asks for `"descartar": true`) when the circuit changed outside the editor, through the Gecko window. A change made through the editor and not saved is lost without warning: check `GET editor/pendente` first (`{"pendente": true}` = there is something to save). |
+| `POST editor/abrir_gravacao {"arq": "<run>/scope_<name>.npz"}` | opens, as a new circuit (without a file), the exact circuit that made a recording, with its control; running it again with the `dt`, `tfim` and `amostras` that come in `gravacao` gives the same waveforms. The circuit it came from does not change. With unsaved changes, it refuses and asks for `"modo": "descartar"` (discard) or `"salvar"` (save) |
 | `GET editor/controle` | the configuration (`controle`), the code's errors and warnings, `entradas` (the measurements), `atuadores` (with `destinos` and `atraso_gecko`) |
 | `POST editor/controle {"controle": {...}}` | saves the configuration (refused during the run) |
 | `POST editor/destino {"uid": "…", "scope": true, "controle": false}` | where a component's signal goes (the → Scope and → Control checkboxes; refused during the run); `GET editor/estado` has `fora_scope` and `fora_controle` |

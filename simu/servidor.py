@@ -100,6 +100,7 @@ def marca_fechado(sim):
 
 def marca_aberto(rel):
     editor["aberto"] = rel
+    editor["gravacao"] = None                    # (só o abre_gravacao o marca, logo depois)
     try:
         ABERTO.parent.mkdir(parents=True, exist_ok=True)
         ABERTO.write_text(rel or "")
@@ -3313,14 +3314,14 @@ COR_HALL = "#0ea5e9"                                       # corrente: o azul de
 COR_TERMICA = "#f97316"                                    # temperatura e perda (TEMP, FLOW): o laranja da aba Térmica
 
 
-def cores_efetivas(r):
+def cores_efetivas(r, ap=None):
     """A cor de cada canal de medidor (o escolhido, ou o padrão: voltímetros na ordem dos canais do osciloscópio, amperímetros
     no azul Hall) e dos outros sinais com cor escolhida (tags, saídas de blocos; sem escolha, o scope dá a da paleta dele):
     {canal no scope: cor}. Uma fonte só para o desenho e para o meta da rodada. Todos os sinais (scope e controle): a cor
-    padrão de um voltímetro não muda quando outro sai do scope."""
-    escolhidas, out, nv = le_cores(), {}, 0
+    padrão de um voltímetro não muda quando outro sai do scope. ap: a aparência de outro circuito (a do editor, sem ela)."""
+    escolhidas, out, nv = (ap or le_aparencia())["cores"], {}, 0
     tipos = {(e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}"): e["tipo"] for fid, fl in r["folhas"].items() for e in fl["elementos"]}
-    for el, canal in sinais_da_rodada(r):
+    for el, canal in sinais_da_rodada(r, ap=ap):
         t = tipos.get(el)
         if t == "VOLT":
             out[canal] = escolhidas.get(canal, CANAIS_V[nv % len(CANAIS_V)]); nv += 1
@@ -5973,7 +5974,7 @@ def _rodar(c, ctl_de_fora=None):
     meta = dict(planta="gecko-maisim", rotulo=nome, modelo=circuito_aberto(), chave_layout=chave_layout(), dt=dt * m, Ts=dt * m, n_fino=1,
                 dt_gecko=dt, tfim=tfim, sinais=[{"canal": k, "elemento": el, **({"gerador": True} if f < 0 else {})}   # gerador: o sinal trocado (sentido_gerador)
                                     for (el, k), f in zip(sinais, fator) if k in canais_scope],
-                cores=cores_efetivas(r),
+                cores=cores_efetivas(r), aparencia={k: v for k, v in le_aparencia().items() if v},   # (a escolhida: abre_gravacao)
                 acionamentos=acionamentos_efetivos)
     # a frequência da fonte de sinal mais rápida do circuito (o SIGNAL: a portadora de um PWM…): com a amostra mais longa que
     # meio período dela, o scope avisa nos sinais digitais (0/1) que mudam — o chaveamento entre as amostras não aparece
@@ -7014,6 +7015,205 @@ def guarda_rodada(rel, guardar=True):
     else:
         (d / GUARDADA).unlink(missing_ok=True)
     return {"guardada": guardar, "pasta": d.name}
+
+
+# ---------------------------------------------------------------- o circuito de uma gravação (Marcelo, 26/12/2026)
+# A pasta de cada rodada guarda o circuito exato dela (<nome>.ipes) e, com o controle ligado, o controle.json e o
+# controle.py. "Abrir o circuito desta simulação" (a lista de gravações e o Scope) os abre como um circuito novo, sem
+# arquivo: o de onde a rodada veio pode ter mudado, e não é tocado; Salvar pede um nome. Rodar de novo dá as mesmas formas
+# de onda. Tudo é lido e conferido antes de mexer no circuito aberto: ou abre inteiro, ou diz o que falta. A pasta da
+# gravação só é lida.
+DO_SIMU = ("gecko-maisim", "gecko-pew")                # o meta["planta"] de uma rodada do simulador (o DO_SIMU do scope)
+
+
+def le_gravacao(rel):
+    """(o scope_*.npz, o meta) de uma gravação do simulador. Só de uma pasta direto em RODADAS: outro caminho, uma gravação
+    de um script ou de um arquivo importado (não há circuito) e uma ilegível são recusados, cada um com o motivo."""
+    import numpy as np                                   # só aqui (como no substitui_anteriores)
+    arq = dentro_de(RAIZ / str(rel or ""), RODADAS)      # (o caminho real: um atalho para fora não passa)
+    if arq is None or arq.parent.parent != Path(os.path.realpath(RODADAS)) or not (arq.name.startswith("scope_") and arq.suffix == ".npz"):
+        raise ErroMotor(lingua.tr("gravacao.fora"))
+    if not arq.is_file():
+        raise ErroMotor(lingua.tr("gravacao.sumiu", pasta=arq.parent.name))
+    try:
+        with np.load(arq, allow_pickle=False) as z:
+            meta = json.loads(str(z["meta"]))
+        if not isinstance(meta, dict):
+            raise ValueError("meta")
+    except Exception as e:                               # cortada, estragada, sem o meta: o que o zip e o NumPy levantam varia
+        raise ErroMotor(lingua.tr("gravacao.ilegivel", pasta=arq.parent.name)) from e
+    if meta.get("planta") == "maisim-script":
+        raise ErroMotor(lingua.tr("gravacao.de_script"))
+    if meta.get("planta") not in DO_SIMU:
+        raise ErroMotor(lingua.tr("gravacao.sem_circuito"))
+    return arq, meta
+
+
+def tempos_do_meta(meta):
+    """(Δt, tempo final) da rodada, ou None se o meta não os traz (ou traz o que uma rodada não aceita)."""
+    try:
+        dt, tfim = float(meta["dt_gecko"]), float(meta["tfim"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (dt, tfim) if 1e-9 <= dt <= 1e-2 and dt < tfim <= 10.0 else None
+
+
+def circuito_da_gravacao(d, meta):
+    """O arquivo que o Gecko abre: uma cópia do .ipes da pasta d, com o Δt e o tempo final da rodada (o .ipes é gravado
+    antes de ela começar, com os da rodada anterior). Um circuito que usa um arquivo de dados externo abre da própria
+    pasta, como está: o Gecko procura os dados a partir dela (tempos_da_rodada)."""
+    achados = [x for x in sorted(d.glob("*.ipes")) if dentro_de(x, d) is not None and x.is_file()]
+    arq = next((x for x in achados if x.stem == str(meta.get("rotulo"))), achados[0] if len(achados) == 1 else None)
+    if arq is None:
+        raise ErroMotor(lingua.tr("gravacao.sem_ipes", pasta=d.name))
+    try:
+        b = arq.read_bytes()
+        gz = b[:2] == b"\x1f\x8b"
+        t = (descomprime(b) if gz else b).decode("latin-1")   # latin-1: ida e volta byte a byte
+        tempos = tempos_do_meta(meta)
+        if tempos and not ("<GeckoFile>" in t and re.search(r"\nisExternal 1\b", t)):
+            for chave, v in zip(("dt", "tDURATION"), tempos):
+                t = re.sub(rf"\n{chave} [^\n]*", lambda _, l=f"\n{chave} {v!r}": l, t, count=1)
+            arq = ESTADO.with_name("da_gravacao.ipes")
+            arq.parent.mkdir(parents=True, exist_ok=True)
+            arq.write_bytes(gzip.compress(t.encode("latin-1")) if gz else t.encode("latin-1"))
+        r = monta(arq)
+    except Exception as e:                               # um gzip cortado, um arquivo que não é um circuito: não vai ao Gecko
+        raise ErroMotor(lingua.tr("gravacao.ipes_ilegivel", pasta=d.name)) from e
+    if not any(fl["elementos"] for fl in r["folhas"].values()):   # (toda rodada mede alguma coisa: vazio, não é o dela)
+        raise ErroMotor(lingua.tr("gravacao.ipes_ilegivel", pasta=d.name))
+    return arq, r
+
+
+def controle_da_gravacao(d, meta):
+    """O controle da rodada, e as outras formas de escrever o mesmo controle.py (a quebra de linha). Ligado, os arquivos dele
+    estão na pasta d; falta algum (ou não dá para ler), recusa. Desligado, o código não rodou e não foi gravado: vem o
+    padrão, com o que valeu na rodada mesmo assim: os acionamentos e os controles ao vivo."""
+    if not meta.get("controle"):
+        lista = lambda x: x if isinstance(x, list) else []
+        acs = [dict(q, t=q.get("t_pedido", q.get("t"))) for q in lista(meta.get("acionamentos")) if isinstance(q, dict)]
+        vivos = (meta.get("vivos") or {}).get("controles") if isinstance(meta.get("vivos"), dict) else None
+        if vivos is None:                                # uma captura ou um trecho do Run: o cabeçalho do vivos.jsonl
+            try:
+                with open(d / VIVOS_ARQ, encoding="utf-8") as f:
+                    vivos = json.loads(f.readline(1 << 20)).get("controles")
+            except (OSError, ValueError, AttributeError):
+                pass
+        # as peças do desenho (a chave, o botão, o potenciômetro inteiro) valem sozinhas em toda rodada: não vão para a tabela
+        sozinha = lambda q: (q.get("elemento") and not q.get("pot")) or (q.get("pot") and q.get("tipo") == "botao"
+                                                                        and (q.get("min"), q.get("max"), q.get("passo")) == (0.0, 100.0, POT_PASSO))
+        return limpa_controle(dict(controle_padrao(), acionamentos=acs,
+                                   vivos=[q for q in lista(vivos) if isinstance(q, dict) and not sozinha(q)])), []
+    faltam, cj, cru = [], None, None
+    try:
+        cj = json.loads((d / "controle.json").read_bytes().decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        pass
+    if not isinstance(cj, dict):
+        faltam.append("controle.json")
+    try:
+        cru = (d / "controle.py").read_bytes().decode("utf-8")
+    except (OSError, ValueError):
+        faltam.append("controle.py")
+    if not faltam:
+        # a rodada o grava com write_text: no Windows, cada fim de linha ganha um "\r". Aqui ele volta como era
+        limpo = cru.replace("\r\n", "\n")
+        cod, outro = (limpo, cru) if os.name == "nt" else (cru, limpo)
+        motivo = passa_do_limite({**cj, "codigo": cod})      # como no abrir (#520): o motivo certo, antes de a limpeza deixar código de fora
+        if motivo:
+            raise ErroMotor(lingua.tr("gravacao.controle_limite", pasta=d.name, motivo=motivo), codigo="controle_limite")
+        c = enxuga_controladores(limpa_controle({**cj, "codigo": cod}))
+        # o que a limpeza recusou (um arquivo mexido à mão, grande demais): abrir sem ele seria abrir pela metade
+        c_antes = cj.get("c") if isinstance(cj.get("c"), dict) else {}
+        for antes, depois in ((cj.get("arquivos"), c.get("arquivos")), (c_antes.get("arquivos"), (c.get("c") or {}).get("arquivos"))):
+            faltam += [str(k) for k, v in (antes if isinstance(antes, dict) else {}).items() if (depois or {}).get(k) != v]
+        if c["codigo"] != cod:
+            faltam.append("controle.py")
+    if faltam:
+        raise ErroMotor(lingua.tr("gravacao.sem_controle", pasta=d.name, lista=", ".join(faltam)))
+    return c, ([] if outro == cod else [dict(c, codigo=outro)])
+
+
+def aparencia_da_gravacao(r, meta):
+    """As cores dos canais como a rodada as gravou, e para onde ia cada sinal. As gravações de antes de 26/12/2026 só têm a
+    cor de cada canal e a lista dos gravados: a cor que não é a padrão conta como escolhida, e o componente sem sinal gravado,
+    como fora do scope (as pontas de prova não estavam na gravação)."""
+    sinais = [q for q in meta.get("sinais") or [] if isinstance(q, dict)] if isinstance(meta.get("sinais"), list) else []
+    if isinstance(meta.get("aparencia"), dict):
+        ap = limpa_aparencia(meta["aparencia"])
+    else:
+        ap, gravados = limpa_aparencia({}), {elemento_do_sinal(str(q.get("elemento"))) for q in sinais}
+        uid = {(e["nome"] if fid == "0" else f"{fl['nome']}#{e['nome']}"): e["uid"] for fid, fl in r["folhas"].items() for e in fl["elementos"]}
+        fora = {elemento_do_sinal(el) for el, _ in sinais_da_rodada(r, ap=ap)} - gravados
+        if gravados:
+            ap = limpa_aparencia({"fora_scope": [uid[x] for x in fora if x in uid]})
+    padrao, cores = cores_efetivas(r, ap), meta.get("cores")
+    outras = {k: v for k, v in (cores if isinstance(cores, dict) else {}).items() if padrao.get(k) != v}
+    return limpa_aparencia(dict(ap, cores={**ap["cores"], **outras}))
+
+
+def nome_da_gravacao(d, meta):
+    """O nome que o circuito aberto da gravação ganha até ser salvo: o do circuito de origem e a data da rodada."""
+    modelo = str(meta.get("modelo") or "")
+    base = Path(modelo).stem if modelo.endswith(".ipes") else str(meta.get("rotulo") or "")
+    data = re.match(r"\d{4}-\d\d-\d\d_\d{6}", d.name)
+    return "_".join(x for x in (re.sub(r"[^A-Za-z0-9_\-]+", "_", base)[:40].strip("_") or "circuito", data and data.group(0)) if x)
+
+
+def abre_gravacao(rel, modo=""):
+    """Abre o circuito de uma gravação como um circuito novo. modo: como no /editor/abrir, "" (com mudanças não salvas,
+    pergunta: ErroConflito), "descartar" ou "salvar"."""
+    if modo not in ("", "descartar", "salvar"):
+        raise ErroMotor(lingua.tr("gravacao.modo"))
+    npz, meta = le_gravacao(rel)
+    d = npz.parent
+    arq, lido = circuito_da_gravacao(d, meta)
+    c, outras = controle_da_gravacao(d, meta)
+    ap = aparencia_da_gravacao(lido, meta)
+    if modo == "salvar":
+        salva_aberto()
+    elif modo == "" and not editor.get("fechado"):
+        sit = situacao_gecko()
+        if sit["pendente"]:
+            raise ErroConflito(lingua.tr("editor.conflito_abrir", nome=nome_aberto(), itens=lista_itens(sit["itens"])),
+                               conflito=True, mesmo=False, aberto=editor.get("aberto"), salvavel=aberto_salvavel(), itens=sit["itens"])
+    abre(arq)
+    marca_aberto(None)                                   # sem arquivo, como o Novo: nada do circuito de origem é tocado
+    editor["novo_desde"] = time.time()
+    marca_fechado(False)
+    claude_esquece("(sem arquivo)")                      # i18n-ok (a chave da conversa)
+    esquece_vistas("")
+    anota_da_gravacao(meta, c, outras)                   # (antes: o controle de trabalho nunca fica com o de fora sem anotar)
+    grava_controle(c)
+    grava_aparencia(ap)
+    esquece(tudo=True)                                   # outro circuito: o desfazer recomeça
+    r = estado()
+    marca_base()
+    tempos = tempos_do_meta(meta)
+    try:
+        n_vivos = len(movimentos_da_rodada(str(npz), tempos[0])) if tempos else 0
+    except ErroMotor:                                    # ninguém mexeu (não há o arquivo), ou ele não se lê
+        n_vivos = 0
+    passo = meta.get("dt")                               # o intervalo da gravação, com as mesmas amostras ao rodar de novo
+    amostras = math.ceil(tempos[1] / passo - 1e-6) if tempos and isinstance(passo, (int, float)) and passo >= tempos[0] else None
+    r["gravacao"] = {"arq": relativo(npz), "pasta": d.name, "nome": nome_da_gravacao(d, meta), "controle": bool(meta.get("controle")),
+                     "origem": str(meta.get("origem") or ""), "vivos_n": n_vivos,
+                     **({"dt": tempos[0], "tfim": tempos[1]} if tempos else {}), **({"amostra": passo, "amostras": amostras} if amostras else {})}
+    editor["gravacao"] = r["gravacao"]                   # até ter um arquivo: a página aberta de novo o acha com o nome e os tempos dele
+    return r
+
+
+def anota_da_gravacao(meta, c, outras):
+    """O código de outra pessoa continua pedindo a confirmação (confere_de_fora): a digital segue o conteúdo, e a gravação de
+    uma rodada feita no circuito compartilhado traz o mesmo código. outras: o mesmo código com a outra quebra de linha (uma
+    pasta que veio de outro sistema), cuja digital pode ser a que está anotada."""
+    if globals().get("COMP") is None or not tem_codigo(c):
+        return
+    anota_se_de_fora(RAIZ / str(meta.get("modelo") or "-"), c)
+    d = digital_controle(c)
+    for dono in (COMP.de_fora(digital_controle(x)) for x in outras):
+        if dono is not None and COMP.de_fora(d) is None:
+            COMP.anota_de_fora(d, dono)
 
 
 BLOCO_PAR = {"blocksizex": "blockSizeX", "blocksizey": "blockSizeY"}
@@ -9697,7 +9897,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if rota == "/editor/aberto":                   # leve (sem pedir nada ao Gecko): o que o editor tem aberto, ou fechado
             ab, fechado = editor.get("aberto"), bool(editor.get("fechado"))   # existe: o arquivo dele ainda está no disco; novo: um circuito novo, sem arquivo
             return self._resposta(200, {"aberto": ab, "fechado": fechado, "existe": bool(ab) and (RAIZ / ab).is_file(),
-                                        "novo": not ab and not fechado and bool(editor.get("novo_desde"))})
+                                        "novo": not ab and not fechado and bool(editor.get("novo_desde")),
+                                        **({"gravacao": editor["gravacao"]} if editor.get("gravacao") and not fechado else {})})
         if rota == "/circuito":
             rel = parse_qs(u.query).get("arq", [""])[0]
             arq = modelo_em(RAIZ / rel)
@@ -9977,14 +10178,14 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
         if rota in ("/editor/abrir", "/editor/cmd", "/editor/cmds", "/editor/novo", "/editor/mede", "/editor/salvar", "/editor/fio", "/editor/desfazer",
                     "/editor/biblioteca", "/editor/ci", "/editor/fonte_sinal", "/editor/copiar", "/editor/colar", "/editor/grupo", "/editor/variavel",
                     "/editor/ponta", "/editor/fora", "/editor/destino", "/editor/cor", "/editor/apagar_arquivo", "/editor/fechar",
-                    "/editor/solver", "/editor/separar", "/editor/pot", "/editor/peca"):
+                    "/editor/solver", "/editor/separar", "/editor/pot", "/editor/peca", "/editor/abrir_gravacao"):
             try:
                 ocupado()
             except ErroMotor as e:
                 return self._resposta(409, {"erro": str(e)})
             # (_editor: com a trava das edições, e a conferência de novo dentro dela; apagar um arquivo não mexe no Gecko e pode esperar a rede)
             self._edita = rota != "/editor/apagar_arquivo"
-            if editor.get("fechado") and rota not in ("/editor/fechar", "/editor/novo", "/editor/abrir", "/editor/salvar", "/editor/apagar_arquivo", "/editor/desfazer"):
+            if editor.get("fechado") and rota not in ("/editor/fechar", "/editor/novo", "/editor/abrir", "/editor/abrir_gravacao", "/editor/salvar", "/editor/apagar_arquivo", "/editor/desfazer"):
                 marca_fechado(False)                   # o 1º componente: deixa de estar fechado (abrir e novo cuidam disso eles mesmos)
         if rota == "/editor/abrir":                    # modo: (nada) | descartar | manter (o mesmo modelo, com as mudanças do Gecko) | salvar
             def abrir():
@@ -10277,6 +10478,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 marca_base()
                 return r
             return self._editor(novo if fechar else com_desfazer(novo, lingua.tr("editor.desfazer_folha_em_branco")))
+        if rota == "/editor/abrir_gravacao":           # {arq: o scope_*.npz, modo: (nada) | descartar | salvar, como no abrir}
+            return self._editor(lambda: abre_gravacao(corpo.get("arq"), str(corpo.get("modo") or "")))
         if rota == "/editor/mede":
             def mede():
                 nome, tipo = str(corpo.get("nome", "")), str(corpo.get("tipo", ""))

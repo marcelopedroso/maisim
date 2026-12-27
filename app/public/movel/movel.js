@@ -180,12 +180,12 @@
     $("aberto-bt").onclick = () => abre(rascunho ? "" : arq);
   }
   // ── abrir um circuito: o editor (no iframe) abre e liga a edição; as abas do circuito acendem ──
-  function abre(arq) {
+  function abre(arq, gravacao) {                         // gravacao: o circuito dela, como um novo ("Abrir o circuito desta simulação", no Scope)
     est.arq = arq; est.nome = ""; est.n = null; est.painel = est.janela = false; $("titulo").textContent = nomeDe(arq);   // o editor novo começa sem painel nem janela $("sub").textContent = tr("mv.sub_abrindo");
     est.scope = null; est.aoVivo = false; fScope.src = "about:blank";   // o scope do circuito anterior não fica (a aba Scope acha a rodada deste)
     document.querySelectorAll('.aba[data-tab="circuito"], .aba[data-tab="controle"], .aba[data-tab="ia"]').forEach((b) => { b.disabled = false; });
     // (null: um circuito novo, que o editor pede o nome; "": o novo sem nome que o servidor já tem, como está)
-    fSimu.src = arq ? `/maisim/simu/?movel=1&modelo=${encodeURIComponent(arq)}` : arq === "" ? "/maisim/simu/?movel=1&continua=1" : "/maisim/simu/?movel=1&novo=1"; aba("circuito");
+    fSimu.src = arq ? `/maisim/simu/?movel=1&modelo=${encodeURIComponent(arq)}` : arq === "" ? "/maisim/simu/?movel=1&continua=1" : "/maisim/simu/?movel=1&novo=1" + (gravacao ? `&gravacao=${encodeURIComponent(gravacao)}` : ""); aba("circuito");
   }
   function topo() {
     const com = !!est.arq, t = est.tab;
@@ -245,6 +245,8 @@
   $("run").onclick = () => { est.querRun = true; pedeSimu({ cmd: "run" }); };   // o Run (sem fim), ao lado do ▶: quem guarda é o editor
   const si = (v) => v >= 1 ? `${+v.toPrecision(3)} s` : v >= 1e-3 ? `${+(v * 1e3).toPrecision(3)} ms` : `${+(v * 1e6).toPrecision(3)} µs`;
   addEventListener("message", (ev) => {
+    if (ev.origin === location.origin && ev.source === fScope.contentWindow) {
+      const q = ev.data || {}; if (q.maisim === "scope" && q.tipo === "abrir_gravacao" && q.arq) abre(null, String(q.arq)); return; }
     if (ev.origin !== location.origin || ev.source !== fSimu.contentWindow) return; const m = ev.data || {};
     if (m.maisim !== "simu") return;
     if (m.tipo === "arquivo" && m.arq) { est.arq = m.arq; est.nome = m.nome || ""; topo(); }

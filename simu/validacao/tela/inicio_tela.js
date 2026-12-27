@@ -33,8 +33,9 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     const r0 = lin[0] || { links: [] };
     ok(lin.length >= 1 && lin.length <= 6 && r0.nome === "inicio_teste" && /^exemplo_controle_pi( \(exemplos\))? · hoje, /.test(r0.det),
       `a mais nova primeiro: ${r0.nome} (${r0.det}); ${lin.length} na lista (até 6)`);
-    ok(r0.links.length === 2 && r0.links[0][0] === "Ver no scope" && /^\/maisim\/scope\/\?a=.+scope_inicio_teste\.npz$/.test(r0.links[0][1])
-      && r0.links[1][0] === "Abrir o circuito" && r0.links[1][1] === "/maisim/simu/?modelo=" + encodeURIComponent(PI), `atalhos: ${JSON.stringify(r0.links)}`);
+    ok(r0.links.length === 3 && r0.links[0][0] === "Ver no scope" && /^\/maisim\/scope\/\?a=.+scope_inicio_teste\.npz$/.test(r0.links[0][1])
+      && r0.links[1][0] === "Circuito de hoje" && r0.links[1][1] === "/maisim/simu/?modelo=" + encodeURIComponent(PI)
+      && r0.links[2][0] === "Circuito desta simulação", `atalhos: ${JSON.stringify(r0.links)}`);
     // os modelos de exemplo (Marcelo, 22/10): o cartão "Exemplos" ao lado do Scope abre a lista (um cartão por exemplo, que abre no simu)
     const fechada = await pg.evaluate(() => document.getElementById("exemplos").hidden && !document.getElementById("cartao-exemplos").hidden);
     await pg.click("#cartao-exemplos"); await pg.waitForTimeout(150);
