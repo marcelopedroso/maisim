@@ -760,7 +760,8 @@ def sugere(t, x):
     """O ajuste automático (o "Auto set" de um osciloscópio): o nível no meio da faixa da fonte, 3 % dela de histerese e
     a janela de dois períodos, pelos disparos na subida. Sem período (menos de 3 disparos): janela None (fica a de antes).
     Fonte parada (um botão solto): "parado", o valor dela; um nível igual a ele nunca dispararia, e a página não o usa (mantém o
-    da pessoa e avisa). Fonte sem valor: None."""
+    da pessoa e avisa). Fonte que só anda, bem devagar (um capacitor carregando pela fuga da chave aberta): "devagar", o valor
+    dela agora; o nível no meio da tela já ficou para trás, e a página, na 1ª vez, escolhe a Mudança. Fonte sem valor: None."""
     t = np.asarray(t, dtype=float)[-1_000_000:]
     x = np.asarray(x, dtype=float)[-1_000_000:]
     fin = x[np.isfinite(x)]
@@ -779,4 +780,17 @@ def sugere(t, x):
         per = float(np.median(np.diff(T)))
         if per > 0:
             janela = 2 * per
-    return {"nivel": nivel, "hist": hist, "janela": janela, "pre": 0.1}
+    r = {"nivel": nivel, "hist": hist, "janela": janela, "pre": 0.1}
+    if anda_devagar(fin):
+        r["devagar"] = float(fin[-1])
+    return r
+
+
+def anda_devagar(x):
+    """x só sobe (ou só desce) aos poucos, do começo ao fim, no máximo 5 % do valor (a mesma conta da Mudanca)? Não: a ondulação e
+    a onda (voltam), o degrau (tudo num canto) e a rampa que passa de 5 %. x sem NaN."""
+    a, w = float(np.ptp(x)), max(1, x.size // 16)
+    if x[-1] < x[0]:
+        x = -x
+    return bool(a <= 0.05 * np.max(np.abs(x)) and np.max(np.maximum.accumulate(x) - x) <= 0.1 * a   # volta no máximo 10 % do que andou
+                and x.size > w and np.max(x[w:] - x[:-w]) <= 0.5 * a)      # e nenhum 1/16 da tela tem mais de metade do caminho

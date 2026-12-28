@@ -64,6 +64,14 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     ok(s.txt.includes("SW1") && !s.pinos && !s.txt.includes("CHAVE") && l.txt.includes("LED1") && l.brilho === 0 && !s.ligada && !s.mao, `os símbolos próprios, sem número de pino: ${JSON.stringify(s)}`);
     await pg.screenshot({ path: "pecas_parada.png" });
 
+    // o balão do ponteiro (O2, 28/12, gravando o vídeo do Run: dizia "CI fechado… folha de dados (clique para ver)" numa chave): o que a
+    // mão faz em cada peça, sem repetir o nome dela; o CI de verdade continua com a folha de dados (ci_tela)
+    const balao = async (nome) => { const [x, y] = await meio(nome); await pg.mouse.move(x + 3, y); await pg.mouse.move(x, y); await pg.waitForTimeout(80);
+      return pg.evaluate(() => { const d = $("dica"); return d.style.display === "none" ? "" : d.innerText.replace(/\s+/g, " "); }); };
+    const parados = [await balao("SW1"), await balao("BT1"), await balao("LED1")]; await pg.mouse.move(5, 5);
+    ok(/dois cliques abrem ou fecham/.test(parados[0]) && /segure para fechar/.test(parados[1]) && /acende com a simulação/.test(parados[2]) && ["Chave", "Botão de apertar", "LED"].every((q, i) => parados[i].includes(`· ${q} `)) && parados.every((q) => !/folha de dados|CI fechado/.test(q) && !/(SW1|BT1|LED1):/.test(q)),
+       `o balão diz o que a mão faz: ${JSON.stringify(parados)}`);
+
     // 3. parada: um clique seleciona, dois fecham (o desfazer reabre); as propriedades
     let m = await meio("SW1"); await pg.mouse.click(m[0], m[1]); await pg.waitForTimeout(500);
     ok((await pg.evaluate(() => ed.sel)) === "SW1" && !(await elem("SW1")).peca.ligada, "parada, um clique só seleciona a chave");
@@ -88,6 +96,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
     ok((await peca("SW1")).ligada && /^fechada$/.test(await pg.$eval('#vivos .vv[data-alvo="SW1"] .vv-chave', (x) => x.textContent)), "um clique fecha a chave na hora, e o cartão diz fechada");
     ok(await viva("LED1", "+g.dataset.brilho > 0.9"), `e o LED1 acende: ${JSON.stringify(await peca("LED1"))}`);
     ok(/^LED1: 9[.,]\d+ mA de média/.test((await peca("LED1")).dica) && (await peca("LED2")).brilho === 0, `a dica diz a corrente (${(await peca("LED1")).dica}) e o LED2 fica apagado`);
+    const vivos = [await balao("SW1"), await balao("BT1"), await balao("LED1")];
+    ok(/clique para abrir ou fechar/.test(vivos[0]) && !/dois cliques/.test(vivos[0]) && /segure para fechar/.test(vivos[1]) && /mA de média/.test(vivos[2]) && vivos.every((q) => !/folha de dados/.test(q)), `e com a simulação rodando: ${JSON.stringify(vivos)}`);
     m = await meio("BT1"); await pg.mouse.move(m[0], m[1]); await pg.mouse.down();
     ok(await viva("LED2", "+g.dataset.brilho > 0.9") && (await peca("BT1")).ligada, "com o botão segurado, o LED2 acende");
     await pg.screenshot({ path: "pecas_rodando.png" });
@@ -126,6 +136,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); n++; 
         cartao: l && l.querySelector("output").textContent, rg: l && +l.querySelector("input").value, ver: `${ver.x},${ver.w}`, dica: g.querySelector("title").textContent }; }, nome);
     let g0 = await giro("RV1"); const gp = await giro("POT1");
     ok(g0.pos === 50 && g0.txt === "5 kΩ [10 kΩ] · 50 %" && !g0.gira && gp.pos === 50 && gp.txt === "5 kΩ [10 kΩ] · 50 %" && gp.dica.endsWith("\nA–W: 5 kΩ · W–B: 5 kΩ"), `parado, o desenho diz a resistência: ${JSON.stringify([g0.txt, gp.txt, gp.dica])}`);
+    const giros = [await balao("RV1"), await balao("POT1")];
+    ok(giros.every((q) => /arraste a seta/.test(q) && !/folha de dados/.test(q)) && /A–W: 5 kΩ/.test(giros[1]), `o balão do potenciômetro: ${JSON.stringify(giros)}`);
     // a resistência que o circuito vê (Marcelo, 23/12: "se é de 10k e está no 50 %, mostrar 5k [10k] · 50 %"): com o W no B, do A ao W;
     // com o W no A, do W ao B; com o W solto, o R inteiro, e o desenho diz por quê (os valores contra a simulação: pecas_vivas_api, 12).
     // O trecho pintado do resistor é essa parte (de 0 a 1, ao longo do corpo)
