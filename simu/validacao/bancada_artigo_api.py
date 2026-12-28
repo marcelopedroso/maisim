@@ -131,10 +131,8 @@ try:
     ok(r.get("ERRO") == 409 and "1000000" in r.get("erro", "").replace(".", "").replace(" ", ""),
        f"segundos demais (1e7 amostras): recusado, com o máximo ({r.get('erro')})")
     g = api("editor/gravar_daqui", {"segundos": 0.05})
-    g2 = api("editor/gravar_daqui", {"segundos": 0.05})
     jg = api("editor/rodada")
     ok(g.get("ok") and g.get("trecho") == 1 and g.get("amostras") == 501, f"o pedido: o trecho 1, de 501 amostras ({g})")
-    ok(g2.get("ERRO") == 409 and g2.get("erro"), f"um de cada vez: o segundo pedido é recusado ({g2.get('erro')})")
     ok((jg.get("gravando") or {}).get("n") == 1 or len(jg.get("trechos") or []) == 1, f"a rodada diz que grava ({jg.get('gravando')})")
     feitos = []                                           # o andamento: os segundos já gravados, de 0 até o pedido
     for _ in range(200):
@@ -166,9 +164,12 @@ try:
            f"a pasta do trecho: o circuito, os movimentos e o resumo ({pt.name}: {sorted(nomes)})")
         ok("trecho 1" in (pt / "resumo.md").read_text(encoding="utf-8"), "o resumo diz que é um trecho da bancada")
 
-    # 2. o Parar no meio de um trecho: ele vai com o que gravou, marcado incompleto
+    # 2. o Parar no meio de um trecho: ele vai com o que gravou, marcado incompleto. E um de cada vez: o segundo pedido vem no
+    # meio deste, que leva segundos de verdade (o de 0,05 s acaba em milissegundos, às vezes antes de o segundo pedido chegar)
     g = api("editor/gravar_daqui", {"segundos": 90})
+    g2 = api("editor/gravar_daqui", {"segundos": 0.05})
     ok(g.get("ok") and g.get("trecho") == 2, f"o trecho 2 (90 s) começa ({g.get('erro', '')})")
+    ok(g2.get("ERRO") == 409 and g2.get("erro"), f"um de cada vez: o segundo pedido é recusado ({g2.get('erro')})")
     time.sleep(0.5)
     api("editor/parar", {})
     j = espera(api("editor/rodada"))
