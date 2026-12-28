@@ -144,7 +144,8 @@ continuam (quem publica rodadas de fora usa `/publicar`).
   sobrepostas, as de antes mais apagadas; na legenda, só a mais nova). O eixo vira t − t_disparo, com o instante do disparo
   interpolado entre duas amostras. **Ajustar**: o nível no meio da faixa (percentis 1 e 99), a histerese em 3 % dela e a
   janela de dois períodos (pelos disparos); com a fonte parada (um botão solto), avisa e não muda nada: um nível igual ao
-  valor dela nunca dispararia. O passo a passo, com o exemplo de um botão, está no próprio menu, em **Como usar**. A borda **Mudança** dispensa o nível: dispara quando a fonte sai do valor em que estava parada, ou
+  valor dela nunca dispararia. Na 1ª vez que se liga o gatilho num Run, com a fonte parada ou andando bem devagar (o capacitor que
+  carrega pela fuga de uma chave aberta: só sobe ou só desce, até 5 % do valor na tela), a borda Mudança já vem escolhida, com o aviso. O passo a passo, com o exemplo de um botão, está no próprio menu, em **Como usar**. A borda **Mudança** dispensa o nível: dispara quando a fonte sai do valor em que estava parada, ou
   da faixa em que se repetia, por uma janela ou mais (numa onda, de duas a quatro janelas, cada uma com um período ou mais). A folga é
   0,1 % do valor, um quarto da faixa e o que a fonte, pelo que vinha andando, ainda pode andar (cresce com a distância, no sentido em que ela vai): assim a crista de
   uma onda lenta não dispara, nem a achatada (a rede, a referência com 3ª harmônica), e um degrau em cima de um sinal que já anda depressa

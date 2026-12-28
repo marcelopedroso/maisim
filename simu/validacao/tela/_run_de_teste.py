@@ -2,7 +2,7 @@
 fonte v publicada como o simu publica (scope/publica.py), com os saltos entre os quadros e a vigia. Uso:
     python3 _run_de_teste.py [online | comfim]
 Um quadro de 20 ms a cada 0,25 s, e o resto em saltos, 1 s simulado por segundo. A 1ª linha da saída é {"porta"}; cada linha da
-entrada muda a fonte e responde {"t": agora}: {"v": 5}, {"fim": 1} (o Parar), {"sai": 1}.
+entrada muda a fonte e responde {"t": agora}: {"v": 5}, {"v": 0.13, "anda": 0.0045} (e mais 4,5 mV por segundo), {"fim": 1} (o Parar), {"sai": 1}.
 comfim: uma rodada comum ao vivo (com tempo final), sem saltos: 100 ms simulados por segundo, todas as amostras na página."""
 import json, os, socket, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
@@ -35,14 +35,14 @@ with tempfile.TemporaryDirectory(prefix="maisim_run_") as tmp:
         except OSError:
             time.sleep(0.1)
     pub = publica.PublicadorScope(f"http://127.0.0.1:{P}/maisim/scope", {"planta": "gecko-maisim", "rotulo": "run", "modelo": "teste.ipes", "dt": DT, **({} if COMFIM else {"bancada": {"janela": J}})}, janela=None if COMFIM else J)
-    fonte, k = {"v": 0.0, "fim": 0}, 0
+    fonte, k = {"v": 0.0, "anda": 0.0, "fim": 0}, 0
     print(json.dumps({"porta": P}), flush=True)
 
     def bloco(n):
         global k
         tt = (k + 1 + np.arange(n)) * DT
         k += n
-        return {"t": tt, "v": np.full(n, float(fonte["v"])), "w": np.sin(100 * np.pi * tt)}
+        return {"t": tt, "v": float(fonte["v"]) + fonte["anda"] * tt, "w": np.sin(100 * np.pi * tt)}
 
     def laco_comfim():
         while not fonte["fim"]:

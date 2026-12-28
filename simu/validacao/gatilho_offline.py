@@ -108,6 +108,15 @@ aperto = solto.copy(); aperto[12_000:12_100] = 5.0                              
 p1, p2, p3 = (g.sugere(tb, y_) for y_ in (solto, resto, aperto))
 ok(p1.get("parado") == 1.8 and abs(p2.get("parado", 9) - 1.8) < 1e-6 and "parado" not in s, f"o botão solto, com ou sem o resto numérico do solver: parado em {p1.get('parado')} V; um seno, não")
 ok("parado" not in p3 and abs(p3["nivel"] - 3.4) < 1e-9 and 0 < p3["hist"] < 0.2, f"um aperto mais estreito que 1 % da tela conta: o nível no meio ({p3['nivel']:g} V)")
+# o capacitor atrás da chave aberta, que carrega pela fuga dela (10 V, 1 GΩ e 2,2 µF: 4,5 mV por segundo): na tela, só anda, bem devagar ("devagar", com o nível de
+# antes). Subindo ou descendo, com o resto do solver; quem volta, quem dá um degrau e quem anda mais que 5 % do valor, não
+fuga = lambda t0, dt=2.5e-6: 10 * (1 - np.exp(-(t0 + tb * dt / 1e-5) / 2200)); resto9 = 1e-9 * np.sin(np.arange(tb.size))
+lentos = {"a 0,13 V": fuga(29.1), "a 0,29 V, com o resto": fuga(64) + resto9, "descendo": 5 - fuga(29.1), "negativo": -fuga(29.1), "poucas amostras": fuga(29.1)[::1000]}
+outros = {"o começo da carga (dobra na tela)": fuga(0.1), "um degrau de 12 para 12,3 V": np.where(tb < 0.1, 12, 12.3), "uma carga de 1 ms": 12 + 0.3 * (1 - np.exp(-np.maximum(0, tb - 0.1) / 1e-3)),
+          "uma saída com ondulação": 12 + 0.05 * np.sin(2 * np.pi * 2e4 * tb + 0.3), "a crista de uma onda lenta": np.sin(np.pi / 2 + 0.2 * (tb - 0.1) / 0.1), "um seno": x[:tb.size]}
+dl, do = ({k: g.sugere(tb[:y_.size], y_) for k, y_ in c.items()} for c in (lentos, outros))
+ok(all(q.get("devagar") == lentos[k][-1] and "parado" not in q and min(lentos[k]) < q["nivel"] < max(lentos[k]) for k, q in dl.items()), f"quem só anda, bem devagar: { {k: round(q.get('devagar', 0), 4) for k, q in dl.items()} }")
+ok(not any("devagar" in q or "parado" in q for q in do.values()), f"e estes não: { {k: 'devagar' in q for k, q in do.items()} }")
 um = lambda nivel, hist: g.calcula(tb, aperto, {"v": aperto}, {"nivel": nivel, "borda": "subida", "hist": hist, "janela": 0.02, "pre": 0.1, "holdoff": 0, "modo": "unico", "n": 1, "pontos": 200, "desde": 0.05})["t"]
 r_ = {c: um(*c) for c in ((3.4, 0.0), (3.4, 0.3), (0.0, 4.0), (1.8, 0.0))}
 ok(all(len(r_[c]) == 1 and abs(r_[c][0] - 0.12) < 2e-5 for c in ((3.4, 0.0), (3.4, 0.3))) and not len(r_[(0.0, 4.0)]) and not len(r_[(1.8, 0.0)]),

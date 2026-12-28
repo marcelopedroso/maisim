@@ -4,6 +4,8 @@
 // armar; com o Pausar marcado, o disparo de depois do clique em Normal não se perde (na Mudança e na subida); dois painéis de
 // mesmo nome e fonte, com a página recarregada, não trocam de lugar; armar muitas vezes noutro painel não apaga a captura de um
 // Único; e online, com muitas varreduras na tela, o disparo logo depois de armar é pego.
+// E a 1ª vez que se liga o gatilho (O2, 28/12, gravando o vídeo do Run): com o sinal andando bem devagar (o capacitor atrás da chave
+// aberta), a Mudança já vem escolhida, com o aviso, e a chave é pega; numa onda, a subida com o nível no meio, como antes.
 const { chromium } = require("playwright");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
@@ -48,10 +50,24 @@ async function online() {
   ok(perto(q, m.t), `online: o disparo de 1,2 s depois de armar (com o próximo pedido adiado ${adia} ms) é pego (${f3(q.t)}; foi em ${f3(m.t)} s)`);
   await s.fecha();
 }
+async function primeiraVez() {
+  // 6. o gatilho novo num sinal que só anda, bem devagar, e num seno
+  const novo = { on: false, fonte: "", borda: "subida", modo: "auto", nivel: 0, hist: 0 }, s = await run([novo, novo]);
+  await s.pg.evaluate(() => { const p = paineis()[1]; p.sinais = ["w"]; criaGrafico(p); }); await s.manda({ v: 0.13, anda: 0.0045 }); await espera(900);
+  const liga = async (i) => { await s.clica(i, ".b-gat"); await s.pg.check(".menu-gat .g-on"); await espera(700);
+    const r = await s.pg.evaluate((i_) => { const G = paineis()[i_].gat, a = document.querySelector(".menu-gat .g-parado"); return { fonte: G.fonte, borda: G.borda, modo: modoGat(G), nivel: G.nivel, aviso: a ? a.textContent : "" }; }, i);
+    await s.pg.click(".menu-gat .menu-fecha"); return r; };
+  const d = await liga(0), armou = await s.ate(0, (v) => /armado/.test(v.estado)), m = await s.manda({ v: 10, anda: 0 }), q = await s.ate(0, (v) => perto(v, m.t));
+  ok(d.fonte === "v" && d.borda === "mudanca" && d.modo === "unico" && /anda bem devagar, agora em 0,1\d+: escolhi a borda mudança/.test(d.aviso) && /armado/.test(armou.estado) && perto(q, m.t),
+     `a 1ª vez, com o sinal andando 4,5 mV por segundo: a Mudança, armada ("${d.aviso.slice(0, 60)}…"), e a chave é pega (${f3(q.t)}; foi em ${f3(m.t)} s)`);
+  const w = await liga(1), x = await s.ate(1, (v) => v.t != null);
+  ok(w.fonte === "w" && w.borda === "subida" && w.modo === "auto" && Math.abs(w.nivel) < 0.05 && !w.aviso && x.t != null, `num seno, a subida com o nível no meio, como antes (${JSON.stringify(w)})`);
+  await s.fecha();
+}
 (async () => {
   try {
     b = await chromium.launch();
-    for (const r of await Promise.allSettled([iguaisEParar(), pausarEMuitas(), online()])) if (r.status === "rejected") ok(false, `o teste caiu: ${r.reason && r.reason.message}`);
+    for (const r of await Promise.allSettled([iguaisEParar(), pausarEMuitas(), online(), primeiraVez()])) if (r.status === "rejected") ok(false, `o teste caiu: ${r.reason && r.reason.message}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message}`); }
   finally { if (b) await b.close(); }
   process.exit(falhas ? 1 : 0);

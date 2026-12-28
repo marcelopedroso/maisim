@@ -1232,6 +1232,7 @@ function abre(fid) {                                 // entrar ou sair de uma fo
 
 // ---------------------------------------------------------------- dica ao passar o mouse
 function esconde() { $("dica").style.display = "none"; }
+const dizPeca = (g, e) => ((g && g.querySelector("title")) || { textContent: "" }).textContent.split("\n").map((l) => (l.startsWith(`${e.nome}: `) ? l.slice(e.nome.length + 2) : l)).filter((l) => l && l !== e.nome);
 function dica(ev, e) {
   const linhas = [];                                     // [nome, valor] já em HTML: o que vem do circuito (nomes, rótulos, variáveis) passa pelo escT
   const txt = (a, b) => [escT(a), escT(b)];              // (o arquivo pode ter vindo de fora: um .msd, um circuito compartilhado)
@@ -1255,9 +1256,14 @@ function dica(ev, e) {
   if (e.tipo === "FLOW" && e.mede[0]) linhas.unshift(txt(tr("simu.h_mede"), `${e.mede[0]} · ${tr("simu.perda_" + (PERDAS_FLOW.includes(e.losscomp) ? e.losscomp : "total"))}`));
   if (e.entradas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no1" : "simu.dica_entradas"), e.entradas.map((s) => s || "·").join(", ")));
   if (e.saidas.filter(Boolean).length) linhas.push(txt(tr(e.dom === "LK" ? "simu.dica_no2" : "simu.dica_saidas"), e.saidas.map((s) => s || "·").join(", ")));
-  if (e.tipo === "SUBCIRCUIT") linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => pinoDito(e, t) + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")), txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
+  if (e.tipo === "SUBCIRCUIT") {
+    linhas.push(txt(tr("simu.dica_terminais"), e.terminais.map((t) => pinoDito(e, t) + (t.rotulo ? ` → ${t.rotulo}` : "")).join(", ")));
+    // a chave, o botão, o LED e o potenciômetro: o que a mão faz ali agora (o texto da própria peça, sem o nome), e não a folha de dados
+    if (PECAS[e.ci]) linhas.push(...dizPeca(ev.target.closest(".el"), e).map((l) => txt("", l)));
+    else linhas.push(txt("", tr(e.ci ? "simu.dica_ci_fechado" : "simu.dica_abre_sm")));
+  }
   const d = $("dica");
-  d.innerHTML = `<b>${escT(e.nome)}</b> <span class="t">· ${escT(nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
+  d.innerHTML = `<b>${escT(e.nome)}</b> <span class="t">· ${escT(PECAS[e.ci] ? tr(`simu.ci.${e.ci}.nome`) : nomeTipo(e))}</span><table>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
   d.style.display = "block";
   const x = Math.min(ev.clientX + 14, innerWidth - d.offsetWidth - 8), y = Math.min(ev.clientY + 14, innerHeight - d.offsetHeight - 8);
   d.style.left = `${x}px`; d.style.top = `${y}px`;

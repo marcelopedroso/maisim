@@ -3157,9 +3157,10 @@ function menuGat(p) {
     if (!aj) return;
     // a fonte parada (um botão solto): o nível no valor dela nunca dispararia; fica o que a pessoa pôs, com o aviso
     parado = aj.parado != null ? { fonte: G.fonte, v: aj.parado } : null;
-    // a 1ª vez, ao vivo e com o sinal parado: a Mudança, que não precisa de nível, já armada (é ligar e mexer na chave)
-    if (parado && primeira && gatVivo()) {
-      parado.mud = true; G.borda = "mudanca"; armaGat(p); p.gatRes = null; guardaLayout(); criaGrafico(p);
+    // a 1ª vez, ao vivo e com o sinal parado, ou só andando bem devagar (o capacitor atrás da chave aberta: o nível no meio da tela
+    // já ficou para trás): a Mudança, que não precisa de nível, já armada (é ligar e mexer na chave)
+    if (primeira && gatVivo() && (parado || aj.devagar != null)) {
+      parado = { fonte: G.fonte, v: parado ? aj.parado : aj.devagar, mud: parado ? "parado_mud" : "devagar_mud" }; G.borda = "mudanca"; armaGat(p); p.gatRes = null; guardaLayout(); criaGrafico(p);
     }
     if (parado) { desenha(); return; }
     G.nivel = +aj.nivel.toPrecision(5); G.hist = +aj.hist.toPrecision(3); G.pre = aj.pre; if (aj.janela) { G.janela = +aj.janela.toPrecision(5); G.janela0 = null; }
@@ -3181,7 +3182,7 @@ function menuGat(p) {
       <label title="${escH(tr("scope.gat.t_holdoff"))}">${escH(tr("scope.gat.holdoff"))} ${num("g-holdoff", G.holdoff * 1e3, ' min="0"')} ms</label>
       <label title="${escH(tr("scope.gat.t_persist"))}">${escH(tr("scope.gat.persist"))} <select class="g-n">${GAT_PERSIST.map((k) => `<option value="${k}"${G.n === k ? " selected" : ""}>${k}</option>`).join("")}</select></label>
       <button class="g-ajusta"${semNivel} title="${escH(tr("scope.gat.t_ajusta"))}">${escH(tr("scope.gat.ajusta"))}</button>
-      ${parado ? `<p class="g-parado" role="status">${escH(tr(parado.mud ? "scope.gat.parado_mud" : "scope.gat.parado", { fonte: (cs.find((c) => c.canal === parado.fonte) || { rotulo: parado.fonte }).rotulo, v: maisimI18n.num(+parado.v.toPrecision(4), { maximumSignificantDigits: 4, useGrouping: false }) }))}</p>` : ""}
+      ${parado ? `<p class="g-parado" role="status">${escH(tr(`scope.gat.${parado.mud || "parado"}`, { fonte: (cs.find((c) => c.canal === parado.fonte) || { rotulo: parado.fonte }).rotulo, v: maisimI18n.num(+parado.v.toPrecision(4), { maximumSignificantDigits: 4, useGrouping: false }) }))}</p>` : ""}
       <details class="g-como"${como ? " open" : ""}><summary>${escH(tr("scope.gat.como"))}</summary>${["ideia", "botao", "campos", "ajustar", "nada", "conta"].map((k) => comoGat(k)).join("")}</details>`;
     m.scrollTop = rolado;
     m.querySelector(".g-como").ontoggle = (e) => { como = e.target.open; };
