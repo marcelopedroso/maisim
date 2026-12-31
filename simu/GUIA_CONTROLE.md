@@ -311,6 +311,34 @@ Quem calcula os parâmetros é o `maisim_control`, no modo script (o guia do scr
 componentes ou é digitada, o projeto parte do cruzamento e da margem de fase, e as margens, o lugar das raízes e o degrau são
 os da malha digital, com o atraso do 4.4. Exemplo: `exemplo_buck_compensador` (6.3).
 
+### 4.6 A tela de projeto (o botão **Projetar**)
+
+O botão **Projetar**, na barra do painel Controle, abre as mesmas contas numa tela: por cima do circuito no computador (o botão
+de seta volta ao tamanho do painel) e com um gráfico por vez no celular. São quatro cartões, na ordem do projeto:
+
+1. **Planta**: a do circuito aberto (escolha o comando e a saída controlada; a função de transferência, a razão cíclica e o ponto
+   de operação aparecem na hora) ou uma digitada em s, como `48` e `1 + 1e-4 s + 1e-7 s^2`. A do circuito é o modelo médio no
+   modo de condução contínua: com motor, transformador, tiristor ou fonte CA, a tela diz por que não dá e a saída é digitar.
+2. **Sintonia**: "Ganhos do painel" mostra a malha com os parâmetros que estão no painel; "Projetar" calcula um PI, um tipo II, um
+   tipo III ou um PID para o cruzamento e a margem de fase pedidos. O **Sugerir** propõe um ponto de partida.
+3. **Amostragem**: a malha do `.c`, com o Ts e o atraso do painel (4.4), ou a analógica, para comparar.
+4. **No circuito**: os valores do painel ao lado dos do projeto. **Usar estes ganhos** os escreve no painel, e os dois códigos, em
+   Python e em C, leem de lá. **Criar o controle** aparece quando o circuito ainda não tem controle: escreve o laço completo nas
+   duas linguagens, com o PWM do circuito ou no código. **Simular e comparar** roda o circuito e desenha o degrau simulado sobre o
+   calculado.
+
+Os gráficos são o Bode da malha, da planta e do compensador, o lugar das raízes (no plano s ou no z) e o degrau na referência (a
+saída ou a atuação). No Bode, arraste o ponto do ganho para mudar o cruzamento e o da fase para mudar a margem; com o teclado, as
+setas fazem o mesmo. A régua "ganho" multiplica o ganho inteiro e mostra a que distância está o limite da estabilidade.
+
+Os ganhos têm um dono só, o painel: a tela lê os valores de lá e só escreve neles quando você manda. A faixa verde
+"Sincronizado" quer dizer que o painel e o projeto têm os mesmos números. Enquanto a simulação roda, nada é escrito.
+
+A comparação precisa de um degrau na referência depois que a partida do circuito assentou; sem ele, a tela oferece um. O passo da
+simulação também conta: a largura do pulso só muda de Δt em Δt, e com Δt = 500 ns em 20 kHz são 100 larguras. No `exemplo_buck`,
+cada uma muda a saída em 0,48 V, e o degrau de 2,4 V sai com 19 % de diferença; com Δt = 50 ns, com 2 %. Quando o Δt do painel é
+grosso para o degrau, a rodada da comparação usa um menor (só ela), e a tela diz qual.
+
 ## 5. Como não errar (lista de conferência)
 
 1. **Δt resolve o circuito**: bem menor que as constantes de tempo e que o período de chaveamento. O Gecko usa Euler
@@ -390,6 +418,7 @@ os da malha digital, com o atraso do 4.4. Exemplo: `exemplo_buck_compensador` (6
 | `scope_<nome>.npz` | colunas `t`, as medidas, as variáveis do `scope()` e `meta` (JSON). No `meta`: `dt_gecko` é o Δt; `dt` e `Ts` são o intervalo entre as amostras do scope; `controle.Ts` é o do controle; e há `controle.atraso_passos`, `controle.escrita_passos`, `controle.destinos` e os `acionamentos` efetivos. |
 | `simu/controle_worker.py` | o processo que roda o código de um controlador (um por controlador; protocolo JSON por linha); importa os módulos da memória |
 | `simu/{controle,leitura,escrita,modulo}_modelo.py` | os modelos: o controle.py do circuito novo, o leitura.py, o escrita.py e o de um módulo novo |
+| `simu/projeto_controle.py`, `simu/static/projeto.js` | a tela de projeto (4.6): as contas pedidas ao `maisim_control` e a página; as escolhas ficam na chave `projeto` do `.controle.json` |
 | `simu/servidor.py` | o laço da rodada (`_rodar`), o traçado (`destinos_controle`), a configuração (`confere_controle`) |
 
 ## 8. Para automatizar (e para o Claude Code)
@@ -403,6 +432,7 @@ por estas rotas (JSON):
 | `POST editor/abrir_gravacao {"arq": "<rodada>/scope_<nome>.npz"}` | abre, como um circuito novo (sem arquivo), o circuito exato que gerou uma gravação, com o controle dela; rodar de novo com o `dt`, o `tfim` e as `amostras` que vêm em `gravacao` dá as mesmas formas de onda. O circuito de origem não muda. Com mudanças não salvas, recusa e pede `"modo": "descartar"` ou `"salvar"` |
 | `GET editor/controle` | a configuração (`controle`), erros e avisos do código, `entradas` (as medidas), `atuadores` (com `destinos` e `atraso_gecko`) |
 | `POST editor/controle {"controle": {...}}` | grava a configuração (recusada durante a rodada) |
+| `POST editor/controle/projeto {"modo": "projeto", "tipo": "type3", "fc": 2500, "pm": 55}` | as contas da tela de projeto (4.6) sem mudar nada: `planta`, `margens`, `bode`, `raizes`, `degrau` e `painel` (os parâmetros a escrever); `POST editor/controle/projeto/compara {}`: a última rodada contra o calculado |
 | `POST editor/destino {"uid": "…", "scope": true, "controle": false}` | para onde vai o sinal de um componente (as caixinhas → Scope e → Controle; recusado durante a rodada); `GET editor/estado` traz `fora_scope` e `fora_controle` |
 | `POST editor/rodar {"dt": "1e-6", "tfim": "0.01", "nome": "teste", "amostras": "100000"}` | começa a rodada (o controle vai junto se `ativo`) |
 | `GET editor/rodada` | `estado` (preparando, rodando, pausada, fim, erro ou parada), `t`, `avisos`, `erro`, `erro_controle` (`linha`, `rastro`), `saida_controle`, `arquivo` (o `.npz`), `segundos` |

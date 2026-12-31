@@ -220,7 +220,8 @@ const projeto = (() => {
       `<tr${x.nome in atuais && Math.abs(atuais[x.nome] - x.valor) <= 1e-4 * Math.abs(x.valor) ? "" : ' class="muda"'}><th><code>${escT(x.nome)}</code></th><td>${x.nome in atuais ? un(atuais[x.nome], x.unidade) : "–"}</td><td>${un(x.valor, x.unidade)}</td></tr>`).join("") : "";
     const semAtu = !dig && chave && !p.aciona;
     q("#pj-sinc").className = `pj-sinc ${pn && pn.igual && temGanhos ? "ok" : ""}`;
-    q("#pj-sinc").textContent = !pn ? "" : dig && !temGanhos ? tr("proj.s_digitada") : pn.troca_forma ? tr("proj.s_troca") : temGanhos ? tr(pn.igual ? "proj.s_igual" : "proj.s_difere") : semAtu ? tr("proj.s_sem_atu") : tr("proj.s_sem");
+    const cc = (ctl.dados && ctl.dados.controle) || {};
+    q("#pj-sinc").textContent = !pn ? "" : dig && !temGanhos ? tr("proj.s_digitada") : pn.troca_forma ? tr("proj.s_troca") : temGanhos ? tr(!pn.igual ? "proj.s_difere" : cc.ativo ? "proj.s_igual" : "proj.s_igual_desl", { ling: cc.c && cc.c.usar ? "C" : "Python" }) : semAtu ? tr("proj.s_sem_atu") : tr("proj.s_sem");
     const preso = travado() || st.simulando;
     q("#pj-usa").hidden = !temGanhos || !!(pn && pn.troca_forma); q("#pj-usa").disabled = !pn || pn.igual || preso;
     q("#pj-cria").hidden = dig || semAtu || !chave || (temGanhos && !(pn && pn.troca_forma)); q("#pj-cria").disabled = !pn || preso;
