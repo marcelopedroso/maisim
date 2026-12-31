@@ -55,6 +55,7 @@ MESSAGES = {
                      "of continuous conduction does not apply",
     "singular": "circuit: the nodes cannot be solved: check the connections (a node without a path to ground, or sources in a loop)",
     "cascade": "the two outputs of a cascade come from the same circuit, at the same operating point",
+    "after_delay": "in a cascade of typed plants, the delay goes in the inner one: between the actuation and both outputs",
     "limits": "the upper limit must be greater than the lower one",
     "delay_long": "the delay is {n:.4g} sampling periods; the calculation goes up to {most}: check Ts and the delay",
 }
@@ -155,6 +156,27 @@ def _trim(p):
     p = np.atleast_1d(np.asarray(p, dtype=float))
     k = np.flatnonzero(p)
     return p[k[0]:] if len(k) else np.zeros(1)
+
+
+def _cancel(num, den):
+    """num/den (descending powers) without the factors that they share (roots equal within a thousandth)."""
+    zeros, poles = [], list(np.roots(den))
+    for z in np.roots(num):
+        k = int(np.argmin([abs(z - p) for p in poles])) if poles else -1
+        if k >= 0 and abs(z - poles[k]) <= 1e-3 * max(abs(z), abs(poles[k])):
+            poles.pop(k)
+        else:
+            zeros.append(z)
+    return _trim(num)[0] * np.atleast_1d(np.real(np.poly(zeros))), _trim(den)[0] * np.atleast_1d(np.real(np.poly(poles)))
+
+
+def _in_a_row(first, after):
+    """Two typed plants in a row, u -> first -> after, as one system with two outputs: (u -> first's, u -> after's), with the same
+    states. What cancels between them is one thing, and is counted once: in a motor, the inertia is a zero of the current and the
+    pole of the speed."""
+    n, d = _cancel(first.num, after.den)
+    den = np.polymul(first.den, d)
+    return [Plant(*_realize(_trim(np.polymul(x, y)), den), first.delay, _trim(np.polymul(x, y)), den) for x, y in ((first.num, d), (n, after.num))]
 
 
 def _pade(delay, order=4):
@@ -509,17 +531,23 @@ def circuit(parts, driven, output, duty=None, target=None, complementary=(), fs=
 class _InnerClosed(Plant):
     """The plant of the outer loop of a cascade (made by cascade()): the input is the reference of the inner loop, which is closed."""
 
-    def __init__(self, inner, plant):
+    def __init__(self, inner, plant, after):
         own = inner.plant
+        if after is not None:
+            if plant is not None or isinstance(own, _InnerClosed):
+                raise ControlError("cascade")
+            if after.delay:
+                raise ControlError("after_delay")
+            alone, (own, plant) = own, _in_a_row(own, after)
         if isinstance(own, _InnerClosed) or own.a.shape != plant.a.shape or not (np.allclose(own.a, plant.a, rtol=1e-9) and np.allclose(own.b, plant.b, rtol=1e-9)) \
                 or own.delay != plant.delay:
             raise ControlError("cascade")
         self.inner, self.delay = inner, 0.0
         # the small signal of the power stage alone, with an ideal inner loop: (output/duty)/(inner output/duty)
-        self.num, self.den = _trim(plant.num), _trim(own.num)
+        self.num, self.den = (_trim(plant.num), _trim(own.num)) if after is None else (_trim(after.num), _trim(after.den))
         if not self.den.any():
             raise ControlError("zero_gain", fc=0.0)
-        self.point = {**plant.point, "reference": own.point.get("output", 0.0)}
+        self.point = {**plant.point, "reference": own.point.get("output", 0.0)} if after is None else {**after.point, "reference": alone.point.get("output", 0.0)}
         if inner.Ts:                                          # one sampled plant with two outputs (the oldest delay state may not be used by one)
             f, g, ci = own.sampled(inner.Ts, inner.delay)
             f2, g2, cv = plant.sampled(inner.Ts, inner.delay)
@@ -570,20 +598,26 @@ class _InnerClosed(Plant):
         return self.a, self.b, self.c
 
 
-def cascade(inner, plant):
+def cascade(inner, plant=None, after=None):
     """The plant that the outer loop of a cascade controls: the inner loop closed, exactly as it runs.
 
-    inner   the inner Loop (a current, for instance), whose plant came from circuit()
-    plant   the outer output, from circuit() with the same parts and the same duty cycle
+    inner   the inner Loop (a current, for instance)
+    plant   the outer output, from circuit() with the same parts and the same duty cycle as the inner loop's plant
+    after   or, with typed plants, what goes from the inner output to the outer one: in a motor, from the current to the speed
 
         gid, gvd = (mc.circuit(parts, "S1", out, duty=0.5) for out in ("i(L1)", "out"))
         current = mc.Loop(gid, mc.design(gid, "pi", 5e3, 55, Ts), Ts)
         gvi = mc.cascade(current, gvd)                       # reference of the current -> output voltage
         voltage = mc.Loop(gvi, mc.design(gvi, "pi", 500, 60))
 
+        current = mc.Loop(gia, mc.design(gia, "pi", 500, 60, Ts), Ts)      # a motor: gia = mc.tf("1", "0.5 + 5e-3 s")
+        gwi = mc.cascade(current, after=mc.tf("1", "5e-3 s"))              # reference of the current -> speed
+
     In the digital loop the two compensators run in the same sample, the outer one first; Ts and the delay are the inner loop's.
     num/den are the ones of an ideal inner loop (the textbook's); every calculation uses the real one."""
-    return _InnerClosed(inner, plant)
+    if (plant is None) == (after is None):
+        raise ControlError("cascade")
+    return _InnerClosed(inner, plant, after)
 
 
 # ------------------------------------------------------------------------------------------------ the compensator
@@ -709,6 +743,9 @@ class Loop:
             if wait:                                          # the poles, the locus and the step need a rational delay
                 block = _series(block, _realize(*_pade(wait)))
         self.a, self.b, self.c, self.d = _series(comp.states(self.Ts), block)
+        # a plant with a zero at s = 0 (the current of a motor without friction) hides the compensator's integrator: that pole stays
+        # at the limit with any gain, and what is controlled does not see it
+        self._hidden = len(plant.num) > 1 and plant.num[-1] == 0
 
     def plant_response(self, f):
         """The plant as the control sees it: with the delay and, in the digital loop, the hold."""
@@ -746,6 +783,8 @@ class Loop:
 
     def _excess(self, poles):
         """How far outside the stable region the worst pole is (negative: stable)."""
+        if self._hidden:
+            poles = np.delete(poles, np.argmin(np.abs(poles - (1.0 if self.Ts else 0.0))))
         return float(np.max(np.abs(poles)) - 1) if self.Ts else float(np.max(poles.real))
 
     @property

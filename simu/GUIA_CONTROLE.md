@@ -341,7 +341,14 @@ planta da externa é a interna fechada, como ela roda, com a amostragem e o atra
 interna. O **limite da i_ref** é a maior corrente que a externa pode pedir. Criar o controle escreve as duas malhas em Python e em C, com
 um `compensador` para cada uma: os ganhos da externa terminam em `_v` e os da interna em `_i` (a letra da medida), e o painel ganha
 `i_min`, `i_max` e o valor de partida `i0`. As duas rodam na mesma amostra, a externa primeiro. A cascata precisa de duas medidas que
-não pulem junto com a chave: a tensão num capacitor e a corrente de um indutor servem; a corrente da chave, não.
+não pulem junto com a chave: a tensão num capacitor e a corrente de um indutor servem; a corrente da chave, não. As opções são os
+medidores do circuito: para ter outra, ponha um voltímetro ou um amperímetro.
+
+**Quando a planta não sai do circuito** (um motor, um transformador, um inversor trifásico), a cascata também aceita as duas
+**digitadas**: a interna, da atuação até a medida interna, e a externa, da medida interna até a saída. No `exemplo_motor_cc`, com a
+atuação em volts, a da corrente é `1` sobre `0.5 + 5e-3 s` (Ra e La), e a da velocidade, `1` sobre `5e-3 s` (J sobre a constante do
+motor). Dê às medidas os nomes que elas têm no seu controle: a primeira letra diz quais ganhos do painel são de cada malha (`Kp_w` e `Ki_w`,
+`Kp_i` e `Ki_i`), e **Usar estes ganhos** os escreve lá. Sem esses ganhos no painel, copie os valores para o seu código.
 
 Os gráficos são o Bode da malha, da planta e do compensador, o lugar das raízes (no plano s ou no z) e o degrau na referência (a
 saída ou a atuação). No Bode, arraste o ponto do ganho para mudar o cruzamento e o da fase para mudar a margem; com o teclado, as

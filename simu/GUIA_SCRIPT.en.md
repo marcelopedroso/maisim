@@ -60,7 +60,9 @@ mc.plot(loop, "loop.png", step=0.2)
 - Two loops in cascade: `mc.cascade(current, plant_v)` returns the plant that the outer loop sees, with the inner one closed as it
   runs. `plant_i` and `plant_v` come from `mc.circuit` with the same parts and the same duty cycle (`duty=`), and
   `current = mc.Loop(plant_i, mc.design(plant_i, "pi", 5e3, 60, Ts), Ts)`; the outer loop is designed like any other. `loop.step_inside(...)`
-  gives the step with the reference of the inner loop, its measurement and the duty cycle, each with its own limits.
+  gives the step with the reference of the inner loop, its measurement and the duty cycle, each with its own limits. With typed plants,
+  `mc.cascade(current, after=mc.tf("1", "5e-3 s"))`: the second one goes from the inner measurement to the output (in a motor, from the
+  current to the speed).
 - The averaged model holds up to about a tenth of the switching frequency and only in continuous conduction: with `fs`,
   the discontinuous one is refused. Check the result with the switching circuit.
 - Example: `control/buck_compensator_design`, and the same design in the circuit `exemplo_buck_compensador`.

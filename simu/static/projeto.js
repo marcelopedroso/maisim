@@ -13,8 +13,10 @@ const projeto = (() => {
   const hz = (v) => un(v, "Hz", 3), seg = (v) => un(v, "s", 3);
   const TIPOS = ["pi", "type2", "type3", "pid"];
   // em cascata, os campos e os gráficos são os da malha à vista (est.malha); a interna guarda os números dela em est.interna
-  const cas = () => st.est.cascata === true && st.est.fonte !== "digitada", naInt = () => cas() && st.est.malha === "interna", spec = () => (naInt() ? st.est.interna || {} : st.est);
+  const cas = () => st.est.cascata === true, digit = () => st.est.fonte === "digitada", naInt = () => cas() && st.est.malha === "interna", spec = () => (naInt() ? st.est.interna || {} : st.est);
   const unidS = () => ((st.r && st.r.planta && st.r.planta.unidade) || ""), vista = () => { const p = (st.r && st.r.planta) || {}; return p.vista || { saida: p.saida, unidade: p.unidade }; }, unid = () => vista().unidade || "";   // unidS: a da saída do circuito
+  const nomesDig = () => [(st.est.interna || {}).saida || "i", st.est.saida || "y"];   // o que a pessoa chamou de medida interna e de saída, nas plantas digitadas
+  const eixo = (nome, u) => (u ? tr("proj.eixo_y", { nome, u }) : nome);
   const refInt = (C) => `${C.letra}_ref`;                // o nome da referência da interna, no código e na tela
 
   // ---- os pedidos: um por vez, e o último que ficou esperando
@@ -74,14 +76,24 @@ const projeto = (() => {
   // com os números que tinha
   function poeCascata(on) {
     if (on === cas()) return;
-    const dela = [...DA_MALHA, "interna", "conjunto", "imax", ...(vista().unidade === "A" || st.outra ? ["saida", "alvo", "d"] : [])], volta = st.outra || {}, agora = Object.fromEntries(dela.map((k) => [k, st.est[k]]));   // (de uma malha de corrente, a cascata sobe para a tensão)
+    const dela = [...DA_MALHA, "interna", "conjunto", "imax", ...(!digit() && (vista().unidade === "A" || st.outra) ? ["saida", "alvo", "d"] : [])], volta = st.outra || {}, agora = Object.fromEntries(dela.map((k) => [k, st.est[k]]));   // (de uma malha de corrente, a cascata sobe para a tensão)
     st.outra = agora; st.k = 1; muda({ ...Object.fromEntries(dela.map((k) => [k, volta[k]])), modo: null, cascata: on || null, malha: on ? "externa" : null });
+  }
+
+  // do circuito ou digitada: cada uma com os seus números, que voltam; a cascata digitada começa com os nomes das medidas do circuito
+  function poeFonte(v) {
+    if (v === (digit() ? "digitada" : "circuito")) return;
+    const dela = [...DA_MALHA, "modo", "interna", "saida", "alvo", "d", "conjunto", "imax"], r = st.r, C = cas() && r && r.cascata;
+    const volta = st.daOutra || (v === "digitada" && C ? { saida: r.planta.saida, interna: { saida: C.saida } } : {});
+    st.daOutra = Object.fromEntries(dela.map((k) => [k, st.est[k]])); st.outra = null; st.k = 1; muda({ ...Object.fromEntries(dela.map((k) => [k, volta[k]])), fonte: v });
   }
 
   // ---- a página
   const segm = (id, itens, atual) => `<div class="pj-seg" id="${id}" role="radiogroup">${itens.map(([v, rot, dica]) =>
     `<button type="button" role="radio" data-v="${v}" aria-checked="${v === atual}"${dica ? ` title="${escT(dica)}"` : ""}>${escT(rot)}</button>`).join("")}</div>`;
   const campo = (id, chave, extra = "") => `<label class="pj-campo" id="pj-l-${id}"><span>${escT(tr(`proj.${chave}`))}</span><input id="pj-${id}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" title="${escT(tr(`proj.t_${chave}`))}">${extra}</label>`;
+  const fracao = (k, n, d) => [["num", n], ["den", d]].map(([q1, ex]) => `<label class="pj-campo largo"><span>${escT(tr(`proj.${q1}`))}</span><input id="pj-${k}${q1}" type="text" autocomplete="off" spellcheck="false" placeholder="${ex}" title="${escT(tr(`proj.t_${q1}`))}"></label>`).join("");
+  const DIGITADAS = ["num", "den", "inum", "iden", "cnum", "cden"];   // a planta de uma malha, e as duas da cascata: a interna e a externa
   const regua = (id, chave) => `<input type="range" class="pj-regua" id="pj-${id}-r" min="0" max="1000" step="1" aria-label="${escT(tr(`proj.${chave}`))}">`;
   // os cartões do formulário recolhem no título, e o resumo fica à vista. A amostragem, que quase sempre é a do painel, começa recolhida
   const DOBRAS = "maisim-simu-projeto-dobras", dobradas = (() => { try { return new Set(JSON.parse(localStorage.getItem(DOBRAS) || '["amostragem"]')); } catch (e) { return new Set(["amostragem"]); } })();
@@ -129,14 +141,15 @@ const projeto = (() => {
               <div id="pj-outras"></div></details>
           </div>
           <div id="pj-dig" hidden>
-            <label class="pj-campo largo"><span>${escT(tr("proj.num"))}</span><input id="pj-num" type="text" autocomplete="off" spellcheck="false" placeholder="48" title="${escT(tr("proj.t_num"))}"></label>
-            <label class="pj-campo largo"><span>${escT(tr("proj.den"))}</span><input id="pj-den" type="text" autocomplete="off" spellcheck="false" placeholder="1 + 1e-4 s + 1e-7 s^2" title="${escT(tr("proj.t_den"))}"></label>
+            <div id="pj-dig1">${fracao("", "48", "1 + 1e-4 s + 1e-7 s^2")}</div>
+            <div id="pj-dig2" hidden>${[["i", "interna", "1", "0.5 + 5e-3 s"], ["c", "externa", "1", "5e-3 s"]].map(([k, qual, n, d]) => `<div class="pj-dig-par"><div class="pj-dig-tit" id="pj-tit-${k}"></div>
+              <label class="pj-campo"><span>${escT(tr(`proj.nome_${qual}`))}</span><input id="pj-nome-${k}" type="text" autocomplete="off" spellcheck="false" maxlength="40" title="${escT(tr("proj.t_nome"))}"></label>${fracao(k, n, d)}</div>`).join("")}</div>
             ${campo("atraso_planta", "atraso_planta")}
           </div>
           <div id="pj-avisos"></div></div></section>
         <section class="pj-cartao pj-dobra" data-c="sintonia"><h4>${dobra(2, "sintonia")}<span class="ct-esp"></span><button type="button" id="pj-sugere" title="${escT(tr("proj.t_sugere"))}">${escT(tr("proj.sugere"))}</button></h4><div class="pj-corpo">
           ${segm("pj-cas", [["1", tr("proj.uma"), tr("proj.t_uma")], ["2", tr("proj.cascata"), tr("proj.t_cascata")]], "1")}
-          <div id="pj-duas" hidden><label class="pj-campo"><span>${escT(tr("proj.mede_interna"))}</span><select id="pj-interna" title="${escT(tr("proj.t_mede_interna"))}"></select></label>
+          <div id="pj-duas" hidden><label class="pj-campo" id="pj-l-interna"><span>${escT(tr("proj.mede_interna"))}</span><select id="pj-interna" title="${escT(tr("proj.t_mede_interna"))}"></select></label><p class="pj-dica" id="pj-medidas"></p>
             ${campo("imax", "imax")}
             ${segm("pj-malha", [["externa", tr("proj.externa"), tr("proj.t_malha")], ["interna", tr("proj.interna"), tr("proj.t_malha")]], "externa")}</div>
           ${segm("pj-modo", [["painel", tr("proj.m_painel"), tr("proj.t_m_painel")], ["projeto", tr("proj.m_projeto"), tr("proj.t_m_projeto")]], "projeto")}
@@ -171,7 +184,7 @@ const projeto = (() => {
     clica("pj-vista", (v) => { st.vista = v; desenha(); });
     clica("pj-plano", (v) => { st.plano = v; desenha(); });
     clica("pj-ve", (v) => { st.ve = v; desenha(); });
-    clica("pj-fonte", (v) => { st.k = 1; muda({ fonte: v }); });
+    clica("pj-fonte", poeFonte);
     clica("pj-modo", (v) => { st.k = 1; if (v === "projeto") vaiProjetar({}); else muda({ modo: "painel" }); });
     clica("pj-tipo", (v) => vaiProjetar({ tipo: v, fp: v === "pi" || v === "pid" ? null : spec().fp }));
     clica("pj-cas", (v) => poeCascata(v === "2")); clica("pj-malha", (v) => { st.k = 1; muda({ malha: v }); });
@@ -183,7 +196,8 @@ const projeto = (() => {
     q("#pj-entrega").onchange = (e) => { const v = st.r && st.r.opcoes && st.r.opcoes.vdc; muda({ vbase: e.target.value === "d" ? 0 : v || 1 }); };
     num("alvo", "alvo", (o) => muda({ ...o, ...(cas() && st.r && st.r.cascata ? { saida: st.r.planta.saida, interna: { ...(st.est.interna || {}), saida: st.r.cascata.saida } } : {}) })); num("imax", "imax"); num("fpwm", "fpwm"); num("vbase", "vbase"); num("atraso_planta", "atraso_planta"); num("Ts", "Ts"); num("atraso", "atraso");
     num("fc", "fc", vaiProjetar); num("pm", "pm", vaiProjetar); num("fp", "fp", vaiProjetar);
-    for (const k of ["num", "den"]) q(`#pj-${k}`).addEventListener("change", (e) => muda({ [k]: e.target.value.trim() }));
+    for (const k of DIGITADAS) q(`#pj-${k}`).addEventListener("change", (e) => muda({ [k]: e.target.value.trim() }));
+    q("#pj-nome-c").addEventListener("change", (e) => muda({ saida: e.target.value.trim() })); q("#pj-nome-i").addEventListener("change", (e) => muda({ interna: limpo({ ...(st.est.interna || {}), saida: e.target.value.trim() }) }));
     q("#pj-outras").addEventListener("change", (e) => { const s = e.target.closest("[data-chave]"); if (s) muda({ estados: { ...(st.est.estados || {}), [s.dataset.chave]: s.value } }); });
     q("#pj-fc-r").addEventListener("input", (e) => { const [a, b] = faixaFc(); vaiProjetar({ fc: +(a * (b / a) ** (e.target.value / 1000)).toPrecision(3) }); });
     q("#pj-pm-r").addEventListener("input", (e) => vaiProjetar({ pm: Math.round(10 + 75 * e.target.value / 1000) }));
@@ -211,13 +225,16 @@ const projeto = (() => {
     return partes.map(([s, t], i) => (i || s === "-" ? ` ${s} ` : "") + t).join("") || "0";
   }
   const noTex = (n) => (/^[A-Za-z]$/.test(n) ? n : /^[A-Za-z]_[A-Za-z0-9]+$/.test(n) ? `${n[0]}_{\\mathrm{${n.slice(2)}}}` : `\\mathrm{${String(n).replace(/[^A-Za-z0-9.]/g, "\\_")}}`);   // i_L, v_ref
+  const encolhe = (el) => {                               // a equação de um circuito maior cabe na largura do cartão (até 8 px; depois, rola)
+    el.style.fontSize = ""; if (el.clientWidth && el.scrollWidth > el.clientWidth) el.style.fontSize = `${Math.max(8, 0.98 * parseFloat(getComputedStyle(el).fontSize) * el.clientWidth / el.scrollWidth).toFixed(2)}px`; };
   function desenhaPlanta(r) {
     const p = r.planta, el = q("#pj-gs");
     if (!p) { el.innerHTML = ""; delete el.dataset.tex; return; }   // (a mesma planta de volta é escrita de novo)
     const base = p.den[p.den.length - 1] || p.den.find((x) => x) || 1, n = p.num.map((x) => x / base), d = p.den.map((x) => x / base);
     const atr = p.atraso ? `\\,e^{-${dec(p.atraso * 1e6, 2).replace(",", "{,}")}\\cdot 10^{-6}s}` : "", G = p.vista ? `\\dfrac{${noTex(p.vista.saida)}}{${noTex(p.entrada)}}` : "G(s)", tex = d.length === 1 ? `${G} = ${polinomio(n)}${atr}` : `${G} = \\dfrac{${polinomio(n)}}{${polinomio(d)}}${atr}`;
-    if (el.dataset.tex === tex) return; el.dataset.tex = tex;
+    if (el.dataset.tex === tex) { encolhe(el); return; } el.dataset.tex = tex;
     try { el.innerHTML = window.katex.renderToString(tex, { throwOnError: false, output: "html" }); } catch (e) { el.textContent = tex; }
+    encolhe(el);
   }
   function desenha() {
     if (caixa().hidden) return;
@@ -240,14 +257,17 @@ const projeto = (() => {
     q("#pj-outras").innerHTML = (p.outras || op.outras || []).map((c) => `<label class="pj-campo"><span>${escT(tr("proj.chave_x", { nome: c.nome }))}</span><select data-chave="${escT(c.nome)}">${["aberta", "fechada", "complementar"].map((e) =>
       `<option value="${e}"${e === c.estado ? " selected" : ""}>${escT(tr(`proj.est_${e}`))}</option>`).join("")}</select></label>`).join("");
     q("#pj-avisos").innerHTML = [...(p.avisos || []), ...(C && C.erro_externa ? [tr("proj.falta_externa", { motivo: C.erro_externa })] : []), ...(C && C.fora ? [tr("proj.x_fora", { nome: C.saida, i0: un(C.ponto, C.unidade, 3), ref: refInt(C) })] : [])].map((a) => `<p class="pj-aviso">⚠ ${escT(a)}</p>`).join("");
-    if (dig) { poe("num", st.est.num || ""); poe("den", st.est.den || ""); poe("atraso_planta", st.est.atraso_planta ? seg(st.est.atraso_planta) : "0"); }
+    q("#pj-dig1").hidden = cas(); q("#pj-dig2").hidden = !cas();
+    if (dig) { for (const k of DIGITADAS) poe(k, st.est[k] || ""); const [a1, b1] = nomesDig(); poe("nome-i", a1); poe("nome-c", b1); q("#pj-tit-i").textContent = tr("proj.tit_interna", { i: a1 }); q("#pj-tit-c").textContent = tr("proj.tit_externa", { i: a1, y: b1 }); poe("atraso_planta", st.est.atraso_planta ? seg(st.est.atraso_planta) : "0"); }
     // a sintonia
     const painel = r.modo === "painel";
     marca("pj-modo", r.modo || "projeto"); q("#pj-modo").hidden = !op.conjuntos.length;
-    marca("pj-cas", cas() ? "2" : "1"); q("#pj-cas").hidden = dig; q("#pj-duas").hidden = !cas(); q("#pj-ve [data-v=y]").textContent = C ? vista().saida : tr("proj.ve_y"); q("#pj-ve [data-v=u]").textContent = !C ? tr("proj.ve_u") : eInt ? "d" : refInt(C);
+    marca("pj-cas", cas() ? "2" : "1"); q("#pj-duas").hidden = !cas() || (dig && !C); q("#pj-l-interna").hidden = q("#pj-medidas").hidden = dig; q("#pj-ve [data-v=y]").textContent = C ? vista().saida : tr("proj.ve_y"); q("#pj-ve [data-v=u]").textContent = !C ? tr("proj.ve_u") : eInt ? (dig ? "u" : "d") : refInt(C);
     if (C) {
       lista("pj-interna", op.medidas.filter((x) => C.medidas.includes(x.nome)).map((x) => [x.nome, `${x.nome} (${x.tipo})`]), C.saida); marca("pj-malha", eInt ? "interna" : "externa");
-      q("#pj-l-imax span").textContent = tr("proj.imax_de", { ref: refInt(C) }); poe("imax", un(Math.max(...C.limites.map(Math.abs)), C.unidade, 4));
+      const pulam = op.medidas.filter((x) => x.nome !== p.saida && !C.medidas.includes(x.nome)).map((x) => x.nome);   // as que ficaram de fora
+      q("#pj-medidas").textContent = [tr("proj.medidores"), pulam.length ? tr("proj.pulam", { nomes: pulam.join(", ") }) : ""].join(" ").trim();
+      q("#pj-l-imax span").textContent = tr("proj.imax_de", { ref: refInt(C) }); poe("imax", C.limites ? un(Math.max(...C.limites.map(Math.abs)), C.unidade, 4) : ""); q("#pj-imax").placeholder = tr("proj.sem_limite");
       for (const [k, nome] of [["externa", p.saida], ["interna", C.saida]]) { const x = C[k], mk = x && x.margens; q(`#pj-malha [data-v=${k}]`).innerHTML = `${escT(tr(`proj.${k}`))} <em>${escT(nome)}</em><small>${!mk ? "–" : mk.estavel ? `${hz(mk.fc)} · ${dec(mk.pm, 0)}°` : escT(tr("proj.instavel"))}</small>`; }
     }
     q("#pj-conj-l").hidden = cas() || op.conjuntos.length < 2; lista("pj-conjunto", op.conjuntos.map((c) => [c.id, Object.values(c.nomes).join(", ")]), r.conjunto);
@@ -449,7 +469,7 @@ const projeto = (() => {
     const y = st.ve === "u" ? d.u : d.y, extra = cv && st.ve === "y" && !naInt() ? cv.y : [], fim = d.tempo, alvo = d.y0 + d.tamanho;
     const vs = [...y, ...seg2, ...extra.filter((_, i) => cv.t[i] <= fim), ...(st.ve === "y" ? [d.y0, r.margens.estavel ? alvo : d.y0] : [])].filter((v) => v != null && isFinite(v)); let a = Math.min(...vs), b = Math.max(...vs); const folga = (b - a || Math.abs(b) * 0.1 || 1) * 0.08; a -= folga; b += folga;
     const ts = redondos(0, fim, estreito() ? 3 : 5).map((v) => [v, v ? seg(v) : "0"]), ys = redondos(a, b, 5), passo = ys.length > 1 ? ys[1] - ys[0] : 1, casas = Math.max(0, Math.min(6, Math.ceil(-Math.log10(passo) + 0.3)));
-    const F = folha("pj-degrau", estreito() ? 236 : altura.degrau, { de: 0, ate: fim, marcas: ts }, { de: a, ate: b, marcas: ys.map((v) => [v, dec(v, casas).replace("-", "−")]) }, { titulo: st.ve === "u" ? ext ? tr("proj.eixo_y", { nome: refInt(C), u: C.unidade || "–" }) : tr(unid() && r.planta.tipo_comando === "fonte" ? "proj.eixo_u_v" : "proj.eixo_u") : tr("proj.eixo_y", { nome: vista().saida || "y", u: unid() || "–" }), me: 58 });
+    const F = folha("pj-degrau", estreito() ? 236 : altura.degrau, { de: 0, ate: fim, marcas: ts }, { de: a, ate: b, marcas: ys.map((v) => [v, dec(v, casas).replace("-", "−")]) }, { titulo: st.ve === "u" ? ext ? eixo(refInt(C), C.unidade) : tr(unid() && r.planta.tipo_comando === "fonte" ? "proj.eixo_u_v" : "proj.eixo_u") : eixo(vista().saida || "y", unid()), me: 58 });
     if (st.ve === "y") no_("line", { x1: F.L, x2: F.R, y1: F.Y.vai(alvo), y2: F.Y.vai(alvo), class: "ref" }, F.g);
     else if (d.limites) for (const v of d.limites) no_("line", { x1: F.L, x2: F.R, y1: F.Y.vai(v), y2: F.Y.vai(v), class: "ref" }, F.g);
     if (extra.length) curva(F, cv.t, cv.y, "c2"); if (seg2.length) curva(F, d.t, d.i, "c3");
@@ -633,7 +653,7 @@ const projeto = (() => {
     const c = (ctl.dados && ctl.dados.controle) || {}, novo = JSON.stringify([c.ativo, c.Ts, c.parametros, c.atuacoes, c.atraso, c.acionamentos]);
     if (!outro && !circuito && novo === sinal) return;
     sinal = novo; if (circuito) st.comp = null;            // o circuito mudou: a rodada é de antes
-    if (outro) { st.r = null; st.k = 1; st.comp = null; st.compMsg = ""; st.tentou = false; st.outra = null; st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) }; }
+    if (outro) { st.r = null; st.k = 1; st.comp = null; st.compMsg = ""; st.tentou = false; st.outra = st.daOutra = null; st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) }; }
     if (ctl.tabela === "proj" && !caixa().hidden && caixa().dataset.lingua) pede();
   }
   maisimI18n.aoMudar(() => { if (caixa().dataset.lingua && ctl.tabela === "proj") { monta(); alarga(larga()); poeFecha(); pede(); } });

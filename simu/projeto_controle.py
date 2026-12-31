@@ -320,7 +320,7 @@ def numero(x, pad=None, minimo=None, maximo=None, nome=""):
 
 
 CAMPOS = {"fonte": ("circuito", "digitada"), "tipo": TIPOS, "modo": ("painel", "projeto"), "malha": ("externa", "interna")}
-TEXTOS = ("comando", "saida", "num", "den", "conjunto", "referencia")
+TEXTOS = ("comando", "saida", "num", "den", "conjunto", "referencia", "inum", "iden", "cnum", "cden")   # (inum…: as duas plantas digitadas da cascata)
 NUMEROS = ("vbase", "alvo", "d", "fc", "pm", "fp", "fpwm", "Ts", "atraso", "degrau", "tempo", "atraso_planta", "imax")
 
 
@@ -391,15 +391,18 @@ def base_do_painel(op):
     return op["vdc"] if op["vdc"] and op["conjuntos"] and re.match(r"^V\b", op["conjuntos"][0].get("unidade") or "") else 0.0
 
 
+def digitada(pedido, num, den, atraso=False):
+    num, den = (str(q).replace("²", "^2").replace("³", "^3") for q in (pedido[num], pedido.get(den) or "1"))
+    return contas().tf(num, den, numero(pedido.get("atraso_planta"), 0.0, 0.0, 10.0, lingua.tr("projeto.n_atraso")) if atraso else 0.0)
+
+
 def planta_pedida(pedido, r, op, redes):
     """A planta do pedido: (Plant, o que a página mostra dela)."""
     mc = contas()
     if pedido.get("fonte") == "digitada":
         if not str(pedido.get("num") or "").strip():
             raise erro("falta_planta")
-        num, den = (str(q).replace("²", "^2").replace("³", "^3") for q in (pedido["num"], pedido.get("den") or "1"))
-        p = mc.tf(num, den, numero(pedido.get("atraso_planta"), 0.0, 0.0, 10.0, lingua.tr("projeto.n_atraso")))
-        return p, {"avisos": [], "outras": []}
+        return digitada(pedido, "num", "den", atraso=True), {"avisos": [], "outras": []}
     if not r:
         raise erro("sem_circuito")
     if not op["comandos"]:
@@ -441,9 +444,10 @@ def sufixos(externa, interna):
     return (f"_{a}", f"_{b}") if a != b and b != "d" else ("_ext", "_int")   # (d0 é a razão cíclica de partida)
 
 
-def pulsa(planta):
-    """A medida salta junto com a chave (o v_sw, a corrente da chave): o que o código lê num instante não é a média da conta."""
-    return abs(planta.d) > 0.2 * max(abs(planta.point.get("output") or 0.0), 1e-9)
+def pulsa(planta, dela):
+    """A medida salta junto com a chave (o v_sw, a corrente da chave): o que o código lê num instante não é a média da conta. O salto
+    é o de d de 0 a 1: com o compensador em volts, a planta vem dividida pela base."""
+    return abs(planta.d) * (dela.get("vbase") or 1.0) > 0.2 * max(abs(planta.point.get("output") or 0.0), 1e-9)
 
 
 def _do_indutor(r, op, nome):
@@ -460,7 +464,7 @@ def saida_da_cascata(pedido, r, op, redes):
     if _do_indutor(r, op, dela["saida"]):
         for m in op["medidas"]:
             novo = {**pedido, "saida": m["nome"], "alvo": None, "d": planta.point.get("duty")}
-            if m["tipo"] == "V" and not pulsa(planta_pedida(novo, r, op, redes)[0]):
+            if m["tipo"] == "V" and not pulsa(*planta_pedida(novo, r, op, redes)):
                 return novo
     return pedido
 
@@ -472,14 +476,33 @@ def planta_interna(pedido, planta, dela, r, op, redes):
     for m in op["medidas"]:
         if m["nome"] != dela["saida"]:
             p, d = planta_pedida({**pedido, "saida": m["nome"], "alvo": None, "d": planta.point.get("duty"), "vbase": dela["vbase"]}, r, op, redes)
-            if not pulsa(p):
+            if not pulsa(p, d):
                 servem[m["nome"]] = p, d
-    if not servem or pulsa(planta):
+    if not servem or pulsa(planta, dela):
         raise erro("sem_interna")
     nome = (pedido.get("interna") or {}).get("saida")
     if nome not in servem:
         nome = max(servem, key=lambda n: 4 * _do_indutor(r, op, n) + 2 * (servem[n][1]["unidade"] == "A"))
     return (*servem[nome], list(servem))
+
+
+def plantas_digitadas(pedido, op):
+    """As duas plantas digitadas de uma cascata: a externa (da medida interna até a saída) e a interna (da atuação até a medida
+    interna), cada uma com o que a página mostra dela. Os nomes são os que a pessoa deu; os de um medidor trazem a unidade."""
+    nomes = [re.sub(r"[^\w.]", "_", str(x or "").strip())[:40] or pad for x, pad in ((pedido.get("saida"), "y"), ((pedido.get("interna") or {}).get("saida"), "i"))]
+    if nomes[0] == nomes[1]:
+        raise erro("mesmo_nome", nome=nomes[0])
+    if not all(str(pedido.get(k) or "").strip() for k in ("inum", "cnum")):
+        raise erro("faltam_plantas", externa=nomes[0], interna=nomes[1])
+    out = []
+    for nome, num, den, qual in ((nomes[0], "cnum", "cden", "externa"), (nomes[1], "inum", "iden", "interna")):
+        try:
+            p = digitada(pedido, num, den, atraso=qual == "interna")
+        except contas().ControlError as e:
+            raise erro(f"na_planta_{qual}", motivo=str(traduz(e))) from None
+        unidade = next((m["tipo"] for m in op["medidas"] if m["nome"] == nome), {"i": "A", "v": "V"}.get(_letra(nome), ""))
+        out.append((p, {"saida": nome, "unidade": unidade, "avisos": [], "outras": []}))
+    return out
 
 
 def par_do_painel(op, externa, interna):
@@ -502,6 +525,8 @@ def limites_da_referencia(pedido, c, planta, letra):
     lo, hi = v.get(f"{letra}_min", 0.0), v.get(f"{letra}_max", 0.0)
     if topo is None and lo < hi and lo <= i0 <= hi:      # (os do painel que não deixam chegar a este ponto não servem)
         return lo, hi
+    if not planta.point:                                 # digitada: sem um ponto de operação, o limite é só o que se pedir, nos dois sentidos
+        return (-math.inf, math.inf) if topo is None else (-topo, topo)
     if topo is None:
         topo = float(f"{2 * (abs(i0) + max([0.0, *(planta.point.get('ripple') or {}).values()]) / 2) or 1.0:.2g}")
     return (0.0, topo) if i0 >= 0 else (-topo, 0.0)
@@ -591,11 +616,16 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
     if solto:
         Ts_painel = float(f"{1 / op['fpwm']:.6g}")
     out = {"opcoes": op, "Ts_painel": Ts_painel, "atraso_painel": Ts_painel if solto else atraso_do_painel(c, pwm, Ts_painel), "numero": pedido.get("numero")}
-    cas, na_interna = pedido.get("cascata") is True and pedido.get("fonte") != "digitada", False
+    cas, na_interna, dig = pedido.get("cascata") is True, False, pedido.get("fonte") == "digitada"
     try:
         with np.errstate(all="ignore"):
-            pedido = saida_da_cascata(pedido, r, op, redes) if cas and r and op["comandos"] and op["medidas"] else pedido
-            planta, dela = planta_pedida(pedido, r, op, redes)
+            if cas and dig:
+                (planta, dela), (p_int, dela_int) = plantas_digitadas(pedido, op)
+                servem = []                              # (o n_ref em rpm do painel não é a referência de um w em rad/s: só a do mesmo nome)
+                op["referencias"] = [q for q in op["referencias"] if _letra(q["nome"]) == _letra(dela["saida"])]
+            else:
+                pedido = saida_da_cascata(pedido, r, op, redes) if cas and r and op["comandos"] and op["medidas"] else pedido
+                planta, dela = planta_pedida(pedido, r, op, redes)
             def mostra(p, **mais):
                 out["planta"] = {**dela, "num": _lista(p.num, 5), "den": _lista(p.den, 5), "polos": _raizes(p.poles), "zeros": _raizes(p.zeros),
                                  "ganho": _finito(p.gain), "atraso": p.delay, **mais}
@@ -605,7 +635,8 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
             atraso = numero(pedido.get("atraso"), out["atraso_painel"] if digital else 0.0, 0.0, 10.0, lingua.tr("projeto.n_atraso"))
             par = None
             if cas:
-                p_int, dela_int, servem = planta_interna(pedido, planta, dela, r, op, redes)
+                if not dig:
+                    p_int, dela_int, servem = planta_interna(pedido, planta, dela, r, op, redes)
                 par = par_do_painel(op, dela["saida"], dela_int["saida"])
                 op["conjuntos"] = par or []
             elif painel_em_cascata(op, c):               # uma malha só, e o código de agora tem duas: os ganhos do painel são de outra conta
@@ -616,13 +647,14 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
                 modo = "projeto"
             k = numero(pedido.get("k"), 1.0, 1e-6, 1e6, lingua.tr("projeto.n_ganho"))
             sugerir = bool(pedido.get("sugerir"))
-            out.update(Ts=Ts, atraso=atraso, k=k, modo="projeto" if sugerir else modo, referencia=referencia_de(dela.get("saida"), op, pedido.get("referencia")))
+            modo = "projeto" if sugerir else modo         # (o painel ainda tem os ganhos dele: os sugeridos são outros)
+            out.update(Ts=Ts, atraso=atraso, k=k, modo=modo, referencia=referencia_de(dela.get("saida"), op, pedido.get("referencia")))
             if cas:
                 na_interna, conj = pedido.get("malha") == "interna", par and par[0]
                 letra = sufixos(dela["saida"], dela_int["saida"])[1][1:]
                 lim = limites_da_referencia(pedido, c, p_int, letra)
                 out["cascata"] = {"malha": "interna" if na_interna else "externa", "saida": dela_int["saida"], "unidade": dela_int["unidade"], "medidas": servem, "letra": letra,
-                                  "sufixos": sufixos(dela["saida"], dela_int["saida"]), "limites": list(lim), "ponto": _finito(p_int.point.get("output")),
+                                  "sufixos": sufixos(dela["saida"], dela_int["saida"]), "limites": list(lim) if math.isfinite(lim[1]) else None, "ponto": _finito(p_int.point.get("output")),
                                   "fora": not lim[0] <= (p_int.point.get("output") or 0.0) <= lim[1]}
                 try:
                     s_int = compensa(p_int, pedido.get("interna") or {}, par and par[1], modo, Ts, atraso, sugerir, ("pi", "type2"))
@@ -638,7 +670,7 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
                         raise erro("interna_instavel", nome=dela_int["saida"])
                     p_ext = None
                 else:
-                    p_ext = mc.cascade(m_int, planta)
+                    p_ext = mc.cascade(m_int, after=planta) if dig else mc.cascade(m_int, planta)
                 s_ext = m_ext = None
                 try:
                     if p_ext is not None:
@@ -653,7 +685,7 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
                 out["ganho_d"] = _finito(planta.gain)
                 s, malha, base = (s_int, m_int, base_int) if na_interna else (s_ext, m_ext, m_ext if k == 1.0 else mc.Loop(p_ext, s_ext["comp"]))
                 mostra(p_int if na_interna else p_ext, vista={"saida": dela_int["saida"], "unidade": dela_int["unidade"]} if na_interna else
-                       {"saida": dela["saida"], "unidade": dela["unidade"]}, entrada="d" if na_interna else f"{letra}_ref")
+                       {"saida": dela["saida"], "unidade": dela["unidade"]}, entrada=("u" if dig else "d") if na_interna else f"{letra}_ref")
             else:
                 s = compensa(planta, pedido, conj, modo, Ts, atraso, sugerir)
                 base = mc.Loop(planta, s["comp"], Ts, atraso)
@@ -668,7 +700,9 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
                           zip((m_int, m_ext), (par[1], par[0]) if par else (None, None), reversed(out["cascata"]["sufixos"])) if m is not None]
                 if m_ext is not None:
                     atuais = {q["nome"]: float(q["valor"]) for q in c.get("parametros") or []}
-                    extra = [{"nome": f"{letra}_{n}", "valor": v, "unidade": dela_int["unidade"]} for n, v in zip(("min", "max"), lim)]
+                    # os limites só vão para um código que os lê: o desta tela, ou um que ainda vai nascer
+                    extra = [{"nome": f"{letra}_{n}", "valor": v, "unidade": dela_int["unidade"]} for n, v in zip(("min", "max"), lim)
+                             if math.isfinite(v) and (not par or f"{letra}_max" in atuais)]
                     out["painel"] = {"forma": "cascata", "parametros": [x for g in reversed(ganhos) for x in g["parametros"]] + extra, "troca_forma": any(g["troca_forma"] for g in ganhos),
                                      "igual": all(g["igual"] for g in ganhos) and all(abs(atuais.get(x["nome"], math.inf) - x["valor"]) <= 1e-4 * abs(x["valor"]) for x in extra)}
             else:
@@ -746,7 +780,7 @@ def degrau(pedido, malha, planta, c, dela, op, dentro=None):
         q, i0 = passo_da_cascata(malha, tam, tempo, dentro, lim, partida), malha.plant.point["reference"]
         t, y, u, i, d = q["t"], q["y"], q["reference"], q["inner"], q["u"] / base
         satura_d = bool(lim and (float(d.max()) >= lim[1] / base - 1e-12 or float(d.min()) <= lim[0] / base + 1e-12))
-        lim = list(dentro) if dentro[0] <= i0 <= dentro[1] else None
+        lim = list(dentro) if dentro[0] <= i0 <= dentro[1] and math.isfinite(dentro[1]) else None
     elif dentro:
         (t, y, u), lim, satura_d = malha.step(tam, time=tempo), None, False
     else:
@@ -846,7 +880,9 @@ def compara(arquivo, pedido, r, c, atuadores, redes, pwm, Ts_painel):
     pars = [{"nome": k, "valor": v} for k, v in (rodou.get("parametros") or {}).items()]
     c2 = {**c, "parametros": pars, "Ts": rodou.get("Ts") or Ts_painel}
     op = opcoes(r, c2, atuadores, redes, pwm)
-    cas = pedido.get("cascata") is True and pedido.get("fonte") != "digitada"
+    cas = pedido.get("cascata") is True
+    if cas and pedido.get("fonte") == "digitada":        # os nomes são os da pessoa: não dá para saber qual sinal da rodada é cada um
+        raise erro("rodada_sem_ganhos")
     conj = next((q for q in op["conjuntos"] if q["id"] == pedido.get("conjunto")), op["conjuntos"][0] if op["conjuntos"] else None)
     if conj is None or (not cas and painel_em_cascata(op, c2)):
         raise erro("rodada_sem_ganhos")

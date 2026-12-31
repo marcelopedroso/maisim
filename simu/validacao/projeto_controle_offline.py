@@ -312,6 +312,27 @@ ok(erro("cascade", lambda: mc.cascade(dentro, mc.circuit(boost, "S1", "o", duty=
 s_ = mc.suggest(gc, kinds=("pi",))[0]
 ok(s_[2]["fc"] <= dentro.margins()["fc"] / 4.9 and s_[2]["pm"] >= 59.9, f"a sugestão da externa fica um quinto abaixo da interna ({s_[2]['fc']:.0f} de {dentro.margins()['fc']:.0f} Hz)")
 
+# a mesma cascata com plantas digitadas: a segunda sai da medida interna. O motor, com a f.c.e.m. e com ou sem atrito: a inércia é um
+# zero da corrente e o polo da velocidade, e conta uma vez só
+R_, L_, J_, K_ = 0.5, 5e-3, 5e-3, 1.0
+pior, prontos, estados = 0.0, [], []
+for B_ in (0.0, 2e-3):
+    gi = mc.tf(f"{B_} + {J_} s", f"{K_ ** 2 + R_ * B_} + {L_ * B_ + R_ * J_} s + {L_ * J_} s^2")
+    gw, gt = mc.tf(str(K_), f"{B_} + {J_} s"), mc.tf(str(K_), f"{K_ ** 2 + R_ * B_} + {L_ * B_ + R_ * J_} s + {L_ * J_} s^2")   # w/i e w/u
+    for T_ in (5e-5, None):
+        dentro = mc.Loop(gi, mc.design(gi, "pi", 500, 60, T_), T_)
+        gc = mc.cascade(dentro, after=gw)
+        fora = mc.Loop(gc, mc.design(gc, "pi", 32, 60))
+        f_ = np.geomspace(1, 5e3, 200)
+        um = [mc.Loop(g, mc.Compensator(1.0), T_).plant_response(f_) for g in (gi, gt)]   # w/u amostrada direto, sem passar pela corrente
+        pior = max(pior, float(np.max(np.abs(fora.plant_response(f_) / (dentro(f_) / (1 + dentro(f_)) * um[1] / um[0]) - 1))))
+        m_ = fora.margins()
+        prontos.append(dentro.stable and m_["stable"] and abs(m_["fc"] - 32) < 0.1 and abs(m_["pm"] - 60) < 0.05)
+        estados.append(len(gc.a))
+ok(pior < 1e-6 and all(prontos) and estados == [4, 3, 4, 3], f"plantas digitadas, o motor: a externa é Ti·Gw/Gi (diferença até {pior:.0e}), estável com e sem atrito, e a inércia conta uma vez")
+ok(erro("cascade", lambda: mc.cascade(dentro)) and erro("cascade", lambda: mc.cascade(dentro, gw, gw)) and erro("cascade", lambda: mc.cascade(fora, after=gw)) and
+   erro("after_delay", lambda: mc.cascade(dentro, after=mc.tf("1", "1 + s", 1e-3))), "sem a segunda planta, com duas, uma terceira malha ou o atraso no lugar errado: recusados")
+
 fonte = (RAIZ / "simu/script_api/maisim_control.py").read_text(encoding="utf-8")
 usadas = set(re.findall(r'ControlError\("(\w+)"', fonte))
 ok(usadas == set(mc.MESSAGES), f"cada erro com a sua mensagem, e nenhuma sobrando ({len(usadas)}) {usadas ^ set(mc.MESSAGES) or ''}")

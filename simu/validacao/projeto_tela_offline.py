@@ -164,8 +164,8 @@ r_ = {n: q(n) for n in ("buck", "boost", "buck_boost", "ponte_h_cc", "controle_p
 ok(all(r_[n]["cascata"]["interna"]["margens"]["estavel"] and r_[n]["cascata"]["externa"]["margens"]["estavel"] and not r_[n].get("erro") for n in ("buck", "boost", "buck_boost")) and
    all(r_[n].get("erro") and "projeto." not in r_[n]["erro"] and "{" not in r_[n]["erro"] for n in ("ponte_h_cc", "controle_pi", "buck_termico", "motor_cc")), f"nos exemplos, as duas malhas ou o motivo: \"{r_['ponte_h_cc']['erro'][:60]}…\"")
 ok(r_["buck_boost"]["painel"]["parametros"][0]["valor"] < 0 < r_["buck_boost"]["painel"]["parametros"][5]["valor"], "no buck-boost, de saída negativa, só o ki da externa é negativo")
-f_ = q("controle_pwm")                                   # v sobre R e L em série: por dentro da corrente, a planta sozinha adianta a fase
-ok(not f_.get("erro") and f_["pm"] == 95 and abs(f_["margens"]["pm"] - 95) < 0.5 and f_["margens"]["estavel"], f"planta com fase de sobra: a tela parte de uma margem maior ({f_.get('pm'):g} graus), em vez de recusar")
+f_ = q("controle_pwm")                                   # sem o capacitor, v_o = R·i_L: por dentro da corrente, a planta sozinha quase não atrasa a fase
+ok(not f_.get("erro") and f_["pm"] == 80 and abs(f_["margens"]["pm"] - 80) < 0.5 and f_["margens"]["estavel"], f"planta com fase de sobra: a tela parte de uma margem maior ({f_.get('pm'):g} graus), em vez de recusar")
 def com_cascata(r, c, par=a["painel"]["parametros"]):  # noqa: E302
     c["parametros"] = [x for x in c["parametros"] if x["nome"] not in ("ki", "fz1", "fz2", "fp1", "fp2")] + [dict(x) for x in par]
 b = q("buck_compensador", com_cascata)
@@ -190,4 +190,27 @@ def pi_v(r, c):  # o painel de um PI de corrente  # noqa: E302
     c["parametros"] = [{"nome": "i_ref", "valor": 3.0, "unidade": "A"}, {"nome": "Kp", "valor": 0.01, "unidade": ""}, {"nome": "Ki", "valor": 20.0, "unidade": "1/s"}]
 b = q("buck", pi_v)
 ok(b["planta"]["saida"] == "v_o" and b["cascata"]["saida"] == "i_L" and abs(b["cascata"]["ponto"] - pede("buck", pi_v)["planta"]["ponto"]["saida"]) < 0.02, "um controle de corrente que ganha a malha de tensão por fora, no mesmo ponto")
+b, i = q("controle_pwm", modo="projeto"), q("controle_pwm", modo="projeto", saida="v_sw")
+ok(b["planta"]["vbase"] > 0 and b["planta"]["saida"] == "v_o" and b["cascata"]["medidas"] == ["i_L"] and i.get("erro") and not i.get("cascata"),
+   "com o PWM em volts, a tensão que pula junto com a chave também fica de fora das duas malhas")
+# as duas plantas digitadas
+MOTOR = {"fonte": "digitada", "saida": "w", "interna": {"saida": "i_a"}, "inum": "1", "iden": "0.5 + 5e-3 s", "cnum": "1", "cden": "5e-3 s"}   # Ra, La e J/k do exemplo_motor_cc
+a = q("motor_cc", **MOTOR)
+i, e = a["cascata"]["interna"]["margens"], a["cascata"]["externa"]["margens"]
+ok(a["modo"] == "painel" and a["painel"]["igual"] and abs(i["fc"] - 500) < 5 and abs(e["fc"] - 200 / (2 * math.pi)) < 1.5 and i["estavel"] and e["estavel"] and a["planta"]["entrada"] == "i_ref",
+   f"o motor, com as plantas digitadas: os ganhos do painel cruzam onde o exemplo diz, 500 Hz e 200 rad/s ({i['fc']:.0f} Hz e {2 * math.pi * e['fc']:.0f} rad/s)")
+ok(a["cascata"]["limites"] is None and not a["degrau"]["limites"] and not any(x["nome"].startswith("i_m") for x in a["painel"]["parametros"]) and q("motor_cc", **MOTOR, imax=15)["cascata"]["limites"] == [-15, 15],
+   "sem um ponto de operação, a referência da interna só tem limite se a pessoa pedir, nos dois sentidos")
+s = q("motor_cc", **MOTOR, sugerir=True)
+ok(s["modo"] == "projeto" and not s["painel"]["igual"] and abs(s["margens"]["pm"] - 60) < 1 and not pede("buck_compensador", sugerir=True)["painel"]["igual"], "Sugerir não diz que o painel já tem os ganhos sugeridos")
+c_, i_ = q("buck_compensador", fc=700, pm=60, tipo="pi", modo="projeto", interna={"fc": 5000, "pm": 55, "tipo": "pi"}), q("buck_compensador", malha="interna")
+coef = lambda x: str([float(v) for v in reversed(x)])  # noqa: E731
+d_ = q("buck_compensador", fonte="digitada", saida="v_o", modo="projeto", fc=700, pm=60, tipo="pi", interna={"saida": "i_L", "fc": 5000, "pm": 55, "tipo": "pi"},
+       inum=coef(i_["planta"]["num"]), iden=coef(i_["planta"]["den"]), cnum=coef(c_["planta"]["num"]), cden=coef(c_["planta"]["den"]))
+gan = lambda x: {y["nome"]: y["valor"] for y in x["painel"]["parametros"] if y["valor"] and not y["nome"].startswith("i_m")}  # noqa: E731
+ok(set(gan(c_)) == set(gan(d_)) and all(abs(gan(d_)[n] / v - 1) < 1e-3 for n, v in gan(c_).items()) and d_["cascata"]["unidade"] == "A" and abs(d_["margens"]["gm"] / c_["margens"]["gm"] - 1) < 5e-3,
+   f"as plantas do buck, copiadas para os campos, dão os ganhos que o circuito dá ({len(gan(d_))} valores)")
+r_ = [q("motor_cc", **{**MOTOR, **k})["erro"] for k in ({"cnum": ""}, {"cnum": "s^2"}, {"iden": "0.5 + x"}, {"saida": "i_a"})]
+ok("Digite as duas" in r_[0] and r_[1].startswith("Na planta externa") and r_[2].startswith("Na planta interna") and "mesmo nome" in r_[3], "o que falta ou não dá, escrito, com a planta em que está")
+ok(pc.limpa({**MOTOR, "cascata": True}) == {**MOTOR, "cascata": True}, "as duas plantas e os nomes ficam guardados com o circuito")
 raise SystemExit(1 if falhas else 0)

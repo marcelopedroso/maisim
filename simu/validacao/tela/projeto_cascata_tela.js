@@ -5,6 +5,7 @@
 //    mesmo que o Python; com o limite baixo, a corrente pedida para nele, no calculado e no simulado
 // 3. boost, buck e buck-boost (a saída negativa), com o PWM do circuito: as mesmas contas conferem
 // 4. voltar para uma malha: os números de antes voltam, e o painel de cascata não serve para ela; sem uma segunda medida, o motivo
+// 5. as duas plantas digitadas (o motor CC): os ganhos do painel lidos e trocados, e tudo de volta depois de trocar a fonte ou recarregar
 const { chromium } = require("playwright");
 const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
@@ -37,7 +38,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
 
     // 1. duas malhas no lugar de uma
     if (faz("1")) {
-      await entra("exemplos/exemplo_buck_compensador.ipes"); ok(await R(() => $("pj-duas").hidden), "sem cascata, uma malha só"); await cascata(); let c = await cC(), v = await R(() => ({ abas: $("pj-malha").textContent, tipos: [...document.querySelectorAll("#pj-tipo [data-v]")].filter((x) => x.offsetWidth).map((x) => x.dataset.v).join(), tex: $("pj-gs").textContent, nota: $("pj-gs-nota").hidden, resumo: $("pj-resumo").textContent, vaza: [...document.querySelectorAll("#ctl-projeto .pj-cartao")].filter((x) => x.scrollWidth > x.clientWidth + 1).length, conj: $("pj-conj-l").hidden, cria: $("pj-cria").hidden, usa: $("pj-usa").hidden }));
+      await entra("exemplos/exemplo_buck_compensador.ipes"); ok(await R(() => $("pj-duas").hidden), "sem cascata, uma malha só"); await cascata(); const dica = await txt("#pj-medidas"); ok(/medidores do circuito/.test(dica) && /chave: v_sw\./.test(dica), `a lista da interna diz de onde vem e o que ficou de fora: "${dica}"`); let c = await cC(), v = await R(() => ({ abas: $("pj-malha").textContent, tipos: [...document.querySelectorAll("#pj-tipo [data-v]")].filter((x) => x.offsetWidth).map((x) => x.dataset.v).join(), tex: $("pj-gs").textContent, nota: $("pj-gs-nota").hidden, resumo: $("pj-resumo").textContent, vaza: [...document.querySelectorAll("#ctl-projeto .pj-cartao")].filter((x) => x.scrollWidth > x.clientWidth + 1).length, conj: $("pj-conj-l").hidden, cria: $("pj-cria").hidden, usa: $("pj-usa").hidden }));
       ok(!c.erro && c.saida === "i_L" && c.externa.estavel && c.interna.estavel && Math.abs(c.externa.pm - 60) < 0.5 && Math.abs(c.interna.pm - 60) < 0.5 && c.interna.fc / c.externa.fc > 4.5, `a sugestão: v_o em ${Math.round(c.externa.fc)} Hz e i_L em ${Math.round(c.interna.fc)} Hz, as duas com 60 graus`);
       ok(/Externa v_o/.test(v.abas) && /Interna i_L/.test(v.abas) && v.tipos === "pi,type2" && /ref/.test(v.tex) && !v.nota && /v_o/.test(v.resumo) && /i_L/.test(v.resumo) && !v.vaza && v.conj && !v.cria && v.usa, `as duas abas, com os números: ${v.resumo.trim()}`);
       const antes = c.externa.fc; await aba("interna"); let i = await R(() => ({ fc: $("pj-fc").value, y: $("pj-degrau").textContent, bt: $("pj-ve").textContent, nota: $("pj-gs-nota").hidden }));
@@ -80,6 +81,21 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       await entra("exemplos/exemplo_buck.ipes"); await R(() => maisimI18n.muda("en")); await pg.waitForTimeout(500); await calma(); await cascata();
       const en = await R(() => { const t = $("ctl-projeto").innerText + [...document.querySelectorAll("#ctl-projeto [title]")].map((x) => x.title).join(" "); return { t, pt: t.match(/\b(margem|malha|planta|ganho|cruzamento|saída|painel|interna|externa|cascata|corrente|limite)\b/gi) || [] }; });
       ok(/Outer v_o/.test(en.t) && /Inner i_L/.test(en.t) && !en.pt.length, `em inglês, sem português à vista ${en.pt.join(", ")}`); await R(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
+    }
+    // 5. as duas plantas digitadas: o motor CC, que não dá a planta pelo desenho
+    if (faz("7")) {
+      const digita = async (o) => { for (const [k, v] of Object.entries(o)) { await pg.fill(`#pj-${k}`, v); await pg.keyboard.press("Tab"); await pg.waitForTimeout(150); await calma(); } };
+      const motor = { "nome-i": "i_a", inum: "1", iden: "0.5 + 5e-3 s", "nome-c": "w", cnum: "1", cden: "5e-3 s" };
+      await entra("exemplos/exemplo_motor_cc.ipes"); await pg.click('#pj-fonte [data-v="digitada"]'); await calma(); await cascata(); const falta = await txt("#pj-erro"); await digita(motor); let c = await cC(); const p0 = await pars();
+      ok(/Digite as duas plantas/.test(falta) && !c.erro && Math.abs(c.interna.fc - 502) < 2 && Math.abs(c.externa.fc - 32.8) < 0.3 && /ok/.test(await R(() => $("pj-sinc").className)), `o motor, digitado: os ganhos do painel dão ${Math.round(c.interna.fc)} Hz na corrente e ${c.externa.fc.toFixed(1)} Hz na velocidade`);
+      const v = await R(() => ({ tit: $("pj-tit-c").textContent, lim: $("pj-imax").placeholder, sel: $("pj-l-interna").offsetHeight, uma: $("pj-dig1").offsetHeight, cria: $("pj-cria").offsetHeight, eixo: [...document.querySelectorAll("#pj-degrau text")].map((x) => x.textContent) }));
+      ok(v.tit === "Externa: de i_a até w" && v.lim === "sem limite" && !v.sel && !v.uma && !v.cria && v.eixo.includes("w"), `os campos das duas, com os nomes ("${v.tit}")`); await pg.screenshot({ path: "projeto_cascata_digitada.png" });
+      await pg.click("#pj-sugere"); await calma(); c = await cC(); ok(c.externa.pm > 59 && c.interna.pm > 59 && !(await R(() => $("pj-usa").disabled)), "Sugerir: 60 graus nas duas, e o painel ainda tem os ganhos de antes");
+      await pg.click("#pj-usa"); await pg.waitForTimeout(900); await calma(); const p1 = await pars(); ok(p1.Kp_w > 1.5 * p0.Kp_w && p1.Kp_i > p0.Kp_i && p1.Vdc === p0.Vdc && !("i_max" in p1), `Usar estes ganhos: Kp_w de ${p0.Kp_w} para ${p1.Kp_w}, Kp_i de ${p0.Kp_i} para ${p1.Kp_i}, e o resto fica`);
+      await aba("interna"); ok(await R(() => document.querySelector("#pj-ve [data-v=u]").textContent === "u" && projeto.estado.r.planta.entrada === "u"), "na interna, a entrada é a atuação u");
+      await pg.click('#pj-fonte [data-v="circuito"]'); await calma(); const e = await txt("#pj-erro"); await pg.click('#pj-fonte [data-v="digitada"]'); await calma(); await cascata(false); await cascata(); const c2 = await cC(), nomes = await R(() => [$("pj-nome-i").value, $("pj-nome-c").value].join());
+      ok(/digite a planta/.test(e) && !c2.erro && nomes === "i_a,w" && Math.abs(c2.interna.fc - c.interna.fc) < 1, "do circuito e de volta, uma malha e de volta: as plantas, os nomes e os números ficam");
+      await entra(null); c = await cC(); ok(!c.erro && c.saida === "i_a" && Math.abs(c.interna.fc - c2.interna.fc) < 1, "e com a página recarregada também");
     }
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { if (pagina) await pagina.screenshot({ path: "projeto_cascata_caiu.png" }).catch(() => {}); ok(false, "o teste caiu: " + e.message.split("\n").slice(0, 3).join(" ")); } finally { if (b) await b.close(); }

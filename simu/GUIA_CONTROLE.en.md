@@ -362,7 +362,15 @@ usually crosses about 5 times below the inner one. The **i_ref limit** is the hi
 control writes the two loops in Python and in C, with one `compensador` for each: the gains of the outer loop end in `_v` and those of the
 inner one in `_i` (the letter of the measurement), and the panel gets `i_min`, `i_max` and the starting value `i0`. Both run in the same
 sample, the outer one first. A cascade needs two measurements that do not jump with the switch: the voltage across a capacitor and the
-current of an inductor will do; the current of the switch will not.
+current of an inductor will do; the current of the switch will not. The options are the circuit's meters: to have another one, add a
+voltmeter or an ammeter.
+
+**When the plant does not come from the circuit** (a motor, a transformer, a three-phase inverter), the cascade also takes the two of
+them **typed**: the inner one, from the actuation to the inner measurement, and the outer one, from the inner measurement to the output. In
+`exemplo_motor_cc`, with the actuation in volts, the current's is `1` over `0.5 + 5e-3 s` (Ra and La), and the speed's, `1` over `5e-3 s`
+(J over the motor's constant). Give the measurements the names that they have in your control: the first letter says which of the panel's gains
+belong to each loop (`Kp_w` and `Ki_w`, `Kp_i` and `Ki_i`), and **Use these gains** writes them there. Without those gains in the panel,
+copy the values to your code.
 
 The charts are the Bode plot of the loop, the plant and the compensator, the root locus (in the s-plane or the z-plane) and the
 step in the reference (the output or the actuation). In the Bode plot, drag the point on the gain to change the crossover, and the
