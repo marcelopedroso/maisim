@@ -524,7 +524,7 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
                              "abertos": _raizes(base.poles(0.0)), "zeros": _raizes(zeros_da_malha(base)), "no_limite": _raizes(base.poles(limite)) if math.isfinite(limite) else []}
             out["degrau"] = degrau(pedido, malha, planta, c, dela, op)
             out["referencia"] = referencia_de(dela.get("saida"), op, pedido.get("referencia"))
-            out["painel"] = no_painel(usado, conj, intacto=modo == "painel" and k == 1.0)
+            out["painel"] = no_painel(usado, conj, intacto=modo == "painel" and k == 1.0 and not pedido.get("sugerir"))   # (o painel ainda tem os ganhos dele)
     except mc.ControlError as e:
         cis = e.key in ("conduction", "singular") and r and pedido.get("fonte") != "digitada" and \
             sorted(x["nome"] for x in r["folhas"]["0"]["elementos"] if x["tipo"] == "SUBCIRCUIT" and x.get("ativo", True))

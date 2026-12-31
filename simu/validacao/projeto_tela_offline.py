@@ -145,4 +145,5 @@ try:
 except Exception as e:  # noqa: BLE001
     m = str(e)
 ok("v_ref" in m and "projeto." not in m, f"a rodada sem degrau na referência: \"{m}\"")
+ok(not pede("buck_compensador", sugerir=True)["painel"]["igual"], "Sugerir não diz que o painel já tem os ganhos sugeridos")
 raise SystemExit(1 if falhas else 0)

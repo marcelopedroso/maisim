@@ -36,6 +36,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const depois = await simu.evaluate(() => ({ fc: projeto.estado.r.margens.fc, modo: projeto.estado.r.modo })); ok(depois.modo === "projeto" && Math.abs(depois.fc / antes - 1) > 0.02, `a régua do cruzamento: de ${Math.round(antes)} para ${Math.round(depois.fc)} Hz`);
     await F.locator("#pj-usa").tap(); await pg.waitForTimeout(900); await calma(); ok(await simu.evaluate(() => /ok/.test($("pj-sinc").className) && projeto.estado.r.modo === "painel"), "Usar estes ganhos, com o dedo: sincronizado");
     await pg.setViewportSize({ width: 360, height: 640 }); await pg.waitForTimeout(700); m = await mede(); ok(!m.lado && !m.fora.length && !m.pequenos.length, `360 × 640: nada passa da largura ${m.fora.join(", ")} ${m.pequenos.join(", ")}`);
+    await F.locator('#pj-fonte [data-v="digitada"]').tap(); await pg.waitForTimeout(200); for (const [k, v] of [["num", "100"], ["den", "1 + 0.02 s"]]) { await F.locator(`#pj-${k}`).fill(v); await F.locator(`#pj-${k}`).blur(); await pg.waitForTimeout(200); await calma(); }
+    m = await mede(); const dg = await simu.evaluate(() => ({ erro: projeto.estado.r.erro, alt: $("pj-num").offsetHeight, larg: $("pj-num").offsetWidth })); ok(!dg.erro && dg.alt < 60 && dg.larg > 220 && !m.lado && !m.fora.length && !m.pequenos.length && !m.letra, `a planta digitada no celular: campos de ${dg.larg} × ${dg.alt} px ${dg.erro || ""} ${m.fora.join(", ")} ${m.pequenos.join(", ")}`);
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, "o teste caiu: " + e.message.split("\n").slice(0, 3).join(" ")); }
   if (b) await b.close();

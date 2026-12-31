@@ -33,8 +33,14 @@ const projeto = (() => {
   function guarda() {                                    // as escolhas vão com o circuito (só quando a pessoa muda algo)
     if (!ctl.dados) return;
     ctl.dados.controle.projeto = { ...st.est };
-    clearTimeout(tGuarda); tGuarda = setTimeout(() => { if (ctl.carregado && !travado() && ctl.dados) { ctl.dados.controle.projeto = { ...st.est }; guardaControle(); } }, 900);
+    clearTimeout(tGuarda); tGuarda = setTimeout(() => { tGuarda = null; if (ctl.carregado && !travado() && ctl.dados) { ctl.dados.controle.projeto = { ...st.est }; guardaControle(); } }, 900);
   }
+  addEventListener("pagehide", () => {                   // saiu da página antes de gravar: vai já (o keepalive termina o pedido sem a página)
+    if (!tGuarda) return; clearTimeout(tGuarda); tGuarda = null;
+    if (!ctl.carregado || travado() || !ctl.dados) return;
+    ctl.dados.controle.projeto = { ...st.est }; const pedido = coleta(); if (pedido.invalido) return;
+    fetch("editor/controle", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ controle: pedido }) }).catch(() => {});
+  });
   function muda(o, calcula = true) {
     for (const [k, v] of Object.entries(o)) if (v === undefined || v === null || v === "") delete st.est[k]; else st.est[k] = v;
     guarda(); if (calcula) pede(); else desenha();
@@ -179,13 +185,16 @@ const projeto = (() => {
       partes.push([v < 0 ? "-" : "+", t + (i ? `\\,s${i > 1 ? `^{${i}}` : ""}` : "")]); });
     return partes.map(([s, t], i) => (i || s === "-" ? ` ${s} ` : "") + t).join("") || "0";
   }
+  const encolhe = (el) => {                               // a equação de um circuito maior cabe na largura do cartão (até 8 px; depois, rola)
+    el.style.fontSize = ""; if (el.clientWidth && el.scrollWidth > el.clientWidth) el.style.fontSize = `${Math.max(8, 0.98 * parseFloat(getComputedStyle(el).fontSize) * el.clientWidth / el.scrollWidth).toFixed(2)}px`; };
   function desenhaPlanta(r) {
     const p = r.planta, el = q("#pj-gs");
     if (!p) { el.innerHTML = ""; delete el.dataset.tex; return; }   // (a mesma planta de volta é escrita de novo)
     const base = p.den[p.den.length - 1] || p.den.find((x) => x) || 1, n = p.num.map((x) => x / base), d = p.den.map((x) => x / base);
     const atr = p.atraso ? `\\,e^{-${dec(p.atraso * 1e6, 2).replace(",", "{,}")}\\cdot 10^{-6}s}` : "", tex = d.length === 1 ? `G(s) = ${polinomio(n)}${atr}` : `G(s) = \\dfrac{${polinomio(n)}}{${polinomio(d)}}${atr}`;
-    if (el.dataset.tex === tex) return; el.dataset.tex = tex;
+    if (el.dataset.tex === tex) { encolhe(el); return; } el.dataset.tex = tex;
     try { el.innerHTML = window.katex.renderToString(tex, { throwOnError: false, output: "html" }); } catch (e) { el.textContent = tex; }
+    encolhe(el);
   }
   function desenha() {
     if (caixa().hidden) return;

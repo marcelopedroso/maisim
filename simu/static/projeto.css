@@ -106,7 +106,7 @@ button#pj-arq { padding:4px 8px; border:1px solid var(--borda); border-radius:6p
 @media (max-height: 560px) { #ctl-projeto .pj-graficos { position:static; } }   /* deitado, o gráfico preso não deixaria lugar para os campos */
 /* no celular: os alvos do dedo (44 px) e os campos em 16 px (menor, o iPhone dá zoom ao tocar) */
 body.movel #ctl-projeto .pj-seg button { min-height:44px; font-size:13.5px; padding:4px 6px; }
-body.movel #ctl-projeto .pj-campo { font-size:14.5px; margin:8px 0; } body.movel #ctl-projeto .pj-campo :is(input, select) { font-size:16px; min-height:44px; box-sizing:border-box; flex-basis:168px; width:168px; }
+body.movel #ctl-projeto .pj-campo { font-size:14.5px; margin:8px 0; } body.movel #ctl-projeto .pj-campo :is(input, select) { font-size:16px; min-height:44px; box-sizing:border-box; flex-basis:168px; width:168px; } body.movel #ctl-projeto .pj-campo.largo input { flex:none; width:100%; }
 body.movel #ctl-projeto .pj-regua { height:44px; margin:-4px 0 2px; } body.movel #ctl-projeto :is(.pj-botoes button, #pj-sugere, #pj-k1, #pj-fecha) { min-height:44px; min-width:44px; font-size:14px; }
 body.movel #ctl-projeto :is(.pj-tab, .pj-texto p, .pj-sinc, .pj-info, .pj-aviso, #pj-erro) { font-size:14px; } body.movel #ctl-projeto #pj-mais summary { min-height:44px; display:flex; align-items:center; font-size:14.5px; }
 body.movel #ctl-projeto .pj-ganho-k { font-size:14px; } body.movel #ctl-projeto .pj-dobra-bt { min-height:44px; font-size:15px; } body.movel #ctl-projeto .pj-mini { font-size:14px; } body.movel #ctl-projeto .pj-dobra { padding-top:4px; } body.movel #ctl-projeto .pj-dobra.fechada { padding-bottom:4px; }
