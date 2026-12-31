@@ -43,10 +43,10 @@ maisim_real compensador_passo(CompensadorEstado *e, maisim_real erro) {
     u = filtro + integral;
     if (u > e->maximo) {
         u = e->maximo;
-        if (erro > 0.0) integral = e->integral;  /* saturated high: the integral stops growing (anti-windup) */
+        if (e->ki_t2 * erro > 0.0) integral = e->integral;  /* saturated high: the integral stops growing (anti-windup) */
     } else if (u < e->minimo) {
         u = e->minimo;
-        if (erro < 0.0) integral = e->integral;  /* saturated low: the integral stops falling */
+        if (e->ki_t2 * erro < 0.0) integral = e->integral;  /* saturated low: the integral stops falling */
     }
     e->integral = integral;
     return u;

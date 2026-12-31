@@ -229,6 +229,19 @@ bons = [(m["stable"], m["pm"] > 59, m["gm"] >= 2, m["ms"] <= 2, m["fc"] <= 1.001
 ok(s_[0][0] == "type3" and s_[0][1].ki == max(c.ki for _, c, _ in s_) and all(all(x) for x in bons), f"a sugestão para o buck: {s_[0][0]}, {s_[0][2]['fc'] / 1e3:.1f} kHz com {s_[0][2]['pm']:.0f} graus e {s_[0][2]['gm']:.1f} vezes de ganho; as outras também cumprem")
 sb = mc.suggest(pb, 1 / fs)[0]
 ok(sb[2]["fc"] <= max(z.real for z in pb.zeros) / 2 / np.pi / 3 * 1.001, f"no boost, o cruzamento sugerido ({sb[2]['fc']:.0f} Hz) fica abaixo de um terço do zero")
+# uma fonte comandada (sem chave) e uma planta de ganho negativo (o buck-boost medido contra o terra)
+rl_ = mc.circuit([("V", "V1", "a", "0", 3.0), ("R", "R1", "a", "b", 2.0), ("L", "L1", "b", "0", 1e-3)], ["V1"], "i(L1)")
+ok(np.allclose(rl_([200.0]), 1 / (2 + 400j * np.pi * 1e-3), rtol=1e-12) and rl_.point["input"] == 3.0 and abs(rl_.point["output"] - 1.5) < 1e-12 and "duty" not in rl_.point,
+   "uma fonte comandada: a planta é 1/(R + s·L), e o ponto é o dos valores do circuito")
+bb = mc.circuit([("V", "V1", "in", "0", 24.0), ("S", "S1", "in", "x", 0.01), ("L", "L1", "x", "0", 200e-6), ("D", "D1", "out", "x", 0.01), ("C", "C1", "out", "0", 220e-6), ("R", "R1", "out", "0", 10.0)],
+                "S1", "out", target=-24.0)
+cn = mc.design(bb, "type3", 600.0, 55, 1e-5)
+mn = mc.Loop(bb, cn, 1e-5).margins()
+ok(bb.gain < 0 and cn.ki < 0 and mn["stable"] and abs(mn["fc"] - 600) < 1e-6 and abs(mn["pm"] - 55) < 1e-6 and mc.suggest(bb, 1e-5)[0][1].ki < 0,
+   f"o buck-boost de saída negativa: ki = {cn.ki:.3g}, com o cruzamento e a margem pedidos")
+ok(len(mn["crossovers"]) == 3 and abs(mn["pm"]) == min(abs(x[1]) for x in mn["crossovers"]), "com três cruzamentos (a ressonância abaixo do pedido), a margem é a do que passa mais perto de -180 graus")
+_, yn, un = mc.Loop(bb, cn, 1e-5).step(-6.0, time=0.06, limits=(0.0, 0.6))
+ok(un.max() == 0.6 and abs(yn[-1] + 30) < 0.02, f"saturado em 0,6, o integral dele também para, e a saída chega em {yn[-1]:.2f} V")
 with tempfile.TemporaryDirectory() as d:
     try:
         import matplotlib  # noqa: F401

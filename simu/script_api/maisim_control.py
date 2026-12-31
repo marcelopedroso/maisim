@@ -362,7 +362,8 @@ def circuit(parts, driven, output, duty=None, target=None, complementary=(), fs=
     parts          a list of (kind, name, node, node, value), node "0" being the ground. The kinds: R, L, C and V (a DC source, + first);
                    S, a switch, the value being its on resistance; D, a diode (anode first), the value being its on resistance,
                    with the forward drop (V) as an optional sixth item.
-    driven         the names of the switches that conduct during D·T
+    driven         the names of the switches that conduct during D·T; or the name of a V: a source the control commands (the input is
+                   then its voltage, there is no duty cycle, and the operating point is the parts' own values)
     complementary  the names of the switches that conduct during the rest of the period (a synchronous rectifier)
     output         a node ("out"), a pair of nodes (("a", "b")) or a part's current ("i(L1)")
     duty / target  the duty cycle, or the output value it must give
@@ -379,7 +380,8 @@ def circuit(parts, driven, output, duty=None, target=None, complementary=(), fs=
     asked = output if isinstance(output, (tuple, list)) else [output]
     if len(asked) not in (1, 2) or not all(str(n) in nodes or (len(asked) == 1 and str(n).startswith("i(")) for n in asked):
         raise ControlError("output")
-    if (duty is None) == (target is None):
+    source = len(driven) == 1 and next(p[0] for p in parts if p[1] == driven[0]) == "V"
+    if not source and (duty is None) == (target is None):
         raise ControlError("duty_or_target")
     diodes = [p for p in parts if p[0] == "D"]
     states = [p[1] for p in parts if p[0] == "L"] + [p[1] for p in parts if p[0] == "C"]
@@ -403,6 +405,21 @@ def circuit(parts, driven, output, duty=None, target=None, complementary=(), fs=
             if (i < -1e-6 * max(1.0, float(np.max(np.abs(x), initial=0.0)))) if p[1] in on else (v > p[5] + 1e-6 * max(1.0, abs(v))):
                 return False
         return True
+
+    if source:
+        for on in subsets:
+            pos = position(complementary, on)
+            try:
+                x = -np.linalg.solve(pos["a"], pos["b"] @ u) if states else np.zeros(0)
+            except np.linalg.LinAlgError:
+                continue
+            if np.all(np.isfinite(x)) and consistent(pos, on, x):
+                k, row = [p[1] for p in parts if p[0] == "V"].index(driven[0]), _output_row(pos, output)
+                n = len(states)
+                point = {"input": float(u[k]), "output": float(row @ np.concatenate([x, u])), "states": dict(zip(states, x.tolist())),
+                         "ripple": {}, "on": [sorted(on)]}
+                return Plant(pos["a"], pos["b"][:, [k]], row[:n].reshape(1, n), float(row[n + k]), point=point)
+        raise ControlError("conduction")
 
     def solve(d, hint=None):
         """The operating point at the duty cycle d: (x, position 1, position 2, diodes on in each)."""
@@ -640,7 +657,7 @@ class Loop:
         """What the loop as it runs has:
 
         stable               the closed-loop poles say it (the margins only mean something in a stable loop)
-        fc, pm               the crossover (Hz) and its phase margin (degrees); with several crossovers, the one with the smallest margin
+        fc, pm               the crossover (Hz) and its phase margin (degrees); with several crossovers, the one closest to -180°
         fg, gm               where the phase crosses -180° (Hz) and how many times the gain can grow (inf: no limit)
         gm_low               how many times the gain can fall before the loop is unstable (0: no limit)
         ms                   the peak of the sensitivity 1/|1 + L|: up to 2 is a robust loop
@@ -661,7 +678,7 @@ class Loop:
             if end < 0:
                 gains.append((0.5 / self.Ts, -1 / end))
         up, down = [g for g in gains if g[1] > 1], [g[1] for g in gains if g[1] <= 1]
-        worst = min(cross, key=lambda c: c[1]) if cross else (math.nan, math.inf)
+        worst = min(cross, key=lambda c: abs(c[1])) if cross else (math.nan, math.inf)   # the one that passes closest to -1
         first = min(up, key=lambda g: g[1]) if up else (math.nan, math.inf)
         stable = self.stable
         return {"stable": stable, "fc": worst[0], "pm": worst[1], "fg": first[0], "gm": first[1],
@@ -712,7 +729,7 @@ class Loop:
         """The response to a step of `size` in the reference: (t, y, u). In the digital loop, sample by sample, with the library's
         own compensador.py; `limits` = (lowest, highest) actuation, with its anti-windup, and `start` = (y, u) before the
         step (default: the circuit's operating point, or zero). It is the linear model: large steps in a converter differ."""
-        y0, u0 = start if start is not None else (self.plant.point.get("output", 0.0), self.plant.point.get("duty", 0.0))
+        y0, u0 = start if start is not None else (self.plant.point.get("output", 0.0), self.plant.point.get("duty", self.plant.point.get("input", 0.0)))
         if time is None:
             p = self.poles()
             rate = np.abs(np.log(np.abs(p[np.abs(p) > 1e-6]))) / self.Ts if self.Ts else np.abs(p.real)
@@ -775,6 +792,7 @@ def design(plant, kind, fc, pm, Ts=None, delay=None, fp=None):
             equal zeros and the filter a decade above)
     fp      the poles' frequency (Hz), above the crossover, instead of the one above. The zeros then go where the margin asks: the higher
             the poles, the higher the zeros and ki (a faster return after a disturbance), and the more the noise is amplified.
+    A plant with a negative gain gets a negative ki.
     Ts, delay  as in Loop. With Ts the margin asked for is the one of the digital loop, exactly: the hold, the delay and the
             conversion of the compensator to z are inside the calculation, and no pole goes above 0.4/Ts."""
     if kind not in KINDS:
@@ -790,7 +808,7 @@ def design(plant, kind, fc, pm, Ts=None, delay=None, fp=None):
     if fp is not None and not (math.isfinite(float(fp)) and fp > fc):
         raise ControlError("fp", fc=fc)
     asked, nyquist = fp, 0.4 / Ts if Ts else math.inf
-    seen = Loop(plant, Compensator(1.0), Ts, delay).plant_response(fc)[0]
+    seen = Loop(plant, Compensator(1.0), Ts, delay).plant_response(fc)[0] * _sign(plant)
     if abs(seen) == 0:
         raise ControlError("zero_gain", fc=fc)
     ratio, comp = 1.0 + 0j, None                              # C in z over C in s at fc: converges in a few turns
@@ -813,10 +831,15 @@ def design(plant, kind, fc, pm, Ts=None, delay=None, fp=None):
         before = ratio
         if Ts:
             ratio = complex(new(fc, Ts)[0] / new(fc)[0])
-        comp = Compensator(1 / abs(new(fc)[0] * seen * ratio), new.fz1, new.fz2, new.fp1, new.fp2)
+        comp = Compensator(_sign(plant) / abs(new(fc)[0] * seen * ratio), new.fz1, new.fz2, new.fp1, new.fp2)
         if abs(ratio - before) < 1e-13:
             break
     return comp
+
+
+def _sign(plant):
+    """-1 for a plant whose output falls when the actuation rises (a buck-boost measured to ground): ki is then negative."""
+    return -1.0 if float(plant.num[-1]) * next((d for d in reversed([float(x) for x in plant.den]) if d), 1.0) < 0 else 1.0
 
 
 def _k_factor(lead, nz):
@@ -856,7 +879,7 @@ def suggest(plant, Ts=None, delay=None, pm=60.0, gm=2.0, ms=2.0, kinds=("pi", "t
                     comp = design(plant, kind, fc, pm, Ts, delay, fp)
                 except ControlError:
                     continue
-                if good and comp.ki <= good[-1][1].ki:        # no better than the one that already passed
+                if good and abs(comp.ki) <= abs(good[-1][1].ki):        # no better than the one that already passed
                     continue
                 m = Loop(plant, comp, Ts, delay).margins()
                 if m["stable"] and m["pm"] > pm - 0.5 and m["gm"] >= gm and m["gm_low"] <= 1 / gm and m["ms"] <= ms:
@@ -864,9 +887,9 @@ def suggest(plant, Ts=None, delay=None, pm=60.0, gm=2.0, ms=2.0, kinds=("pi", "t
         found += good[-1:]
     if not found:
         raise ControlError("no_design", pm=pm)
-    best = max(c.ki for _, c, _ in found)
-    pick = next(x for x in found if x[1].ki >= 0.7 * best)    # the kinds go from the simplest to the largest
-    return [pick] + sorted((x for x in found if x is not pick), key=lambda x: -x[1].ki)
+    best = max(abs(c.ki) for _, c, _ in found)
+    pick = next(x for x in found if abs(x[1].ki) >= 0.7 * best)    # the kinds go from the simplest to the largest
+    return [pick] + sorted((x for x in found if x is not pick), key=lambda x: -abs(x[1].ki))
 
 
 # ------------------------------------------------------------------------------------------------ the figure

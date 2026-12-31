@@ -48,11 +48,11 @@ def passo(estado, erro):
     u = filtro + integral
     if u > estado["maximo"]:
         u = estado["maximo"]
-        if erro > 0.0:
+        if estado["ki_t2"] * erro > 0.0:
             integral = estado["integral"]  # saturado em cima: o integral não cresce mais (anti-windup)
     elif u < estado["minimo"]:
         u = estado["minimo"]
-        if erro < 0.0:
+        if estado["ki_t2"] * erro < 0.0:
             integral = estado["integral"]  # saturado embaixo: o integral não desce mais
     estado["integral"] = integral
     return u
