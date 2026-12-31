@@ -685,11 +685,14 @@ class Loop:
                 "gm_low": max(down) if down else 0.0, "ms": float(np.max(1 / np.abs(1 + h))), "crossovers": cross}
 
     def _refine(self, a, b, what):
-        fa = what(self(a)[0])
-        for _ in range(48):
-            m = math.sqrt(a * b)
-            fm = what(self(m)[0])
-            a, b, fa = (m, b, fm) if (fm > 0) == (fa > 0) else (a, m, fa)
+        """The frequency between a and b where what(L) changes sign: each turn looks at 32 intervals at once."""
+        for _ in range(10):
+            f = np.geomspace(a, b, 33)
+            up = what(self(f)) > 0
+            turn = np.flatnonzero(up != up[0])
+            if not len(turn):
+                break
+            a, b = f[turn[0] - 1], f[turn[0]]
         return math.sqrt(a * b)
 
     def critical_gain(self, most=1e4):
