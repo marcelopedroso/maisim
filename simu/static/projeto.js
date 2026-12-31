@@ -47,7 +47,7 @@ const projeto = (() => {
       const tipo = c.fz2 && c.fp2 ? "type3" : c.fz2 ? "pid" : c.fp1 ? "type2" : "pi";
       if (!st.est.tipo) st.est.tipo = tipo;
       if (m.fc && !st.est.fc) st.est.fc = +m.fc.toPrecision(3);
-      if (m.pm && !st.est.pm) st.est.pm = Math.round(m.pm);
+      if (m.pm && !st.est.pm) st.est.pm = Math.min(85, Math.max(5, Math.round(m.pm)));   // parte da margem de agora, se um compensador chega a ela
       if (c.fp1 && !("fp" in st.est) && st.est.tipo !== "pid" && st.est.tipo !== "pi") st.est.fp = c.fp1;
     }
     st.k = 1; muda({ modo: "projeto", ...o });

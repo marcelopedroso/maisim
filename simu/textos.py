@@ -1442,6 +1442,8 @@ T = {
                                "en": "the current of {name} reaches zero within the period (discontinuous conduction): this plant is only for continuous conduction. Raise the load or the inductor, or type the plant"},
     "projeto.e_singular": {"pt": "o circuito não tem solução com as chaves assim: confira as ligações",
                           "en": "the circuit has no solution with the switches like this: check the connections"},
+    "projeto.e_delay_long": {"pt": "o atraso dá {n} períodos de amostragem, e a conta vai até {most}: confira o Ts e o atraso",
+                        "en": "the delay is {n} sampling periods, and the calculation goes up to {most}: check Ts and the delay"},
     "projeto.e_limits": {"pt": "o limite de cima deve ser maior que o de baixo",
                         "en": "the upper limit must be greater than the lower one"},
 }
