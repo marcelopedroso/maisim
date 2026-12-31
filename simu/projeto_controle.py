@@ -706,7 +706,7 @@ def compara(arquivo, pedido, r, c, atuadores, redes, pwm, Ts_painel):
     a, b = y[(t > t0 - trecho) & (t <= t0 - trecho / 2)], y[(t > t0 - trecho / 2) & (t <= t0)]
     if len(a) > 3 and len(b) > 3 and abs(b.mean() - a.mean()) > max(0.05 * abs(tam), float(np.std(np.concatenate([a - a.mean(), b - b.mean()])))):
         assenta = degrau({}, malha, planta, c2, dela, op)
-        avisos.append(lingua.tr("projeto.av_mexendo", t=legivel(1e3 * t0), depois=legivel(float(f"{2.2e3 * (assenta['assenta'] or assenta['tempo']):.2g}"))))
+        avisos.append(lingua.tr("projeto.av_mexendo", t=legivel(1e3 * t0), depois=legivel(float(f"{1e3 * max(2.2 * (assenta['assenta'] or assenta['tempo']), 2 * t0):.2g}"))))
     ref_m = np.interp(tm, ts, ys) if len(ts) > 1 else np.zeros_like(tm)
     dif = float(np.max(np.abs(ref_m - (ym - ym[0])))) if len(tm) else 0.0
     nivel = nivel_do_pwm(planta, op["fpwm"], meta.get("dt_gecko"))

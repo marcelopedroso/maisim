@@ -4,7 +4,7 @@
 - os ganhos do painel são os que o exemplo diz ter, e os que a tela manda escrever voltam a dar o mesmo projeto;
 - como o código chega à chave: um CONST no GATE, um CONST contra a portadora, um pulso fixo (vira CONST) ou nada disso;
 - o que fica guardado com o circuito (a chave "projeto") só aceita o conhecido; a planta digitada; os instantes de um pulso lento."""
-import json, math, os, sys, tempfile
+import json, math, os, re, sys, tempfile
 from pathlib import Path
 
 R = Path(__file__).resolve().parents[2]
@@ -138,6 +138,9 @@ q = rodada()
 ok(q["rel"] < 0.01 and not q["avisos"] and abs(q["tamanho"] - 0.2) < 1e-9 and max(q["t"]) <= 2.0e-3 + 1e-9, f"a rodada igual ao calculado: {100 * q['rel']:.2f} % de diferença, até a carga entrar em 4 ms")
 q = rodada(lambda t: -0.3 * np.exp(-t / 2e-3))
 ok(q["avisos"] and "2 ms" in q["avisos"][0], f"com a partida ainda assentando: \"{q['avisos'][0] if q['avisos'] else ''}\"")
+q = rodada(lambda t: -3 * np.exp(-t / 2e-3), t0=4.8e-3)
+depois = float(re.findall(r"([\d,.]+) ms", q["avisos"][0])[-1].replace(",", ".")) if q["avisos"] else 0
+ok(depois > 9, f"o instante aconselhado fica sempre depois do que o degrau tem: de 4,8 para {depois:g} ms")
 q = rodada(lambda t: 0.03 * np.sin(2 * np.pi * 1700 * t), dt=1e-7)
 ok(len(q["avisos"]) == 1 and "100" in q["avisos"][0], f"com o passo grosso para o PWM: \"{q['avisos'][0] if q['avisos'] else ''}\"")
 try:

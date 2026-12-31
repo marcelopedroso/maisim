@@ -465,11 +465,12 @@ const projeto = (() => {
     const tam = arr(Math.max(Math.abs(d.tamanho), Math.min(5 * nivel, 0.1 * Math.abs(valor)))), t = arr(Math.max(tf / 3, 2.2 * (d.assenta || d.tempo)), true), fim = t + (d.assenta ? 1.5 * d.assenta : d.tempo);
     return { tam, t, tfim: fim > tf ? arr(fim, true) : tf, muda: fim > tf };
   }
-  // o passo desta rodada: se o do painel dá ao PWM larguras grossas demais para o degrau, um divisor dele, até 1 milhão de passos
+  // o passo desta rodada: se o do painel dá ao PWM larguras grossas demais para o degrau, um divisor dele, até 1 milhão de passos (se
+  // nem o menor que cabe chega lá, ele mesmo: é melhor do que o do painel, e a comparação avisa)
   function passoFino(tam) {
     const r = st.r, n = r.planta.num, q = r.planta.den, f = st.est.fpwm || r.opcoes.fpwm || 0, dt = lerNumero(sim.par.dt), passos = lerNumero(sim.par.tfim) / dt;
-    const nivel = q[q.length - 1] ? Math.abs(n[n.length - 1] / q[q.length - 1]) * f * dt : 0, k = [1, 2, 5, 10, 20, 50].find((x) => nivel / x <= Math.abs(tam) / 20);
-    return k > 1 && passos * k <= 1e6 ? +(dt / k).toPrecision(12) : null;
+    const nivel = q[q.length - 1] ? Math.abs(n[n.length - 1] / q[q.length - 1]) * f * dt : 0, cabem = [1, 2, 5, 10, 20, 25, 40, 50, 100].filter((x) => passos * x <= 1e6), k = cabem.find((x) => nivel / x <= Math.abs(tam) / 20) || cabem[cabem.length - 1];
+    return k > 1 ? +(dt / k).toPrecision(12) : null;
   }
   function verCodigo() {                                 // o código que roda, no painel, com o circuito ao lado; o Controle do trilho volta à tela
     const c = (ctl.dados && ctl.dados.controle) || {}, arq = c.c && c.c.usar ? "controle.c" : "controle.py";
@@ -589,5 +590,5 @@ const projeto = (() => {
     if (ctl.tabela === "proj" && !caixa().hidden && caixa().dataset.lingua) pede();
   }
   maisimI18n.aoMudar(() => { if (caixa().dataset.lingua && ctl.tabela === "proj") { monta(); alarga(larga()); poeFecha(); pede(); } });
-  return { abre, mudou, desenha, abreTela, fechaTela, saiu, noTrilho: () => !!doTrilho, estado: st };
+  return { abre, mudou, desenha, abreTela, fechaTela, saiu, noTrilho: () => !!doTrilho, passoFino, estado: st };
 })();
