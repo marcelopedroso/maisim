@@ -323,7 +323,7 @@ de seta volta ao tamanho do painel) e com um gráfico por vez no celular. São q
    tipo III ou um PID para o cruzamento e a margem de fase pedidos. O **Sugerir** propõe um ponto de partida.
 3. **Amostragem**: a malha do `.c`, com o Ts e o atraso do painel (4.4), ou a analógica, para comparar.
 4. **Código e simulação**: os valores do painel ao lado dos do projeto. **Usar estes ganhos** os escreve no painel, e os dois códigos, em
-   Python e em C, leem de lá. **Criar o controle** aparece quando o circuito ainda não tem controle: escreve o laço completo nas
+   Python e em C, leem de lá. Quando a saída do projeto não é a referência do painel, a tela pergunta se ela vai junto, com o degrau. **Criar o controle** aparece quando o circuito ainda não tem controle: escreve o laço completo nas
    duas linguagens, com o PWM do circuito ou no código. **Simular e comparar** roda o circuito e desenha o degrau simulado sobre o
    calculado; com ganhos ainda não usados, o botão é **Usar e simular** e faz os dois passos. **Ver o controle.c** abre o código que
    roda, e **Exportar o .c** faz o pacote para o microcontrolador, o Simulink, o PLECS, o Typhoon HIL ou a FPGA.

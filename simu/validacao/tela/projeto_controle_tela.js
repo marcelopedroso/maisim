@@ -97,6 +97,17 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(/controle\.c/.test(await txt("#pj-ver")) && await R(() => $("pj-exporta").offsetWidth > 0), `com o controle em C, os botões do código: ${await txt("#pj-ver")}, ${await txt("#pj-exporta")}`);
     await pg.click("#pj-exporta"); await pg.waitForSelector(".modal"); const alvos = await R(() => document.querySelectorAll(".modal input[name=alvo]").length); await pg.keyboard.press("Escape"); await pg.waitForTimeout(200); ok(alvos >= 6 && !(await pg.$(".modal")), `Exportar o .c abre na própria tela, com ${alvos} destinos`);
     await pg.click("#pj-ver"); await pg.waitForTimeout(500); ok(await R(() => $("ctl-projeto").hidden && ctl.arq === "controle.c" && $("painel-controle").offsetWidth > 0 && /passo|step/.test(ctl.editor.getValue())), "Ver o controle.c mostra o código que roda, no painel");
+    // a saída do projeto que não é a referência do painel: vai junto, com o degrau e o d0, ou ficam só os ganhos
+    await entra("exemplos/exemplo_buck_compensador.ipes"); const poe12 = async () => { await pg.fill("#pj-alvo", "12"); await pg.keyboard.press("Enter"); await pg.waitForTimeout(150); await calma(); }; await poe12();
+    ok(/v_ref dele está em 24 V/.test(await txt("#pj-sinc")) && !(await R(() => $("pj-usa").disabled)), `o projeto em 12 V e o painel em 24 V: ${await txt("#pj-sinc")}`);
+    const lePainel = async () => { const c = (await servidor("editor/controle")).controle, v = Object.fromEntries(c.parametros.map((x) => [x.nome, x.valor])); return { v_ref: v.v_ref, d0: v.d0, ac: c.acionamentos.map((x) => x.valor).join() }; };
+    await pg.click("#pj-usa"); await pg.waitForSelector(".modal"); const jan = await txt(".modal p"); await pg.click(".modal .m-extra"); await pg.waitForTimeout(700); await calma(); let l1 = await lePainel();
+    ok(/12 V/.test(jan) && l1.v_ref === 24 && l1.ac === "24.2", `a janela pergunta (${jan.slice(0, 70)}…); Só os ganhos deixa a v_ref em ${l1.v_ref}`);
+    await pg.click("#pj-usa"); await pg.waitForSelector(".modal"); await pg.click(".modal .m-ok"); await pg.waitForTimeout(700); await calma(); l1 = await lePainel();
+    ok(l1.v_ref === 12 && l1.ac === "12.2" && l1.d0 > 0.25 && l1.d0 < 0.28 && /\bok\b/.test(await R(() => $("pj-sinc").className)), `Levar também: v_ref ${l1.v_ref}, o degrau ${l1.ac} e o d0 ${l1.d0}; sincronizado`);
+    s = await simula(); ok(!s.janela && /ainda estava mudando/.test(s.frase), "o exemplo começa em 24 V, e o degrau em 2 ms entra com a saída ainda descendo: a tela avisa");
+    await R(async () => { ctl.dados.controle.acionamentos[0].t = 0.0034; desenhaLigacoes(); await guardaControle(); }); await pg.waitForTimeout(200); await calma(); s = await simula(); const y0 = await R(() => projeto.estado.comp && projeto.estado.comp.ym[0]);
+    ok(!s.janela && s.rel != null && s.rel < 0.2 && Math.abs(y0 - 12) < 0.01, `com o degrau em 3,4 ms, a simulação em 12 V confere: ${s.frase}`);
     await entra("exemplos/exemplo_inversor_trifasico.ipes"); const seis = await R(() => ({ e: $("pj-erro").textContent, n: document.querySelectorAll("#pj-outras select").length, c: [...document.querySelectorAll("#pj-outras select")].filter((x) => x.value === "complementar").length, g: !!projeto.estado.r.bode }));
     ok(seis.n === 5 && seis.c === 1 && /6 chaves/.test(seis.e) && !seis.g, `um inversor de seis chaves: a tela diz o que fazer: ${seis.e.slice(-60)}`);
 

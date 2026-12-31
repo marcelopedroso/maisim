@@ -230,14 +230,14 @@ const projeto = (() => {
     const pn = r.painel, temGanhos = op.conjuntos.length > 0, atuais = Object.fromEntries(((ctl.dados && ctl.dados.controle.parametros) || []).map((x) => [x.nome, x.valor]));
     q("#pj-par").innerHTML = pn ? `<tr><th></th><th>${escT(tr("proj.col_painel"))}</th><th>${escT(tr("proj.col_projeto"))}</th></tr>` + pn.parametros.map((x) =>
       `<tr${x.nome in atuais && Math.abs(atuais[x.nome] - x.valor) <= 1e-4 * Math.abs(x.valor) ? "" : ' class="muda"'}><th><code>${escT(x.nome)}</code></th><td>${x.nome in atuais ? un(atuais[x.nome], x.unidade) : "–"}</td><td>${un(x.valor, x.unidade)}</td></tr>`).join("") : "";
-    const semAtu = !dig && chave && !p.aciona;
-    q("#pj-sinc").className = `pj-sinc ${pn && pn.igual && temGanhos ? "ok" : ""}`;
+    const semAtu = !dig && chave && !p.aciona, longe = pn && refLonge();
+    q("#pj-sinc").className = `pj-sinc ${pn && pn.igual && temGanhos && !longe ? "ok" : ""}`;
     const cc = (ctl.dados && ctl.dados.controle) || {};
-    q("#pj-sinc").textContent = !pn ? "" : dig && !temGanhos ? tr("proj.s_digitada") : pn.troca_forma ? tr("proj.s_troca") : temGanhos ? tr(!pn.igual ? "proj.s_difere" : cc.ativo ? "proj.s_igual" : "proj.s_igual_desl", { ling: cc.c && cc.c.usar ? "C" : "Python" }) : semAtu ? tr("proj.s_sem_atu") : tr("proj.s_sem");
+    q("#pj-sinc").textContent = !pn ? "" : dig && !temGanhos ? tr("proj.s_digitada") : pn.troca_forma ? tr("proj.s_troca") : temGanhos && pn.igual && longe ? tr("proj.s_ref", { ref: longe.nome, de: un(longe.de, unid(), 4), para: un(longe.para, unid(), 4) }) : temGanhos ? tr(!pn.igual ? "proj.s_difere" : cc.ativo ? "proj.s_igual" : "proj.s_igual_desl", { ling: cc.c && cc.c.usar ? "C" : "Python" }) : semAtu ? tr("proj.s_sem_atu") : tr("proj.s_sem");
     const preso = travado() || st.simulando;
-    q("#pj-usa").hidden = !temGanhos || !!(pn && pn.troca_forma); q("#pj-usa").disabled = !pn || pn.igual || preso;
+    q("#pj-usa").hidden = !temGanhos || !!(pn && pn.troca_forma); q("#pj-usa").disabled = !pn || (pn.igual && !longe) || preso;
     q("#pj-cria").hidden = dig || semAtu || !chave || (temGanhos && !(pn && pn.troca_forma)); q("#pj-cria").disabled = !pn || preso;
-    q("#pj-simula").hidden = dig || !temGanhos || !!(pn && pn.troca_forma); q("#pj-simula").disabled = !pn || preso; q("#pj-simula").textContent = tr(pn && !pn.igual ? "proj.simula_com" : "proj.simula");
+    q("#pj-simula").hidden = dig || !temGanhos || !!(pn && pn.troca_forma); q("#pj-simula").disabled = !pn || preso; q("#pj-simula").textContent = tr(pn && (!pn.igual || longe) ? "proj.simula_com" : "proj.simula");
     q("#pj-codigo").hidden = dig || !temGanhos || !cc.ativo; q("#pj-ver").textContent = tr("proj.ver", { arq: cc.c && cc.c.usar ? "controle.c" : "controle.py" }); q("#pj-exporta").hidden = !(cc.c && cc.c.usar); q("#pj-exporta").disabled = preso;
     const cv = compVale();
     q("#pj-compara").textContent = st.simulando ? tr("proj.simulando") : cv ? tr("proj.compara_ok", { dif: un(cv.diferenca, unid(), 2), pct: dec(100 * cv.rel, 1), deg: un(Math.abs(cv.tamanho), unid(), 3) }) + (cv.dt && cv.dt < 0.99 * lerNumero(sim.par.dt) ? ` ${tr("proj.compara_passo", { dt: seg(cv.dt) })}` : "") + (cv.avisos || []).map((x) => ` ${x}`).join("") : st.compMsg;
@@ -423,15 +423,30 @@ const projeto = (() => {
 
   // ---- o painel e a simulação
   const compVale = () => { const c = st.comp, r = st.r; if (!c || !r || !r.painel) return null; return r.painel.parametros.every((x) => x.nome in c.parametros && Math.abs(c.parametros[x.nome] - x.valor) <= 1e-3 * Math.abs(x.valor)) ? c : null; };
-  async function gravaParametros(novos, resto = {}) {    // os valores no painel: o que existe muda, o que falta entra no fim
+  // a saída deste projeto e a referência do painel, quando não são a mesma: o projeto é para 12 V, e a simulação iria para 24 V
+  function refLonge() {
+    const r = st.r, pt = r && r.planta && r.planta.ponto, x = r && r.opcoes && r.opcoes.referencias.find((q1) => q1.nome === r.referencia);
+    return st.est.fonte !== "digitada" && st.est.alvo != null && x && pt && pt.saida != null && Math.abs(x.valor - pt.saida) > 1e-3 * Math.max(Math.abs(pt.saida), Math.abs(x.valor)) ? { nome: x.nome, de: x.valor, para: +pt.saida.toPrecision(5), d: pt.d } : null;
+  }
+  async function gravaParametros(novos, leva = null) {   // os valores no painel: o que existe muda, o que falta entra no fim
     const c = coleta(); if (c.invalido) return false;
+    if (leva) {                                          // a referência nova: o degrau dela, que é um valor absoluto, e o d0 vão junto
+      novos = [...novos, { nome: leva.nome, valor: leva.para }, ...(leva.d != null && c.parametros.some((x) => x.nome === "d0") ? [{ nome: "d0", valor: +leva.d.toPrecision(4) }] : [])];
+      c.acionamentos = c.acionamentos.map((x) => (x.alvo === `p:${leva.nome}` ? { ...x, valor: +(x.valor + leva.para - leva.de).toPrecision(8) } : x));
+    }
     for (const x of novos) { const i = c.parametros.findIndex((y) => y.nome === x.nome); if (i >= 0) c.parametros[i] = { ...c.parametros[i], valor: x.valor }; else c.parametros.push({ ...x }); }
-    Object.assign(ctl.dados.controle, c, resto, { projeto: { ...st.est } }); desenhaLigacoes(); return guardaControle();
+    Object.assign(ctl.dados.controle, c, { projeto: { ...st.est } }); desenhaLigacoes(); return guardaControle();
   }
   async function usa() {
     const pn = st.r && st.r.painel; if (!pn || travado()) return false;
-    if (!(await gravaParametros(pn.parametros))) { msg(tr("proj.nao_gravou"), "erro"); return false; }
-    st.k = 1; st.est.modo = "painel"; guarda(); msg(tr("proj.usados", { lista: listaE(pn.parametros.map((x) => x.nome)) }), "ok"); pede(); return true;
+    let leva = refLonge();
+    if (leva) {
+      const v = { ref: leva.nome, de: un(leva.de, unid(), 4), para: un(leva.para, unid(), 4) };
+      const s = await modal({ titulo: escT(tr("proj.usa")), texto: escT(tr("proj.usa_ref", v)), ok: escT(tr("proj.usa_ref_sim", v)), extra: [{ rotulo: escT(tr("proj.usa_ref_nao")), valor: "so" }] });
+      if (!s) return false; if (s._botao) leva = null;
+    }
+    if (!(await gravaParametros(pn.parametros, leva))) { msg(tr("proj.nao_gravou"), "erro"); return false; }
+    st.k = 1; st.est.modo = "painel"; guarda(); msg(tr("proj.usados", { lista: listaE([...pn.parametros.map((x) => x.nome), ...(leva ? [leva.nome] : [])]) }), "ok"); pede(); return true;
   }
   // o degrau que serve para comparar: depois de a partida do circuito assentar (de zero até o valor leva umas duas vezes o tempo do degrau
   // pequeno), e grande perto do que um passo da simulação muda na largura do PWM; a simulação dura até ele acabar
@@ -453,7 +468,7 @@ const projeto = (() => {
   }
   async function simulaECompara() {
     const r = st.r, op = r.opcoes, ref = r.referencia; if (st.simulando || travado()) return;
-    if (!r.painel.igual && !(await usa())) return;       // o botão já diz: usar os ganhos e simular
+    if ((!r.painel.igual || refLonge()) && !(await usa())) return;       // o botão já diz: usar os ganhos e simular
     if (!ref) { st.compMsg = tr("proj.sem_ref"); desenha(); return; }
     const valor = (op.referencias.find((x) => x.nome === ref) || {}).valor, acs = ctl.dados.controle.acionamentos || [];
     if (!acs.some((x) => x.alvo === `p:${ref}` && x.valor !== valor)) {   // sem degrau na referência, não há o que comparar: oferece um

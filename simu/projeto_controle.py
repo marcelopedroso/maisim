@@ -671,6 +671,8 @@ def compara(arquivo, pedido, r, c, atuadores, redes, pwm, Ts_painel):
             if saida not in z.files:
                 raise erro("rodada_sem_sinal", nome=saida)
             antes = next(q["valor"] for q in pars if q["nome"] == ref)
+            if dela.get("tipo_comando") == "chave" and pedido.get("alvo") is not None and ref[0].lower() == saida[0].lower() and abs(antes - planta.point["output"]) > 1e-6 * abs(antes):
+                planta, dela = planta_pedida({**pedido, "alvo": antes, "d": None}, r, op, redes)   # rodou em outro valor: o ponto é o da rodada
             tam = float(ac["valor"]) - antes
             if not tam:
                 raise erro("rodada_sem_degrau", ref=ref)

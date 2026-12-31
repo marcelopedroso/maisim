@@ -342,7 +342,7 @@ of the design:
    type III or a PID for the crossover and the phase margin asked for. **Suggest** proposes a starting point.
 3. **Sampling**: the loop of the `.c`, with the panel's Ts and delay (4.4), or the analog one, to compare.
 4. **Code and simulation**: the panel's values next to the design's. **Use these gains** writes them in the panel, and both codes, in
-   Python and in C, read them from there. **Create the control** appears when the circuit has no control yet: it writes the whole
+   Python and in C, read them from there. When the output of the design is not the panel's reference, the screen asks whether it goes too, with its step. **Create the control** appears when the circuit has no control yet: it writes the whole
    loop in the two languages, with the PWM of the circuit or in the code. **Simulate and compare** runs the circuit and draws the
    simulated step over the calculated one; with gains not used yet, the button is **Use and simulate** and does both. **See
    controle.c** opens the code that runs, and **Export the .c** makes the package for the microcontroller, Simulink, PLECS, Typhoon
