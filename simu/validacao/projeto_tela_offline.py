@@ -103,6 +103,16 @@ ok(aciona["buck_compensador"] == {"modo": "pwm", "nome": "g"} and aciona["buck"]
    "o CONST no GATE (o PWM no código), o CONST contra a portadora (a razão cíclica) e o controle em blocos (nada a criar)")
 ok(g["planta"]["aciona"]["modo"] == "troca" and g["planta"]["aciona"]["gerador"] == "SIGNAL.1" and abs(g["planta"]["ponto"]["d"] - 0.4) < 1e-9, "um pulso fixo no GATE: o ponto é o dele (d = 0,4), e ele vira o CONST")
 
+# 4b. muitas chaves: o par da perna é a complementar, a que só divide o barramento não; e a frase diz o que fazer
+t = pede("inversor_trifasico", **simples)
+est = {q["nome"]: q["estado"] for q in t["opcoes"].get("outras") or []}
+ok(len(est) == 5 and [n for n, q in est.items() if q == "complementar"] == ["S.4"], f"o inversor de seis chaves: só o par da mesma perna é complementar ({est})")
+ok("6 chaves" in t["erro"] and "Vcc / (L s + R)" in t["erro"] and not t["ver_outras"], f"e a tela diz o que fazer: \"{t['erro'][-92:]}\"")
+t = pede("inversor_trifasico", fonte="digitada", num="400", den="0.01 s + 10", Ts=1e-4, atraso=1e-4, modo="projeto", tipo="pi", fc=400, pm=60)
+ok(not t.get("erro") and abs(t["margens"]["fc"] - 400) < 0.1 and abs(t["margens"]["pm"] - 60) < 0.01, "a planta de uma fase, digitada: o PI sai com o cruzamento e a margem pedidos")
+h = {n: {q["nome"]: q["estado"] for q in pede(n, **simples)["planta"]["outras"]} for n in ("ponte_h_cc", "inversor_ponte_completa", "inversor_meia_ponte")}
+ok(all(set(q.values()) == {"complementar"} for q in h.values()) and h["ponte_h_cc"].keys() == {"S.2", "S.3"}, f"nas pontes, as outras são o par das comandadas, mesmo com a f.c.e.m. no meio ({h['ponte_h_cc']})")
+
 # 5. a planta digitada, as recusas e o que fica guardado
 t = pede("motor_cc", fonte="digitada", num="48", den="1 + 1e-4 s + 1e-7 s^2", Ts=1e-5, atraso=1e-5, modo="projeto", tipo="type3", fc=2000, pm=55)
 ok(t["planta"]["den"] == [1e-7, 1e-4, 1.0] and abs(t["margens"]["fc"] - 2000) < 0.1 and abs(t["margens"]["pm"] - 55) < 0.01, "a planta digitada, mesmo com um circuito que não dá planta aberto")

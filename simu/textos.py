@@ -1458,6 +1458,8 @@ T = {
                             "en": "at this operating point no combination of conducting diodes is consistent: check the state of the other switches and the duty cycle"},
     "projeto.e_discontinuous": {"pt": "a corrente de {name} chega a zero dentro do período (condução descontínua): esta planta vale só para a condução contínua. Aumente a carga ou o indutor, ou digite a planta",
                                "en": "the current of {name} reaches zero within the period (discontinuous conduction): this plant is only for continuous conduction. Raise the load or the inductor, or type the plant"},
+    "projeto.muitas_chaves": {"pt": "Este circuito tem {n} chaves, cada uma com o seu sinal, e não dá para tirar dele a planta de um comando só. Escolha Digitada e escreva a planta da malha. Por exemplo, a corrente de uma fase, com carga RL equilibrada e a razão cíclica como comando: Vcc / (L s + R)",
+                              "en": "This circuit has {n} switches, each with its own signal, and the plant of a single command cannot be taken from it. Choose Typed and write the plant of the loop. For example, the current of one phase, with a balanced RL load and the duty cycle as the command: Vdc / (L s + R)"},
     "projeto.e_singular": {"pt": "o circuito não tem solução com as chaves assim: confira as ligações",
                           "en": "the circuit has no solution with the switches like this: check the connections"},
     "projeto.e_delay_long": {"pt": "o atraso dá {n} períodos de amostragem, e a conta vai até {most}: confira o Ts e o atraso",

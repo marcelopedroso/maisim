@@ -1864,7 +1864,7 @@ async function exportaC() {
     const url = URL.createObjectURL(await resp.blob()), a = document.createElement("a");
     a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
     poeEstado(tr("ctl.exp_ok", { arq: nome }), "ok");
-  } catch (e) { poeEstado(tr("ctl.exp_erro", { erro: e.message }), "erro"); }
+  } catch (e) { poeEstado(tr("ctl.exp_erro", { erro: e.message }), "erro"); if (projeto.noTrilho()) msg(tr("ctl.exp_erro", { erro: e.message }), "erro"); }   // (a tela Controle cobre a barra do código)
 }
 function mostraComparacao() {
   const k = ctl.compara; if (!k) return;

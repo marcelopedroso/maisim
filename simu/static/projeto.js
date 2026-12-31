@@ -58,6 +58,12 @@ const projeto = (() => {
     `<button type="button" role="radio" data-v="${v}" aria-checked="${v === atual}"${dica ? ` title="${escT(dica)}"` : ""}>${escT(rot)}</button>`).join("")}</div>`;
   const campo = (id, chave, extra = "") => `<label class="pj-campo" id="pj-l-${id}"><span>${escT(tr(`proj.${chave}`))}</span><input id="pj-${id}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" title="${escT(tr(`proj.t_${chave}`))}">${extra}</label>`;
   const regua = (id, chave) => `<input type="range" class="pj-regua" id="pj-${id}-r" min="0" max="1000" step="1" aria-label="${escT(tr(`proj.${chave}`))}">`;
+  // os cartões do formulário recolhem no título, e o resumo fica à vista. A amostragem, que quase sempre é a do painel, começa recolhida
+  const DOBRAS = "maisim-simu-projeto-dobras", dobradas = (() => { try { return new Set(JSON.parse(localStorage.getItem(DOBRAS) || '["amostragem"]')); } catch (e) { return new Set(["amostragem"]); } })();
+  const dobra = (n, c) => `<button type="button" class="pj-dobra-bt" data-dobra="${c}" title="${escT(tr("proj.t_dobra"))}"><b class="pj-n">${n}</b><span>${escT(tr(`proj.${c}`))}</span></button><span class="pj-mini"></span>`;
+  function poeDobras(minis) {
+    qq(".pj-dobra").forEach((s) => { const on = !dobradas.has(s.dataset.c); s.classList.toggle("fechada", !on); s.querySelector(".pj-dobra-bt").setAttribute("aria-expanded", String(on)); s.querySelector(".pj-corpo").hidden = !on; s.querySelector(".pj-mini").textContent = on ? "" : minis[s.dataset.c] || ""; });
+  }
   function monta() {
     caixa().dataset.lingua = maisimI18n.lingua();
     caixa().innerHTML = `
@@ -68,20 +74,20 @@ const projeto = (() => {
         ${segm("pj-vista", [["bode", tr("proj.v_bode")], ["raizes", tr("proj.v_raizes")], ["degrau", tr("proj.v_degrau")]], st.vista)}
         <section class="pj-cartao pj-g" data-g="bode">
           <h4>${escT(tr("proj.bode"))}<span class="pj-leg"><i class="c1"></i>${escT(tr("proj.leg_malha"))}<i class="c3"></i>${escT(tr("proj.leg_planta"))}<i class="c4"></i>${escT(tr("proj.leg_comp"))}</span></h4>
-          <svg id="pj-ganho" role="img" aria-label="${escT(tr("proj.a_ganho"))}"></svg><svg id="pj-fase" role="img" aria-label="${escT(tr("proj.a_fase"))}"></svg>
+          <svg id="pj-ganho" height="0" role="img" aria-label="${escT(tr("proj.a_ganho"))}"></svg><svg id="pj-fase" height="0" role="img" aria-label="${escT(tr("proj.a_fase"))}"></svg>
           <p class="pj-dica">${escT(tr("proj.dica_arrasta"))}</p></section>
         <div class="pj-direita"><section class="pj-cartao pj-g" data-g="raizes">
           <h4>${escT(tr("proj.raizes"))}<span class="ctl-i" tabindex="0" title="${escT(tr("proj.t_raizes"))}">i</span><span class="ct-esp"></span>${segm("pj-plano", [["s", tr("proj.plano_s"), tr("proj.t_plano_s")], ["z", tr("proj.plano_z"), tr("proj.t_plano_z")]], st.plano)}</h4>
-          <svg id="pj-raizes" role="img" aria-label="${escT(tr("proj.a_raizes"))}"></svg>
+          <svg id="pj-raizes" height="0" role="img" aria-label="${escT(tr("proj.a_raizes"))}"></svg>
           <div class="pj-ganho-k"><label for="pj-k-r">${escT(tr("proj.ganho_k"))}</label>${regua("k", "ganho_k")}<output id="pj-k"></output><button type="button" id="pj-k1" title="${escT(tr("proj.t_k1"))}">1×</button></div></section>
         <section class="pj-cartao pj-g" data-g="degrau">
           <h4><span id="pj-deg-tit"></span><span class="ct-esp"></span>${segm("pj-ve", [["y", tr("proj.ve_y")], ["u", tr("proj.ve_u")]], st.ve)}</h4>
           <span class="pj-leg" id="pj-deg-leg"></span>
-          <svg id="pj-degrau" role="img" aria-label="${escT(tr("proj.a_degrau"))}"></svg></section></div>
+          <svg id="pj-degrau" height="0" role="img" aria-label="${escT(tr("proj.a_degrau"))}"></svg></section></div>
       </div>
       <div class="pj-form">
         <p id="pj-erro" role="alert" hidden></p>
-        <section class="pj-cartao"><h4><b class="pj-n">1</b>${escT(tr("proj.planta"))}</h4>
+        <section class="pj-cartao pj-dobra" data-c="planta"><h4>${dobra(1, "planta")}</h4><div class="pj-corpo">
           ${segm("pj-fonte", [["circuito", tr("proj.f_circuito"), tr("proj.t_f_circuito")], ["digitada", tr("proj.f_digitada"), tr("proj.t_f_digitada")]], "circuito")}
           <div class="pj-campo pj-arq"><span>${escT(tr("proj.circuito"))}</span>${MOVEL ? '<b id="pj-arq"><span></span></b>' : `<button type="button" id="pj-arq" title="${escT(tr("proj.t_circuito"))}"><span></span></button>`}</div>
           <div id="pj-gs"></div>
@@ -102,23 +108,24 @@ const projeto = (() => {
             <label class="pj-campo largo"><span>${escT(tr("proj.den"))}</span><input id="pj-den" type="text" autocomplete="off" spellcheck="false" placeholder="1 + 1e-4 s + 1e-7 s^2" title="${escT(tr("proj.t_den"))}"></label>
             ${campo("atraso_planta", "atraso_planta")}
           </div>
-          <div id="pj-avisos"></div></section>
-        <section class="pj-cartao"><h4><b class="pj-n">2</b>${escT(tr("proj.sintonia"))}<span class="ct-esp"></span><button type="button" id="pj-sugere" title="${escT(tr("proj.t_sugere"))}">${escT(tr("proj.sugere"))}</button></h4>
+          <div id="pj-avisos"></div></div></section>
+        <section class="pj-cartao pj-dobra" data-c="sintonia"><h4>${dobra(2, "sintonia")}<span class="ct-esp"></span><button type="button" id="pj-sugere" title="${escT(tr("proj.t_sugere"))}">${escT(tr("proj.sugere"))}</button></h4><div class="pj-corpo">
           ${segm("pj-modo", [["painel", tr("proj.m_painel"), tr("proj.t_m_painel")], ["projeto", tr("proj.m_projeto"), tr("proj.t_m_projeto")]], "projeto")}
           <label class="pj-campo" id="pj-conj-l"><span>${escT(tr("proj.conjunto"))}</span><select id="pj-conjunto" title="${escT(tr("proj.t_conjunto"))}"></select></label>
           ${segm("pj-tipo", TIPOS.map((t) => [t, tr(`proj.${t}`), tr(`proj.t_${t}`)]), "type3")}
           ${campo("fc", "fc")}${regua("fc", "fc")}
-          ${campo("pm", "pm")}${regua("pm", "pm")}
+          ${campo("pm", "pm")}${regua("pm", "pm")}<p class="pj-dica" id="pj-k-nota"></p>
           ${campo("fp", "fp")}
-          <table class="pj-tab" id="pj-comp"></table></section>
-        <section class="pj-cartao"><h4><b class="pj-n">3</b>${escT(tr("proj.amostragem"))}</h4>
+          <table class="pj-tab" id="pj-comp"></table></div></section>
+        <section class="pj-cartao pj-dobra" data-c="amostragem"><h4>${dobra(3, "amostragem")}</h4><div class="pj-corpo">
           ${segm("pj-digital", [["1", tr("proj.digital"), tr("proj.t_digital")], ["0", tr("proj.analogico"), tr("proj.t_analogico")]], "1")}
-          ${campo("Ts", "Ts")}${campo("atraso", "atraso")}<p class="pj-dica" id="pj-ts-dica"></p></section>
-        <section class="pj-cartao"><h4><b class="pj-n">4</b>${escT(tr("proj.no_circuito"))}</h4>
+          ${campo("Ts", "Ts")}${campo("atraso", "atraso")}<p class="pj-dica" id="pj-ts-dica"></p></div></section>
+        <section class="pj-cartao pj-dobra" data-c="no_circuito"><h4>${dobra(4, "no_circuito")}</h4><div class="pj-corpo">
           <table class="pj-tab" id="pj-par"></table><p id="pj-sinc" class="pj-sinc"></p>
           <div class="pj-botoes"><button type="button" id="pj-usa" class="pj-prim">${escT(tr("proj.usa"))}</button><button type="button" id="pj-cria" class="pj-prim">${escT(tr("proj.cria"))}</button>
             <button type="button" id="pj-simula">${escT(tr("proj.simula"))}</button></div>
-          <p id="pj-compara" class="pj-info" aria-live="polite"></p></section>
+          <div class="pj-botoes" id="pj-codigo"><button type="button" id="pj-ver" title="${escT(tr("proj.t_ver"))}">${escT(tr("proj.ver"))}</button><button type="button" id="pj-exporta" title="${escT(tr("proj.t_exporta"))}">${escT(tr("proj.exporta"))}</button></div>
+          <p id="pj-compara" class="pj-info" aria-live="polite"></p></div></section>
       </div>
       <section class="pj-cartao pj-explica"><h4>${escT(tr("proj.explica"))}</h4><div id="pj-texto" class="pj-texto"></div></section>
     </div></div><div id="pj-balao" hidden></div>`;
@@ -152,7 +159,8 @@ const projeto = (() => {
     q("#pj-k-r").addEventListener("input", (e) => { const [a, b] = faixaK(); const k = a * (b / a) ** (e.target.value / 1000); st.k = Math.abs(Math.log(k)) < 0.03 ? 1 : +k.toPrecision(3); pede(); });
     q("#pj-k1").onclick = () => { st.k = 1; pede(); };
     q("#pj-sugere").onclick = () => { st.k = 1; pede({ sugerir: true, pm: st.est.pm || 60 }); };
-    q("#pj-usa").onclick = usa; q("#pj-cria").onclick = cria; q("#pj-simula").onclick = simulaECompara;
+    q("#pj-usa").onclick = usa; q("#pj-cria").onclick = cria; q("#pj-simula").onclick = simulaECompara; q("#pj-ver").onclick = verCodigo; q("#pj-exporta").onclick = () => exportaC();
+    qq("[data-dobra]").forEach((b) => { b.onclick = () => { const c = b.dataset.dobra; if (!dobradas.delete(c)) dobradas.add(c); try { localStorage.setItem(DOBRAS, JSON.stringify([...dobradas])); } catch (e) { /* vale até recarregar */ } desenha(); }; });
     for (const id of ["pj-ganho", "pj-fase"]) ligaBode(q(`#${id}`), id === "pj-fase");
     ligaBalao(q("#pj-degrau")); ligaBalao(q("#pj-raizes"));
   }
@@ -183,7 +191,7 @@ const projeto = (() => {
     if (caixa().hidden) return;
     const r = st.r || {}, op = r.opcoes || { comandos: [], medidas: [], conjuntos: [], referencias: [] }, p = r.planta || {}, dig = st.est.fonte === "digitada", m = r.margens;
     caixa().classList.toggle("pj-sem", !r.bode || !!r.erro); caixa().dataset.vista = st.vista;
-    q("#pj-erro").hidden = !r.erro; q("#pj-erro").textContent = r.erro || "";
+    q("#pj-erro").hidden = !r.erro; if (r.erro && q("#pj-erro").textContent !== r.erro && r.ver_outras) q("#pj-mais").open = true; q("#pj-erro").textContent = r.erro || "";
     marca("pj-vista", st.vista); marca("pj-plano", r.Ts ? st.plano : "s"); marca("pj-ve", st.ve); q("#pj-plano").hidden = !r.Ts;
     q("#pj-arq span").textContent = $("bt-modelo").querySelector("span").textContent.trim().replace(/\.ipes$/, ""); q(".pj-arq").hidden = dig; if (!MOVEL) q("#pj-arq").title = `${q("#pj-arq span").textContent}: ${tr("proj.t_circuito")}`; q("#pj-varios").hidden = op.comandos.length < 2 && op.medidas.length < 2;
     marca("pj-fonte", dig ? "digitada" : "circuito"); q("#pj-circ").hidden = dig; q("#pj-dig").hidden = !dig;
@@ -197,7 +205,7 @@ const projeto = (() => {
       `<span>${escT(k)}: <b>${un(v, k.startsWith("L") ? "A" : "V", 3)}</b>${k.startsWith("L") && pt.ondulacao[k] ? ` <small>Δ ${un(pt.ondulacao[k], "A", 2)}</small>` : ""}</span>`)].join("") : "";   // i18n-ok (símbolos)
     q("#pj-mais").hidden = !chave; poe("fpwm", st.est.fpwm || op.fpwm ? un(st.est.fpwm || op.fpwm, "Hz") : "");
     const vb = p.vbase || 0; if (document.activeElement !== q("#pj-entrega")) q("#pj-entrega").value = vb ? "v" : "d"; q("#pj-l-vbase").hidden = !vb; if (vb) poe("vbase", un(vb, "V"));
-    q("#pj-outras").innerHTML = (p.outras || []).map((c) => `<label class="pj-campo"><span>${escT(tr("proj.chave_x", { nome: c.nome }))}</span><select data-chave="${escT(c.nome)}">${["aberta", "fechada", "complementar"].map((e) =>
+    q("#pj-outras").innerHTML = (p.outras || op.outras || []).map((c) => `<label class="pj-campo"><span>${escT(tr("proj.chave_x", { nome: c.nome }))}</span><select data-chave="${escT(c.nome)}">${["aberta", "fechada", "complementar"].map((e) =>
       `<option value="${e}"${e === c.estado ? " selected" : ""}>${escT(tr(`proj.est_${e}`))}</option>`).join("")}</select></label>`).join("");
     q("#pj-avisos").innerHTML = (p.avisos || []).map((a) => `<p class="pj-aviso">⚠ ${escT(a)}</p>`).join("");
     if (dig) { poe("num", st.est.num || ""); poe("den", st.est.den || ""); poe("atraso_planta", st.est.atraso_planta ? seg(st.est.atraso_planta) : "0"); }
@@ -229,13 +237,18 @@ const projeto = (() => {
     const preso = travado() || st.simulando;
     q("#pj-usa").hidden = !temGanhos || !!(pn && pn.troca_forma); q("#pj-usa").disabled = !pn || pn.igual || preso;
     q("#pj-cria").hidden = dig || semAtu || !chave || (temGanhos && !(pn && pn.troca_forma)); q("#pj-cria").disabled = !pn || preso;
-    q("#pj-simula").hidden = dig || !temGanhos || !!(pn && pn.troca_forma); q("#pj-simula").disabled = !pn || preso;
+    q("#pj-simula").hidden = dig || !temGanhos || !!(pn && pn.troca_forma); q("#pj-simula").disabled = !pn || preso; q("#pj-simula").textContent = tr(pn && !pn.igual ? "proj.simula_com" : "proj.simula");
+    q("#pj-codigo").hidden = dig || !temGanhos || !cc.ativo; q("#pj-ver").textContent = tr("proj.ver", { arq: cc.c && cc.c.usar ? "controle.c" : "controle.py" }); q("#pj-exporta").hidden = !(cc.c && cc.c.usar); q("#pj-exporta").disabled = preso;
     const cv = compVale();
     q("#pj-compara").textContent = st.simulando ? tr("proj.simulando") : cv ? tr("proj.compara_ok", { dif: un(cv.diferenca, unid(), 2), pct: dec(100 * cv.rel, 1), deg: un(Math.abs(cv.tamanho), unid(), 3) }) + (cv.dt && cv.dt < 0.99 * lerNumero(sim.par.dt) ? ` ${tr("proj.compara_passo", { dt: seg(cv.dt) })}` : "") + (cv.avisos || []).map((x) => ` ${x}`).join("") : st.compMsg;
     q("#pj-compara").classList.toggle("aviso", !!(cv && (cv.avisos || []).length));
     resumo(r, m); explica(r, m, p);
-    grafBode(r); grafRaizes(r); grafDegrau(r, cv);
+    poeDobras({ planta: dig ? tr("proj.f_digitada") : p.saida ? `${(op.comandos.find((c) => c.id === p.comando) || {}).rotulo || ""} → ${p.saida}` : "", sintonia: m && m.estavel ? `${painel ? "" : tr(`proj.${r.tipo}`) + " · "}${hz(m.fc)} · ${dec(m.pm, 0)}°` : m ? tr("proj.instavel") : "",
+      amostragem: st.est.digital === false ? tr("proj.analogico") : r.Ts ? `Ts ${seg(r.Ts)} · ${tr("proj.atraso").toLowerCase()} ${seg(r.atraso)}` : "", no_circuito: !pn ? "" : tr(pn.igual && temGanhos ? "proj.mini_igual" : "proj.mini_difere") });   // i18n-ok (símbolos)
+    const graficos = () => { grafBode(r); grafRaizes(r); grafDegrau(r, cv); };
+    mede(); graficos(); if (mede()) graficos();
     const [ka, kb] = faixaK(); if (document.activeElement !== q("#pj-k-r")) q("#pj-k-r").value = 1000 * Math.log(st.k / ka) / Math.log(kb / ka);
+    q("#pj-k-nota").textContent = st.k !== 1 && m && m.fc ? tr("proj.k_nota", { k: dec(st.k, 2), fc: hz(m.fc) }) : "";
     q("#pj-k").textContent = `${dec(st.k, 2)}×`; q("#pj-k1").style.visibility = st.k === 1 ? "hidden" : "";
   }
   function resumo(r, m) {
@@ -266,6 +279,23 @@ const projeto = (() => {
   const SVGNS = "http://www.w3.org/2000/svg";
   const no_ = (tag, at, pai, txt) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; if (pai) pai.appendChild(e); return e; };
   const estreito = () => caixa().clientWidth < 700;
+  // em três colunas e com altura de sobra (pj-cheia), os gráficos ocupam a tela e ficam parados, e só o formulário rola; senão, a
+  // altura de sempre. Num arraste a altura não muda, e a do texto é a maior já vista (uma frase a mais não mexe nos gráficos)
+  const ALTURAS = { ganho: 246, fase: 206, raizes: 330, degrau: 260 };
+  let altura = ALTURAS, texto = { w: 0, h: 0 };
+  function mede() {                                      // true: a altura mudou
+    const rolo = q(".pj-rolo"), livre = rolo.clientHeight - 20, antes = JSON.stringify(altura), w = caixa().clientWidth; let cheia = w >= 1120 && livre >= 560 && !!(st.r && st.r.bode);
+    if (st.arrasta) return false;
+    if (cheia) {
+      const h = (id) => +q(`#${id}`).getAttribute("height") || 0, cart = (g) => q(`.pj-g[data-g="${g}"]`).offsetHeight;
+      const t = q("#pj-texto").offsetHeight + q(".pj-explica h4").offsetHeight + 32; texto = { w, h: w === texto.w ? Math.max(texto.h, t) : t };
+      const bode = livre - 10 - texto.h - (cart("bode") - h("pj-ganho") - h("pj-fase")), dir = livre - 10 - (cart("raizes") - h("pj-raizes")) - (cart("degrau") - h("pj-degrau"));
+      if (bode < 330 || dir < 380) cheia = false;
+      else { const ganho = Math.round(0.545 * bode), raizes = Math.round(0.56 * dir); altura = { ganho, fase: bode - ganho, raizes, degrau: dir - raizes }; }
+    }
+    caixa().classList.toggle("pj-cheia", cheia); if (!cheia) altura = ALTURAS;
+    return JSON.stringify(altura) !== antes;
+  }
   function folha(id, h, x, y, { titulo, me = 52, md = 14, mt = 24, mb = 26 }) {   // x, y: {de, ate, log, marcas: [[v, texto]], finas}
     const svg = q(`#${id}`), w = Math.max(240, svg.parentElement.clientWidth - 24);
     svg.innerHTML = ""; svg.setAttribute("width", w); svg.setAttribute("height", h); svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -295,7 +325,7 @@ const projeto = (() => {
     const b = r.bode, m = r.margens; if (!b) { q("#pj-ganho").innerHTML = q("#pj-fase").innerHTML = ""; return; }
     const f = b.f, ate = f[f.length - 1], de = st.arrasta ? st.arrasta.de : Math.max(f[0], Math.min(m.fc ? m.fc / 200 : f[0], ate / 1000)), vis = (a) => a.filter((v, i) => v != null && f[i] >= de);
     const ex = eixoF(de, ate), alto = Math.min(100, Math.max(20, 20 * Math.ceil(Math.max(...vis(b.L), ...vis(b.G)) / 20))), baixo = Math.max(-60, Math.min(-20, 20 * Math.floor(Math.min(...vis(b.L)) / 20)));
-    const H = estreito() ? [146, 122] : [246, 206], db = alto - baixo > (estreito() ? 60 : 120) ? 40 : 20, yg = { de: baixo, ate: alto, marcas: Array.from({ length: Math.floor(alto / db) - Math.ceil(baixo / db) + 1 }, (_, i) => db * (Math.ceil(baixo / db) + i)).map((v) => [v, dec(v, 0).replace("-", "−")]) };
+    const H = estreito() ? [146, 122] : [altura.ganho, altura.fase], db = alto - baixo > (estreito() ? 60 : 120) ? 40 : 20, yg = { de: baixo, ate: alto, marcas: Array.from({ length: Math.floor(alto / db) - Math.ceil(baixo / db) + 1 }, (_, i) => db * (Math.ceil(baixo / db) + i)).map((v) => [v, dec(v, 0).replace("-", "−")]) };
     const F = folha("pj-ganho", H[0], ex, yg, { titulo: tr("proj.ganho_db"), mb: 8 });
     // o eixo da frequência fica embaixo da fase (as duas têm a mesma largura)
     F.svg.querySelectorAll(".marca").forEach((t) => { if (+t.getAttribute("y") > F.B) t.remove(); });
@@ -342,7 +372,7 @@ const projeto = (() => {
   const paraS = (re, im, Ts) => { if (!Ts) return [re / (2 * Math.PI), im / (2 * Math.PI)]; const m = Math.hypot(re, im); return m < 1e-7 ? [null, null] : [Math.log(m) / Ts / (2 * Math.PI), Math.atan2(im, re) / Ts / (2 * Math.PI)]; };
   function grafRaizes(r) {
     const z = r.raizes, m = r.margens; if (!z) { q("#pj-raizes").innerHTML = ""; return; }
-    const pz = st.plano === "z" && r.Ts, mapa = pz ? (a, b) => [a, b] : (a, b) => paraS(a, b, r.Ts), h = estreito() ? 232 : 330, larg = Math.max(240, q("#pj-raizes").parentElement.clientWidth - 24) - 66, alt = h - 50;
+    const pz = st.plano === "z" && r.Ts, mapa = pz ? (a, b) => [a, b] : (a, b) => paraS(a, b, r.Ts), h = estreito() ? 232 : altura.raizes, larg = Math.max(240, q("#pj-raizes").parentElement.clientWidth - 24) - 66, alt = h - 50;
     let ex, ey;
     if (pz) { const s = 1.18, k = larg / alt; ex = { de: -s * k, ate: s * k }; ey = { de: -s, ate: s }; if (k > 1.6) { ex = { de: -s * k + 0.0, ate: s * k }; } }
     else { const lim = z.no_limite.map(([a, b]) => mapa(a, b)).filter(([a]) => a != null && a > -1e-3 * (r.Ts ? 1 / r.Ts : 1)), pol = z.polos.map(([a, b]) => mapa(a, b)).filter(([a]) => a != null);
@@ -371,7 +401,7 @@ const projeto = (() => {
     const y = st.ve === "u" ? d.u : d.y, extra = cv && st.ve === "y" ? cv.y : [], fim = d.tempo, alvo = d.y0 + d.tamanho;
     const vs = [...y, ...extra.filter((_, i) => cv.t[i] <= fim), ...(st.ve === "y" ? [d.y0, r.margens.estavel ? alvo : d.y0] : [])].filter((v) => v != null && isFinite(v)); let a = Math.min(...vs), b = Math.max(...vs); const folga = (b - a || Math.abs(b) * 0.1 || 1) * 0.08; a -= folga; b += folga;
     const ts = redondos(0, fim, estreito() ? 3 : 5).map((v) => [v, v ? seg(v) : "0"]), ys = redondos(a, b, 5), passo = ys.length > 1 ? ys[1] - ys[0] : 1, casas = Math.max(0, Math.min(6, Math.ceil(-Math.log10(passo) + 0.3)));
-    const F = folha("pj-degrau", estreito() ? 236 : 260, { de: 0, ate: fim, marcas: ts }, { de: a, ate: b, marcas: ys.map((v) => [v, dec(v, casas).replace("-", "−")]) }, { titulo: st.ve === "u" ? tr(unid() && r.planta.tipo_comando === "fonte" ? "proj.eixo_u_v" : "proj.eixo_u") : tr("proj.eixo_y", { nome: (r.planta && r.planta.saida) || "y", u: unid() || "–" }), me: 58 });
+    const F = folha("pj-degrau", estreito() ? 236 : altura.degrau, { de: 0, ate: fim, marcas: ts }, { de: a, ate: b, marcas: ys.map((v) => [v, dec(v, casas).replace("-", "−")]) }, { titulo: st.ve === "u" ? tr(unid() && r.planta.tipo_comando === "fonte" ? "proj.eixo_u_v" : "proj.eixo_u") : tr("proj.eixo_y", { nome: (r.planta && r.planta.saida) || "y", u: unid() || "–" }), me: 58 });
     if (st.ve === "y") no_("line", { x1: F.L, x2: F.R, y1: F.Y.vai(alvo), y2: F.Y.vai(alvo), class: "ref" }, F.g);
     else if (d.limites) for (const v of d.limites) no_("line", { x1: F.L, x2: F.R, y1: F.Y.vai(v), y2: F.Y.vai(v), class: "ref" }, F.g);
     if (extra.length) curva(F, cv.t, cv.y, "c2");
@@ -417,9 +447,13 @@ const projeto = (() => {
     const nivel = q[q.length - 1] ? Math.abs(n[n.length - 1] / q[q.length - 1]) * f * dt : 0, k = [1, 2, 5, 10, 20, 50].find((x) => nivel / x <= Math.abs(tam) / 20);
     return k > 1 && passos * k <= 1e6 ? +(dt / k).toPrecision(12) : null;
   }
+  function verCodigo() {                                 // o código que roda, no painel, com o circuito ao lado; o Controle do trilho volta à tela
+    const c = (ctl.dados && ctl.dados.controle) || {}, arq = c.c && c.c.usar ? "controle.c" : "controle.py";
+    if (larga() && !doTrilho) alarga(false); fechaTela(true); mostraArquivo(arq);
+  }
   async function simulaECompara() {
     const r = st.r, op = r.opcoes, ref = r.referencia; if (st.simulando || travado()) return;
-    if (!r.painel.igual) { const s = await modal({ titulo: escT(tr("proj.simula")), texto: escT(tr("proj.simula_usa")), ok: escT(tr("proj.usa")) }); if (!s || !(await usa())) return; }
+    if (!r.painel.igual && !(await usa())) return;       // o botão já diz: usar os ganhos e simular
     if (!ref) { st.compMsg = tr("proj.sem_ref"); desenha(); return; }
     const valor = (op.referencias.find((x) => x.nome === ref) || {}).valor, acs = ctl.dados.controle.acionamentos || [];
     if (!acs.some((x) => x.alvo === `p:${ref}` && x.valor !== valor)) {   // sem degrau na referência, não há o que comparar: oferece um
@@ -493,7 +527,7 @@ const projeto = (() => {
     const nova = caixa().dataset.lingua !== maisimI18n.lingua(); if (nova) monta();
     if (nova || !larga()) alarga(!!doTrilho || largaDeInicio()); poeFecha();
     if (!st.r) st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) };
-    if (!tam && typeof ResizeObserver === "function") { let w = 0; tam = new ResizeObserver(() => { const n = caixa().clientWidth; if (n && Math.abs(n - w) > 3) { w = n; desenha(); } }); tam.observe(caixa()); }
+    if (!tam && typeof ResizeObserver === "function") { let w = 0, a = 0; tam = new ResizeObserver(() => { const n = caixa().clientWidth, h = caixa().clientHeight; if (n && (Math.abs(n - w) > 3 || Math.abs(h - a) > 3)) { w = n; a = h; desenha(); } }); tam.observe(caixa()); }
     if (!abre.vigia && typeof ResizeObserver === "function") { abre.vigia = new ResizeObserver(() => { caixa().classList.toggle("sem-painel", larga() && !doTrilho && !$("painel-controle").offsetWidth); }); abre.vigia.observe($("painel-controle")); }
     desenha(); pede();
   }

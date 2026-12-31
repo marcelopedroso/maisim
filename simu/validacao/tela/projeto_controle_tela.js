@@ -2,6 +2,8 @@
 // 1. exemplo_buck_compensador: abre larga, com os ganhos do painel (2,5 kHz, 55 graus), e diz que está sincronizado; mudar o
 //    cruzamento (campo, arrastar o ponto do Bode, teclado) refaz o projeto; Usar estes ganhos os escreve no painel; Simular e
 //    comparar roda o circuito, e o degrau simulado fica perto do calculado; um valor mudado no painel muda as curvas
+// 1c. os cartões recolhem no título, com o resumo à vista, e assim ficam; os gráficos enchem a tela; o código à mão, e o Exportar; um
+//    inversor de seis chaves diz o que fazer
 // 2. exemplo_buck (sem código): Criar o controle escreve o controle em Python e em C, com a razão cíclica no CONST do circuito; o
 //    degrau que falta na referência é oferecido, e a rodada confere com o calculado
 // 3. um pulso fixo (SIGNAL) no GATE: Criar o controle o troca por um CONST e põe o PWM no código
@@ -79,6 +81,24 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(n.vis && n.url && (await servidor("editor/aberto")).aberto === "exemplos/exemplo_boost.ipes", `trocar o circuito pela tela: agora a planta é a do ${n.arq}`);
     await pg.screenshot({ path: "projeto_trilho.png" }); await pg.click("#bt-scope"); await pg.waitForTimeout(500); n = await trilho();
     ok(!n.vis && await R(() => col.scope && $("col-scope").offsetWidth > 100), "o botão Scope do cabeçalho tira a tela e mostra o Scope"); await R(() => escondeDoca("scope"));
+
+    // 1c. os cartões, a altura e o caminho do código
+    await entra("exemplos/exemplo_buck_compensador.ipes"); if (!(await R(() => $("ctl-projeto").classList.contains("larga")))) await pg.click("#pj-larga"); await pg.waitForTimeout(400);
+    const cart = (c) => pg.evaluate((c) => { const s = document.querySelector(`.pj-dobra[data-c="${c}"]`); return { alto: s.offsetHeight, campos: s.querySelector(".pj-corpo").offsetHeight > 0, mini: s.querySelector(".pj-mini").textContent, aria: s.querySelector(".pj-dobra-bt").getAttribute("aria-expanded") }; }, c);
+    let k3 = await cart("amostragem"); ok(!k3.campos && k3.aria === "false" && /Ts 10/.test(k3.mini), `a amostragem começa recolhida, com o resumo: ${k3.mini}`);
+    await pg.click('[data-dobra="amostragem"]'); k3 = await cart("amostragem"); await pg.focus('[data-dobra="planta"]'); await pg.keyboard.press("Enter"); let k1 = await cart("planta");
+    ok(k3.campos && k3.aria === "true" && !k3.mini && !k1.campos && /v_o/.test(k1.mini), `abre com o clique, e recolhe com o teclado: ${k1.mini}`);
+    await entra(null); ok((await cart("amostragem")).campos && !(await cart("planta")).campos, "recarregada, a página lembra quais estavam abertos");
+    const enche = () => R(() => { const o = document.querySelector(".pj-rolo"), r = o.getBoundingClientRect(), b = (s) => Math.round(r.bottom - document.querySelector(s).getBoundingClientRect().bottom); return { cheia: $("ctl-projeto").classList.contains("pj-cheia"), sobra: [b(".pj-explica"), b('[data-g="degrau"]')], rola: o.scrollHeight - o.clientHeight, form: getComputedStyle(document.querySelector(".pj-form")).overflowY }; });
+    let q1 = await enche(); await pg.setViewportSize({ width: 1920, height: 1200 }); await pg.waitForTimeout(500); let q2 = await enche();
+    ok([q1, q2].every((x) => x.cheia && x.rola <= 0 && x.sobra.every((y) => y >= 0 && y <= 14)), `os gráficos vão até o fim da tela em 1600 × 1000 e em 1920 × 1200 (sobram ${q1.sobra} e ${q2.sobra} px)`);
+    await pg.setViewportSize({ width: 1280, height: 620 }); await pg.waitForTimeout(500); q2 = await enche(); ok(!q2.cheia && q2.rola > 0, "numa janela baixa, a altura de sempre, e a tela rola"); await pg.setViewportSize({ width: 1600, height: 1000 }); await pg.waitForTimeout(400);
+    await pg.click('[data-dobra="planta"]'); await pg.click('[data-dobra="amostragem"]');
+    ok(/controle\.c/.test(await txt("#pj-ver")) && await R(() => $("pj-exporta").offsetWidth > 0), `com o controle em C, os botões do código: ${await txt("#pj-ver")}, ${await txt("#pj-exporta")}`);
+    await pg.click("#pj-exporta"); await pg.waitForSelector(".modal"); const alvos = await R(() => document.querySelectorAll(".modal input[name=alvo]").length); await pg.keyboard.press("Escape"); await pg.waitForTimeout(200); ok(alvos >= 6 && !(await pg.$(".modal")), `Exportar o .c abre na própria tela, com ${alvos} destinos`);
+    await pg.click("#pj-ver"); await pg.waitForTimeout(500); ok(await R(() => $("ctl-projeto").hidden && ctl.arq === "controle.c" && $("painel-controle").offsetWidth > 0 && /passo|step/.test(ctl.editor.getValue())), "Ver o controle.c mostra o código que roda, no painel");
+    await entra("exemplos/exemplo_inversor_trifasico.ipes"); const seis = await R(() => ({ e: $("pj-erro").textContent, n: document.querySelectorAll("#pj-outras select").length, c: [...document.querySelectorAll("#pj-outras select")].filter((x) => x.value === "complementar").length, g: !!projeto.estado.r.bode }));
+    ok(seis.n === 5 && seis.c === 1 && /6 chaves/.test(seis.e) && !seis.g, `um inversor de seis chaves: a tela diz o que fazer: ${seis.e.slice(-60)}`);
 
     // 2. um circuito sem código: a razão cíclica no CONST que o circuito compara com a portadora
     await entra("exemplos/exemplo_buck.ipes");

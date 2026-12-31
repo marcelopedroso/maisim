@@ -18,7 +18,7 @@
 .pj-cartao h4 { margin:0 0 8px; font-size:13px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; } .pj-cartao h4 .ct-esp { flex:1; }
 .pj-n { display:inline-grid; place-items:center; min-width:20px; height:18px; border-radius:9px; background:var(--acento); color:#fff; font-size:11px; }
 #pj-erro { margin:0; padding:8px 10px; border:1px solid var(--erro-borda); background:var(--erro-bg); color:var(--erro); border-radius:8px; font-size:12.5px; line-height:1.4; }
-#ctl-projeto.pj-sem .pj-graficos { opacity:.35; pointer-events:none; }
+#ctl-projeto.pj-sem .pj-graficos { opacity:.35; pointer-events:none; } #ctl-projeto.pj-sem .pj-explica { display:none; }
 
 /* os botões de escolha (um só marcado) */
 .pj-seg { display:flex; border:1px solid var(--borda); border-radius:7px; overflow:hidden; margin-bottom:8px; background:var(--cartao); } .pj-cartao h4 .pj-seg { margin:0; }
@@ -53,6 +53,12 @@ button#pj-arq { padding:4px 8px; border:1px solid var(--borda); border-radius:6p
 .pj-texto p { margin:0 0 6px; font-size:12.5px; line-height:1.5; } .pj-texto p:last-child { margin:0; }
 .pj-dica { margin:4px 0 0; font-size:11.5px; color:var(--sutil); } .pj-dica:empty { display:none; }
 
+/* os cartões que recolhem: o título é o botão, e recolhido ele mostra o resumo */
+.pj-dobra-bt { display:inline-flex; align-items:center; gap:8px; border:0; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; } .pj-dobra-bt::after { content:"▾"; color:var(--sutil); font-size:11px; font-weight:400; transition:transform .12s; }
+.pj-dobra-bt:hover { color:var(--acento); } .pj-dobra.fechada h4 { margin:0; } .pj-dobra.fechada .pj-dobra-bt::after { transform:rotate(-90deg); } .pj-dobra.fechada #pj-sugere { display:none; }
+.pj-mini { font-size:12px; font-weight:400; color:var(--sutil); min-width:0; overflow:hidden; text-overflow:ellipsis; } .pj-mini:empty { display:none; }
+#pj-outras { max-height:210px; overflow:auto; }
+
 /* os gráficos */
 #pj-vista { display:none; margin:0; }
 .pj-g svg { display:block; max-width:100%; } .pj-g svg text { font:11px system-ui, sans-serif; fill:var(--sutil); } .pj-g svg text.tit { font-weight:600; fill:var(--texto); font-size:11.5px; }
@@ -83,6 +89,10 @@ button#pj-arq { padding:4px 8px; border:1px solid var(--borda); border-radius:6p
   .pj-direita { grid-column:3; grid-row:1 / span 3; }
 }
 .pj-direita { display:grid; gap:10px; min-width:0; }
+/* três colunas e altura de sobra (projeto.js, mede): os gráficos ocupam a tela e ficam parados, e só o formulário rola */
+#ctl-projeto.pj-cheia .pj-rolo { overflow:hidden; } #ctl-projeto.pj-cheia .pj-grade { height:100%; grid-template-rows:auto minmax(0, 1fr); }
+#ctl-projeto.pj-cheia .pj-form { grid-row:1 / span 2; height:100%; overflow:auto; align-content:start; scrollbar-width:thin; } #ctl-projeto.pj-cheia .pj-direita { grid-row:1 / span 2; }
+#ctl-projeto.pj-cheia .pj-explica { align-self:stretch; overflow:auto; }
 @container ctlproj (max-width: 699.9px) {
   .pj-rolo { padding:0 0 12px; } .pj-grade { gap:0; } .pj-form { padding:10px 10px 0; } .pj-explica { margin:10px 10px 0; }
   #pj-vista { display:flex; } .pj-graficos { position:sticky; top:0; z-index:5; gap:0; background:var(--cartao); border-bottom:1px solid var(--borda); padding:8px 10px 6px; }
@@ -99,4 +109,4 @@ body.movel #ctl-projeto .pj-seg button { min-height:44px; font-size:13.5px; padd
 body.movel #ctl-projeto .pj-campo { font-size:14.5px; margin:8px 0; } body.movel #ctl-projeto .pj-campo :is(input, select) { font-size:16px; min-height:44px; box-sizing:border-box; flex-basis:168px; width:168px; }
 body.movel #ctl-projeto .pj-regua { height:44px; margin:-4px 0 2px; } body.movel #ctl-projeto :is(.pj-botoes button, #pj-sugere, #pj-k1, #pj-fecha) { min-height:44px; min-width:44px; font-size:14px; }
 body.movel #ctl-projeto :is(.pj-tab, .pj-texto p, .pj-sinc, .pj-info, .pj-aviso, #pj-erro) { font-size:14px; } body.movel #ctl-projeto #pj-mais summary { min-height:44px; display:flex; align-items:center; font-size:14.5px; }
-body.movel #ctl-projeto .pj-ganho-k { font-size:14px; }
+body.movel #ctl-projeto .pj-ganho-k { font-size:14px; } body.movel #ctl-projeto .pj-dobra-bt { min-height:44px; font-size:15px; } body.movel #ctl-projeto .pj-mini { font-size:14px; } body.movel #ctl-projeto .pj-dobra { padding-top:4px; } body.movel #ctl-projeto .pj-dobra.fechada { padding-bottom:4px; }

@@ -322,10 +322,16 @@ de seta volta ao tamanho do painel) e com um gráfico por vez no celular. São q
 2. **Sintonia**: "Ganhos do painel" mostra a malha com os parâmetros que estão no painel; "Projetar" calcula um PI, um tipo II, um
    tipo III ou um PID para o cruzamento e a margem de fase pedidos. O **Sugerir** propõe um ponto de partida.
 3. **Amostragem**: a malha do `.c`, com o Ts e o atraso do painel (4.4), ou a analógica, para comparar.
-4. **No circuito**: os valores do painel ao lado dos do projeto. **Usar estes ganhos** os escreve no painel, e os dois códigos, em
+4. **Código e simulação**: os valores do painel ao lado dos do projeto. **Usar estes ganhos** os escreve no painel, e os dois códigos, em
    Python e em C, leem de lá. **Criar o controle** aparece quando o circuito ainda não tem controle: escreve o laço completo nas
    duas linguagens, com o PWM do circuito ou no código. **Simular e comparar** roda o circuito e desenha o degrau simulado sobre o
-   calculado.
+   calculado; com ganhos ainda não usados, o botão é **Usar e simular** e faz os dois passos. **Ver o controle.c** abre o código que
+   roda, e **Exportar o .c** faz o pacote para o microcontrolador, o Simulink, o PLECS, o Typhoon HIL ou a FPGA.
+
+O título de cada cartão o recolhe, com um resumo à vista, e a página lembra quais estavam abertos. Num circuito de muitas chaves, a
+malha é a de um comando: em "Outras chaves", diga o que cada uma das outras faz enquanto ele muda (a do par da mesma perna já vem como
+complementar). Num inversor trifásico ou num MMC, em que cada chave tem o seu sinal, digite a planta da malha: a corrente de uma
+fase, com carga RL equilibrada e a razão cíclica como comando, é `Vcc / (L s + R)`.
 
 Os gráficos são o Bode da malha, da planta e do compensador, o lugar das raízes (no plano s ou no z) e o degrau na referência (a
 saída ou a atuação). No Bode, arraste o ponto do ganho para mudar o cruzamento e o da fase para mudar a margem; com o teclado, as

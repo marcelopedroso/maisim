@@ -179,6 +179,9 @@ def pecas_do_circuito(r, comando, estados, redes, constantes=None):
         (max(negativos, key=negativos.count) if negativos else max(usados, key=lambda x: len(vizinhos[x])))
     numero = {terra: "0"}
     no = lambda x: numero.setdefault(x, f"n{len(numero)}")
+    barras, fontes = {terra}, [set(nos[n]) for n in dentro if por_nome[n]["tipo"] == "U"]
+    while any(barras & f and not f <= barras for f in fontes):   # o terra e o que está ligado a ele por fontes: num inversor, é o que
+        barras |= set().union(*(f for f in fontes if barras & f))   # todas as pernas dividem (a fonte no meio da ponte, a f.c.e.m., não entra)
     pecas, avisos, outras = [], [], []
     cis = sorted({e["nome"] for e in fl["elementos"] if e["tipo"] == "SUBCIRCUIT" and e.get("ativo", True)
                   for i, t in enumerate(e.get("terminais") or []) if (t.get("dom") or "LK") == "LK" and rede(e, i) in usados})
@@ -219,9 +222,8 @@ def pecas_do_circuito(r, comando, estados, redes, constantes=None):
             comandada = n in comando["pecas"]
             estado = None if comandada else estados.get(n)
             if not comandada:
-                if estado not in (ABERTA, FECHADA, COMPLEMENTAR):   # quem divide com a comandada um nó que não é o terra faz par com ela
-                    meus = {x for x in nos[n] if x != terra}
-                    par_ = any(meus & {x for x in nos[c] if x != terra} for c in comando["pecas"]) and e["nome"] in _com_gate(fl)
+                if estado not in (ABERTA, FECHADA, COMPLEMENTAR):   # quem divide com a comandada o nó do meio da perna faz par com ela
+                    par_ = any((set(nos[n]) & set(nos[c])) - barras for c in comando["pecas"]) and e["nome"] in _com_gate(fl)
                     estado = COMPLEMENTAR if par_ else ABERTA
                 outras.append({"nome": n, "estado": estado})
             if estado == ABERTA:
@@ -402,6 +404,7 @@ def planta_pedida(pedido, r, op, redes):
     nome = pedido.get("saida") if any(m["nome"] == pedido.get("saida") for m in op["medidas"]) else _saida_padrao(op, r, com)
     med = next(m for m in op["medidas"] if m["nome"] == nome)
     pecas, le, outras, avisos = pecas_do_circuito(r, com, pedido.get("estados") or {}, redes, constantes_de(r))
+    op["outras"] = outras                                # vão mesmo quando a conta não dá: é nelas que se conserta
     comp = [q["nome"] for q in outras if q["estado"] == COMPLEMENTAR]
     d, alvo = numero(pedido.get("d"), None, 0.0, 1.0, lingua.tr("projeto.n_d")), numero(pedido.get("alvo"), None, nome=lingua.tr("projeto.n_alvo"))
     if com["tipo"] == "fonte":
@@ -525,7 +528,10 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
     except mc.ControlError as e:
         cis = e.key in ("conduction", "singular") and r and pedido.get("fonte") != "digitada" and \
             sorted(x["nome"] for x in r["folhas"]["0"]["elementos"] if x["tipo"] == "SUBCIRCUIT" and x.get("ativo", True))
-        out["erro"] = lingua.tr("projeto.com_ci", nomes=", ".join(cis[:4])) if cis else str(traduz(e))
+        muitas = e.key == "singular" and len(op.get("outras") or []) > 1   # uma carga em estrela: nenhum estado das outras chaves resolve
+        out["ver_outras"] = e.key == "conduction" and bool(op.get("outras"))
+        out["erro"] = lingua.tr("projeto.com_ci", nomes=", ".join(cis[:4])) if cis else \
+            lingua.tr("projeto.muitas_chaves", n=len(op["outras"]) + 1) if muitas else str(traduz(e))
     except ErroProjeto as e:
         out["erro"] = str(e)
     return out

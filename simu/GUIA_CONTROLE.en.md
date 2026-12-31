@@ -341,10 +341,17 @@ of the design:
 2. **Tuning**: "Panel gains" shows the loop with the parameters that are in the panel; "Design" calculates a PI, a type II, a
    type III or a PID for the crossover and the phase margin asked for. **Suggest** proposes a starting point.
 3. **Sampling**: the loop of the `.c`, with the panel's Ts and delay (4.4), or the analog one, to compare.
-4. **In the circuit**: the panel's values next to the design's. **Use these gains** writes them in the panel, and both codes, in
+4. **Code and simulation**: the panel's values next to the design's. **Use these gains** writes them in the panel, and both codes, in
    Python and in C, read them from there. **Create the control** appears when the circuit has no control yet: it writes the whole
    loop in the two languages, with the PWM of the circuit or in the code. **Simulate and compare** runs the circuit and draws the
-   simulated step over the calculated one.
+   simulated step over the calculated one; with gains not used yet, the button is **Use and simulate** and does both. **See
+   controle.c** opens the code that runs, and **Export the .c** makes the package for the microcontroller, Simulink, PLECS, Typhoon
+   HIL or the FPGA.
+
+The title of each card collapses it, with a summary in view, and the page remembers which ones were open. In a circuit with many
+switches, the loop is the one of a single command: in "Other switches", say what each of the others does while it changes (the one of
+the same leg already comes as complementary). In a three-phase inverter or an MMC, where each switch has its own signal, type the plant
+of the loop: the current of one phase, with a balanced RL load and the duty cycle as the command, is `Vdc / (L s + R)`.
 
 The charts are the Bode plot of the loop, the plant and the compensator, the root locus (in the s-plane or the z-plane) and the
 step in the reference (the output or the actuation). In the Bode plot, drag the point on the gain to change the crossover, and the
