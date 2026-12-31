@@ -38,6 +38,7 @@ Exemplos prontos ficam em [`exemplos/`](exemplos/), com os medidores no lugar:
 
 | | |
 |---|---|
+| **Windows** (Microsoft Store) | <a href="https://apps.microsoft.com/detail/9NT6S0SV4XCB"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/pt-br%20dark.svg"><img src="https://get.microsoft.com/images/pt-br%20light.svg" alt="Baixe na Microsoft Store" height="44"></picture></a> |
 | **Windows** (instalador) | [**MaiSim-Setup.exe**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-Setup.exe) |
 | **Linux** (AppImage, sem instalar) | [**MaiSim-x86_64.AppImage**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-x86_64.AppImage) |
 | **Linux ARM** (aarch64: Raspberry Pi 4/5, notebooks ARM; experimental) | [**MaiSim-aarch64.AppImage**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-aarch64.AppImage) · em pasta, para o Android: [**MaiSim-aarch64.tar.gz**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-aarch64.tar.gz) |
@@ -48,7 +49,9 @@ Cada arquivo tem o seu `.sha256` ao lado, na página de Releases, e um atestado 
 baixar, não precisa de internet nem de instalar mais nada. A exceção é o app do Android: pequeno para baixar, ele se monta
 sozinho na primeira abertura.
 
-- **Windows 10 (1809+) ou 11, 64 bits**, cerca de 250 MB, Edge ou Chrome; instala só para o seu usuário, **sem
+- **Microsoft Store: Windows 10 (2004+) ou 11, 64 bits.** Instala sem o aviso do SmartScreen e atualiza sozinho. Uma
+  versão nova pode chegar lá alguns dias depois do instalador.
+- **Instalador: Windows 10 (1809+) ou 11, 64 bits**, cerca de 250 MB, Edge ou Chrome; instala só para o seu usuário, **sem
   administrador**. Instalar uma versão nova por cima da antiga atualiza e mantém os seus circuitos e configurações. O
   instalador ainda não tem assinatura de código: se o SmartScreen avisar, escolha **Mais informações → Executar assim
   mesmo**. Veja a **[política de assinatura de código](CODE_SIGNING_POLICY.md#política-de-assinatura-de-código)**.

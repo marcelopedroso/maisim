@@ -39,6 +39,7 @@ Ready-made examples live in [`exemplos/`](exemplos/), with the meters in place:
 
 | | |
 |---|---|
+| **Windows** (Microsoft Store) | <a href="https://apps.microsoft.com/detail/9NT6S0SV4XCB"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" height="44"></picture></a> |
 | **Windows** (installer) | [**MaiSim-Setup.exe**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-Setup.exe) |
 | **Linux** (AppImage, no install) | [**MaiSim-x86_64.AppImage**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-x86_64.AppImage) |
 | **Linux ARM** (aarch64: Raspberry Pi 4/5, ARM laptops; experimental) | [**MaiSim-aarch64.AppImage**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-aarch64.AppImage) · as a folder, for Android: [**MaiSim-aarch64.tar.gz**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-aarch64.tar.gz) |
@@ -49,7 +50,9 @@ Each file comes with a `.sha256` next to it on the Releases page, and a provenan
 internet needed after downloading, nothing else to install. The Android app is the exception: small to download, it sets
 itself up on first launch.
 
-- **Windows 10 (1809+) or 11, 64-bit**, about 250 MB, Edge or Chrome; installs for your user only, **no administrator**.
+- **Microsoft Store: Windows 10 (2004+) or 11, 64-bit.** Installs with no SmartScreen warning and updates by itself. A new
+  version can arrive there a few days after the installer.
+- **Installer: Windows 10 (1809+) or 11, 64-bit**, about 250 MB, Edge or Chrome; installs for your user only, **no administrator**.
   Installing a newer version over the old one updates it and keeps your circuits and settings. The installer is not
   code-signed yet: if SmartScreen warns, choose **More info → Run anyway**.
   See the **[code signing policy](CODE_SIGNING_POLICY.md)**.
