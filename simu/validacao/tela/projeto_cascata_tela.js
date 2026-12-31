@@ -17,7 +17,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const servidor = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {}).then((r) => r.json());
     const calma = () => pg.waitForFunction(() => projeto.estado.r && !projeto.estado.voando && !projeto.estado.dePe, null, { timeout: 30000 }).then(() => pg.waitForTimeout(250));
     const entra = async (arq) => {
-      if (arq) { await servidor("editor/abrir", { arq, modo: "descartar" }); await pg.evaluate((a) => { try { localStorage.setItem("maisim-simu-modelo", a); } catch { /* a primeira página */ } }, arq); }   // (a página reabre o último circuito dela)
+      if (arq) { await pg.waitForTimeout(1000); await servidor("editor/abrir", { arq, modo: "descartar" }); await pg.evaluate((a) => { try { localStorage.setItem("maisim-simu-modelo", a); } catch { /* a primeira página */ } }, arq); }   // (a página reabre o último circuito dela)
       await pg.goto(PAGINA_URL + "/maisim/simu/");
       for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(400); }
       await pg.evaluate(() => mostraDoca("controle")); await pg.waitForFunction(() => ctl.carregado && ctl.editor, null, { timeout: 30000 });
@@ -51,7 +51,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       await aba("interna"); await poe("fc", "6k"); await aba("externa"); await pg.click('#pj-ve [data-v="u"]'); await pg.waitForTimeout(200); i = await R(() => ({ leg: $("pj-deg-leg").textContent, c3: document.querySelectorAll("#pj-degrau path.c3").length })); ok(/i_refi_L/.test(i.leg) && i.c3 === 1, "a atuação da externa é a i_ref, com a i_L por cima"); await pg.click('#pj-ve [data-v="y"]');
       await cascata(false); let r = await R(() => ({ modo: projeto.estado.r.modo, fc: projeto.estado.r.margens.fc, duas: $("pj-duas").hidden, sinc: $("pj-sinc").className })); ok(r.duas && r.modo === "painel" && Math.abs(r.fc - 2500) < 3 && /\bok\b/.test(r.sinc), `de volta a uma malha: os ganhos do painel, ${Math.round(r.fc)} Hz`);
       await cascata(); c = await cC(); ok(Math.abs(c.interna.fc - 6000) < 5 && Math.abs(c.externa.fc - 500) < 1, "e a cascata volta com os números que tinha");
-      await entra(); c = await cC(); ok(Math.abs(c.interna.fc - 6000) < 5 && Math.abs(c.externa.fc - 500) < 1, "as duas malhas ficam guardadas com o circuito");
+      await entra(); c = await cC(); ok(Math.abs(c.interna.fc - 6000) < 5 && Math.abs(c.externa.fc - 500) < 1, "as duas malhas ficam guardadas com o circuito, mesmo recarregando logo depois da última mudança");
     }
     // 2. o código das duas malhas, a simulação, o C contra o Python e o limite da corrente
     if (faz("2")) {

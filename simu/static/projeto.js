@@ -39,8 +39,14 @@ const projeto = (() => {
   function guarda() {                                    // as escolhas vão com o circuito (só quando a pessoa muda algo)
     if (!ctl.dados) return;
     ctl.dados.controle.projeto = { ...st.est };
-    clearTimeout(tGuarda); tGuarda = setTimeout(() => { if (ctl.carregado && !travado() && ctl.dados) { ctl.dados.controle.projeto = { ...st.est }; guardaControle(); } }, 900);
+    clearTimeout(tGuarda); tGuarda = setTimeout(() => { tGuarda = null; if (ctl.carregado && !travado() && ctl.dados) { ctl.dados.controle.projeto = { ...st.est }; guardaControle(); } }, 900);
   }
+  addEventListener("pagehide", () => {                   // saiu da página antes de gravar: vai já (o keepalive termina o pedido sem a página)
+    if (!tGuarda) return; clearTimeout(tGuarda); tGuarda = null;
+    if (!ctl.carregado || travado() || !ctl.dados) return;
+    ctl.dados.controle.projeto = { ...st.est }; const pedido = coleta(); if (pedido.invalido) return;
+    fetch("editor/controle", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ controle: pedido }) }).catch(() => {});
+  });
   function muda(o, calcula = true) {
     for (const [k, v] of Object.entries(o)) if (v === undefined || v === null || v === "") delete st.est[k]; else st.est[k] = v;
     guarda(); if (calcula) pede(); else desenha();
@@ -543,7 +549,7 @@ const projeto = (() => {
     const q0 = { atu: ac.nome, saida: p.saida, gerador: ac.gerador, ...(C ? { interna: C.saida, l: C.letra } : {}) }, texto = [tr(`proj.${vazio ? "cria_texto" : "cria_troca"}${C ? "_2" : ""}`, q0), tr(noCodigo ? "proj.cria_pwm" : "proj.cria_d", q0), ac.gerador ? tr("proj.cria_gerador", q0) : ""].join(" ");
     const s = await modal({ titulo: escT(tr("proj.cria")), texto: escT(texto), ok: escT(tr("proj.cria")), perigo: !vazio }); if (!s) return;
     let bib; try { bib = await bibliotecaControle(); } catch (e) { msg(e.message, "erro"); return; }
-    clearTimeout(tGuarda);                               // as escolhas vão junto, logo abaixo: guardadas depois, trariam de volta o controle de antes
+    clearTimeout(tGuarda); tGuarda = null;               // as escolhas vão junto, logo abaixo: guardadas depois, trariam de volta o controle de antes
     if (ac.gerador) try { await trocaGerador(ac); } catch (e) { msg(e.message, "erro"); return; }
     const c = coleta(); if (c.invalido) return;
     const tem = new Set(c.parametros.map((x) => x.nome)), letra = (p.saida.match(/[A-Za-z]/) || ["v"])[0].toLowerCase(), ref = r.referencia || `${letra}_ref`, fs = st.est.fpwm || r.opcoes.fpwm || 1 / r.Ts;

@@ -20,7 +20,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const servidor = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {}).then((r) => r.json());
     const calma = () => pg.waitForFunction(() => projeto.estado.r && !projeto.estado.voando && !projeto.estado.dePe, null, { timeout: 30000 }).then(() => pg.waitForTimeout(250));
     const entra = async (arq) => {
-      if (arq) { await servidor("editor/abrir", { arq, modo: "descartar" }); await pg.evaluate((a) => { try { localStorage.setItem("maisim-simu-modelo", a); } catch { /* a primeira página */ } }, arq); }   // (a página reabre o último circuito dela)
+      if (arq) { await pg.waitForTimeout(1000); await servidor("editor/abrir", { arq, modo: "descartar" }); await pg.evaluate((a) => { try { localStorage.setItem("maisim-simu-modelo", a); } catch { /* a primeira página */ } }, arq); }   // (a página reabre o último circuito dela)
       await pg.goto(PAGINA_URL + "/maisim/simu/");
       for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(400); }
       await pg.evaluate(() => mostraDoca("controle")); await pg.waitForFunction(() => ctl.carregado && ctl.editor, null, { timeout: 30000 });
