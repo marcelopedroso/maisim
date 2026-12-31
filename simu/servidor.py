@@ -40,6 +40,7 @@ from caminhos import dentro_de  # noqa: E402   um caminho de um pedido só dentr
 from corpo_pedido import LeCorpoAteOFim  # noqa: E402   o corpo de um pedido lido até o fim antes de fechar (o RST no Windows)
 import textos  # noqa: E402,F401               os textos do simu nos dois idiomas (registra o catálogo)
 
+import projeto_controle
 from ipes import descomprime, monta, LED_CORES, SOLVERS, solver_do_texto, solver_valido, troca_solver, TRAFOS
 from motor import ErroMotor, Motor, desconhece
 import arquivos  # noqa: E402                 trocar e apagar arquivos sem quebrar no Windows
@@ -2328,6 +2329,19 @@ def compara_rodadas(a, b):
     return {"ok": True, "colunas": cols, "iguais": all(c["iguais"] for c in cols)}
 
 
+def projeta_controle(pedido, comparar=False):
+    """A tela de projeto do controle (projeto_controle.py) com o circuito aberto e o painel guardado; comparar: o degrau da última
+    rodada deste circuito contra o calculado."""
+    r, c = editor.get("ultimo") if not editor.get("fechado") else None, le_controle()
+    dados_ = (r, c, atuadores_disponiveis(r) if r else [], redes_basicas, ts_do_pwm(c.get("parametros") or []), ts_efetivo(c))
+    if not comparar:
+        return projeto_controle.calcula(pedido, *dados_)
+    arq = RAIZ / rodada["arquivo"] if rodada.get("arquivo") and rodada.get("estado") == "fim" else None
+    if r is None or arq is None or not arq.is_file() or rodada.get("circuito") != chave_layout():
+        raise projeto_controle.erro("sem_rodada")
+    return projeto_controle.compara(arq, pedido, *dados_)
+
+
 def controle_padrao():
     return {"ativo": False, "Ts": 1e-4, "atuacoes": [], "parametros": [], "codigo": modelo_codigo("controle"),
             "atraso": {"modo": "logo", "tempo": 0.0}, "acionamentos": [], "vivos": [],
@@ -2506,6 +2520,8 @@ def limpa_controle(d):
             if isinstance(v, dict) and not any(x["alvo"] == v["alvo"] for x in vivos):
                 vivos.append(v)
         out["vivos"] = vivos
+    if d.get("projeto"):                                 # as escolhas da tela de projeto (cruzamento, margem, a planta digitada)
+        out["projeto"] = projeto_controle.limpa(d["projeto"])
     arqs = {}
     if "arquivos" in d:
         total = len(out["codigo"])
@@ -5106,6 +5122,8 @@ def confere_controle(c):
         if any(x["alvo"] == v["alvo"] for x in out["vivos"]):
             raise ErroMotor(lingua.tr("controle.vivo_repetido", alvo=v["alvo"]))
         out["vivos"].append(v)
+    if c.get("projeto"):                                 # as escolhas da tela de projeto (só com elas a chave existe)
+        out["projeto"] = projeto_controle.limpa(c["projeto"])
     codigo = str(c.get("codigo", ""))
     if len(codigo) > ARQ_TAM_MAX:
         raise ErroMotor(lingua.tr("controle.codigo_grande"))
@@ -10345,6 +10363,11 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 return self._resposta(200, compara_rodadas(corpo.get("a"), corpo.get("b")))
             except ErroMotor as e:
                 return self._resposta(409, {"erro": str(e)})
+        if rota in ("/editor/controle/projeto", "/editor/controle/projeto/compara"):   # a tela de projeto: só lê o circuito e o painel
+            try:
+                return self._resposta(200, projeta_controle(corpo, rota.endswith("/compara")))
+            except projeto_controle.ErroProjeto as e:
+                return self._resposta(409, {"erro": str(e)})
         if rota == "/editor/controle/testar":          # roda iniciar() e alguns passo() sem simular (o validador do painel)
             try:
                 return self._resposta(200, testa_controle(float(corpo.get("dt", 1e-6))))
@@ -10380,8 +10403,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             def guarda():
                 pedido = corpo.get("controle") or {}
                 antes = le_controle()
-                if isinstance(pedido, dict) and "c" not in pedido:   # quem não manda o controle em C não o apaga
-                    pedido = {**pedido, "c": antes.get("c")}
+                if isinstance(pedido, dict):             # quem não manda o controle em C ou as escolhas da tela de projeto não os apaga
+                    pedido = {**{k: antes[k] for k in ("c", "projeto") if k in antes}, **pedido}
                 c = segue_codigo(confere_controle(pedido), editor.get("ultimo"))
                 grava_controle(c)
                 segue_confianca(antes, c)               # editou o que já confiava: o novo é seu

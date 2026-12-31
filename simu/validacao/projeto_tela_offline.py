@@ -1,0 +1,138 @@
+"""As contas da tela de projeto do controle (simu/projeto_controle.py), sem a instância de teste, sobre os exemplos de verdade:
+- em cada exemplo, ou sai a planta com o Bode, o lugar das raízes e o degrau, ou um motivo escrito (nunca um erro do Python);
+- a planta tirada do desenho é a do mesmo circuito escrito à mão no maisim_control;
+- os ganhos do painel são os que o exemplo diz ter, e os que a tela manda escrever voltam a dar o mesmo projeto;
+- como o código chega à chave: um CONST no GATE, um CONST contra a portadora, um pulso fixo (vira CONST) ou nada disso;
+- o que fica guardado com o circuito (a chave "projeto") só aceita o conhecido; a planta digitada; os instantes de um pulso lento."""
+import json, math, os, sys, tempfile
+from pathlib import Path
+
+R = Path(__file__).resolve().parents[2]
+TMP = tempfile.mkdtemp(prefix="projeto_tela_")
+os.environ.update(MAISIM_DADOS=TMP, MAISIM_PORTA_PAGINA="1", MAISIM_PORTA_SIMU="1", MAISIM_PORTA_SCOPE="1")
+sys.path[:0] = [str(R / "config"), str(R / "simu"), str(R / "simu/script_api")]
+import numpy as np  # noqa: E402
+import ipes  # noqa: E402
+import servidor as sv  # noqa: E402
+import projeto_controle as pc  # noqa: E402
+import maisim_control as mc  # noqa: E402
+
+falhas = 0
+
+
+def ok(c, t):
+    global falhas
+    print(("OK   " if c else "FALHA"), t)
+    falhas += not c
+
+
+def dados(nome, muda=None):
+    p = R / "exemplos" / f"exemplo_{nome}.ipes"
+    r, q = ipes.monta(str(p)), p.with_name(p.stem + ".controle.json")
+    c = {**sv.controle_padrao(), **(json.loads(q.read_text(encoding="utf-8")) if q.is_file() else {})}
+    if muda:
+        muda(r, c)
+    return r, c, sv.atuadores_disponiveis(r), sv.redes_basicas, sv.ts_do_pwm(c["parametros"]), sv.ts_efetivo(c)
+
+
+def pede(nome, muda=None, **pedido):
+    a = pc.calcula(pedido, *dados(nome, muda))
+    json.dumps(a, allow_nan=False)                       # o JSON do navegador não lê NaN nem Infinity
+    return a
+
+
+# 1. todos os exemplos com chave, com os ganhos dados (a sugestão, mais demorada, tem o teste dela no maisim_control)
+com, sem, tortos = [], {}, []
+for p in sorted((R / "exemplos").glob("exemplo_*.ipes")):
+    n = p.stem.removeprefix("exemplo_")
+    try:
+        a = pede(n, modo="projeto", tipo="type3", fc=300, pm=50)
+        if a.get("erro"):
+            sem[n] = a["erro"]
+            tortos += [n] if "projeto." in a["erro"] or "{" in a["erro"] else []
+        else:
+            tortos += [] if a["bode"]["f"] and a["raizes"]["ramos"] and a["degrau"]["t"] and a["painel"]["parametros"] else [n]
+        com += [n] if a.get("planta") else []
+    except Exception as e:  # noqa: BLE001
+        tortos.append(f"{n}: {type(e).__name__} {e}")
+ok(not tortos and {"buck", "boost", "buck_boost", "buck_termico", "controle_pi", "controle_pwm", "ponte_h_cc"} <= set(com),
+   f"os exemplos: {len(com)} com a planta tirada do desenho ({', '.join(com)}); os outros, com o motivo escrito {tortos or ''}")
+ok(all(sem.get(n) for n in ("motor_cc", "pmsm", "uc3844_flyback", "tca785_ponte")), f"motor, máquina, transformador e tiristor: \"{sem.get('uc3844_flyback', '')[:80]}\"")
+
+# 2. a planta do desenho contra a mesma escrita à mão
+a = pede("buck_compensador")
+mao = mc.circuit([("V", "V1", "in", "0", 48.0), ("S", "S1", "in", "x", 0.01), ("D", "D1", "0", "x", 0.01, 0.6), ("L", "L1", "x", "o", 1e-3), ("C", "C1", "o", "0", 100e-6), ("R", "R1", "o", "0", 10.0)],
+                 "S1", "o", target=24.0)
+desenho = lambda f: np.polyval(a["planta"]["num"], 2j * np.pi * f) / np.polyval(a["planta"]["den"], 2j * np.pi * f)  # noqa: E731
+dif = max(abs(desenho(f) / mao([f])[0] - 1) for f in (10.0, 300.0, 503.0, 2e3, 2e4))
+ok(dif < 5e-3 and abs(a["planta"]["ponto"]["d"] - mao.point["duty"]) < 1e-3, f"a planta do desenho é a do circuito escrito à mão (diferença até {100 * dif:.2f} %), com d = {a['planta']['ponto']['d']:.4f}")
+
+# 3. os ganhos do painel, e a volta
+m = a["margens"]
+ok(a["modo"] == "painel" and a["painel"]["igual"] and abs(m["fc"] - 2500) < 2 and abs(m["pm"] - 55) < 0.05 and abs(m["gm"] - 4.31) < 0.02,
+   f"os ganhos do exemplo dão o projeto que ele diz: {m['fc']:.0f} Hz, {m['pm']:.1f} graus, {m['gm']:.2f} vezes")
+b = pede("buck_compensador", modo="projeto", tipo="type3", fc=2500, pm=55, fp=30000)
+ok(b["painel"]["igual"] and not b["painel"]["troca_forma"], "projetar com os mesmos números dá os mesmos ganhos: sincronizado")
+d = pede("buck_compensador", modo="projeto", tipo="type3", fc=1800, pm=60, fp=30000)
+def poe(r, c):  # noqa: E302
+    v = {q["nome"]: q["valor"] for q in d["painel"]["parametros"]}
+    c["parametros"] = [{**q, "valor": v.get(q["nome"], q["valor"])} for q in c["parametros"]]
+e = pede("buck_compensador", poe)
+ok(not d["painel"]["igual"] and e["modo"] == "painel" and abs(e["margens"]["fc"] - 1800) < 1 and abs(e["margens"]["pm"] - 60) < 0.05, "outros números: diferentes do painel; escritos nele, dão o projeto pedido")
+k = pede("buck_compensador", k=2.0)
+ok(not k["painel"]["igual"] and abs(k["compensador"]["ki"] / a["compensador"]["ki"] - 2) < 1e-4 and abs(k["margens"]["gm"] / m["gm"] - 0.5) < 1e-3, "o dobro do ganho: o ki dobra e a margem de ganho cai pela metade")
+lim = a["raizes"]["limite"]
+ok(abs(lim / m["gm"] - 1) < 1e-3 and not pede("buck_compensador", k=1.02 * lim)["margens"]["estavel"] and pede("buck_compensador", k=0.98 * lim)["margens"]["estavel"],
+   f"o limite do lugar das raízes ({lim:.2f} vezes) é a margem de ganho, e separa o estável do instável")
+v = pede("controle_pwm")
+ok(v["planta"]["vbase"] > 0 and v["margens"]["estavel"] and v["painel"]["forma"] == "pi" and pede("controle_pwm", modo="projeto", tipo="type2", fc=300, pm=60)["painel"]["troca_forma"],
+   f"um PI que entrega volts é dividido pelo barramento ({v['planta']['vbase']:.0f} V); outro tipo pede o módulo compensador")
+
+# 4. como o código chega à chave
+def gerador(r, c):  # o pulso fixo no GATE: sem o CONST e o comparador, o SIGNAL retangular com o nome da rede da chave
+    f = r["folhas"]["0"]
+    f["elementos"] = [q for q in f["elementos"] if q["nome"] not in ("CONST.1", "GE.1")]
+    f["fios"] = [q for q in f["fios"] if q["dom"] != "CONTROL"]
+    s = next(q for q in f["elementos"] if q["nome"] == "SIGNAL.1")
+    s["par"].update(typQuelle=404.0, tastverhaeltnis=0.4)
+    s["saidas"], s["terminais"][0]["rotulo"] = ["g"], "g"
+simples = dict(modo="projeto", tipo="pi", fc=50, pm=60)
+aciona = {n: pede(n, **simples)["planta"].get("aciona") for n in ("buck_compensador", "buck", "buck_pi_blocos")}
+g = pede("buck", gerador, **simples)
+ok(aciona["buck_compensador"] == {"modo": "pwm", "nome": "g"} and aciona["buck"] == {"modo": "d", "nome": "d", "faixa": [0.0, 1.0]} and aciona["buck_pi_blocos"] is None,
+   "o CONST no GATE (o PWM no código), o CONST contra a portadora (a razão cíclica) e o controle em blocos (nada a criar)")
+ok(g["planta"]["aciona"]["modo"] == "troca" and g["planta"]["aciona"]["gerador"] == "SIGNAL.1" and abs(g["planta"]["ponto"]["d"] - 0.4) < 1e-9, "um pulso fixo no GATE: o ponto é o dele (d = 0,4), e ele vira o CONST")
+
+# 5. a planta digitada, as recusas e o que fica guardado
+t = pede("motor_cc", fonte="digitada", num="48", den="1 + 1e-4 s + 1e-7 s^2", Ts=1e-5, atraso=1e-5, modo="projeto", tipo="type3", fc=2000, pm=55)
+ok(t["planta"]["den"] == [1e-7, 1e-4, 1.0] and abs(t["margens"]["fc"] - 2000) < 0.1 and abs(t["margens"]["pm"] - 55) < 0.01, "a planta digitada, mesmo com um circuito que não dá planta aberto")
+ruins = [pede("buck", fonte="digitada", **q).get("erro") for q in ({"num": "", "den": ""}, {"num": "__import__('os')", "den": "1"}, {"num": "1", "den": "s", "fc": "x"}, {"num": "1", "den": "s+1", "fc": -5}, {"num": "s^2", "den": "s+1"})]
+ok(all(isinstance(q, str) and q and "projeto." not in q for q in ruins), f"o que não dá vira frase: \"{ruins[0]}\"; \"{ruins[2]}\"")
+g = pc.limpa({"modo": "projeto", "tipo": "type3", "fc": 2500, "pm": float("nan"), "digital": True, "k": 3, "num": "4" * 400, "comando": "chave:S.1", "estados": {"S.2": "aberta", "S.3": "x"}, "outra": 1, "fonte": "rede"})
+ok(g == {"modo": "projeto", "tipo": "type3", "fc": 2500.0, "digital": True, "comando": "chave:S.1", "estados": {"S.2": "aberta"}} and pc.limpa([1]) == {}, "guardado com o circuito: só o conhecido")
+r = dados("buck_compensador")[0]
+ok(pc.bordas(r, 1e5, 2e-3, 7e-3) == [4e-3] and [round(x, 6) for x in pc.bordas(r, 1e5, 4e-3, 21e-3)] == [0.012, 0.02] and pc.bordas(r, 200.0, 0, 1) == [],
+   "a carga que entra em 4 ms encerra a comparação com o calculado; o pulso rápido (o PWM) não conta")
+ok(math.isclose(a["degrau"]["tamanho"], 0.2) and a["referencia"] == "v_ref" and a["degrau"]["y"][0] == 24.0, "o degrau mostrado é o do acionamento do painel: v_ref, 0,2 V a partir de 24 V")
+
+# 6. a comparação com a rodada, sobre rodadas feitas aqui com a própria conta (o degrau calculado, com e sem o que atrapalha)
+r, c, atu, redes, pwm, Ts = dados("buck_compensador")
+par = {q["nome"]: q["valor"] for q in c["parametros"]}
+def rodada(tempo=lambda t: 0 * t, dt=1e-8, t0=2e-3, sinal=None):  # noqa: E302
+    t = np.arange(0, 7e-3, 1e-6)
+    y = 24.0 + np.interp(t - t0, a["degrau"]["t"], np.array(a["degrau"]["y"]) - 24.0, left=0.0) + tempo(t)
+    meta = {"dt_gecko": dt, "rotulo": "teste", "acionamentos": [{"t": t0, "alvo": "p:v_ref", "valor": 24.2}] if sinal is None else sinal, "controle": {"parametros": par, "Ts": Ts}}
+    np.savez(TMP + "/r.npz", t=t, v_o=y, meta=json.dumps(meta))
+    return pc.compara(TMP + "/r.npz", {}, r, c, atu, redes, pwm, Ts)
+q = rodada()
+ok(q["rel"] < 0.01 and not q["avisos"] and abs(q["tamanho"] - 0.2) < 1e-9 and max(q["t"]) <= 2.0e-3 + 1e-9, f"a rodada igual ao calculado: {100 * q['rel']:.2f} % de diferença, até a carga entrar em 4 ms")
+q = rodada(lambda t: -0.3 * np.exp(-t / 2e-3))
+ok(q["avisos"] and "2 ms" in q["avisos"][0], f"com a partida ainda assentando: \"{q['avisos'][0] if q['avisos'] else ''}\"")
+q = rodada(lambda t: 0.03 * np.sin(2 * np.pi * 1700 * t), dt=1e-7)
+ok(len(q["avisos"]) == 1 and "100" in q["avisos"][0], f"com o passo grosso para o PWM: \"{q['avisos'][0] if q['avisos'] else ''}\"")
+try:
+    rodada(sinal=[]); m = ""
+except Exception as e:  # noqa: BLE001
+    m = str(e)
+ok("v_ref" in m and "projeto." not in m, f"a rodada sem degrau na referência: \"{m}\"")
+raise SystemExit(1 if falhas else 0)

@@ -168,6 +168,7 @@ const TABELAS = {
   par: { get nome() { return tr("ctl.tab_par"); }, sub: 'p["…"]', get dica() { return tr("ctl.tab_par_dica"); } },
   atu: { get nome() { return tr("ctl.tab_atu"); }, get sub() { return tr("ctl.tab_atu_sub"); }, get dica() { return tr("ctl.tab_atu_dica"); } },
   diag: { get nome() { return tr("ctl.tab_diag"); }, sub: "", get dica() { return tr("ctl.tab_diag_dica"); } },
+  proj: { get nome() { return tr("proj.titulo"); }, sub: "", get dica() { return tr("proj.t_bt"); } },   // a tela de projeto (projeto.js)
   ac: { get nome() { return tr("ctl.tab_ac"); }, get sub() { return tr("ctl.tab_ac_sub"); }, get dica() { return tr("ctl.tab_ac_dica"); } },
   vivo: { get nome() { return tr("ctl.tab_vivo"); }, get sub() { return tr("ctl.tab_vivo_sub"); }, get dica() { return tr("ctl.tab_vivo_dica"); } },
 };
@@ -184,12 +185,15 @@ function fechaTabela() { ctl.tabela = null; guardaTabelas(); aplicaTabela(); des
 function aplicaTabela() {                                // a área do código mostra a tabela à vista (ou o diagrama, ou o editor)
   const k = ctl.tabela, diag = k === "diag";
   $("ctl-editor").style.display = k ? "none" : "";
-  $("ctl-tabela").hidden = !k || diag; $("ctl-diagrama").hidden = !diag; $("ctl-diag-bt").classList.toggle("ativo", diag);
+  const proj = k === "proj";
+  $("ctl-tabela").hidden = !k || diag || proj; $("ctl-diagrama").hidden = !diag; $("ctl-diag-bt").classList.toggle("ativo", diag);
+  $("ctl-projeto").hidden = !proj; $("ctl-proj-bt").classList.toggle("ativo", proj); $("ctl-proj-bt").setAttribute("aria-pressed", String(proj));
   $("ctl-modelo").style.display = $("ctl-quebra").style.display = k ? "none" : "";   // só valem para o código
   document.querySelectorAll("#ctl-tabela table.ct").forEach((t) => { t.hidden = t.dataset.t !== k; });
   document.querySelectorAll("#ctl-var-lista .ctl-vi").forEach((x) => x.classList.toggle("ativo", x.dataset.tabela === k));
   if (!k) return;
   if (diag) { desenhaDiagrama(); return; }
+  if (proj) { projeto.abre(); return; }
   $("ct-titulo").textContent = TABELAS[k].nome; $("ct-dica").title = TABELAS[k].dica;
   $("ctl-par-novo").style.display = k === "par" ? "" : "none"; $("ctl-ac-novo").style.display = k === "ac" ? "" : "none";
   $("ctl-vivo-novo").style.display = k === "vivo" ? "" : "none";
@@ -1478,6 +1482,7 @@ function coleta() {
     parametros: pars.filter((q) => q.nome), codigo: codigoAtual(), arquivos: arquivosDoEditor(), controladores: ctls, rede: { latencia: latRede },
     c: { usar: roda === "off" ? !!(c.c && c.c.usar) : roda === "c", precisao: $("ctl-c-prec").value, arquivos: arquivosC(), sinc_auto: $("ctl-c-sinc").checked,
       sinc: (c.c && c.c.sinc) || {} },
+    ...(c.projeto ? { projeto: c.projeto } : {}),            // as escolhas da tela de projeto (projeto.js)
     atraso: { modo: $("ctl-atraso").value, tempo: lat }, acionamentos: acs, vivos: vvs };
 }
 function agendaGuardar() { clearTimeout(ctl.timer); poeEstado(tr("ctl.editando")); ctl.timer = setTimeout(guardaControle, 600); }
@@ -1500,6 +1505,7 @@ async function guardaControle() {
     if (ctl.editouLing) { const l = ctl.editouLing; ctl.editouLing = null; if ($("ctl-c-sinc").checked) agendaSinc(l); }   // Código ⇄
     if (editandoPar) desenhaInstancias();
     if (typeof avisa === "function") avisa("controle");       // a outra janela (a do código, ou a do circuito) acompanha
+    projeto.mudou();
     if (dados) desenha();                                  // as etiquetas dos atuadores no desenho
     return true;
   } catch (er) { ctl.erroGuardar = er.message; poeEstado(er.message, "erro"); return false; }
@@ -1508,7 +1514,7 @@ async function guardaControle() {
 async function sincronizaControle() {
   if (!ctl.carregado) { try { ctl.dados = await api("editor/controle"); if (dados) desenha(); } catch (e) { /* ok */ } return; }
   if (ctl.timer || travado()) return;
-  try { const j = await api("editor/controle"); ctl.dados = j; poeArquivos(j.controle); desenhaLigacoes(); marcaErros(j.erros, j.conferencia, false); estadoCodigo(j);
+  try { const j = await api("editor/controle"); ctl.dados = j; poeArquivos(j.controle); desenhaLigacoes(); marcaErros(j.erros, j.conferencia, false); estadoCodigo(j); projeto.mudou();
     if (dados) desenha(); } catch (e) { /* fica o de antes */ }
 }
 function desenhaInstancias() {                          // só o resumo das instâncias (sem redesenhar o campo que está sendo digitado)
@@ -1555,7 +1561,7 @@ async function abreControle() {
 }
 async function recarregaControle() {                    // outro circuito (Abrir, Novo): o controle dele
   if (!ctl.carregado) { try { ctl.dados = await api("editor/controle"); if (dados) desenha(); } catch (e) { /* ok */ } return; }
-  try { ctl.dados = await api("editor/controle"); poeArquivos(ctl.dados.controle); ctl.verC = null; desenhaLigacoes(); marcaErros(ctl.dados.erros); estadoCodigo(ctl.dados); saidaControle("");
+  try { ctl.dados = await api("editor/controle"); poeArquivos(ctl.dados.controle); ctl.verC = null; desenhaLigacoes(); marcaErros(ctl.dados.erros); estadoCodigo(ctl.dados); saidaControle(""); projeto.mudou(true);
     if (dados) desenha(); } catch (e) { /* ok */ }
   if (typeof cc !== "undefined" && cc.aberto) { cc.antes = null; atualizaChat(); }   // a conversa é por circuito
 }
@@ -1563,7 +1569,7 @@ function ligacoesMudaram() {                            // o circuito mudou: med
   clearTimeout(ctl.timerLig);
   ctl.timerLig = setTimeout(async () => {
     try { const j = await api("editor/controle"); const cod = ctl.carregado ? codigoAtual() : null, outros = ctl.carregado ? arquivosDoEditor() : null;
-      ctl.dados = j; if (ctl.carregado) { j.controle.codigo = cod; j.controle.arquivos = outros; desenhaLigacoes(); if (!ctl.timer) { marcaErros(j.erros, j.conferencia); estadoCodigo(j); } }
+      ctl.dados = j; if (ctl.carregado) { j.controle.codigo = cod; j.controle.arquivos = outros; desenhaLigacoes(); if (!ctl.timer) { marcaErros(j.erros, j.conferencia); estadoCodigo(j); } projeto.mudou(false, true); }
       if (dados) desenha(); } catch (e) { /* ok */ }
   }, 400);
 }
@@ -1574,6 +1580,7 @@ function travaControle(on) {                           // simulação rodando: c
   document.querySelectorAll("#ctl-lado input, #ctl-lado select, #ctl-lado button, #ctl-tabela tbody input, #ctl-tabela tbody select, #ctl-tabela tbody button, .ct-mais, #ctl-modelo, #ctl-testar").forEach((x) => { x.disabled = on; });
   if (ctl.editor) ctl.editor.updateOptions({ readOnly: on }); if (ctl.texto) ctl.texto.readOnly = on;
   if (typeof cc !== "undefined" && cc.aberto) desenhaChat();          // "aplicar" a proposta do Claude espera a rodada
+  if (ctl.tabela === "proj") projeto.desenha();                       // os botões que escrevem no painel também
 }
 function mostraErroControle(j) {                        // erro no código durante a rodada: abre o painel na linha
   mostraDoca("controle");
@@ -1692,6 +1699,7 @@ function tagAtuador(g, x, y, nome, centrada = false) {   // centrada: x é o mei
   $("ctl-arq-busca").addEventListener("input", buscaArquivos);
   $("ctl-diag-bt").onclick = () => (ctl.tabela === "diag" ? fechaTabela() : mostraTabela("diag"));
   $("cd-fecha").onclick = fechaTabela;
+  $("ctl-proj-bt").onclick = () => (ctl.tabela === "proj" ? fechaTabela() : mostraTabela("proj"));
   $("ctl-diag-svg").addEventListener("click", (ev) => { const g = ev.target.closest(".dsp"); if (g && Date.now() - (ctl.diagArrastou || 0) > 300) mostraArquivo(g.dataset.arq); });
   ligaVistaDiag();
   // o mouse num bloco: ficam acesos ele, as linhas dele (mais grossas) e os blocos do outro lado delas (Marcelo, 21/10:
