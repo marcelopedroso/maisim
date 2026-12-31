@@ -168,6 +168,7 @@ jobs:
             gh workflow run full-suite.yml --repo "$GITHUB_REPOSITORY" --ref main
           fi
           # the same for the code scanning and the Scorecard on main (a merge by this token does not trigger their push)
+          gh workflow run gradle-wrapper.yml --repo "$GITHUB_REPOSITORY" --ref main || true   # before the Scorecard, which looks for its result
           gh workflow run codeql.yml --repo "$GITHUB_REPOSITORY" --ref main || true
           gh workflow run scorecard.yml --repo "$GITHUB_REPOSITORY" --ref main || true
           # and this verification on main itself: the README badge is ?branch=main (without it, it showed the last PR run of any
