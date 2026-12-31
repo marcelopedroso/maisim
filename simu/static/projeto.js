@@ -9,7 +9,7 @@ const projeto = (() => {
   const st = { est: {}, r: null, k: 1, voando: false, dePe: null, plano: "s", vista: "bode", ve: "y", comp: null, compMsg: "", tentou: false, simulando: false, cursor: null, arrasta: null };
   const caixa = () => $("ctl-projeto"), q = (s) => caixa().querySelector(s), qq = (s) => [...caixa().querySelectorAll(s)];
   const dec = (v, n = 1) => (v == null || !isFinite(v) ? "–" : v.toLocaleString(maisimI18n.local(), { maximumFractionDigits: n, useGrouping: false }));
-  const virgula = (s) => (dec(0.5) === "0,5" ? s.replace(".", ",") : s), un = (v, u, n = 4) => virgula(si(v, u, n));
+  const virgula = (s) => (dec(0.5) === "0,5" ? s.replace(".", ",") : s), un = (v, u, n = 4) => (u === "1/s" ? `${dec(+(+v).toPrecision(n), 6)} 1/s` : virgula(si(v, u, n)));   // (sem "m1/s": o ki não leva prefixo)
   const hz = (v) => un(v, "Hz", 3), seg = (v) => un(v, "s", 3);
   const TIPOS = ["pi", "type2", "type3", "pid"];
   const unid = () => ((st.r && st.r.planta && st.r.planta.unidade) || "");
@@ -247,6 +247,8 @@ const projeto = (() => {
         if ((m.cruzamentos || []).length > 1) f.push(tr("proj.x_varias", { quantos: m.cruzamentos.length }));
         f.push(m.gm ? tr("proj.x_gm", { gm: dec(m.gm), fg: hz(m.fg) }) : tr("proj.x_gm_inf"));
         const d = r.degrau; if (d && d.pico != null) f.push((d.pico > 1.005 ? tr("proj.x_pico", { pct: dec(100 * (d.pico - 1), 0) }) : tr("proj.x_sem_pico")) + (d.assenta != null ? " " + tr("proj.x_assenta", { t: seg(d.assenta) }) : ""));
+        const longe = d && d.assenta == null && d.y.length ? Math.abs(1 - (d.y[d.y.length - 1] - d.y0) / d.tamanho) : 0, c = r.compensador || {};
+        if (longe > 0.02) f.push(tr("proj.x_lento", { t: seg(d.tempo), pct: dec(100 * longe, 0) }) + (c.fz2 && c.fz2 < m.fc / 30 ? " " + tr("proj.x_lento_zeros", { fz: hz(Math.min(c.fz1, c.fz2)) }) : ""));
         if (d && d.satura) f.push(tr("proj.x_satura"));
       }
       const fs = (r.opcoes && (st.est.fpwm || r.opcoes.fpwm)) || 0;

@@ -59,6 +59,9 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await R(async () => { ctl.dados.controle.parametros.find((x) => x.nome === "ki").valor = 300; desenhaLigacoes(); await guardaControle(); }); await pg.waitForTimeout(200); await calma();
     r = await R(() => ({ ki: projeto.estado.r.compensador.ki, sim: document.querySelectorAll("#pj-degrau path.c2").length })); ok(r.ki === 300 && !r.sim, "um ki mudado no painel muda as curvas, e a rodada de antes sai do gráfico");
 
+    await pg.click('#pj-modo [data-v="projeto"]'); await pg.fill("#pj-fc", "4k"); await pg.keyboard.press("Enter"); await pg.waitForTimeout(150); await calma(); r = await R(() => ({ t: $("pj-texto").textContent, ki: $("pj-comp").textContent }));
+    ok(/ainda está longe da referência/.test(r.t) && /Os zeros/.test(r.t) && /0,\d+ 1\/s/.test(r.ki), `um cruzamento alto demais: a tela explica por que a saída não chega (${(r.t.match(/Depois de[^:]*: [^.]*\./) || [""])[0]})`);
+
     // 2. um circuito sem código: a razão cíclica no CONST que o circuito compara com a portadora
     await entra("exemplos/exemplo_buck.ipes");
     let t = await cria(), c = (await servidor("editor/controle")); const q = c.controle;
