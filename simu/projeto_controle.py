@@ -538,23 +538,30 @@ def sugere(planta, Ts, atraso, pm, tipos=("pi", "type2", "type3"), de=()):
     return _sugestoes[chave]
 
 
+def margem_da(m, pm):
+    """A margem que a sugestão usou: a pedida, ou uma maior, se a planta sozinha já tem mais fase do que ela pede."""
+    return pm if abs(m["pm"] - pm) < 1 else float(round(m["pm"]))
+
+
 def compensa(planta, q, conj, modo, Ts, atraso, sugerir=False, tipos=("pi", "type2", "type3"), de=()):
     """O compensador de uma malha: o do painel, ou o do cruzamento e da margem de q (sem o cruzamento, o da sugestão)."""
     mc = contas()
     tipo = q.get("tipo") if q.get("tipo") in TIPOS else None
     fc, pm = numero(q.get("fc"), None, 1e-6, 1e9, lingua.tr("projeto.n_fc")), numero(q.get("pm"), None, 1.0, 179.0, lingua.tr("projeto.n_pm"))
     fp = numero(q.get("fp"), None, 1e-6, 1e9, lingua.tr("projeto.n_fp"))
-    out = {}
+    out, pedida = {}, pm or 60.0
     if sugerir:
         out["sugestoes"] = [{"tipo": k, "fc": _finito(m["fc"]), "pm": _finito(m["pm"]), "ki": s.ki, "fp": s.fp1 or None, "gm": _finito(m["gm"]), "ms": _finito(m["ms"])}
-                            for k, s, m in sugere(planta, Ts, atraso, pm or 60.0, tipos, de)]
+                            for k, s, m in sugere(planta, Ts, atraso, pedida, tipos, de)]
         melhor = out["sugestoes"][0]
+        pm = margem_da(melhor, pedida)
         tipo, fc, fp, modo = melhor["tipo"], float(f"{melhor['fc']:.3g}"), float(f"{melhor['fp']:.3g}") if melhor["fp"] else None, "projeto"
     if modo == "painel":
         comp = compensador_de(conj)
     else:
         if fc is None:                                   # a partida: a sugestão
-            k, s, m = sugere(planta, Ts, atraso, pm or 60.0, tipos, de)[0]
+            k, s, m = sugere(planta, Ts, atraso, pedida, tipos, de)[0]
+            pm = margem_da(m, pedida)
             tipo, fc, fp = tipo or k, float(f"{m['fc']:.3g}"), float(f"{s.fp1:.3g}") if s.fp1 and (tipo or k) == k else None
         tipo = tipo or ("type3" if "type3" in tipos else "pi")
         comp = mc.design(planta, tipo, fc, pm or 60.0, Ts, atraso, fp if mc.KINDS[tipo][1] and tipo != "pid" else None)

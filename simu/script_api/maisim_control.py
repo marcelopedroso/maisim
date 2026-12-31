@@ -995,7 +995,10 @@ def suggest(plant, Ts=None, delay=None, pm=60.0, gm=2.0, ms=2.0, kinds=("pi", "t
     The criterion is the largest ki: after a load or supply step, the integral of the error is proportional to 1/ki. Every candidate
     is checked in the loop as it runs: stable, the phase margin at every crossover, `gm` times the gain both ways and a
     sensitivity peak of up to `ms`. The crossover stays below a tenth of the sampling frequency and a third of a
-    right-half-plane zero, where the averaged model is good, and below a fifth of the inner loop's, in a cascade."""
+    right-half-plane zero, where the averaged model is good, and below a fifth of the inner loop's, in a cascade.
+
+    A plant that alone has more phase than `pm` asks for (a resistive load seen by a current loop) gets a larger margin: the
+    first, in steps of 5 degrees up to 120, that a compensator can give. The margin used is the "pm" of the result."""
     Ts, delay = plant._timing(Ts, delay)
     corners = [abs(p) / (2 * math.pi) for p in [*plant.poles, *plant.zeros] if abs(p) > 0]
     top = min(0.1 / Ts if Ts else 10 * max(corners or [1.0]), plant._top())
@@ -1006,26 +1009,40 @@ def suggest(plant, Ts=None, delay=None, pm=60.0, gm=2.0, ms=2.0, kinds=("pi", "t
         if z.real > 0:
             top = min(top, abs(z) / (2 * math.pi) / 3)
     low = min([top / 1e3] + [c / 30 for c in corners])
-    found = []
+    found, spare = _candidates(plant, Ts, delay, pm, gm, ms, kinds, top, low)
+    more = pm
+    while not found and spare and more < 120:                 # every refusal was for having phase to spare
+        more = min(120.0, 5.0 * math.floor(more / 5 + 1))
+        found, spare = _candidates(plant, Ts, delay, more, gm, ms, kinds, top, low)
+    if not found:
+        if spare:                                             # still to spare: the reason of `design`, not "lower the margin"
+            design(plant, kinds[0], top, more, Ts, delay)
+        raise ControlError("no_design", pm=pm)
+    best = max(abs(c.ki) for _, c, _ in found)
+    pick = next(x for x in found if abs(x[1].ki) >= 0.7 * best)    # the kinds go from the simplest to the largest
+    return [pick] + sorted((x for x in found if x is not pick), key=lambda x: -abs(x[1].ki))
+
+
+def _candidates(plant, Ts, delay, pm, gm, ms, kinds, top, low):
+    """The best of each kind for this margin, and whether every design was refused for the plant having phase to spare."""
+    found, spare = [], True
     for kind in kinds:
         good = []
         for fc in np.geomspace(top, low, 40):
             for fp in (None, 4 * fc, 16 * fc) if KINDS[kind][1] else (None,):
                 try:
                     comp = design(plant, kind, fc, pm, Ts, delay, fp)
-                except ControlError:
+                except ControlError as e:
+                    spare = spare and e.key == "phase_low"
                     continue
+                spare = False
                 if good and abs(comp.ki) <= abs(good[-1][1].ki):        # no better than the one that already passed
                     continue
                 m = Loop(plant, comp, Ts, delay).margins()
                 if m["stable"] and m["pm"] > pm - 0.5 and m["gm"] >= gm and m["gm_low"] <= 1 / gm and m["ms"] <= ms:
                     good.append((kind, comp, m))
         found += good[-1:]
-    if not found:
-        raise ControlError("no_design", pm=pm)
-    best = max(abs(c.ki) for _, c, _ in found)
-    pick = next(x for x in found if abs(x[1].ki) >= 0.7 * best)    # the kinds go from the simplest to the largest
-    return [pick] + sorted((x for x in found if x is not pick), key=lambda x: -abs(x[1].ki))
+    return found, spare
 
 
 # ------------------------------------------------------------------------------------------------ the figure

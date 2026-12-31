@@ -164,6 +164,8 @@ r_ = {n: q(n) for n in ("buck", "boost", "buck_boost", "ponte_h_cc", "controle_p
 ok(all(r_[n]["cascata"]["interna"]["margens"]["estavel"] and r_[n]["cascata"]["externa"]["margens"]["estavel"] and not r_[n].get("erro") for n in ("buck", "boost", "buck_boost")) and
    all(r_[n].get("erro") and "projeto." not in r_[n]["erro"] and "{" not in r_[n]["erro"] for n in ("ponte_h_cc", "controle_pi", "buck_termico", "motor_cc")), f"nos exemplos, as duas malhas ou o motivo: \"{r_['ponte_h_cc']['erro'][:60]}…\"")
 ok(r_["buck_boost"]["painel"]["parametros"][0]["valor"] < 0 < r_["buck_boost"]["painel"]["parametros"][5]["valor"], "no buck-boost, de saída negativa, só o ki da externa é negativo")
+f_ = q("controle_pwm")                                   # v sobre R e L em série: por dentro da corrente, a planta sozinha adianta a fase
+ok(not f_.get("erro") and f_["pm"] == 95 and abs(f_["margens"]["pm"] - 95) < 0.5 and f_["margens"]["estavel"], f"planta com fase de sobra: a tela parte de uma margem maior ({f_.get('pm'):g} graus), em vez de recusar")
 def com_cascata(r, c, par=a["painel"]["parametros"]):  # noqa: E302
     c["parametros"] = [x for x in c["parametros"] if x["nome"] not in ("ki", "fz1", "fz2", "fp1", "fp2")] + [dict(x) for x in par]
 b = q("buck_compensador", com_cascata)

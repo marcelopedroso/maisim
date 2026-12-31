@@ -229,6 +229,11 @@ planta = mc.circuit(buck, "S1", "out", target=24, fs=fs)
 s_ = mc.suggest(planta, 1 / fs)
 bons = [(m["stable"], m["pm"] > 59, m["gm"] >= 2, m["ms"] <= 2, m["fc"] <= 1.001e4) for _, _, m in s_]
 ok(s_[0][0] == "type3" and s_[0][1].ki == max(c.ki for _, c, _ in s_) and all(all(x) for x in bons), f"a sugestão para o buck: {s_[0][0]}, {s_[0][2]['fc'] / 1e3:.1f} kHz com {s_[0][2]['pm']:.0f} graus e {s_[0][2]['gm']:.1f} vezes de ganho; as outras também cumprem")
+k_, c_, m_ = mc.suggest(mc.tf("5"))[0]                     # só um ganho, sem amostragem: qualquer integrador dá 90 graus ou mais
+ok(m_["stable"] and m_["pm"] > 90, f"planta com fase de sobra: a sugestão usa a margem que dá ({m_['pm']:.0f} graus), em vez de recusar")
+try: mc.suggest(mc.tf("1", "s^2"), 1e-5, kinds=("pi",)); r_ = "aceitou"
+except mc.ControlError as e: r_ = e.key
+ok(r_ == "no_design", f"e a planta em que falta fase continua recusada, com o motivo certo ({r_})")
 sb = mc.suggest(pb, 1 / fs)[0]
 ok(sb[2]["fc"] <= max(z.real for z in pb.zeros) / 2 / np.pi / 3 * 1.001, f"no boost, o cruzamento sugerido ({sb[2]['fc']:.0f} Hz) fica abaixo de um terço do zero")
 # uma fonte comandada (sem chave) e uma planta de ganho negativo (o buck-boost medido contra o terra)
