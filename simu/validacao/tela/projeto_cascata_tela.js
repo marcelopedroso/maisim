@@ -10,9 +10,9 @@ const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
 let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
-  let b;
+  let b, pagina;
   try {
-    b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: "pt-BR" }), pg = await ctx.newPage(); pg.setDefaultTimeout(12000);
+    b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: "pt-BR" }), pg = pagina = await ctx.newPage(); pg.setDefaultTimeout(12000);
     const erros = []; pg.on("pageerror", (e) => erros.push(e.message)); pg.on("dialog", (d) => { erros.push("diálogo: " + d.message()); d.dismiss(); });
     const servidor = (rota, corpo) => fetch(SIMU_URL + "/maisim/simu/" + rota, corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {}).then((r) => r.json());
     const calma = () => pg.waitForFunction(() => projeto.estado.r && !projeto.estado.voando && !projeto.estado.dePe, null, { timeout: 30000 }).then(() => pg.waitForTimeout(250));
@@ -40,8 +40,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       await entra("exemplos/exemplo_buck_compensador.ipes"); ok(await R(() => $("pj-duas").hidden), "sem cascata, uma malha só"); await cascata(); let c = await cC(), v = await R(() => ({ abas: $("pj-malha").textContent, tipos: [...document.querySelectorAll("#pj-tipo [data-v]")].filter((x) => x.offsetWidth).map((x) => x.dataset.v).join(), tex: $("pj-gs").textContent, nota: $("pj-gs-nota").hidden, resumo: $("pj-resumo").textContent, vaza: [...document.querySelectorAll("#ctl-projeto .pj-cartao")].filter((x) => x.scrollWidth > x.clientWidth + 1).length, conj: $("pj-conj-l").hidden, cria: $("pj-cria").hidden, usa: $("pj-usa").hidden }));
       ok(!c.erro && c.saida === "i_L" && c.externa.estavel && c.interna.estavel && Math.abs(c.externa.pm - 60) < 0.5 && Math.abs(c.interna.pm - 60) < 0.5 && c.interna.fc / c.externa.fc > 4.5, `a sugestão: v_o em ${Math.round(c.externa.fc)} Hz e i_L em ${Math.round(c.interna.fc)} Hz, as duas com 60 graus`);
       ok(/Externa v_o/.test(v.abas) && /Interna i_L/.test(v.abas) && v.tipos === "pi,type2" && /ref/.test(v.tex) && !v.nota && /v_o/.test(v.resumo) && /i_L/.test(v.resumo) && !v.vaza && v.conj && !v.cria && v.usa, `as duas abas, com os números: ${v.resumo.trim()}`);
-      const antes = c.externa.fc; await aba("interna"); let i = await R(() => ({ fc: $("pj-fc").value, y: document.querySelector("#pj-degrau text").textContent, bt: $("pj-ve").textContent, nota: $("pj-gs-nota").hidden }));
-      ok(/3,8 kHz/.test(i.fc) && /i_L/.test(i.y) && /i_Ld$/.test(i.bt) && i.nota, `a aba Interna: cruzamento ${i.fc}, o degrau é de ${i.y}`);
+      const antes = c.externa.fc; await aba("interna"); let i = await R(() => ({ fc: $("pj-fc").value, y: $("pj-degrau").textContent, bt: $("pj-ve").textContent, nota: $("pj-gs-nota").hidden }));
+      ok(/3,8 kHz/.test(i.fc) && /i_L/.test(i.y) && /i_Ld$/.test(i.bt) && i.nota, `a aba Interna: cruzamento ${i.fc}, o degrau é o da corrente`);
       await poe("fc", "6k"); await poe("pm", "50"); c = await cC(); ok(Math.abs(c.interna.fc - 6000) < 5 && Math.abs(c.interna.pm - 50) < 0.5 && c.externa.fc > antes, `a interna em 6 kHz com 50 graus: a externa sugerida sobe de ${Math.round(antes)} para ${Math.round(c.externa.fc)} Hz`);
       await aba("externa"); await poe("fc", "500"); await poe("pm", "65"); c = await cC(); ok(Math.abs(c.externa.fc - 500) < 1 && Math.abs(c.externa.pm - 65) < 0.5 && Math.abs(c.interna.fc - 6000) < 5, `a externa em ${Math.round(c.externa.fc)} Hz com ${Math.round(c.externa.pm)} graus, sem mexer na interna`);
       const bola = await (await pg.$("#pj-ganho .puxa .bola")).boundingBox(); await pg.mouse.move(bola.x + 7, bola.y + 7); await pg.mouse.down(); for (let k = 1; k <= 6; k++) await pg.mouse.move(bola.x + 7 + 4 * k, bola.y + 7); await pg.mouse.up(); await pg.waitForTimeout(150); await calma(); c = await cC();
@@ -82,6 +82,6 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       ok(/Outer v_o/.test(en.t) && /Inner i_L/.test(en.t) && !en.pt.length, `em inglês, sem português à vista ${en.pt.join(", ")}`); await R(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
     }
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
-  } catch (e) { ok(false, "o teste caiu: " + e.message.split("\n").slice(0, 3).join(" ")); } finally { if (b) await b.close(); }
+  } catch (e) { if (pagina) await pagina.screenshot({ path: "projeto_cascata_caiu.png" }).catch(() => {}); ok(false, "o teste caiu: " + e.message.split("\n").slice(0, 3).join(" ")); } finally { if (b) await b.close(); }
   process.exit(falhas ? 1 : 0);
 })();

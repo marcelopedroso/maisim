@@ -543,6 +543,7 @@ const projeto = (() => {
     const q0 = { atu: ac.nome, saida: p.saida, gerador: ac.gerador, ...(C ? { interna: C.saida, l: C.letra } : {}) }, texto = [tr(`proj.${vazio ? "cria_texto" : "cria_troca"}${C ? "_2" : ""}`, q0), tr(noCodigo ? "proj.cria_pwm" : "proj.cria_d", q0), ac.gerador ? tr("proj.cria_gerador", q0) : ""].join(" ");
     const s = await modal({ titulo: escT(tr("proj.cria")), texto: escT(texto), ok: escT(tr("proj.cria")), perigo: !vazio }); if (!s) return;
     let bib; try { bib = await bibliotecaControle(); } catch (e) { msg(e.message, "erro"); return; }
+    clearTimeout(tGuarda);                               // as escolhas vão junto, logo abaixo: guardadas depois, trariam de volta o controle de antes
     if (ac.gerador) try { await trocaGerador(ac); } catch (e) { msg(e.message, "erro"); return; }
     const c = coleta(); if (c.invalido) return;
     const tem = new Set(c.parametros.map((x) => x.nome)), letra = (p.saida.match(/[A-Za-z]/) || ["v"])[0].toLowerCase(), ref = r.referencia || `${letra}_ref`, fs = st.est.fpwm || r.opcoes.fpwm || 1 / r.Ts;

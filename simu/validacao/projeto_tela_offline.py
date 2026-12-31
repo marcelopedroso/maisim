@@ -137,6 +137,8 @@ def rodada(tempo=lambda t: 0 * t, dt=1e-8, t0=2e-3, sinal=None):  # noqa: E302
     return pc.compara(TMP + "/r.npz", {}, r, c, atu, redes, pwm, Ts)
 q = rodada()
 ok(q["rel"] < 0.01 and not q["avisos"] and abs(q["tamanho"] - 0.2) < 1e-9 and max(q["t"]) <= 2.0e-3 + 1e-9, f"a rodada igual ao calculado: {100 * q['rel']:.2f} % de diferença, até a carga entrar em 4 ms")
+q = rodada(lambda t: 0.08 * np.sin(2 * np.pi * 1e5 * t + 1) - 40 * np.maximum(t - 4e-3, 0) / 1e-3)
+ok(q["rel"] < 0.03, f"a ondulação do chaveamento e a carga que entra depois do trecho não contam como diferença: {100 * q['rel']:.2f} %")
 q = rodada(lambda t: -0.3 * np.exp(-t / 2e-3))
 ok(q["avisos"] and "2 ms" in q["avisos"][0], f"com a partida ainda assentando: \"{q['avisos'][0] if q['avisos'] else ''}\"")
 q = rodada(lambda t: 0.03 * np.sin(2 * np.pi * 1700 * t), dt=1e-7)

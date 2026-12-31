@@ -104,6 +104,7 @@ button#pj-arq { padding:4px 8px; border:1px solid var(--borda); border-radius:6p
   /* o alto da tela numa linha só: os três números, com o nome em cima (o título já está no botão Projetar, marcado) */
   #ctl-projeto .ct-topo { flex-wrap:nowrap; padding:4px 10px; } #ctl-projeto .ct-topo > :is(b, .ctl-i, .ct-esp) { display:none; }
   #pj-resumo { flex:1 1 auto; flex-wrap:nowrap; justify-content:space-between; font-size:11.5px; line-height:1.35; } #pj-resumo > span > b { display:block; font-size:13.5px; } #pj-resumo:empty { min-height:36px; }
+  #pj-resumo:has(.pj-r2) { gap:2px 8px; } #pj-resumo > .pj-r2 > b { white-space:nowrap; font-size:clamp(11px, 3.35cqw, 13.5px); }   /* as duas malhas, cada uma em uma linha */
 }
 @media (max-height: 560px) { #ctl-projeto .pj-graficos { position:static; } }   /* deitado, o gráfico preso não deixaria lugar para os campos */
 /* no celular: os alvos do dedo (44 px) e os campos em 16 px (menor, o iPhone dá zoom ao tocar) */

@@ -1,6 +1,7 @@
 // a tela de projeto do controle no celular (/movel.html, 412 × 915 e 360 × 640, de toque), na instância de teste: o botão Projetar na
 // aba Controle; um gráfico por vez, preso no alto enquanto os campos rolam embaixo; nada passa da largura; todo alvo de toque tem 44 px;
-// os campos com letra de 16 px (menor, o iPhone dá zoom); mexer na régua muda o projeto; Usar estes ganhos escreve no painel
+// os campos com letra de 16 px (menor, o iPhone dá zoom); mexer na régua muda o projeto; Usar estes ganhos escreve no painel; a
+// cascata, com as abas Externa e Interna, cabe nas duas larguras
 const { chromium } = require("playwright");
 const { PAGINA_URL } = require("./_servidor.js");
 let falhas = 0;
@@ -36,6 +37,12 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const depois = await simu.evaluate(() => ({ fc: projeto.estado.r.margens.fc, modo: projeto.estado.r.modo })); ok(depois.modo === "projeto" && Math.abs(depois.fc / antes - 1) > 0.02, `a régua do cruzamento: de ${Math.round(antes)} para ${Math.round(depois.fc)} Hz`);
     await F.locator("#pj-usa").tap(); await pg.waitForTimeout(900); await calma(); ok(await simu.evaluate(() => /ok/.test($("pj-sinc").className) && projeto.estado.r.modo === "painel"), "Usar estes ganhos, com o dedo: sincronizado");
     await pg.setViewportSize({ width: 360, height: 640 }); await pg.waitForTimeout(700); m = await mede(); ok(!m.lado && !m.fora.length && !m.pequenos.length, `360 × 640: nada passa da largura ${m.fora.join(", ")} ${m.pequenos.join(", ")}`);
+    // a cascata, nas duas larguras
+    const mostra = () => simu.evaluate(() => { const r = document.querySelector(".pj-rolo"); r.scrollTop += $("pj-duas").getBoundingClientRect().top - document.querySelector(".pj-graficos").getBoundingClientRect().bottom - 8; });   // (rola só a tela do projeto: scrollIntoView rolaria também a página de fora)
+    await F.locator('#pj-cas [data-v="2"]').tap(); await pg.waitForTimeout(200); await calma(); await F.locator("#pj-malha [data-v=interna]").tap(); await pg.waitForTimeout(200); await calma(); m = await mede(); const c = await simu.evaluate(() => ({ i: projeto.estado.r.cascata.interna.margens.fc, v: projeto.estado.r.margens.fc, alto: $("pj-resumo").parentElement.offsetHeight }));
+    ok(Math.abs(c.i - c.v) < 1e-6 && !m.lado && !m.fora.length && !m.pequenos.length && !m.letra && /v_o/.test(m.resumo) && /i_L/.test(m.resumo) && c.alto < 60, `a cascata em 360 px: ${m.resumo.trim()}; nada passa da largura, alvos de 44 px ${m.fora.join(", ")} ${m.pequenos.join(", ")}`);
+    await mostra(); await pg.waitForTimeout(250); await pg.screenshot({ path: "projeto_cascata_movel_360.png" });
+    await pg.setViewportSize({ width: 412, height: 915 }); await pg.waitForTimeout(700); m = await mede(); await mostra(); await pg.waitForTimeout(250); await pg.screenshot({ path: "projeto_cascata_movel.png" }); ok(!m.lado && !m.fora.length && !m.pequenos.length, `e em 412 px ${m.fora.join(", ")} ${m.pequenos.join(", ")}`);
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
   } catch (e) { ok(false, "o teste caiu: " + e.message.split("\n").slice(0, 3).join(" ")); }
   if (b) await b.close();
