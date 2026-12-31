@@ -62,6 +62,24 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.click('#pj-modo [data-v="projeto"]'); await pg.fill("#pj-fc", "4k"); await pg.keyboard.press("Enter"); await pg.waitForTimeout(150); await calma(); r = await R(() => ({ t: $("pj-texto").textContent, ki: $("pj-comp").textContent }));
     ok(/ainda está longe da referência/.test(r.t) && /Os zeros/.test(r.t) && /0,\d+ 1\/s/.test(r.ki), `um cruzamento alto demais: a tela explica por que a saída não chega (${(r.t.match(/Depois de[^:]*: [^.]*\./) || [""])[0]})`);
 
+    // 1b. o Controle do trilho: a tela como uma página, com o nome do circuito e a troca dele; o Simu volta ao desenho
+    const trilho = () => R(() => { const c = $("ctl-projeto"), n = (h) => document.querySelector(`#maisim-nav a.item[href="${h}"]`).classList.contains("ativo"), b = c.getBoundingClientRect(); return { vis: !c.hidden && b.width > 0, larga: c.classList.contains("larga"), painel: $("painel-controle").offsetWidth > 0, menu: n("/maisim/simu/?projeto=1"), simu: n("/maisim/simu/"), url: /[?&]projeto=1/.test(location.search), arq: $("pj-arq") && $("pj-arq").textContent }; });
+    await R(() => { fechaTabela(); escondeDoca("controle"); }); await pg.waitForTimeout(300); await R(() => { window.semRecarregar = 1; });
+    await pg.click('#maisim-nav a.item[href="/maisim/simu/?projeto=1"]'); await calma(); let n = await trilho();
+    ok(n.vis && n.larga && n.menu && !n.simu && n.url && n.arq === "exemplo_buck_compensador" && await R(() => window.semRecarregar === 1), `o Controle do trilho abre a tela, sem recarregar, e diz o circuito: ${n.arq}`);
+    await R(() => projeto.mudou(true)); await R(() => projeto.desenha()); await pg.waitForTimeout(100); await calma(); ok(await R(() => $("pj-gs").textContent.length > 5), "o mesmo circuito lido de novo: a G(s) continua escrita");
+    ok(await R(() => { const s = $("pj-arq").firstElementChild; return s.scrollWidth <= s.clientWidth + 1; }), "o nome do circuito aparece inteiro");
+    ok(await R(() => !$("pj-varios").hidden), "com mais de uma chave ou medida, a tela avisa para escolher");
+    await pg.click('#maisim-nav a.item[href="/maisim/simu/"]'); await pg.waitForTimeout(400); n = await trilho();
+    ok(!n.vis && !n.painel && !n.menu && n.simu && !n.url && await R(() => window.semRecarregar === 1), "o Simu do trilho volta ao desenho, com o painel Controle fechado, como estava");
+    await pg.goto(PAGINA_URL + "/maisim/scope/"); await pg.click('#maisim-nav a.item[href="/maisim/simu/?projeto=1"]'); await pg.waitForFunction(() => typeof projeto !== "undefined" && projeto.noTrilho(), null, { timeout: 30000 }); await calma(); n = await trilho();
+    ok(n.vis && n.larga && n.menu && n.url, "de outra página, o Controle do trilho abre o editor já na tela"); await pg.reload(); await pg.waitForFunction(() => typeof projeto !== "undefined" && projeto.noTrilho(), null, { timeout: 30000 }); await calma(); ok((await trilho()).vis, "recarregar a página volta à tela");
+    await pg.click("#pj-arq"); await pg.fill(".busca-abrir", "exemplo_boost.ipes"); await pg.waitForTimeout(300); await pg.keyboard.press("Enter"); await pg.waitForTimeout(600); if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok");
+    await pg.waitForFunction(() => $("pj-arq").textContent === "exemplo_boost", null, { timeout: 20000 }); await calma(); n = await trilho();
+    ok(n.vis && n.url && (await servidor("editor/aberto")).aberto === "exemplos/exemplo_boost.ipes", `trocar o circuito pela tela: agora a planta é a do ${n.arq}`);
+    await pg.screenshot({ path: "projeto_trilho.png" }); await pg.click("#bt-scope"); await pg.waitForTimeout(500); n = await trilho();
+    ok(!n.vis && await R(() => col.scope && $("col-scope").offsetWidth > 100), "o botão Scope do cabeçalho tira a tela e mostra o Scope"); await R(() => escondeDoca("scope"));
+
     // 2. um circuito sem código: a razão cíclica no CONST que o circuito compara com a portadora
     await entra("exemplos/exemplo_buck.ipes");
     let t = await cria(), c = (await servidor("editor/controle")); const q = c.controle;
@@ -84,7 +102,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.fill("#pj-den", "1 + x"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(200); await calma(); r = await R(() => ({ e: $("pj-erro").textContent, h: $("pj-erro").hidden })); ok(!r.h && r.e.length > 10 && !/maisim_control|Traceback/.test(r.e), `um denominador que não dá: "${r.e}"`);
     await pg.click('#pj-fonte [data-v="circuito"]'); await pg.waitForTimeout(200); await calma(); await R(() => maisimI18n.muda("en")); await pg.waitForTimeout(500); await calma();
     const en = await R(() => ({ t: $("ctl-projeto").innerText, pt: (($("ctl-projeto").innerText + [...document.querySelectorAll("#ctl-projeto [title]")].map((x) => x.title).join(" ")).match(/\b(margem|malha|planta|ganho|cruzamento|saída|painel|simular|degrau|razão)\b/gi) || []) }));
-    ok(/Phase margin/.test(en.t) && /Root locus/.test(en.t) && !en.pt.length, `em inglês, sem português à vista ${en.pt.join(", ")}`);
+    ok(/Phase margin/.test(en.t) && /Root locus/.test(en.t) && !en.pt.length && await R(() => /[⤢⤡]/.test($("pj-larga").textContent)), `em inglês, sem português à vista ${en.pt.join(", ")}`);
     await R(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
     await pg.click("#pj-fecha"); r = await R(() => ({ h: $("ctl-projeto").hidden, ed: $("ctl-editor").style.display })); ok(r.h && r.ed !== "none", "o ✕ volta ao código");
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);

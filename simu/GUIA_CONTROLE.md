@@ -311,12 +311,12 @@ Quem calcula os parâmetros é o `maisim_control`, no modo script (o guia do scr
 componentes ou é digitada, o projeto parte do cruzamento e da margem de fase, e as margens, o lugar das raízes e o degrau são
 os da malha digital, com o atraso do 4.4. Exemplo: `exemplo_buck_compensador` (6.3).
 
-### 4.6 A tela de projeto (o botão **Projetar**)
+### 4.6 A tela de projeto (**Controle**, na barra lateral)
 
-O botão **Projetar**, na barra do painel Controle, abre as mesmas contas numa tela: por cima do circuito no computador (o botão
+O item **Controle** da barra lateral, ou o botão **Projetar** do painel Controle, abre as mesmas contas numa tela: por cima do circuito no computador (o botão
 de seta volta ao tamanho do painel) e com um gráfico por vez no celular. São quatro cartões, na ordem do projeto:
 
-1. **Planta**: a do circuito aberto (escolha o comando e a saída controlada; a função de transferência, a razão cíclica e o ponto
+1. **Planta**: a do circuito aberto, com o nome dele no cartão (clique no nome para abrir outro; com várias chaves ou medidas, escolha o comando e a saída controlada; a função de transferência, a razão cíclica e o ponto
    de operação aparecem na hora) ou uma digitada em s, como `48` e `1 + 1e-4 s + 1e-7 s^2`. A do circuito é o modelo médio no
    modo de condução contínua: com motor, transformador, tiristor ou fonte CA, a tela diz por que não dá e a saída é digitar.
 2. **Sintonia**: "Ganhos do painel" mostra a malha com os parâmetros que estão no painel; "Projetar" calcula um PI, um tipo II, um

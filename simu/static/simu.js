@@ -2784,6 +2784,8 @@ function mostraScope(on, url) {                          // liga ou desliga só 
 }
 function alternaColuna(nome) {
   if (nome === "ia") { if (typeof ccAbre === "function") ccAbre(); return; }
+  if (typeof projeto !== "undefined" && projeto.noTrilho()) {   // da tela Controle do trilho para uma coluna: a tela sai e a coluna fica à vista
+    projeto.fechaTela(nome === "controle"); if (col[nome]) return; }
   const ligadas = ["circuito", "scope", "controle"].filter((k) => col[k]).length + (iaAberta() ? 1 : 0);
   if (col[nome] && ligadas <= 1) return;                 // a última fica
   if (nome === "circuito") { col.circuito = !col.circuito; distribui(); reajusta(); return; }
@@ -3502,6 +3504,7 @@ async function iniciaSim(extra = null) {                 // extra: o que vai jun
   if (VISTA_CODIGO) { msg(tr("simu.play_no_circuito"), "erro"); return; }
   if (sim.iniciando || sim.estado === "rodando" || sim.estado === "pausada") return;    // um clique só
   sim.iniciando = true; $("bt-play").disabled = true;
+  if (typeof projeto !== "undefined" && projeto.noTrilho() && !projeto.estado.simulando) projeto.fechaTela();   // o ▶ na tela Controle do trilho: à vista, o circuito e o Scope
   try {
     if (!(await garanteEdicao())) return;
     if (!(await salvaAntesDeRodar())) return;
@@ -4431,6 +4434,7 @@ $("sel-modelo").onchange = async (e) => {
     const q = new URLSearchParams(location.search); q.delete("ia"); history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
     if (typeof ccAbre === "function") { mostraDoca("controle"); ccAbre(true); }
   }
+  if (!VISTA_CODIGO && !MOVEL && new URLSearchParams(location.search).has("projeto") && typeof projeto !== "undefined") projeto.abreTela();   // o Controle do trilho, de outra página
   if (VISTA_CODIGO) {                                    // a janela do código: o painel do controle e o aviso de que está aberta
     $("titulo-pagina").textContent = tr("simu.titulo_codigo"); tituloCodigo();
     mostraDoca("controle");

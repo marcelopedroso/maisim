@@ -4,7 +4,7 @@
 #ctl-projeto { --pj-1:#257de0; --pj-2:#f47230; --pj-3:#00b894; --pj-4:#f2a600; --pj-inst:#ec4647;
   flex:1 1 auto; min-height:120px; min-width:0; display:flex; flex-direction:column; position:relative; background:var(--fundo); color:var(--texto); container:ctlproj / inline-size; }
 #ctl-projeto[hidden], #ctl-projeto.sem-painel { display:none; }
-#ctl-projeto.larga { position:fixed; right:0; bottom:0; z-index:45; } body:has(> #ctl-projeto.larga:not([hidden], .sem-painel)) #vivos { display:none; }
+#ctl-projeto.larga { position:fixed; right:var(--w-ia, 0px); bottom:0; z-index:45; } body:has(> #ctl-projeto.larga:not([hidden], .sem-painel)) #vivos { display:none; }
 :root[data-tema="escuro"] #ctl-projeto { --pj-1:#338ced; --pj-2:#e76624; --pj-3:#00a888; --pj-4:#d28e05; --pj-inst:#eb6263; }
 #ctl-projeto [hidden] { display:none !important; }
 #ctl-projeto .ct-topo { background:var(--cartao); flex:none; }
@@ -32,6 +32,9 @@
 .pj-campo > span { flex:1 1 auto; min-width:0; }
 .pj-campo input, .pj-campo select { flex:0 1 142px; width:142px; min-width:0; text-align:right; font:12.5px ui-monospace, monospace; padding:4px 7px; border:1px solid var(--borda); border-radius:6px; background:var(--campo); color:var(--texto); }
 .pj-campo select { text-align:left; font-family:inherit; text-overflow:ellipsis; } .pj-campo.largo { flex-direction:column; align-items:stretch; gap:3px; } .pj-campo.largo input { width:100%; flex:none; text-align:left; box-sizing:border-box; }
+.pj-arq > span { flex:none; } #pj-arq { flex:0 1 auto; min-width:0; display:flex; align-items:center; gap:4px; font-size:12px; font-weight:500; color:var(--texto); }
+#pj-arq span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } b#pj-arq span { white-space:normal; overflow-wrap:anywhere; text-align:right; }
+button#pj-arq { padding:4px 8px; border:1px solid var(--borda); border-radius:6px; background:var(--campo); cursor:pointer; } button#pj-arq::after { content:"▾"; color:var(--sutil); } button#pj-arq:hover { border-color:var(--acento); color:var(--acento); }
 .pj-campo input.invalido { border-color:#dc2626; background:var(--erro-bg); }
 .pj-regua { width:100%; margin:0 0 6px; accent-color:var(--acento); display:block; }
 #pj-gs { overflow-x:auto; overflow-y:hidden; padding:6px 0 8px; text-align:center; font-size:12px; white-space:nowrap; } #pj-gs:empty { display:none; }

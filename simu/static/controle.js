@@ -187,6 +187,7 @@ function aplicaTabela() {                                // a área do código m
   $("ctl-editor").style.display = k ? "none" : "";
   const proj = k === "proj";
   $("ctl-tabela").hidden = !k || diag || proj; $("ctl-diagrama").hidden = !diag; $("ctl-diag-bt").classList.toggle("ativo", diag);
+  if (!proj) projeto.saiu();
   $("ctl-projeto").hidden = !proj; $("ctl-proj-bt").classList.toggle("ativo", proj); $("ctl-proj-bt").setAttribute("aria-pressed", String(proj));
   $("ctl-modelo").style.display = $("ctl-quebra").style.display = k ? "none" : "";   // só valem para o código
   document.querySelectorAll("#ctl-tabela table.ct").forEach((t) => { t.hidden = t.dataset.t !== k; });

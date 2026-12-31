@@ -83,8 +83,10 @@ const projeto = (() => {
         <p id="pj-erro" role="alert" hidden></p>
         <section class="pj-cartao"><h4><b class="pj-n">1</b>${escT(tr("proj.planta"))}</h4>
           ${segm("pj-fonte", [["circuito", tr("proj.f_circuito"), tr("proj.t_f_circuito")], ["digitada", tr("proj.f_digitada"), tr("proj.t_f_digitada")]], "circuito")}
+          <div class="pj-campo pj-arq"><span>${escT(tr("proj.circuito"))}</span>${MOVEL ? '<b id="pj-arq"><span></span></b>' : `<button type="button" id="pj-arq" title="${escT(tr("proj.t_circuito"))}"><span></span></button>`}</div>
           <div id="pj-gs"></div>
           <div id="pj-circ">
+            <p class="pj-dica" id="pj-varios" hidden>${escT(tr("proj.varios"))}</p>
             <label class="pj-campo"><span>${escT(tr("proj.comando"))}</span><select id="pj-comando" title="${escT(tr("proj.t_comando"))}"></select></label>
             <label class="pj-campo"><span>${escT(tr("proj.saida"))}</span><select id="pj-saida" title="${escT(tr("proj.t_saida"))}"></select></label>
             ${campo("alvo", "alvo")}
@@ -128,7 +130,8 @@ const projeto = (() => {
       const v = lerNumero(txt.replace(/°$/, "")); el.classList.toggle("invalido", !Number.isFinite(v)); if (Number.isFinite(v)) passa({ [chave]: v }); });
       el.addEventListener("focus", () => el.select()); el.addEventListener("keydown", (e) => { if (e.key === "Enter") el.blur(); }); };
     const clica = (id, f) => q(`#${id}`).addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) f(b.dataset.v); });
-    q("#pj-fecha").onclick = fechaTabela; q("#pj-larga").onclick = () => { try { localStorage.setItem(LARGA, larga() ? "0" : "1"); } catch (e) { /* vale até recarregar */ } alarga(!larga()); };
+    q("#pj-fecha").onclick = () => fechaTela(); if (!MOVEL) q("#pj-arq").onclick = () => abrirModelo();   // (no celular, o circuito se escolhe no Início)
+    q("#pj-larga").onclick = () => { try { localStorage.setItem(LARGA, larga() ? "0" : "1"); } catch (e) { /* vale até recarregar */ } if (larga()) saiu(); alarga(!larga()); };
     clica("pj-vista", (v) => { st.vista = v; desenha(); });
     clica("pj-plano", (v) => { st.plano = v; desenha(); });
     clica("pj-ve", (v) => { st.ve = v; desenha(); });
@@ -170,7 +173,7 @@ const projeto = (() => {
   }
   function desenhaPlanta(r) {
     const p = r.planta, el = q("#pj-gs");
-    if (!p) { el.innerHTML = ""; return; }
+    if (!p) { el.innerHTML = ""; delete el.dataset.tex; return; }   // (a mesma planta de volta é escrita de novo)
     const base = p.den[p.den.length - 1] || p.den.find((x) => x) || 1, n = p.num.map((x) => x / base), d = p.den.map((x) => x / base);
     const atr = p.atraso ? `\\,e^{-${dec(p.atraso * 1e6, 2).replace(",", "{,}")}\\cdot 10^{-6}s}` : "", tex = d.length === 1 ? `G(s) = ${polinomio(n)}${atr}` : `G(s) = \\dfrac{${polinomio(n)}}{${polinomio(d)}}${atr}`;
     if (el.dataset.tex === tex) return; el.dataset.tex = tex;
@@ -182,6 +185,7 @@ const projeto = (() => {
     caixa().classList.toggle("pj-sem", !r.bode || !!r.erro); caixa().dataset.vista = st.vista;
     q("#pj-erro").hidden = !r.erro; q("#pj-erro").textContent = r.erro || "";
     marca("pj-vista", st.vista); marca("pj-plano", r.Ts ? st.plano : "s"); marca("pj-ve", st.ve); q("#pj-plano").hidden = !r.Ts;
+    q("#pj-arq span").textContent = $("bt-modelo").querySelector("span").textContent.trim().replace(/\.ipes$/, ""); q(".pj-arq").hidden = dig; if (!MOVEL) q("#pj-arq").title = `${q("#pj-arq span").textContent}: ${tr("proj.t_circuito")}`; q("#pj-varios").hidden = op.comandos.length < 2 && op.medidas.length < 2;
     marca("pj-fonte", dig ? "digitada" : "circuito"); q("#pj-circ").hidden = dig; q("#pj-dig").hidden = !dig;
     desenhaPlanta(r);
     lista("pj-comando", op.comandos.map((c) => [c.id, c.rotulo]), p.comando || st.est.comando);
@@ -487,12 +491,36 @@ const projeto = (() => {
   addEventListener("resize", () => { if (larga() && !caixa().hidden) alarga(true); });
   function abre() {
     const nova = caixa().dataset.lingua !== maisimI18n.lingua(); if (nova) monta();
-    if (nova || !larga()) alarga(largaDeInicio());
+    if (nova || !larga()) alarga(!!doTrilho || largaDeInicio()); poeFecha();
     if (!st.r) st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) };
     if (!tam && typeof ResizeObserver === "function") { let w = 0; tam = new ResizeObserver(() => { const n = caixa().clientWidth; if (n && Math.abs(n - w) > 3) { w = n; desenha(); } }); tam.observe(caixa()); }
-    if (!abre.vigia && typeof ResizeObserver === "function") { abre.vigia = new ResizeObserver(() => { caixa().classList.toggle("sem-painel", larga() && !$("painel-controle").offsetWidth); }); abre.vigia.observe($("painel-controle")); }
+    if (!abre.vigia && typeof ResizeObserver === "function") { abre.vigia = new ResizeObserver(() => { caixa().classList.toggle("sem-painel", larga() && !doTrilho && !$("painel-controle").offsetWidth); }); abre.vigia.observe($("painel-controle")); }
     desenha(); pede();
   }
+  // pelo trilho (o item Controle): a tela larga, como uma página do MaiSim. O painel Controle, se estava fechado, abre atrás e fecha
+  // com ela. O endereço leva projeto=1, e a página recarregada volta à tela
+  let doTrilho = null;                                   // o que estava à vista antes: { painel, tabela }
+  function marcaTrilho() {
+    const on = !!doTrilho, q1 = new URLSearchParams(location.search); if (on) q1.set("projeto", "1"); else q1.delete("projeto");
+    history.replaceState(null, "", q1.toString() ? "?" + q1 : location.pathname);
+    for (const [href, v] of [["/maisim/simu/?projeto=1", on], ["/maisim/simu/", !on]]) { const a = document.querySelector(`#maisim-nav a.item[href="${href}"]`); if (a) a.classList.toggle("ativo", v); }
+  }
+  function poeFecha() { const b = q("#pj-fecha"); b.title = tr(doTrilho ? "proj.t_fecha_trilho" : "proj.t_fecha"); b.setAttribute("aria-label", b.title); }
+  function abreTela() {
+    if (doTrilho) return true;
+    doTrilho = { painel: col.controle, tabela: ctl.tabela === "proj" ? null : ctl.tabela }; ctl.tabela = "proj"; guardaTabelas(); marcaTrilho();
+    if (!col.controle) mostraDoca("controle");           // (na primeira vez ele lê o controle do circuito e, pronto, mostra a tela)
+    if (ctl.carregado) { aplicaTabela(); desenhaAbas(); }
+    return true;
+  }
+  function fechaTela(fica = false) {                     // fica: o painel Controle continua aberto. false: a tela não estava aberta
+    if (caixa().hidden && !doTrilho) return false;
+    const a = doTrilho || { painel: true, tabela: null }; saiu(); ctl.tabela = a.tabela; guardaTabelas(); aplicaTabela(); desenhaAbas();
+    if (!a.painel && !fica) escondeDoca("controle");
+    return true;
+  }
+  function saiu() { if (!doTrilho) return; doTrilho = null; marcaTrilho(); if (caixa().dataset.lingua) poeFecha(); }   // outra tabela, um arquivo ou o painel tomou o lugar da tela
+  if (!VISTA_CODIGO && !VISTA_JANELA && !MOVEL) { window.abreProjeto = abreTela; window.fechaProjeto = () => (doTrilho || larga()) && fechaTela(); }   // os cliques do trilho
   // o painel mudou (um valor, o código, a IA, outro circuito): as curvas são as do que está valendo
   let sinal = "";
   function mudou(outro = false, circuito = false) {
@@ -502,6 +530,6 @@ const projeto = (() => {
     if (outro) { st.r = null; st.k = 1; st.comp = null; st.compMsg = ""; st.tentou = false; st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) }; }
     if (ctl.tabela === "proj" && !caixa().hidden && caixa().dataset.lingua) pede();
   }
-  maisimI18n.aoMudar(() => { if (caixa().dataset.lingua && ctl.tabela === "proj") { monta(); desenha(); pede(); } });
-  return { abre, mudou, desenha, estado: st };
+  maisimI18n.aoMudar(() => { if (caixa().dataset.lingua && ctl.tabela === "proj") { monta(); alarga(larga()); poeFecha(); pede(); } });
+  return { abre, mudou, desenha, abreTela, fechaTela, saiu, noTrilho: () => !!doTrilho, estado: st };
 })();

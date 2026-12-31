@@ -21,6 +21,7 @@
   const TXT = {
     "nav.inicio": { pt: "Início", en: "Home" },
     "nav.simu": { pt: "Simu · monte e simule", en: "Simu · build and simulate" },
+    "nav.controle": { pt: "Controle · Bode, lugar das raízes e sintonia", en: "Control · Bode, root locus and tuning" },
     "nav.script": { pt: "Script · rode um .py e veja no Scope", en: "Script · run a .py and see it in the Scope" },
     "nav.codigo": { pt: "Código · o controle em outra janela", en: "Code · the control in its own window" },
     "nav.scope": { pt: "Scope · rodadas e medição", en: "Scope · runs and measurement" },
@@ -155,8 +156,11 @@
       icone: svg('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>') },
     // a janela do Gecko (/maisim/gecko/, a tela remota dele) saiu do trilho (18/10, Marcelo: "nem precisa mais"): o simu faz tudo
     // pelo Gecko escondido; a página continua no endereço e no cartão da página inicial, para conferir
-    { href: "/maisim/simu/", chave: "nav.simu", ativo: (p, q) => (p.startsWith("/maisim/simu") && !p.startsWith("/maisim/simu/script") && !/[?&]vista=codigo/.test(q)) || p.startsWith("/maisim/control"),
+    { href: "/maisim/simu/", chave: "nav.simu", ativo: (p, q) => (p.startsWith("/maisim/simu") && !p.startsWith("/maisim/simu/script") && !/[?&](vista=codigo|projeto=1)/.test(q)) || p.startsWith("/maisim/control"),
       icone: svg('<path d="M2.5 8h4.3l1.6-3.6 3 7.2 3-7.2 1.6 3.6h5.5v12.6H2.5z"/><path d="M9.6 13.3l6.2 3.6-6.2 3.6z" fill="currentColor" stroke="none"/>') },   // um circuito (resistor na malha) e o "simular"
+    // a tela de projeto do controle (simu/static/projeto.js), larga, com o circuito aberto; no editor, abre sem recarregar a página
+    { href: "/maisim/simu/?projeto=1", chave: "nav.controle", ativo: (p, q) => p.startsWith("/maisim/simu") && /[?&]projeto=1/.test(q),
+      icone: svg('<path d="M4 3.5v16.5h16.5"/><path d="M7 8h3.2c4.2 0 3.6 8.5 9.8 8.5"/><circle cx="13" cy="12" r="1.7" fill="currentColor" stroke="none"/>') },   // o Bode, com o ponto do cruzamento
     // o modo script (#258): um .py que roda do começo ao fim e manda os resultados para o Scope, sem circuito
     { href: "/maisim/simu/script", chave: "nav.script", ativo: (p) => p.startsWith("/maisim/simu/script"),
       icone: svg('<path d="M6 2.8h8.6L19 7.2V21.2H6z"/><path d="M14.6 2.8v4.4H19"/><path d="M10 11.5l-2.2 2.5 2.2 2.5M13.2 11.5l2.2 2.5-2.2 2.5"/>') },   // uma folha com código
@@ -173,7 +177,7 @@
   // a marca do MaiSim: o diodo com o brilho de IA (public/marca/)
   const MARCA = '<path d="M1 14H4.2M18.6 14H23" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.2 7L17.2 14L4.2 21Z" fill="#2b2440" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M18.6 7V21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M10.6 0.6C11 3.3 11.7 4 14.4 4.4 11.7 4.8 11 5.5 10.6 8.2 10.2 5.5 9.5 4.8 6.8 4.4 9.5 4 10.2 3.3 10.6 0.6Z" fill="currentColor"/><path d="M15.6 1C15.75 2 16 2.25 17 2.4 16 2.55 15.75 2.8 15.6 3.8 15.45 2.8 15.2 2.55 14.2 2.4 15.2 2.25 15.45 2 15.6 1Z" fill="currentColor"/>';
   // no tema claro (#maisim-nav.claro, Marcelo 24/10): o trilho na cor do cabeçalho, com uma linha fina separando, e o diodo
-  // da marca vazado como no ícone; o Gecko fica escuro
+  // da marca vazado como no ícone; o Gecko fica escuro. As duas @media: numa janela baixa, todos os itens cabem
   const css = `
   #maisim-nav { position:fixed; left:0; top:0; bottom:0; width:${L}px; z-index:2147483000; background:#15181d;
              border-right:1px solid #2a2f37; display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 0;
@@ -235,6 +239,8 @@
              white-space:nowrap; background:#15181d; color:#fff; font-size:12px; padding:4px 9px; border-radius:6px;
              border:1px solid #2a2f37; opacity:0; pointer-events:none; transition:opacity .12s; }
   #maisim-nav .item:hover::after { opacity:1; }
+  @media (max-height:740px) { #maisim-nav { gap:2px; padding:6px 0; } #maisim-nav .item { height:36px; } #maisim-nav .marca { margin:0 0 7px; } }
+  @media (max-height:610px) { #maisim-nav { gap:0; padding:3px 0; } #maisim-nav .item { height:31px; } #maisim-nav .item svg { width:19px; } #maisim-nav .escala .item { height:20px; } }
   body.com-maisim-nav { padding-left:${L}px !important; box-sizing:border-box; }
   #maisim-nav .item.ia { margin-top:auto; }
   #maisim-nav .item.conta[hidden] { display:none; } #maisim-nav .item.conta svg { width:24px; }
@@ -426,6 +432,11 @@
       if (location.pathname.startsWith("/maisim/simu/script")) return;
       e.preventDefault(); const url = a.href + (a.href.includes("?") ? "&" : "?") + "janela=1";   // janela=1: a janela vem sem o trilho
       const w = window.open(url, a.dataset.janela, "popup,width=1200,height=900"); if (w) w.focus(); else location.href = url; }));
+    // no editor, o Controle abre a tela de projeto por cima do desenho, e o Simu volta ao desenho, sem recarregar
+    const aqui = (href, nome) => nav.querySelector(`a.item[href="${href}"]`).addEventListener("click", (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (typeof window[nome] === "function" && window[nome]()) e.preventDefault(); });
+    aqui("/maisim/simu/?projeto=1", "abreProjeto"); aqui("/maisim/simu/", "fechaProjeto");
     nav.insertAdjacentHTML("beforeend", `<a class="item ia" href="/maisim/simu/?contas=1" data-rotulo="${tr("nav.ia")}" aria-label="${tr("nav.ia")}">${ICONE_IA}<span class="ponto"></span></a>`
       + `<a class="item conta" href="/maisim/simu/?conta=1" hidden data-rotulo="${tr("nav.conta")}" aria-label="${tr("nav.conta")}">${ICONE_CONTA}<span class="ponto"></span></a>`
       + (comEscala() ? `<div class="escala"><button class="item mais" type="button" aria-label="${tr("nav.maior")}">+</button>

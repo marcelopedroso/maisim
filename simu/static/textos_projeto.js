@@ -7,6 +7,10 @@ maisimI18n.add({
   "proj.t_titulo": { pt: "a planta sai do circuito aberto (ou é digitada), o compensador sai do cruzamento e da margem que você pede, e as curvas são as da malha que roda, com a amostragem e o atraso. Os ganhos ficam nos parâmetros do painel: aqui eles são lidos, e só mudam no Usar estes ganhos",
     en: "the plant comes from the open circuit (or is typed), the compensator comes from the crossover and the margin you ask for, and the curves are those of the loop that runs, with the sampling and the delay. The gains live in the panel's parameters: here they are read, and they only change with Use these gains" },
   "proj.t_fecha": { pt: "fechar o projeto e voltar ao código", en: "close the design and go back to the code" },
+  "proj.t_fecha_trilho": { pt: "fechar o projeto e voltar ao circuito", en: "close the design and go back to the circuit" },
+  "proj.circuito": { pt: "Circuito", en: "Circuit" },
+  "proj.t_circuito": { pt: "a planta sai deste circuito, o que está aberto no editor. Clique para abrir outro", en: "the plant comes from this circuit, the one open in the editor. Click to open another" },
+  "proj.varios": { pt: "Este circuito tem mais de uma chave ou medida. Escolha abaixo as da malha que você quer projetar.", en: "This circuit has more than one switch or measurement. Choose below the ones of the loop you want to design." },
   "proj.t_larga": { pt: "tela larga: o projeto por cima do circuito", en: "wide screen: the design over the circuit" },
   "proj.t_estreita": { pt: "voltar ao painel, ao lado do circuito", en: "back to the panel, beside the circuit" },
 

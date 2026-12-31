@@ -328,13 +328,13 @@ What calculates the parameters is `maisim_control`, in script mode (the script g
 list or is typed, the design starts from the crossover and the phase margin, and the margins, the root locus and the step are those
 of the digital loop, with the delay of 4.4. Example: `exemplo_buck_compensador` (6.3).
 
-### 4.6 The design screen (the **Design** button)
+### 4.6 The design screen (**Control**, in the sidebar)
 
-The **Design** button, in the bar of the Control panel, opens the same calculations on a screen: over the circuit on a computer
+The **Control** item of the sidebar, or the **Design** button of the Control panel, opens the same calculations on a screen: over the circuit on a computer
 (the arrow button goes back to the size of the panel) and with one chart at a time on a phone. There are four cards, in the order
 of the design:
 
-1. **Plant**: the one of the open circuit (choose the command and the controlled output; the transfer function, the duty cycle and
+1. **Plant**: the one of the open circuit, named on the card (click the name to open another; with several switches or measurements, choose the command and the controlled output; the transfer function, the duty cycle and
    the operating point appear at once) or one typed in s, such as `48` and `1 + 1e-4 s + 1e-7 s^2`. The circuit's one is the
    averaged model in continuous conduction: with a motor, a transformer, a thyristor or an AC source, the screen says why it cannot
    be done, and the way out is to type it.
