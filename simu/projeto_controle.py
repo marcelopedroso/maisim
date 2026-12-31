@@ -661,7 +661,7 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
                 except mc.ControlError as e:
                     if na_interna:
                         raise
-                    raise erro("na_interna", nome=dela_int["saida"], motivo=str(traduz(e, ("pi", "type2")))) from None
+                    raise erro("na_interna", nome=dela_int["saida"], motivo=str(traduz(e))) from None
                 base_int = mc.Loop(p_int, s_int["comp"], Ts, atraso)
                 m_int = mc.Loop(p_int, com_ganho(s_int["comp"], k), Ts, atraso) if na_interna and k != 1.0 else base_int
                 out["cascata"]["interna"] = _resumo(s_int, m_int)
@@ -681,8 +681,10 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
                     if not na_interna:
                         mostra(p_ext, vista={"saida": dela["saida"], "unidade": dela["unidade"]}, entrada=f"{letra}_ref")
                         raise
-                    out["cascata"]["erro_externa"] = str(traduz(e, ("pi", "type2")))
+                    out["cascata"]["erro_externa"] = str(traduz(e))
                 out["ganho_d"] = _finito(planta.gain)
+                if p_ext is not None:                    # as duas, para o diagrama: da atuação à medida interna, e dela à saída
+                    out["cascata"]["plantas"] = {n: {"num": _lista(p.num, 5), "den": _lista(p.den, 5), "atraso": p.delay} for n, p in (("interna", p_int), ("externa", p_ext))}
                 s, malha, base = (s_int, m_int, base_int) if na_interna else (s_ext, m_ext, m_ext if k == 1.0 else mc.Loop(p_ext, s_ext["comp"]))
                 mostra(p_int if na_interna else p_ext, vista={"saida": dela_int["saida"], "unidade": dela_int["unidade"]} if na_interna else
                        {"saida": dela["saida"], "unidade": dela["unidade"]}, entrada=("u" if dig else "d") if na_interna else f"{letra}_ref")
@@ -714,7 +716,7 @@ def calcula(pedido, r, c, atuadores, redes, pwm, Ts_painel):
         muitas = e.key == "singular" and len(op.get("outras") or []) > 1   # uma carga em estrela: nenhum estado das outras chaves resolve
         out["ver_outras"] = e.key == "conduction" and bool(op.get("outras"))
         out["erro"] = lingua.tr("projeto.com_ci", nomes=", ".join(cis[:4])) if cis else \
-            lingua.tr("projeto.muitas_chaves", n=len(op["outras"]) + 1) if muitas else str(traduz(e, ("pi", "type2") if cas else TIPOS))
+            lingua.tr("projeto.muitas_chaves", n=len(op["outras"]) + 1) if muitas else str(traduz(e))
     except ErroProjeto as e:
         out["erro"] = str(e)
     return out

@@ -365,6 +365,11 @@ sample, the outer one first. A cascade needs two measurements that do not jump w
 current of an inductor will do; the current of the switch will not. The options are the circuit's meters: to have another one, add a
 voltmeter or an ammeter.
 
+The **How the two loops connect** card shows the path of the signal in blocks. Loop 1 is the outer one and loop 2, the inner one: `C₁(s)` and
+`C₂(s)` are the controllers, `G₂(s)` goes from the actuation to the inner measurement, and `G₁(s)`, from there to the output. The output of `C₁` is
+the request of loop 2. Each block brings the transfer function with the numbers of the open circuit. Clicking a loop takes the fields and
+the charts to it, and the type of each controller (PI, type II, type III or PID) is chosen in its own block.
+
 **When the plant does not come from the circuit** (a motor, a transformer, a three-phase inverter), the cascade also takes the two of
 them **typed**: the inner one, from the actuation to the inner measurement, and the outer one, from the inner measurement to the output. In
 `exemplo_motor_cc`, with the actuation in volts, the current's is `1` over `0.5 + 5e-3 s` (Ra and La), and the speed's, `1` over `5e-3 s`

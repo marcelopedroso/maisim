@@ -5,6 +5,8 @@
 //    mesmo que o Python; com o limite baixo, a corrente pedida para nele, no calculado e no simulado
 // 3. boost, buck e buck-boost (a saída negativa), com o PWM do circuito: as mesmas contas conferem
 // 4. voltar para uma malha: os números de antes voltam, e o painel de cascata não serve para ela; sem uma segunda medida, o motivo
+// 6. o diagrama das malhas: os nomes C1, G1 (externa) e C2, G2 (interna), as funções com os números da malha, a troca de malha e de tipo nos
+//    próprios blocos, em seis larguras; e o PID e o tipo III, criados e simulados
 // 5. as duas plantas digitadas (o motor CC): os ganhos do painel lidos e trocados, e tudo de volta depois de trocar a fonte ou recarregar
 const { chromium } = require("playwright");
 const { PAGINA_URL, SIMU_URL } = require("./_servidor.js");
@@ -40,7 +42,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     if (faz("1")) {
       await entra("exemplos/exemplo_buck_compensador.ipes"); ok(await R(() => $("pj-duas").hidden), "sem cascata, uma malha só"); await cascata(); const dica = await txt("#pj-medidas"); ok(/medidores do circuito/.test(dica) && /chave: v_sw\./.test(dica), `a lista da interna diz de onde vem e o que ficou de fora: "${dica}"`); let c = await cC(), v = await R(() => ({ abas: $("pj-malha").textContent, tipos: [...document.querySelectorAll("#pj-tipo [data-v]")].filter((x) => x.offsetWidth).map((x) => x.dataset.v).join(), tex: $("pj-gs").textContent, nota: $("pj-gs-nota").hidden, resumo: $("pj-resumo").textContent, vaza: [...document.querySelectorAll("#ctl-projeto .pj-cartao")].filter((x) => x.scrollWidth > x.clientWidth + 1).length, conj: $("pj-conj-l").hidden, cria: $("pj-cria").hidden, usa: $("pj-usa").hidden }));
       ok(!c.erro && c.saida === "i_L" && c.externa.estavel && c.interna.estavel && Math.abs(c.externa.pm - 60) < 0.5 && Math.abs(c.interna.pm - 60) < 0.5 && c.interna.fc / c.externa.fc > 4.5, `a sugestão: v_o em ${Math.round(c.externa.fc)} Hz e i_L em ${Math.round(c.interna.fc)} Hz, as duas com 60 graus`);
-      ok(/Externa v_o/.test(v.abas) && /Interna i_L/.test(v.abas) && v.tipos === "pi,type2" && /ref/.test(v.tex) && !v.nota && /v_o/.test(v.resumo) && /i_L/.test(v.resumo) && !v.vaza && v.conj && !v.cria && v.usa, `as duas abas, com os números: ${v.resumo.trim()}`);
+      ok(/Externa v_o/.test(v.abas) && /Interna i_L/.test(v.abas) && v.tipos === "pi,type2,type3,pid" && /ref/.test(v.tex) && !v.nota && /v_o/.test(v.resumo) && /i_L/.test(v.resumo) && !v.vaza && v.conj && !v.cria && v.usa, `as duas abas, com os números: ${v.resumo.trim()}`);
       const antes = c.externa.fc; await aba("interna"); let i = await R(() => ({ fc: $("pj-fc").value, y: $("pj-degrau").textContent, bt: $("pj-ve").textContent, nota: $("pj-gs-nota").hidden }));
       ok(/3,8 kHz/.test(i.fc) && /i_L/.test(i.y) && /i_Ld$/.test(i.bt) && i.nota, `a aba Interna: cruzamento ${i.fc}, o degrau é o da corrente`);
       await poe("fc", "6k"); await poe("pm", "50"); c = await cC(); ok(Math.abs(c.interna.fc - 6000) < 5 && Math.abs(c.interna.pm - 50) < 0.5 && c.externa.fc > antes, `a interna em 6 kHz com 50 graus: a externa sugerida sobe de ${Math.round(antes)} para ${Math.round(c.externa.fc)} Hz`);
@@ -81,6 +83,22 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       await entra("exemplos/exemplo_buck.ipes"); await R(() => maisimI18n.muda("en")); await pg.waitForTimeout(500); await calma(); await cascata();
       const en = await R(() => { const t = $("ctl-projeto").innerText + [...document.querySelectorAll("#ctl-projeto [title]")].map((x) => x.title).join(" "); return { t, pt: t.match(/\b(margem|malha|planta|ganho|cruzamento|saída|painel|interna|externa|cascata|corrente|limite)\b/gi) || [] }; });
       ok(/Outer v_o/.test(en.t) && /Inner i_L/.test(en.t) && !en.pt.length, `em inglês, sem português à vista ${en.pt.join(", ")}`); await R(() => maisimI18n.muda("pt")); await pg.waitForTimeout(300);
+    }
+    // 6. o diagrama das malhas
+    if (faz("8")) {
+      await entra("exemplos/exemplo_buck_compensador.ipes"); const nomes = () => R(() => [...document.querySelectorAll("#pj-ml .ml-n em")].map((x) => x.textContent).join()), tipos = () => R(() => [...document.querySelectorAll("#pj-ml .ml-tipo")].map((x) => x.value).join());
+      ok(await nomes() === "C(s),G(s)" && await tipos() === "type3" && !(await R(() => document.querySelector(".ml-int"))), `uma malha: ${await nomes()}, com o tipo do painel`); await cascata();
+      const fios = await R(() => [...document.querySelectorAll("#pj-ml .ml-l b")].map((x) => x.textContent).join(" ")), tex = await R(() => [...document.querySelectorAll("#pj-ml .ml-f")].map((x) => x.textContent)), c0 = await cC();
+      ok(await nomes() === "C1(s),C2(s),G2(s),G1(s)" && fios === "vref iref d iL vo" && /4,855/.test(tex[2]) && tex[3].replace(/[^0-9,]/g, "").endsWith("10"), `as duas, na ordem do sinal: ${fios}; G2 e G1 com os números do circuito`);
+      await pg.click('#pj-ml .ml-int .ml-t'); await calma(); const naI = await R(() => projeto.estado.r.cascata.malha); await pg.click('#pj-ml .ml-b[data-b="g1"]'); await calma(); ok(naI === "interna" && await R(() => projeto.estado.r.cascata.malha) === "externa", "clicar numa malha do desenho leva os campos e os gráficos para ela");
+      await pg.selectOption(".ml-tipo[data-m=interna]", "type3"); await calma(); await pg.selectOption(".ml-tipo[data-m=externa]", "pid"); await calma(); const c1 = await cC(), p1 = await R(() => projeto.estado.r.painel.parametros.filter((x) => x.valor).map((x) => x.nome).join(" "));
+      ok(c1.externa.tipo === "pid" && c1.interna.tipo === "type3" && Math.abs(c1.externa.fc - c0.externa.fc) < 2 && Math.abs(c1.externa.pm - c0.externa.pm) < 1 && c1.externa.estavel && c1.interna.estavel && /fz2_v fp1_v ki_i/.test(p1) && /fp2_i/.test(p1), `o tipo no próprio bloco: ${await tipos()}, com o mesmo cruzamento e a mesma margem`);
+      for (const [w, h] of [[1920, 950], [1600, 1000], [1366, 768], [1240, 860], [860, 900], [390, 860]]) { await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(500);
+        const m = await R(() => { const e = $("pj-ml"), o = e.getBoundingClientRect(), rs = [...e.querySelectorAll(".ml-b, .ml-s, .ml-l b, .ml-l small, .ml-t")].filter((x) => x.offsetParent).map((x) => [x.textContent.slice(0, 14), x.getBoundingClientRect()]), bate = [];
+          rs.forEach(([n, a], i) => { if (a.right > o.right + 1 || a.left < o.left - 1) bate.push("fora: " + n); rs.slice(i + 1).forEach(([k, b2]) => { if (a.left < b2.right - 1 && b2.left < a.right - 1 && a.top < b2.bottom - 1 && b2.top < a.bottom - 1) bate.push(`${n} × ${k}`); }); });
+          return { bate, cabe: e.scrollWidth <= e.clientWidth + 1, pe: e.classList.contains("em-pe") }; });
+        ok(!m.bate.length && m.cabe && m.pe === w < 1000, `${w} px: o desenho cabe, ${m.pe ? "em pé" : "deitado"}, sem nada por cima de nada ${m.bate.join("; ")}`); }
+      await pg.setViewportSize({ width: 1600, height: 1000 }); await pg.waitForTimeout(500); await cria(); const p = await pars(), s = await simula(); ok(p.fz2_v > 0 && p.fp2_i > 0 && s.rel != null && s.rel < 0.08, `PID por fora e tipo III por dentro, criados e simulados: ${s.frase}`); await pg.screenshot({ path: "projeto_cascata_diagrama.png" });
     }
     // 5. as duas plantas digitadas: o motor CC, que não dá a planta pelo desenho
     if (faz("7")) {

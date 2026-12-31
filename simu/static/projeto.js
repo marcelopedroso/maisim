@@ -55,9 +55,10 @@ const projeto = (() => {
   }
   const DA_MALHA = ["tipo", "fc", "pm", "fp"], limpo = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ""));
   const soMedida = () => { const i = st.est.interna || {}; return i.saida ? { saida: i.saida } : {}; };
+  const tipoDe = (c) => (c.fz2 && c.fp2 ? "type3" : c.fz2 ? "pid" : c.fp1 ? "type2" : "pi");
   // mexeu no cruzamento, na margem ou no tipo com os ganhos do painel à vista: o projeto parte deles (em cascata, nas duas malhas)
   function parte(e, c, m) {
-    e = { ...e }; if (!e.tipo) e.tipo = c.fz2 && c.fp2 ? "type3" : c.fz2 ? "pid" : c.fp1 ? "type2" : "pi";
+    e = { ...e }; if (!e.tipo) e.tipo = tipoDe(c);
     if (m.fc && !e.fc) e.fc = +m.fc.toPrecision(3);
     if (m.pm && !e.pm) e.pm = Math.min(85, Math.max(5, Math.round(m.pm)));   // parte da margem de agora, se um compensador chega a ela
     if (c.fp1 && !("fp" in e) && e.tipo !== "pid" && e.tipo !== "pi") e.fp = c.fp1;
@@ -96,7 +97,7 @@ const projeto = (() => {
   const DIGITADAS = ["num", "den", "inum", "iden", "cnum", "cden"];   // a planta de uma malha, e as duas da cascata: a interna e a externa
   const regua = (id, chave) => `<input type="range" class="pj-regua" id="pj-${id}-r" min="0" max="1000" step="1" aria-label="${escT(tr(`proj.${chave}`))}">`;
   // os cartões do formulário recolhem no título, e o resumo fica à vista. A amostragem, que quase sempre é a do painel, começa recolhida
-  const DOBRAS = "maisim-simu-projeto-dobras", dobradas = (() => { try { return new Set(JSON.parse(localStorage.getItem(DOBRAS) || '["amostragem"]')); } catch (e) { return new Set(["amostragem"]); } })();
+  const FECHADAS = MOVEL ? ["amostragem", "malhas"] : ["amostragem"], DOBRAS = "maisim-simu-projeto-dobras", dobradas = (() => { try { return new Set(JSON.parse(localStorage.getItem(DOBRAS)) || FECHADAS); } catch (e) { return new Set(FECHADAS); } })();
   const dobra = (n, c) => `<button type="button" class="pj-dobra-bt" data-dobra="${c}" title="${escT(tr("proj.t_dobra"))}"><b class="pj-n">${n}</b><span>${escT(tr(`proj.${c}`))}</span></button><span class="pj-mini"></span>`;
   function poeDobras(minis) {
     qq(".pj-dobra").forEach((s) => { const on = !dobradas.has(s.dataset.c); s.classList.toggle("fechada", !on); s.querySelector(".pj-dobra-bt").setAttribute("aria-expanded", String(on)); s.querySelector(".pj-corpo").hidden = !on; s.querySelector(".pj-mini").textContent = on ? "" : minis[s.dataset.c] || ""; });
@@ -122,12 +123,14 @@ const projeto = (() => {
           <span class="pj-leg" id="pj-deg-leg"></span>
           <svg id="pj-degrau" height="0" role="img" aria-label="${escT(tr("proj.a_degrau"))}"></svg></section></div>
       </div>
+      <section class="pj-cartao pj-dobra" id="pj-malhas" data-c="malhas" hidden><h4><button type="button" class="pj-dobra-bt" data-dobra="malhas" title="${escT(tr("proj.t_dobra"))}"><span id="pj-ml-tit"></span></button><span class="pj-mini"></span></h4>
+        <div class="pj-corpo"><div id="pj-ml"></div><div id="pj-ml-eq"></div><p class="pj-dica" id="pj-ml-nota"></p></div></section>
       <div class="pj-form">
         <p id="pj-erro" role="alert" hidden></p>
         <section class="pj-cartao pj-dobra" data-c="planta"><h4>${dobra(1, "planta")}</h4><div class="pj-corpo">
           ${segm("pj-fonte", [["circuito", tr("proj.f_circuito"), tr("proj.t_f_circuito")], ["digitada", tr("proj.f_digitada"), tr("proj.t_f_digitada")]], "circuito")}
           <div class="pj-campo pj-arq"><span>${escT(tr("proj.circuito"))}</span>${MOVEL ? '<b id="pj-arq"><span></span></b>' : `<button type="button" id="pj-arq" title="${escT(tr("proj.t_circuito"))}"><span></span></button>`}</div>
-          <div id="pj-gs"></div><p class="pj-dica" id="pj-gs-nota" hidden>${escT(tr("proj.g_ideal"))}</p>
+          <div id="pj-gs"></div><p class="pj-dica" id="pj-gs-nota" hidden></p>
           <div id="pj-circ">
             <p class="pj-dica" id="pj-varios" hidden>${escT(tr("proj.varios"))}</p>
             <label class="pj-campo"><span>${escT(tr("proj.comando"))}</span><select id="pj-comando" title="${escT(tr("proj.t_comando"))}"></select></label>
@@ -207,6 +210,8 @@ const projeto = (() => {
     q("#pj-usa").onclick = usa; q("#pj-cria").onclick = cria; q("#pj-simula").onclick = simulaECompara; q("#pj-ver").onclick = verCodigo; q("#pj-exporta").onclick = () => exportaC();
     qq("[data-dobra]").forEach((b) => { b.onclick = () => { const c = b.dataset.dobra; if (!dobradas.delete(c)) dobradas.add(c); try { localStorage.setItem(DOBRAS, JSON.stringify([...dobradas])); } catch (e) { /* vale até recarregar */ } desenha(); }; });
     for (const id of ["pj-ganho", "pj-fase"]) ligaBode(q(`#${id}`), id === "pj-fase");
+    q("#pj-ml").addEventListener("click", (e) => { const m = !e.target.closest("select") && e.target.closest("[data-malha]"); if (m && cas() && (m.dataset.malha === "interna") !== naInt()) q(`#pj-malha [data-v=${m.dataset.malha}]`).click(); });
+    q("#pj-ml").addEventListener("change", (e) => { const s = e.target.closest(".ml-tipo"); if (!s) return; if (cas()) st.est.malha = s.dataset.m; vaiProjetar({ tipo: s.value, fp: null }); });   // o tipo, no próprio bloco: a tela vai para a malha dele
     ligaBalao(q("#pj-degrau")); ligaBalao(q("#pj-raizes"));
   }
   const faixaFc = () => { const r = st.r || {}, f = (r.bode && r.bode.f) || [10, 1e4], topo = r.Ts ? 0.45 / r.Ts : f[f.length - 1]; return [topo / 1000, topo]; };
@@ -225,16 +230,74 @@ const projeto = (() => {
     return partes.map(([s, t], i) => (i || s === "-" ? ` ${s} ` : "") + t).join("") || "0";
   }
   const noTex = (n) => (/^[A-Za-z]$/.test(n) ? n : /^[A-Za-z]_[A-Za-z0-9]+$/.test(n) ? `${n[0]}_{\\mathrm{${n.slice(2)}}}` : `\\mathrm{${String(n).replace(/[^A-Za-z0-9.]/g, "\\_")}}`);   // i_L, v_ref
+  const emTex = (tex) => { try { return window.katex.renderToString(tex, { throwOnError: false, output: "html" }); } catch (e) { return escT(tex); } };
+  function fracTex(p) {                                  // {num, den, atraso} em LaTeX, com o termo constante do denominador em 1
+    const base = p.den[p.den.length - 1] || p.den.find((x) => x) || 1, n = p.num.map((x) => x / base), d = p.den.map((x) => x / base);
+    const atr = p.atraso ? `\\,e^{-${dec(p.atraso * 1e6, 2).replace(",", "{,}")}\\cdot 10^{-6}s}` : "";
+    return d.length === 1 ? `${polinomio(n)}${atr}` : `\\dfrac{${polinomio(n)}}{${polinomio(d)}}${atr}`;
+  }
+  function compTex(c, kp) {                              // o compensador: Kp + Ki/s, ou ki vezes os zeros sobre s vezes os polos
+    const vezes = (fs, k) => fs.filter(Boolean).reduce((a, f) => { const w = 1 / (2 * Math.PI * f), b = [...a.map((x) => x * w), 0]; a.forEach((x, i) => { b[i + 1] += x; }); return b; }, [k]);   // do maior expoente para o menor
+    if (!c.fz2 && !c.fp1 && !c.fp2) return c.fz1 ? `${polinomio([kp])} ${c.ki < 0 ? "-" : "+"} \\dfrac{${polinomio([Math.abs(c.ki)])}}{s}` : `\\dfrac{${polinomio([c.ki])}}{s}`;
+    const den = vezes([c.fp1, c.fp2], 1); return `\\dfrac{${polinomio(vezes([c.fz1, c.fz2], c.ki))}}{${den.length > 1 ? `s\\,(${polinomio(den)})` : "s"}}`;
+  }
   const encolhe = (el) => {                               // a equação de um circuito maior cabe na largura do cartão (até 8 px; depois, rola)
     el.style.fontSize = ""; if (el.clientWidth && el.scrollWidth > el.clientWidth) el.style.fontSize = `${Math.max(8, 0.98 * parseFloat(getComputedStyle(el).fontSize) * el.clientWidth / el.scrollWidth).toFixed(2)}px`; };
   function desenhaPlanta(r) {
     const p = r.planta, el = q("#pj-gs");
     if (!p) { el.innerHTML = ""; delete el.dataset.tex; return; }   // (a mesma planta de volta é escrita de novo)
-    const base = p.den[p.den.length - 1] || p.den.find((x) => x) || 1, n = p.num.map((x) => x / base), d = p.den.map((x) => x / base);
-    const atr = p.atraso ? `\\,e^{-${dec(p.atraso * 1e6, 2).replace(",", "{,}")}\\cdot 10^{-6}s}` : "", G = p.vista ? `\\dfrac{${noTex(p.vista.saida)}}{${noTex(p.entrada)}}` : "G(s)", tex = d.length === 1 ? `${G} = ${polinomio(n)}${atr}` : `${G} = \\dfrac{${polinomio(n)}}{${polinomio(d)}}${atr}`;
+    const G = p.vista ? `\\dfrac{${noTex(p.vista.saida)}}{${noTex(p.entrada)}}` : "G(s)", tex = `${G} = ${fracTex(p)}`;
     if (el.dataset.tex === tex) { encolhe(el); return; } el.dataset.tex = tex;
-    try { el.innerHTML = window.katex.renderToString(tex, { throwOnError: false, output: "html" }); } catch (e) { el.textContent = tex; }
-    encolhe(el);
+    el.innerHTML = emTex(tex); encolhe(el);
+  }
+  // o diagrama de blocos: cada malha compara o pedido com a medida, e a externa entrega à interna o pedido dela. Os blocos levam a função
+  // de transferência com os números deste circuito; os fios são traçados depois, sobre onde os blocos ficaram (deitado, ou em pé no estreito)
+  const nomeH = (n) => { const m = /^([A-Za-z])_([A-Za-z0-9]+)$/.exec(n); return m ? `<i>${m[1]}</i><sub>${m[2]}</sub>` : /^[A-Za-z]$/.test(n) ? `<i>${n}</i>` : escT(n); };
+  function desenhaMalhas(r) {
+    const C = cas() ? r.cascata : null, p = r.planta, dig = digit(), da = !!(p && r.compensador && r.margens && !r.erro && (!C || (C.plantas && C.externa && C.interna)));
+    q("#pj-malhas").hidden = !da; caixa().classList.toggle("pj-cm", da); if (!da) return "";
+    const y = p.saida || "y", ref = r.referencia || `${(y.match(/[A-Za-z]/) || ["y"])[0].toLowerCase()}_ref`, u = dig || p.tipo_comando === "fonte" ? "u" : p.vbase ? "v" : "d", i = C && C.saida, eInt = naInt(), un1 = C && C.limites;
+    q("#pj-ml-tit").textContent = tr(C ? "proj.ml_titulo" : "proj.ml_titulo_1");
+    const bloco = (id, tit, tex, mais = "") => `<div class="ml-b" data-b="${id}"><span class="ml-x">${tit}</span><span class="ml-n"><em>${nomeH(C ? `${id[0].toUpperCase()}_${id[1]}` : id[0].toUpperCase())}(<i>s</i>)</em>${mais}</span><div class="ml-f">${emTex(tex)}</div></div>`, soma = (id) => `<div class="ml-s" data-b="${id}"><i>+</i><i>−</i></div>`;
+    const fio = (id, nome, sub) => `<div class="ml-l" data-b="${id}"><b>${nomeH(nome)}</b><small>${escT(sub)}</small></div>`;
+    const controle = (k, nome, c) => bloco(`c${k}`, escT(tr("proj.ml_controle")).replace("{x}", nomeH(nome)), compTex(c.compensador, c.kp), `<select class="ml-tipo" data-m="${k === 2 ? "interna" : "externa"}" title="${escT(tr("proj.t_ml_tipo"))}" aria-label="${escT(tr("proj.t_ml_tipo"))}">${TIPOS.map((t) => `<option value="${t}"${t === tipoDe(c.compensador) ? " selected" : ""}>${escT(tr(`proj.${t}`))}</option>`).join("")}</select>`), planta = (k, de, ate, g) => bloco(`g${k}`, escT(tr(dig ? "proj.ml_planta" : "proj.ml_circuito")).replace("{de}", nomeH(de)).replace("{ate}", nomeH(ate)), fracTex(g));
+    const tit = (k, nome, m) => `<button type="button" class="ml-t" data-malha="${k}" aria-pressed="${(k === "interna") === eInt}" title="${escT(tr("proj.t_ml_malha"))}"><b>${escT(tr(`proj.ml_${k}`))}:</b> ${nomeH(nome)} · ${m.estavel ? `${hz(m.fc)} · ${dec(m.pm, 0)}°` : escT(tr("proj.instavel"))}</button>`;
+    const uS = tr(u === "u" ? "proj.ml_u" : u === "v" ? "proj.ml_v" : "proj.ml_d"), entra = fio("ref", ref, tr("proj.ml_ref")), sai = fio("y", y, tr("proj.ml_y")), el = q("#pj-ml");
+    el.className = C ? `duas ${eInt ? "na-interna" : "na-externa"}` : "uma";
+    const html = `<svg width="0" height="0" aria-hidden="true"></svg>` + (C ? `<div class="ml-ext" data-malha="externa">${tit("externa", y, C.externa.margens)}${entra}${soma("s1")}${controle(1, y, C.externa)}${fio("iref", refInt(C), un1 ? tr("proj.ml_iref_lim", { de: dec(un1[0], 2), ate: un(un1[1], C.unidade, 3) }) : tr("proj.ml_iref"))}
+      <div class="ml-int" data-malha="interna">${tit("interna", i, C.interna.margens)}${soma("s2")}${controle(2, i, C.interna)}${fio("u", u, uS)}${planta(2, u, i, C.plantas.interna)}<span class="ml-p" data-b="p2"></span></div>
+      ${fio("i", i, tr("proj.ml_i"))}${planta(1, i, y, C.plantas.externa)}<span class="ml-p" data-b="p1"></span>${sai}</div>`
+      : `<div class="ml-ext">${entra}${soma("s1")}${controle(1, y, r)}${fio("u", u, uS)}${planta(1, u, y, p)}<span class="ml-p" data-b="p1"></span>${sai}</div>`);
+    if (el._html !== html) {                             // (o mesmo desenho fica: um menu de tipo aberto não se fecha)
+      const foco = el.contains(document.activeElement) && document.activeElement.dataset.m; el._html = html; el.innerHTML = html;
+      if (foco) { const s = el.querySelector(`.ml-tipo[data-m=${foco}]`); if (s) s.focus(); }
+    }
+    // cabe na largura: letra um pouco menor; depois só os nomes curtos dos blocos (C, G); depois sem as legendas dos fios; no estreito, em pé
+    const s0 = el.querySelector("svg"); s0.setAttribute("width", 0); s0.setAttribute("height", 0);
+    const letra = (de, ate) => { for (let px = de; px >= ate; px--) { el.querySelectorAll(".ml-f").forEach((f) => { f.style.fontSize = `${px}px`; }); if (el.scrollWidth <= el.clientWidth + 1) return true; } return false; };
+    if (el.clientWidth < (C ? 640 : 430) || !(letra(13, 10) || (el.classList.add("aperta"), letra(13, 11)) || (el.classList.add("curta"), letra(13, 9)))) { el.classList.remove("aperta", "curta"); el.classList.add("em-pe"); letra(13, 9); }
+    const eq = C ? [["interna", `T_2 = \\dfrac{${noTex(i)}}{${noTex(refInt(C))}} = \\dfrac{C_2\\,G_2}{1 + C_2\\,G_2}`, tr("proj.ml_eq_i")], ["externa", `L_1 = C_1 \\cdot T_2 \\cdot G_1`, tr("proj.ml_eq_v")]] : [];
+    q("#pj-ml-eq").innerHTML = eq.map(([k, t, s]) => `<span class="${(k === "interna") === eInt ? "ativa" : ""}"><small>${escT(s)}</small>${emTex(t)}</span>`).join("");
+    let nota = tr("proj.ml_nota_1", { y, ref, u });
+    if (C) { const a = C.interna.margens, b = C.externa.margens, n = a.fc && b.fc ? a.fc / b.fc : 0, N = dec(n, n < 10 ? 1 : 0); nota = !a.estavel || !b.estavel ? tr("proj.ml_nota_inst") : tr(n < 4 ? "proj.ml_nota_perto" : "proj.ml_nota", { n: N, ref: refInt(C), i, y }); }
+    q("#pj-ml-nota").textContent = nota;
+    fiosMalhas();
+    return C ? `${ref} → ${refInt(C)} → ${u} → ${i} → ${y}` : `${ref} → ${u} → ${y}`;
+  }
+  function fiosMalhas() {
+    const el = q("#pj-ml"), svg = el.querySelector("svg"); if (!svg || !el.offsetWidth) return;
+    const pe = el.classList.contains("em-pe"), O = el.getBoundingClientRect(), W = el.scrollWidth, H = el.offsetHeight; svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    // a: o começo e o fim de cada peça no sentido do sinal; m: o eixo do fio, o mesmo para todas
+    const cx = (n) => { const e = el.querySelector(`[data-b="${n}"]`); if (!e) return null; const b = e.getBoundingClientRect(); return pe ? { a: b.top - O.top, z: b.bottom - O.top, m: (b.left + b.right) / 2 - O.left, l: b.left - O.left } : { a: b.left - O.left, z: b.right - O.left, m: (b.top + b.bottom) / 2 - O.top, l: b.bottom - O.top }; };
+    const xy = (s, t) => (pe ? `${t.toFixed(1)} ${s.toFixed(1)}` : `${s.toFixed(1)} ${t.toFixed(1)}`), eixo = cx("s1").m; let d = "", pontas = "", nos = "";
+    const seta = (s, t, dir) => { pontas += dir === "volta" ? (pe ? `M${t - 8} ${s - 4}L${t} ${s}L${t - 8} ${s + 4}Z` : `M${s - 4} ${t + 8}L${s} ${t}L${s + 4} ${t + 8}Z`) : (pe ? `M${t - 4} ${s - 8}L${t} ${s}L${t + 4} ${s - 8}Z` : `M${s - 8} ${t - 4}L${s} ${t}L${s - 8} ${t + 4}Z`); };
+    const seguida = [...el.querySelectorAll(".ml-b, .ml-s")].map((e) => cx(e.dataset.b)), ini = cx("ref"), fim = cx("y");
+    let antes = ini.a; for (const c of seguida) { d += `M${xy(antes, eixo)}L${xy(c.a, eixo)}`; seta(c.a, eixo); antes = c.z; }
+    d += `M${xy(antes, eixo)}L${xy(fim.z, eixo)}`; seta(fim.z, eixo);
+    const volta = (no, soma, caixaEl) => { const n = cx(no), s = cx(soma), b = caixaEl.getBoundingClientRect(), fora = pe ? b.left - O.left + (no === "p2" ? 13 : 12) : b.bottom - O.top - (no === "p2" ? 12 : 11), sn = (n.a + n.z) / 2, ss = (s.a + s.z) / 2, borda = s.l;
+      d += `M${xy(sn, eixo)}L${xy(sn, fora)}L${xy(ss, fora)}L${xy(ss, borda)}`; seta(ss, borda, "volta"); const [nx, ny] = pe ? [eixo, sn] : [sn, eixo]; nos += `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="3"/>`; };
+    volta("p1", "s1", el.querySelector(".ml-ext")); if (el.querySelector(".ml-int")) volta("p2", "s2", el.querySelector(".ml-int"));
+    svg.innerHTML = `<path class="fio" d="${d}"/><path class="ponta" d="${pontas}"/>${nos}`;
   }
   function desenha() {
     if (caixa().hidden) return;
@@ -244,12 +307,12 @@ const projeto = (() => {
     marca("pj-vista", st.vista); marca("pj-plano", r.Ts ? st.plano : "s"); marca("pj-ve", st.ve); q("#pj-plano").hidden = !r.Ts;
     q("#pj-arq span").textContent = $("bt-modelo").querySelector("span").textContent.trim().replace(/\.ipes$/, ""); q(".pj-arq").hidden = dig; if (!MOVEL) q("#pj-arq").title = `${q("#pj-arq span").textContent}: ${tr("proj.t_circuito")}`; q("#pj-varios").hidden = op.comandos.length < 2 && op.medidas.length < 2;
     marca("pj-fonte", dig ? "digitada" : "circuito"); q("#pj-circ").hidden = dig; q("#pj-dig").hidden = !dig;
-    desenhaPlanta(r);
+    desenhaPlanta(r); const miniMalhas = desenhaMalhas(r);
     lista("pj-comando", op.comandos.map((c) => [c.id, c.rotulo]), p.comando || st.est.comando);
     lista("pj-saida", op.medidas.map((x) => [x.nome, `${x.nome} (${x.tipo})`]), p.saida || st.est.saida);
     q("#pj-circ").classList.toggle("vazio", !op.comandos.length);
     const chave = p.tipo_comando !== "fonte", pt = p.ponto;
-    q("#pj-l-alvo").hidden = !chave; if (pt) poe("alvo", un(pt.saida, unidS(), 4)); q("#pj-gs-nota").hidden = !C || eInt || !p.vista;
+    q("#pj-l-alvo").hidden = !chave; if (pt) poe("alvo", un(pt.saida, unidS(), 4)); q("#pj-gs-nota").hidden = !C || eInt || !p.vista; if (C && p.vista) q("#pj-gs-nota").textContent = tr("proj.g_ideal", { ref: refInt(C), y: p.vista.saida, i: C.saida });
     q("#pj-ponto").innerHTML = pt ? [pt.d != null ? `<span>d = <b>${dec(pt.d, 3)}</b></span>` : "", ...Object.entries(pt.estados).map(([k, v]) =>
       `<span>${escT(k)}: <b>${un(v, k.startsWith("L") ? "A" : "V", 3)}</b>${k.startsWith("L") && pt.ondulacao[k] ? ` <small>Δ ${un(pt.ondulacao[k], "A", 2)}</small>` : ""}</span>`)].join("") : "";   // i18n-ok (símbolos)
     q("#pj-mais").hidden = !chave; poe("fpwm", st.est.fpwm || op.fpwm ? un(st.est.fpwm || op.fpwm, "Hz") : "");
@@ -271,7 +334,7 @@ const projeto = (() => {
       for (const [k, nome] of [["externa", p.saida], ["interna", C.saida]]) { const x = C[k], mk = x && x.margens; q(`#pj-malha [data-v=${k}]`).innerHTML = `${escT(tr(`proj.${k}`))} <em>${escT(nome)}</em><small>${!mk ? "–" : mk.estavel ? `${hz(mk.fc)} · ${dec(mk.pm, 0)}°` : escT(tr("proj.instavel"))}</small>`; }
     }
     q("#pj-conj-l").hidden = cas() || op.conjuntos.length < 2; lista("pj-conjunto", op.conjuntos.map((c) => [c.id, Object.values(c.nomes).join(", ")]), r.conjunto);
-    marca("pj-tipo", painel ? "" : r.tipo || spec().tipo); q("#pj-tipo").hidden = painel; qq("#pj-tipo [data-v]").forEach((b2) => { b2.hidden = cas() && (b2.dataset.v === "type3" || b2.dataset.v === "pid"); });
+    marca("pj-tipo", painel ? "" : r.tipo || spec().tipo); q("#pj-tipo").hidden = painel;
     poe("fc", hz(painel ? m && m.fc : spec().fc || r.fc)); poe("pm", `${dec(painel ? m && m.pm : spec().pm || r.pm, painel ? 1 : 0)}°`);
     const temPolo = !painel && (r.tipo === "type2" || r.tipo === "type3"); q("#pj-l-fp").hidden = !temPolo; if (temPolo) poe("fp", spec().fp ? hz(spec().fp) : tr("proj.auto"));
     const [a, b] = faixaFc(), fc = (painel ? m && m.fc : spec().fc || r.fc) || a, pm = (painel ? m && m.pm : spec().pm || r.pm) || 60;
@@ -302,7 +365,7 @@ const projeto = (() => {
     q("#pj-compara").textContent = st.simulando ? tr("proj.simulando") : cv ? tr("proj.compara_ok", { dif: un(cv.diferenca, unidS(), 2), pct: dec(100 * cv.rel, 1), deg: un(Math.abs(cv.tamanho), unidS(), 3) }) + (cv.dt && cv.dt < 0.99 * lerNumero(sim.par.dt) ? ` ${tr("proj.compara_passo", { dt: seg(cv.dt) })}` : "") + (cv.avisos || []).map((x) => ` ${x}`).join("") : st.compMsg;
     q("#pj-compara").classList.toggle("aviso", !!(cv && (cv.avisos || []).length));
     resumo(r, m); explica(r, m, p);
-    poeDobras({ planta: dig ? tr("proj.f_digitada") : p.saida ? `${(op.comandos.find((c) => c.id === p.comando) || {}).rotulo || ""} → ${p.saida}` : "", sintonia: C && C.externa && C.interna ? ["externa", "interna"].map((k) => `${tr(`proj.${k}`)} ${C[k].margens.estavel ? hz(C[k].margens.fc) : tr("proj.instavel")}`).join(" · ") : m && m.estavel ? `${painel ? "" : tr(`proj.${r.tipo}`) + " · "}${hz(m.fc)} · ${dec(m.pm, 0)}°` : m ? tr("proj.instavel") : "",
+    poeDobras({ malhas: miniMalhas, planta: dig ? tr("proj.f_digitada") : p.saida ? `${(op.comandos.find((c) => c.id === p.comando) || {}).rotulo || ""} → ${p.saida}` : "", sintonia: C && C.externa && C.interna ? ["externa", "interna"].map((k) => `${tr(`proj.${k}`)} ${C[k].margens.estavel ? hz(C[k].margens.fc) : tr("proj.instavel")}`).join(" · ") : m && m.estavel ? `${painel ? "" : tr(`proj.${r.tipo}`) + " · "}${hz(m.fc)} · ${dec(m.pm, 0)}°` : m ? tr("proj.instavel") : "",
       amostragem: st.est.digital === false ? tr("proj.analogico") : r.Ts ? `Ts ${seg(r.Ts)} · ${tr("proj.atraso").toLowerCase()} ${seg(r.atraso)}` : "", no_circuito: !pn ? "" : tr(pn.igual && temGanhos ? "proj.mini_igual" : "proj.mini_difere") });   // i18n-ok (símbolos)
     const graficos = () => { grafBode(r); grafRaizes(r); grafDegrau(r, cv); };
     mede(); graficos(); if (mede()) graficos();
@@ -312,7 +375,7 @@ const projeto = (() => {
   }
   function resumo(r, m) {
     if (cas() && r.cascata && !r.erro) {
-      const C = r.cascata; q("#pj-resumo").innerHTML = [["externa", r.planta.saida], ["interna", C.saida]].map(([k, nome]) => { const x = C[k] && C[k].margens; return !x ? "" : `<span class="pj-r2 ${!x.estavel || x.pm < 30 ? "ruim" : x.pm < 45 ? "medio" : "bom"}"><em>${escT(nome)}</em> <b>${x.estavel ? `${hz(x.fc)} · ${dec(x.pm, 0)}° · ${x.gm ? `${dec(x.gm)}×` : "∞"}` : escT(tr("proj.instavel"))}</b></span>`; }).join("");   // i18n-ok (símbolos)
+      const C = r.cascata; q("#pj-resumo").innerHTML = [["externa", r.planta.saida], ["interna", C.saida]].map(([k, nome]) => { const x = C[k] && C[k].margens; return !x ? "" : `<span title="${escT(tr("proj.t_tres"))}" class="pj-r2 ${!x.estavel || x.pm < 30 ? "ruim" : x.pm < 45 ? "medio" : "bom"}"><em>${escT(nome)}</em> <b>${x.estavel ? `${hz(x.fc)} · ${dec(x.pm, 0)}° · ${x.gm ? `${dec(x.gm)}×` : "∞"}` : escT(tr("proj.instavel"))}</b></span>`; }).join("");   // i18n-ok (símbolos)
       return;
     }
     q("#pj-resumo").innerHTML = !m || r.erro ? "" : m.estavel ? `<span>${escT(tr("proj.fc"))} <b>${hz(m.fc)}</b></span><span class="${m.pm < 30 ? "ruim" : m.pm < 45 ? "medio" : "bom"}">${escT(tr("proj.pm"))} <b>${dec(m.pm)}°</b></span><span class="${m.gm && m.gm < 2 ? "medio" : "bom"}">${escT(tr("proj.gm"))} <b>${m.gm ? `${dec(m.gm)}×` : "∞"}</b></span>`
@@ -351,7 +414,7 @@ const projeto = (() => {
   const ALTURAS = { ganho: 246, fase: 206, raizes: 330, degrau: 260 };
   let altura = ALTURAS, texto = { w: 0, h: 0 };
   function mede() {                                      // true: a altura mudou
-    const rolo = q(".pj-rolo"), livre = rolo.clientHeight - 20, antes = JSON.stringify(altura), w = caixa().clientWidth; let cheia = w >= 1120 && livre >= 560 && !!(st.r && st.r.bode);
+    const rolo = q(".pj-rolo"), ml = q("#pj-malhas"), livre = rolo.clientHeight - 20 - (ml.hidden ? 0 : ml.offsetHeight + 10), antes = JSON.stringify(altura), w = caixa().clientWidth; let cheia = w >= 1120 && livre >= 500 && !!(st.r && st.r.bode);
     if (st.arrasta) return false;
     if (cheia) {
       const h = (id) => +q(`#${id}`).getAttribute("height") || 0, cart = (g) => q(`.pj-g[data-g="${g}"]`).offsetHeight;

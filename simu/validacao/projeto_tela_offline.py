@@ -179,7 +179,7 @@ i = q("buck_compensador", malha="interna", interna={"tipo": "pi", "fc": 6000, "p
 ok(abs(i["margens"]["fc"] - 6000) < 2 and abs(i["margens"]["pm"] - 50) < 0.1 and i["planta"]["vista"]["saida"] == "i_L" and i["planta"]["entrada"] == "d" and i["degrau"]["i"] is None and i["cascata"]["externa"]["margens"]["fc"] > a["margens"]["fc"],
    "a interna à vista, com o que se pediu a ela; a externa, sem número pedido, acompanha")
 e1, e2 = q("buck_compensador", interna={"fc": 30000}), q("buck_compensador", malha="interna", interna={"fc": 30000})
-ok("(i_L)" in e1["erro"] and "um PI não" in e1["erro"] and "30000 Hz" in e1["erro"] and "tipo III" not in e1["erro"] and e2["erro"] and "(i_L)" not in e2["erro"], f"a interna que não dá, vista de fora: \"{e1['erro'][:80]}…\"")
+ok("(i_L)" in e1["erro"] and "um PI não" in e1["erro"] and "30000 Hz" in e1["erro"] and "tipo III" in e1["erro"] and e2["erro"] and "(i_L)" not in e2["erro"], f"a interna que não dá, vista de fora: \"{e1['erro'][:80]}…\"")
 b = q("buck_compensador", imax=2.45, fc=900, degrau=0.5)
 ok(b["degrau"]["satura"] and max(b["degrau"]["u"]) == 2.45 and len(b["degrau"]["i"]) == len(b["degrau"]["u"]) and not b["cascata"]["fora"] and q("buck_compensador", imax=1.0)["cascata"]["fora"], "o limite da i_ref: o degrau para nele; abaixo da corrente do ponto, a tela sabe")
 b = q("buck_compensador", lambda r, c: com_cascata(r, c, [*a["painel"]["parametros"][:-1], {"nome": "i_max", "valor": 1.0, "unidade": "A"}]))
@@ -196,6 +196,12 @@ ok(b["planta"]["saida"] == "v_o" and b["cascata"]["saida"] == "i_L" and abs(b["c
 b, i = q("controle_pwm", modo="projeto"), q("controle_pwm", modo="projeto", saida="v_sw")
 ok(b["planta"]["vbase"] > 0 and b["planta"]["saida"] == "v_o" and b["cascata"]["medidas"] == ["i_L"] and i.get("erro") and not i.get("cascata"),
    "com o PWM em volts, a tensão que pula junto com a chave também fica de fora das duas malhas")
+# o que o diagrama mostra: as duas plantas ao mesmo tempo, qualquer que seja a malha à vista, e os quatro tipos nas duas
+x1, x2 = q("buck_compensador"), q("buck_compensador", malha="interna")
+ok(x1["cascata"]["plantas"] == x2["cascata"]["plantas"] and x1["cascata"]["plantas"]["externa"]["num"] == x1["planta"]["num"] and x1["cascata"]["plantas"]["interna"]["den"] == x2["planta"]["den"], "as plantas das duas malhas, para o diagrama")
+x_ = [q("buck_compensador", modo="projeto", tipo=a1, fc=700, pm=60, interna={"tipo": b1, "fc": 3500, "pm": 60}) for a1, b1 in (("pid", "pi"), ("type3", "pid"), ("pi", "type3"), ("type2", "type2"))]
+ok(all(not x.get("erro") and x["cascata"]["externa"]["margens"]["estavel"] and abs(x["margens"]["fc"] - 700) < 1 and abs(x["margens"]["pm"] - 60) < 0.1 and abs(x["cascata"]["interna"]["margens"]["pm"] - 60) < 0.1 for x in x_),
+   "PI, tipo II, tipo III e PID, em qualquer das malhas: o cruzamento e a margem pedidos")
 # as duas plantas digitadas
 MOTOR = {"fonte": "digitada", "saida": "w", "interna": {"saida": "i_a"}, "inum": "1", "iden": "0.5 + 5e-3 s", "cnum": "1", "cden": "5e-3 s"}   # Ra, La e J/k do exemplo_motor_cc
 a = q("motor_cc", **MOTOR)

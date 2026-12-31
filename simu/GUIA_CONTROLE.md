@@ -344,6 +344,11 @@ um `compensador` para cada uma: os ganhos da externa terminam em `_v` e os da in
 não pulem junto com a chave: a tensão num capacitor e a corrente de um indutor servem; a corrente da chave, não. As opções são os
 medidores do circuito: para ter outra, ponha um voltímetro ou um amperímetro.
 
+O cartão **Como as duas malhas se ligam** mostra o caminho do sinal em blocos. A malha 1 é a externa e a malha 2, a interna: `C₁(s)` e
+`C₂(s)` são os controladores, `G₂(s)` vai da atuação até a medida interna, e `G₁(s)`, dela até a saída. A saída de `C₁` é o pedido da
+malha 2. Cada bloco traz a função de transferência com os números do circuito aberto. Clicar numa malha leva os campos e os gráficos
+para ela, e o tipo de cada controlador (PI, tipo II, tipo III ou PID) se escolhe no próprio bloco.
+
 **Quando a planta não sai do circuito** (um motor, um transformador, um inversor trifásico), a cascata também aceita as duas
 **digitadas**: a interna, da atuação até a medida interna, e a externa, da medida interna até a saída. No `exemplo_motor_cc`, com a
 atuação em volts, a da corrente é `1` sobre `0.5 + 5e-3 s` (Ra e La), e a da velocidade, `1` sobre `5e-3 s` (J sobre a constante do
