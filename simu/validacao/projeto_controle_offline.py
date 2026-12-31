@@ -252,4 +252,6 @@ with tempfile.TemporaryDirectory() as d:
 fonte = (RAIZ / "simu/script_api/maisim_control.py").read_text(encoding="utf-8")
 usadas = set(re.findall(r'ControlError\("(\w+)"', fonte))
 ok(usadas == set(mc.MESSAGES), f"cada erro com a sua mensagem, e nenhuma sobrando ({len(usadas)}) {usadas ^ set(mc.MESSAGES) or ''}")
+p = mc.tf("48", "1 + 1e-4 s + 1e-7 s^2")
+ok(erro("delay_long", lambda: mc.design(p, "type3", 2000, 55, 1e-9, 1e-3)) and mc.design(p, "pi", 300, 80, 1e-5, 1e-3 / 4).ki > 0, "um atraso de um milhão de amostras é recusado antes de pedir memória; o de 25 passa")
 raise SystemExit(1 if falhas else 0)

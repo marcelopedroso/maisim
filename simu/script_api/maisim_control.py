@@ -55,6 +55,7 @@ MESSAGES = {
                      "of continuous conduction does not apply",
     "singular": "circuit: the nodes cannot be solved: check the connections (a node without a path to ground, or sources in a loop)",
     "limits": "the upper limit must be greater than the lower one",
+    "delay_long": "the delay is {n:.4g} sampling periods; the calculation goes up to {most}: check Ts and the delay",
 }
 
 
@@ -212,6 +213,8 @@ class Plant:
         """Seen by a digital control: a zero-order hold and `delay` seconds between the sample and the actuation. The measurement
         is read before the actuation of the same instant. Returns F, G, C (strictly proper: the states keep the past actuations)."""
         total = delay + self.delay
+        if not total / Ts <= 50:                             # each period of delay is one more state
+            raise ControlError("delay_long", n=total / Ts, most=50)
         q = int(math.floor(total / Ts + 1e-9))
         r = max(0.0, total - q * Ts)
         if r < 1e-9 * Ts:
