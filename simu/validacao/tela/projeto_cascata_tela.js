@@ -96,7 +96,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       for (const [w, h] of [[1920, 950], [1600, 1000], [1366, 768], [1240, 860], [860, 900], [390, 860]]) { await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(500);
         const m = await R(() => { const e = $("pj-ml"), o = e.getBoundingClientRect(), rs = [...e.querySelectorAll(".ml-b, .ml-s, .ml-l b, .ml-l small, .ml-t")].filter((x) => x.offsetParent).map((x) => [x.textContent.slice(0, 14), x.getBoundingClientRect()]), bate = [];
           rs.forEach(([n, a], i) => { if (a.right > o.right + 1 || a.left < o.left - 1) bate.push("fora: " + n); rs.slice(i + 1).forEach(([k, b2]) => { if (a.left < b2.right - 1 && b2.left < a.right - 1 && a.top < b2.bottom - 1 && b2.top < a.bottom - 1) bate.push(`${n} × ${k}`); }); });
-          return { bate, cabe: e.scrollWidth <= e.clientWidth + 1, pe: e.classList.contains("em-pe") }; });
+          return { bate, cabe: e.scrollWidth <= e.clientWidth && document.querySelector("#pj-ml .ml-ext").getBoundingClientRect().right <= o.right + 0.3, pe: e.classList.contains("em-pe") }; });
         ok(!m.bate.length && m.cabe && m.pe === w < 1000, `${w} px: o desenho cabe, ${m.pe ? "em pé" : "deitado"}, sem nada por cima de nada ${m.bate.join("; ")}`); }
       await pg.setViewportSize({ width: 1600, height: 1000 }); await pg.waitForTimeout(500); await cria(); const p = await pars(), s = await simula(); ok(p.fz2_v > 0 && p.fp2_i > 0 && s.rel != null && s.rel < 0.08, `PID por fora e tipo III por dentro, criados e simulados: ${s.frase}`); await pg.screenshot({ path: "projeto_cascata_diagrama.png" });
     }

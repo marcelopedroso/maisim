@@ -274,7 +274,8 @@ const projeto = (() => {
     }
     // cabe na largura: letra um pouco menor; depois só os nomes curtos dos blocos (C, G); depois sem as legendas dos fios; no estreito, em pé
     const s0 = el.querySelector("svg"); s0.setAttribute("width", 0); s0.setAttribute("height", 0);
-    const letra = (de, ate) => { for (let px = de; px >= ate; px--) { el.querySelectorAll(".ml-f").forEach((f) => { f.style.fontSize = `${px}px`; }); if (el.scrollWidth <= el.clientWidth + 1) return true; } return false; };
+    const cabe = () => el.scrollWidth <= el.clientWidth && el.firstElementChild.nextElementSibling.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.3;   // (menos de 1 px a mais já come a borda do quadro)
+    const letra = (de, ate) => { for (let px = de; px >= ate; px--) { el.querySelectorAll(".ml-f").forEach((f) => { f.style.fontSize = `${px}px`; }); if (cabe()) return true; } return false; };
     if (el.clientWidth < (C ? 640 : 430) || !(letra(13, 10) || (el.classList.add("aperta"), letra(13, 11)) || (el.classList.add("curta"), letra(13, 9)))) { el.classList.remove("aperta", "curta"); el.classList.add("em-pe"); letra(13, 9); }
     const eq = C ? [["interna", `T_2 = \\dfrac{${noTex(i)}}{${noTex(refInt(C))}} = \\dfrac{C_2\\,G_2}{1 + C_2\\,G_2}`, tr("proj.ml_eq_i")], ["externa", `L_1 = C_1 \\cdot T_2 \\cdot G_1`, tr("proj.ml_eq_v")]] : [];
     q("#pj-ml-eq").innerHTML = eq.map(([k, t, s]) => `<span class="${(k === "interna") === eInt ? "ativa" : ""}"><small>${escT(s)}</small>${emTex(t)}</span>`).join("");
