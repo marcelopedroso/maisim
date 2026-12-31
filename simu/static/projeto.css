@@ -1,0 +1,112 @@
+/* MaiSim / simu: a tela de projeto do controle (projeto.js). As cores da página são as variáveis do index.html; as das curvas
+   ficam aqui, um passo para cada tema (azul: a malha e o calculado; laranja: o simulado; verde: a planta; amarelo tracejado: o
+   compensador). A largura que conta é a do painel, não a da janela: três colunas, duas ou uma. */
+#ctl-projeto { --pj-1:#257de0; --pj-2:#f47230; --pj-3:#00b894; --pj-4:#f2a600; --pj-inst:#ec4647;
+  flex:1 1 auto; min-height:120px; min-width:0; display:flex; flex-direction:column; position:relative; background:var(--fundo); color:var(--texto); container:ctlproj / inline-size; }
+#ctl-projeto[hidden], #ctl-projeto.sem-painel { display:none; }
+#ctl-projeto.larga { position:fixed; right:var(--w-ia, 0px); bottom:0; z-index:45; } body:has(> #ctl-projeto.larga:not([hidden], .sem-painel)) #vivos { display:none; }
+:root[data-tema="escuro"] #ctl-projeto { --pj-1:#338ced; --pj-2:#e76624; --pj-3:#00a888; --pj-4:#d28e05; --pj-inst:#eb6263; }
+#ctl-projeto [hidden] { display:none !important; }
+#ctl-projeto .ct-topo { background:var(--cartao); flex:none; }
+#pj-resumo { display:flex; flex-wrap:wrap; gap:2px 14px; font-size:12px; color:var(--sutil); }
+#pj-resumo b { color:var(--texto); } #pj-resumo .medio b { color:var(--aviso); } #pj-resumo .ruim b { color:var(--erro); }
+:is(#pj-fecha, #pj-larga) { font-size:12px; padding:1px 8px; color:var(--sutil); }
+.pj-rolo { flex:1 1 auto; overflow:auto; padding:10px; }
+.pj-grade { display:grid; gap:10px; grid-template-columns:minmax(0, 1fr); align-items:start; transition:opacity .15s; }
+.pj-graficos, .pj-form { display:grid; gap:10px; min-width:0; }
+.pj-cartao { background:var(--cartao); border:1px solid var(--borda); border-radius:8px; padding:10px 12px; min-width:0; }
+.pj-cartao h4 { margin:0 0 8px; font-size:13px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; } .pj-cartao h4 .ct-esp { flex:1; }
+.pj-n { display:inline-grid; place-items:center; min-width:20px; height:18px; border-radius:9px; background:var(--acento); color:#fff; font-size:11px; }
+#pj-erro { margin:0; padding:8px 10px; border:1px solid var(--erro-borda); background:var(--erro-bg); color:var(--erro); border-radius:8px; font-size:12.5px; line-height:1.4; }
+#ctl-projeto.pj-sem .pj-graficos { opacity:.35; pointer-events:none; } #ctl-projeto.pj-sem .pj-explica { display:none; }
+
+/* os botões de escolha (um só marcado) */
+.pj-seg { display:flex; border:1px solid var(--borda); border-radius:7px; overflow:hidden; margin-bottom:8px; background:var(--cartao); } .pj-cartao h4 .pj-seg { margin:0; }
+.pj-seg button { flex:1 1 auto; border:0; border-radius:0; background:none; color:var(--sutil); font-size:12px; font-weight:500; padding:4px 8px; min-width:0; white-space:nowrap; cursor:pointer; }
+.pj-seg button + button { border-left:1px solid var(--borda); }
+.pj-seg button:hover { color:var(--acento); } .pj-seg button.ativo { background:var(--acento-suave); color:var(--acento); font-weight:600; }
+#ctl-projeto :is(button, input, select, summary, .ctl-i):focus-visible { outline:2px solid var(--acento); outline-offset:-1px; }
+
+/* os campos: o nome à esquerda, o valor à direita */
+.pj-campo { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--sutil); margin:5px 0; }
+.pj-campo > span { flex:1 1 auto; min-width:0; }
+.pj-campo input, .pj-campo select { flex:0 1 142px; width:142px; min-width:0; text-align:right; font:12.5px ui-monospace, monospace; padding:4px 7px; border:1px solid var(--borda); border-radius:6px; background:var(--campo); color:var(--texto); }
+.pj-campo select { text-align:left; font-family:inherit; text-overflow:ellipsis; } .pj-campo.largo { flex-direction:column; align-items:stretch; gap:3px; } .pj-campo.largo input { width:100%; flex:none; text-align:left; box-sizing:border-box; }
+.pj-arq > span { flex:none; } #pj-arq { flex:0 1 auto; min-width:0; display:flex; align-items:center; gap:4px; font-size:12px; font-weight:500; color:var(--texto); }
+#pj-arq span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } b#pj-arq span { white-space:normal; overflow-wrap:anywhere; text-align:right; }
+button#pj-arq { padding:4px 8px; border:1px solid var(--borda); border-radius:6px; background:var(--campo); cursor:pointer; } button#pj-arq::after { content:"▾"; color:var(--sutil); } button#pj-arq:hover { border-color:var(--acento); color:var(--acento); }
+.pj-campo input.invalido { border-color:#dc2626; background:var(--erro-bg); }
+.pj-regua { width:100%; margin:0 0 6px; accent-color:var(--acento); display:block; }
+#pj-gs { overflow-x:auto; overflow-y:hidden; padding:6px 0 8px; text-align:center; font-size:12px; white-space:nowrap; } #pj-gs:empty { display:none; }
+.pj-info { font-size:12px; color:var(--sutil); margin:6px 0 0; line-height:1.5; } #pj-compara.aviso { color:var(--aviso2); } #pj-ponto { display:flex; flex-wrap:wrap; gap:2px 14px; } .pj-info b { color:var(--texto); font-weight:600; } .pj-info:empty { display:none; }
+.pj-aviso { font-size:12px; line-height:1.4; margin:8px 0 0; padding:6px 8px; border-radius:6px; border:1px solid var(--aviso-borda); background:var(--aviso-bg); color:var(--aviso2); }
+#pj-mais { margin-top:8px; font-size:12.5px; } #pj-mais summary { color:var(--sutil); cursor:pointer; }
+#pj-circ.vazio { opacity:.5; }
+.pj-tab { width:100%; border-collapse:collapse; font-size:12.5px; } .pj-tab th { text-align:left; font-weight:400; color:var(--sutil); padding:3px 0; } .pj-tab td, .pj-tab tr:first-child th + th { text-align:right; padding:3px 0 3px 8px; }
+.pj-tab td { font-family:ui-monospace, monospace; } #pj-par tr:first-child th { font-size:11px; } #pj-comp { border-top:1px solid var(--borda); margin-top:6px; }
+#pj-par tr.muda td:last-child { color:var(--acento); font-weight:600; }
+.pj-sinc { margin:8px 0 0; font-size:12.5px; line-height:1.4; color:var(--sutil); } .pj-sinc:empty { display:none; }
+.pj-sinc.ok { padding:6px 9px; border:1px solid var(--ok-borda); background:var(--ok-bg); color:var(--ok); border-radius:6px; }
+.pj-botoes { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .pj-botoes button { flex:1 1 130px; padding:6px 10px; font-size:12.5px; }
+.pj-botoes .pj-prim { background:var(--acento); border-color:var(--acento); color:#fff; } .pj-botoes button:disabled { opacity:.45; cursor:default; }
+#pj-sugere, #pj-k1 { font-size:12px; padding:2px 10px; }
+.pj-texto p { margin:0 0 6px; font-size:12.5px; line-height:1.5; } .pj-texto p:last-child { margin:0; }
+.pj-dica { margin:4px 0 0; font-size:11.5px; color:var(--sutil); } .pj-dica:empty { display:none; }
+
+/* os cartões que recolhem: o título é o botão, e recolhido ele mostra o resumo */
+.pj-dobra-bt { display:inline-flex; align-items:center; gap:8px; border:0; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; } .pj-dobra-bt::after { content:"▾"; color:var(--sutil); font-size:11px; font-weight:400; transition:transform .12s; }
+.pj-dobra-bt:hover { color:var(--acento); } .pj-dobra.fechada h4 { margin:0; } .pj-dobra.fechada .pj-dobra-bt::after { transform:rotate(-90deg); } .pj-dobra.fechada #pj-sugere { display:none; }
+.pj-mini { font-size:12px; font-weight:400; color:var(--sutil); min-width:0; overflow:hidden; text-overflow:ellipsis; } .pj-mini:empty { display:none; }
+#pj-outras { max-height:210px; overflow:auto; }
+
+/* os gráficos */
+#pj-vista { display:none; margin:0; }
+.pj-g svg { display:block; max-width:100%; } .pj-g svg text { font:11px system-ui, sans-serif; fill:var(--sutil); } .pj-g svg text.tit { font-weight:600; fill:var(--texto); font-size:11.5px; }
+.pj-g svg text.rot { font-weight:600; fill:var(--texto); font-size:11.5px; } .pj-g svg .fundo { fill:var(--cartao); opacity:.86; }
+.pj-g svg .grade { stroke:var(--borda); stroke-width:1; } .pj-g svg .fina { stroke:var(--borda); stroke-width:1; opacity:.4; }
+.pj-g svg .ref { stroke:var(--sutil); stroke-width:1.2; stroke-dasharray:5 4; fill:none; } .pj-g svg .guia { stroke:var(--sutil); stroke-width:1; stroke-dasharray:2 3; }
+.pj-g svg .margem { stroke:var(--texto); stroke-width:2; } .pj-g svg .cursor { stroke:var(--sutil); stroke-width:1; pointer-events:none; }
+.pj-g svg :is(.c1, .c2, .c3, .c4) { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.pj-g svg .c1 { stroke:var(--pj-1); } .pj-g svg .c2 { stroke:var(--pj-2); stroke-width:3; } .pj-g svg .c3 { stroke:var(--pj-3); stroke-width:1.5; } .pj-g svg .c4 { stroke:var(--pj-4); stroke-width:1.5; stroke-dasharray:6 4; }
+.pj-g svg .instavel { fill:var(--pj-inst); opacity:.11; } .pj-g svg .zona { fill:var(--sutil); }
+.pj-g svg .aberto { stroke:var(--texto); stroke-width:2; fill:none; } .pj-g svg .zero { stroke:var(--texto); stroke-width:2; fill:var(--cartao); }
+.pj-g svg .fechado { fill:var(--pj-1); stroke:var(--cartao); stroke-width:2; } .pj-g svg .limite { fill:var(--texto); stroke:var(--cartao); stroke-width:2; }
+.pj-g svg .puxa { touch-action:none; cursor:ew-resize; outline:none; } .pj-g svg .puxa.y { cursor:ns-resize; } .pj-g svg .alvo { fill:transparent; }
+.pj-g svg .bola { fill:var(--texto); stroke:var(--cartao); stroke-width:2; } .pj-g svg .puxa:is(:hover, :focus-visible) .bola { fill:var(--acento); r:9px; } .pj-arrastando { user-select:none; }
+.pj-leg { display:inline-flex; flex-wrap:wrap; align-items:center; gap:2px 6px; font-size:11.5px; font-weight:400; color:var(--sutil); }
+.pj-leg i, #pj-balao i { display:inline-block; width:14px; height:0; border-top:2.5px solid; border-radius:2px; margin:0 1px 0 6px; vertical-align:middle; } .pj-leg i:first-child { margin-left:0; } #pj-balao i { margin:0 5px 0 0; }
+:is(.pj-leg, #pj-balao) .c1 { border-color:var(--pj-1); } :is(.pj-leg, #pj-balao) .c2 { border-color:var(--pj-2); } :is(.pj-leg, #pj-balao) .c3 { border-color:var(--pj-3); } :is(.pj-leg, #pj-balao) .c4 { border-top-style:dashed; border-color:var(--pj-4); }
+.pj-ganho-k { display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--sutil); margin-top:4px; } .pj-ganho-k .pj-regua { flex:1; margin:0; } .pj-ganho-k output { min-width:48px; text-align:right; font:600 12.5px ui-monospace, monospace; color:var(--texto); }
+#pj-balao { position:absolute; z-index:30; pointer-events:none; display:grid; gap:2px; padding:6px 9px; border:1px solid var(--borda); border-radius:7px; background:var(--cartao); color:var(--texto); font-size:12px; box-shadow:0 4px 14px rgba(0, 0, 0, .16); white-space:nowrap; }
+
+/* a largura do painel: três colunas (como uma janela de projeto), duas, ou uma com um gráfico por vez, preso no topo */
+@container ctlproj (min-width: 700px) {
+  .pj-grade { grid-template-columns:290px minmax(0, 1fr); } .pj-form { grid-column:1; grid-row:1 / span 2; } .pj-graficos { grid-column:2; grid-row:1; } .pj-explica { grid-column:2; grid-row:2; }
+}
+@container ctlproj (min-width: 1120px) {
+  .pj-grade { grid-template-columns:300px minmax(0, 1.3fr) minmax(0, 1fr); grid-template-rows:auto auto 1fr; } .pj-graficos { display:contents; }
+  .pj-form { grid-row:1 / span 3; } .pj-g[data-g="bode"] { grid-column:2; grid-row:1; } .pj-explica { grid-column:2; grid-row:2; }
+  .pj-direita { grid-column:3; grid-row:1 / span 3; }
+}
+.pj-direita { display:grid; gap:10px; min-width:0; }
+/* três colunas e altura de sobra (projeto.js, mede): os gráficos ocupam a tela e ficam parados, e só o formulário rola */
+#ctl-projeto.pj-cheia .pj-rolo { overflow:hidden; } #ctl-projeto.pj-cheia .pj-grade { height:100%; grid-template-rows:auto minmax(0, 1fr); }
+#ctl-projeto.pj-cheia .pj-form { grid-row:1 / span 2; height:100%; overflow:auto; align-content:start; scrollbar-width:thin; } #ctl-projeto.pj-cheia .pj-direita { grid-row:1 / span 2; }
+#ctl-projeto.pj-cheia .pj-explica { align-self:stretch; overflow:auto; }
+@container ctlproj (max-width: 699.9px) {
+  .pj-rolo { padding:0 0 12px; } .pj-grade { gap:0; } .pj-form { padding:10px 10px 0; } .pj-explica { margin:10px 10px 0; }
+  #pj-vista { display:flex; } .pj-graficos { position:sticky; top:0; z-index:5; gap:0; background:var(--cartao); border-bottom:1px solid var(--borda); padding:8px 10px 6px; }
+  .pj-g h4 { margin-bottom:2px; } .pj-g[data-g="bode"] h4, .pj-g[data-g="raizes"] h4 { font-size:0; gap:0; } .pj-g { border:0; padding:6px 0 0; border-radius:0; } .pj-g .pj-dica { display:none; }
+  #ctl-projeto[data-vista="bode"] .pj-g:not([data-g="bode"]), #ctl-projeto[data-vista="raizes"] .pj-g:not([data-g="raizes"]), #ctl-projeto[data-vista="degrau"] .pj-g:not([data-g="degrau"]) { display:none; }
+  .pj-direita { gap:0; }
+  /* o alto da tela numa linha só: os três números, com o nome em cima (o título já está no botão Projetar, marcado) */
+  #ctl-projeto .ct-topo { flex-wrap:nowrap; padding:4px 10px; } #ctl-projeto .ct-topo > :is(b, .ctl-i, .ct-esp) { display:none; }
+  #pj-resumo { flex:1 1 auto; flex-wrap:nowrap; justify-content:space-between; font-size:11.5px; line-height:1.35; } #pj-resumo > span > b { display:block; font-size:13.5px; } #pj-resumo:empty { min-height:36px; }
+}
+@media (max-height: 560px) { #ctl-projeto .pj-graficos { position:static; } }   /* deitado, o gráfico preso não deixaria lugar para os campos */
+/* no celular: os alvos do dedo (44 px) e os campos em 16 px (menor, o iPhone dá zoom ao tocar) */
+body.movel #ctl-projeto .pj-seg button { min-height:44px; font-size:13.5px; padding:4px 6px; }
+body.movel #ctl-projeto .pj-campo { font-size:14.5px; margin:8px 0; } body.movel #ctl-projeto .pj-campo :is(input, select) { font-size:16px; min-height:44px; box-sizing:border-box; flex-basis:168px; width:168px; } body.movel #ctl-projeto .pj-campo.largo input { flex:none; width:100%; }
+body.movel #ctl-projeto .pj-regua { height:44px; margin:-4px 0 2px; } body.movel #ctl-projeto :is(.pj-botoes button, #pj-sugere, #pj-k1, #pj-fecha) { min-height:44px; min-width:44px; font-size:14px; }
+body.movel #ctl-projeto :is(.pj-tab, .pj-texto p, .pj-sinc, .pj-info, .pj-aviso, #pj-erro) { font-size:14px; } body.movel #ctl-projeto #pj-mais summary { min-height:44px; display:flex; align-items:center; font-size:14.5px; }
+body.movel #ctl-projeto .pj-ganho-k { font-size:14px; } body.movel #ctl-projeto .pj-dobra-bt { min-height:44px; font-size:15px; } body.movel #ctl-projeto .pj-mini { font-size:14px; } body.movel #ctl-projeto .pj-dobra { padding-top:4px; } body.movel #ctl-projeto .pj-dobra.fechada { padding-bottom:4px; }

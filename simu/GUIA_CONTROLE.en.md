@@ -328,6 +328,44 @@ What calculates the parameters is `maisim_control`, in script mode (the script g
 list or is typed, the design starts from the crossover and the phase margin, and the margins, the root locus and the step are those
 of the digital loop, with the delay of 4.4. Example: `exemplo_buck_compensador` (6.3).
 
+### 4.6 The design screen (**Control**, in the sidebar)
+
+The **Control** item of the sidebar, or the **Design** button of the Control panel, opens the same calculations on a screen: over the circuit on a computer
+(the arrow button goes back to the size of the panel) and with one chart at a time on a phone. There are four cards, in the order
+of the design:
+
+1. **Plant**: the one of the open circuit, named on the card (click the name to open another; with several switches or measurements, choose the command and the controlled output; the transfer function, the duty cycle and
+   the operating point appear at once) or one typed in s, such as `48` and `1 + 1e-4 s + 1e-7 s^2`. The circuit's one is the
+   averaged model in continuous conduction: with a motor, a transformer, a thyristor or an AC source, the screen says why it cannot
+   be done, and the way out is to type it.
+2. **Tuning**: "Panel gains" shows the loop with the parameters that are in the panel; "Design" calculates a PI, a type II, a
+   type III or a PID for the crossover and the phase margin asked for. **Suggest** proposes a starting point.
+3. **Sampling**: the loop of the `.c`, with the panel's Ts and delay (4.4), or the analog one, to compare.
+4. **Code and simulation**: the panel's values next to the design's. **Use these gains** writes them in the panel, and both codes, in
+   Python and in C, read them from there. When the output of the design is not the panel's reference, the screen asks whether it goes too, with its step. **Create the control** appears when the circuit has no control yet: it writes the whole
+   loop in the two languages, with the PWM of the circuit or in the code. **Simulate and compare** runs the circuit and draws the
+   simulated step over the calculated one; with gains not used yet, the button is **Use and simulate** and does both. **See
+   controle.c** opens the code that runs, and **Export the .c** makes the package for the microcontroller, Simulink, PLECS, Typhoon
+   HIL or the FPGA.
+
+The title of each card collapses it, with a summary in view, and the page remembers which ones were open. In a circuit with many
+switches, the loop is the one of a single command: in "Other switches", say what each of the others does while it changes (the one of
+the same leg already comes as complementary). In a three-phase inverter or an MMC, where each switch has its own signal, type the plant
+of the loop: the current of one phase, with a balanced RL load and the duty cycle as the command, is `Vdc / (L s + R)`.
+
+The charts are the Bode plot of the loop, the plant and the compensator, the root locus (in the s-plane or the z-plane) and the
+step in the reference (the output or the actuation). In the Bode plot, drag the point on the gain to change the crossover, and the
+one on the phase to change the margin; on the keyboard, the arrows do the same. The "gain" slider multiplies the whole gain and
+shows how far the stability limit is.
+
+The gains have a single owner, the panel: the screen reads the values from there and only writes them when you ask. The green
+"In sync" strip means that the panel and the design have the same numbers. While a simulation runs, nothing is written.
+
+The comparison needs a step in the reference after the start of the circuit has settled; without one, the screen offers it. The
+time step also matters: the pulse width only changes by whole Δt, and with Δt = 500 ns at 20 kHz there are 100 widths. In
+`exemplo_buck`, each one moves the output by 0.48 V, and the 2.4 V step comes out with a 19 % difference; with Δt = 50 ns, 2 %.
+When the panel's Δt is coarse for the step, the run of the comparison uses a smaller one (that run only), and the screen says which.
+
 ## 5. How not to go wrong (checklist)
 
 1. **Δt resolves the circuit**: much smaller than the time constants and than the switching period. Gecko uses implicit
@@ -412,6 +450,7 @@ of the digital loop, with the delay of 4.4. Example: `exemplo_buck_compensador` 
 | `scope_<name>.npz` | the columns `t`, the measurements, the `scope()` variables and `meta` (JSON). In `meta`: `dt_gecko` is Δt; `dt` and `Ts` are the interval between scope samples; `controle.Ts` is the control's; and there are `controle.atraso_passos`, `controle.escrita_passos`, `controle.destinos` and the effective `acionamentos`. |
 | `simu/controle_worker.py` | the process that runs a controller's code (one per controller; a line-based JSON protocol); it imports the modules from memory |
 | `simu/{controle,leitura,escrita,modulo}_modelo.py` | the templates: the new circuit's controle.py, leitura.py, escrita.py and the one for a new module |
+| `simu/projeto_controle.py`, `simu/static/projeto.js` | the design screen (4.6): the calculations asked of `maisim_control`, and the page; its choices are kept in the `projeto` key of `.controle.json` |
 | `simu/servidor.py` | the run loop (`_rodar`), the tracing (`destinos_controle`), the configuration (`confere_controle`) |
 
 ## 8. For automation (and for Claude Code)
@@ -425,6 +464,7 @@ through these routes (JSON):
 | `POST editor/abrir_gravacao {"arq": "<run>/scope_<name>.npz"}` | opens, as a new circuit (without a file), the exact circuit that made a recording, with its control; running it again with the `dt`, `tfim` and `amostras` that come in `gravacao` gives the same waveforms. The circuit it came from does not change. With unsaved changes, it refuses and asks for `"modo": "descartar"` (discard) or `"salvar"` (save) |
 | `GET editor/controle` | the configuration (`controle`), the code's errors and warnings, `entradas` (the measurements), `atuadores` (with `destinos` and `atraso_gecko`) |
 | `POST editor/controle {"controle": {...}}` | saves the configuration (refused during the run) |
+| `POST editor/controle/projeto {"modo": "projeto", "tipo": "type3", "fc": 2500, "pm": 55}` | the calculations of the design screen (4.6), changing nothing: `planta`, `margens`, `bode`, `raizes`, `degrau` and `painel` (the parameters to write); `POST editor/controle/projeto/compara {}`: the last run against the calculated |
 | `POST editor/destino {"uid": "…", "scope": true, "controle": false}` | where a component's signal goes (the → Scope and → Control checkboxes; refused during the run); `GET editor/estado` has `fora_scope` and `fora_controle` |
 | `POST editor/rodar {"dt": "1e-6", "tfim": "0.01", "nome": "teste", "amostras": "100000"}` | starts the run (the control goes along if `ativo`) |
 | `GET editor/rodada` | `estado` (preparando, rodando, pausada, fim, erro or parada: preparing, running, paused, done, error or stopped), `t`, `avisos`, `erro`, `erro_controle` (`linha`, `rastro`), `saida_controle`, `arquivo` (the `.npz`), `segundos` |
