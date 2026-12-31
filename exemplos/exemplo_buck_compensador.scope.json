@@ -1,0 +1,30 @@
+{
+ "colunas": 1,
+ "itens": [
+  {
+   "secao": "Buck com compensador tipo III"
+  },
+  {
+   "titulo": "Tensão de saída v_o e referência v_ref (V)",
+   "sinais": [
+    "v_o",
+    "v_ref"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Corrente no indutor i_L (A)",
+   "sinais": [
+    "i_L"
+   ],
+   "largura": 1
+  },
+  {
+   "titulo": "Razão cíclica d",
+   "sinais": [
+    "d"
+   ],
+   "largura": 1
+  }
+ ]
+}

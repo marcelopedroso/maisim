@@ -2280,7 +2280,7 @@ ATRASOS = ("logo", "amostra", "tempo")       # atuação em t + Δt (logo), em t
 # um em Python e em C com as mesmas contas na mesma ordem (o Comparar Python × C dá igual bit a bit: biblioteca_offline.py);
 # o "+ Arquivo" do painel os insere (o .py na visão Python; o par .h/.c na visão C), com os que eles usam (o pll usa o pi)
 BIBLIOTECA = AQUI / "biblioteca_controle"
-BIB_MODULOS = {"pi": [], "pwm": [], "passa_baixa": [], "rampa": [], "pll": ["pi"]}   # o módulo: os que ele importa
+BIB_MODULOS = {"pi": [], "pwm": [], "passa_baixa": [], "rampa": [], "pll": ["pi"], "compensador": []}   # o módulo: os que ele importa
 
 
 def biblioteca_controle():
@@ -9923,7 +9923,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             except ErroMotor as e:
                 return self._resposta(409, {"erro": str(e)})
             return self._resposta(200, dados_zip, "application/zip", {"Content-Disposition": f'attachment; filename="{nome}"'})
-        if rota == "/editor/controle/biblioteca":      # os módulos prontos (pi, pwm, passa_baixa, rampa, pll) em Python e em C
+        if rota == "/editor/controle/biblioteca":      # os módulos prontos (pi, pwm, passa_baixa, rampa, pll, compensador) em Python e em C
             return self._resposta(200, {"modulos": biblioteca_controle()})
         if rota == "/editor/pendente":               # o Gecko do MaiSim tem algo não salvo? (para quem vai derrubá-lo: npm run maisim)
             try:                                     # o circuito, o controle e as cores, contra o arquivo aberto (situacao_gecko)

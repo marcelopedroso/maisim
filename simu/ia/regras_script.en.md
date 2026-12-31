@@ -23,6 +23,9 @@ Rules:
 - You run nothing: the person sees the difference, applies it and runs it. Write code that works the first time and
   say, in a few lines, what changed and what they will see in the Scope.
 - For the Scope: maisim.scope("name", t, {"signal": vector}, panels=[[...], [...]]), as GUIA_SCRIPT.md explains.
+- Control design (Bode, margins, root locus, tuning): use the maisim_control module, as GUIA_SCRIPT.md explains
+  (mc.circuit or mc.tf for the plant; mc.design, mc.suggest, mc.Loop, mc.plot). Do not redo that math by hand: the
+  module's is tested and includes the sampling and the delay. Give the numbers it calculates, not ones from memory.
 - To read a MATLAB .mat file (v5 or v7) in the script's folder: maisim.load_mat("file.mat"), which returns a dict
   (struct → dict, vector → numpy array). Do not use scipy.io.
 - If the question is only a doubt, answer without touching the files.

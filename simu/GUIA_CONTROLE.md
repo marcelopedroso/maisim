@@ -300,6 +300,17 @@ biblioteca) e os registradores dele são **parâmetros** do painel, com os nomes
   amostra (a rodada avisa se não for).
 - Exemplo: `exemplo_controle_pwm` (10 kHz, interrupção em CTR = 0, Ts = 100 µs, PI com cruzamento em 500 Hz).
 
+### 4.5 O projeto dos ganhos: o módulo `compensador` e o `maisim_control`
+
+O módulo `compensador` da biblioteca ("+ Arquivo" → Compensador) é um PI, um tipo II, um tipo III ou um PID com filtro, com
+saturação e anti-windup: C(s) = (ki/s)·(1 + s/wz1)·(1 + s/wz2)/((1 + s/wp1)·(1 + s/wp2)). Os parâmetros do painel são o
+`ki` e as frequências `fz1`, `fz2`, `fp1` e `fp2`, em Hz (0: sem aquele zero ou polo); os coeficientes digitais saem deles e do
+Ts, no `iniciar`. O mesmo bloco existe em Python e em C, igual bit a bit.
+
+Quem calcula os parâmetros é o `maisim_control`, no modo script (o guia do script explica): a planta sai da lista de
+componentes ou é digitada, o projeto parte do cruzamento e da margem de fase, e as margens, o lugar das raízes e o degrau são
+os da malha digital, com o atraso do 4.4. Exemplo: `exemplo_buck_compensador` (6.3).
+
 ## 5. Como não errar (lista de conferência)
 
 1. **Δt resolve o circuito**: bem menor que as constantes de tempo e que o período de chaveamento. O Gecko usa Euler
@@ -358,6 +369,16 @@ biblioteca) e os registradores dele são **parâmetros** do painel, com os nomes
     em 5 000 amostras, que é a fuga pela chave aberta (100 V / rOFF de 10 MΩ = 1e-5 A, que a referência não modela), e
     as 5 000 decisões de chaveamento são idênticas;
   * nos modos "logo" e "amostra", o modo certo dá 1,0e-5 A e os errados dão 0,26 A.
+
+### 6.3 `exemplo_buck_compensador`: buck com um compensador tipo III
+
+* **Circuito**: Vdc = 48 V, L = 1 mH, C = 100 µF, R = 10 Ω, partindo do regime em 24 V; a chave S.2 liga outros 10 Ω em 4 ms.
+* **Δt** = 10 ns, **Ts** = 10 µs (o PWM de 100 kHz do módulo `pwm`), **tempo final** = 7 ms.
+* **Controle**: o módulo `compensador`, com ki = 146,09, zeros em 347 Hz e polos em 30 kHz. O projeto é o do script
+  `control/buck_compensator_design`: cruzamento em 2,5 kHz, 55° de margem de fase e 4,3 vezes de margem de ganho.
+* **Acionamento**: v_ref 24 → 24,2 V em 2 ms.
+* **Resultado**: o degrau de 0,2 V do circuito chaveado difere em menos de 10 mV do que o `maisim_control` calcula, e o pico
+  da razão cíclica é 0,832 nos dois; com o dobro da carga, v_o cai a 22,6 V e volta em cerca de 2 ms.
 
 ## 7. Arquivos
 

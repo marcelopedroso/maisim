@@ -32,6 +32,35 @@ MaiSim's Figures module makes the paper figure from the run. For it to come out 
   a few tens of thousands of points are enough (subsample the result, not the simulation).
 - Signals in SI units (Figures picks ms, µs… on the time axis).
 
+## Control design: from the plant to the gains
+The `maisim_control` module calculates the compensator and shows the loop that really runs, with the sampling and the delay:
+```python
+import maisim_control as mc
+
+Ts = 10e-6                                      # the sampling period, in seconds
+parts = [("V", "U.1", "vin", "0", 48), ("S", "S.1", "vin", "sw", 10e-3), ("D", "D.1", "0", "sw", 10e-3, 0.6),
+         ("L", "L.1", "sw", "o", 1e-3), ("C", "C.1", "o", "0", 100e-6), ("R", "R.1", "o", "0", 10)]
+plant = mc.circuit(parts, driven="S.1", output="o", target=24, fs=1 / Ts)
+comp = mc.design(plant, "type3", fc=2.5e3, pm=55, Ts=Ts, fp=30e3)
+loop = mc.Loop(plant, comp, Ts)
+print(comp.parameters(), loop.margins())
+mc.plot(loop, "loop.png", step=0.2)
+```
+- The plant comes from `mc.circuit` (the parts list: the averaged model, in continuous conduction, at the operating point; the
+  diodes that conduct are found by it) or from `mc.tf("48", "1 + 1e-4 s + 1e-7 s^2")` (typed, as in the TF block).
+- `mc.design(plant, kind, fc, pm, Ts)` returns the compensator for the crossover `fc` (Hz) and the margin `pm` (degrees):
+  `"pi"`, `"type2"`, `"type3"` or `"pid"`. `fp` sets the poles; the higher they are, the higher `ki` is and the faster the return
+  after a load step, and the more the measurement noise is amplified. `mc.suggest(plant, Ts, pm=60)` compares the types.
+- `comp.parameters()` are the panel parameters (`ki`, `fz1`, `fz2`, `fp1`, `fp2`, in Hz) of the control library's
+  `compensador` module, in Python and in C: there is no coefficient to convert.
+- The other way, from the gains to the margin: `mc.Loop(plant, mc.Compensator(ki, fz1, fz2, fp1, fp2), Ts).margins()`; a
+  PID becomes this block with `mc.from_pid(kp, ki, kd, ff)`.
+- `loop.margins()`, `loop.root_locus()`, `loop.poles()`, `loop.step(...)` and `mc.plot(...)` (Bode, root locus and step
+  in one figure). Without `Ts`, the loop is analog, in s.
+- The averaged model holds up to about a tenth of the switching frequency and only in continuous conduction: with `fs`,
+  the discontinuous one is refused. Check the result with the switching circuit.
+- Example: `control/buck_compensator_design`, and the same design in the circuit `exemplo_buck_compensador`.
+
 ## Projects in folders
 - The script runs in its folder; the other .py files in the same folder import normally (`from calc import f`).
 - A subfolder becomes a package: `from libs import modulation`, `from libs.load import RLLoad`.

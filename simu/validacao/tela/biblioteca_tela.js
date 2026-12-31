@@ -28,7 +28,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     // 1. a janela: o Vazio marcado e os 5 da biblioteca
     await pg.click("#ctl-arq-novo2"); await pg.waitForSelector(".modal .ctl-bib");
     const ops = await pg.evaluate(() => [...document.querySelectorAll(".modal input[name=bib]")].map((x) => `${x.value || "vazio"}${x.checked ? "*" : ""}`));
-    ok(ops.join(",") === "vazio*,pi,pwm,passa_baixa,rampa,pll", `a janela: ${ops.join(", ")}`);
+    ok(ops.join(",") === "vazio*,pi,compensador,pwm,passa_baixa,rampa,pll", `a janela: ${ops.join(", ")}`);
     await pg.click(".modal .m-cancela"); await pg.waitForTimeout(300);
     // 2. visão Python: o PLL traz o pi.py que ele importa
     let campo = await escolhe("pll"), s = await srv();

@@ -1,4 +1,4 @@
-"""A biblioteca de controle (simu/biblioteca_controle: pi, pwm, passa_baixa, rampa, pll), sem servidor: cada módulo em
+"""A biblioteca de controle (simu/biblioteca_controle: pi, pwm, passa_baixa, rampa, pll, compensador), sem servidor: cada módulo em
 Python e em C dá o MESMO número, bit a bit, amostra por amostra (as mesmas contas na mesma ordem; o C compilado como no SIL,
 com as opções de sinais_c), com as mesmas entradas; o código das versões pt e en é o mesmo (só os comentários mudam); o C
 compila também em float (como num C28x); o PLL trava numa rede de 60 Hz (vd → Vm, vq → 0, ω → 2π·60)."""
@@ -17,7 +17,7 @@ import sinais_c  # noqa: E402
 import os  # noqa: E402
 LM, X = ([], ".exe") if os.name == "nt" else (["-lm"], "")   # no Windows: a matemática vem na msvcrt (sem -lm) e o programa é .exe
 
-MODULOS = ("pi", "pwm", "passa_baixa", "rampa", "pll")
+MODULOS = ("pi", "pwm", "passa_baixa", "rampa", "pll", "compensador")
 falhas = 0
 
 
@@ -66,6 +66,10 @@ pll_v = [(VM * math.cos(2 * math.pi * 60 * t + fase), VM * math.cos(2 * math.pi 
           VM * math.cos(2 * math.pi * 60 * t + fase + 2 * math.pi / 3)) for t in pll_t]
 kp_pll, ki_pll = 2 * 0.7 * (2 * math.pi * 20) / VM, (2 * math.pi * 20) ** 2 / VM
 
+# o compensador: PI, tipo II, tipo III, PID com filtro e só o integrador; (ki, fz1, fz2, fp1, fp2), com e sem saturação
+COMP = [(120.0, 80.0, 0.0, 0.0, 0.0), (120.0, 80.0, 0.0, 2500.0, 0.0), (60.0, 150.0, 400.0, 2500.0, 3000.0), (60.0, 150.0, 400.0, 2500.0, 0.0),
+        (120.0, 0.0, 0.0, 0.0, 0.0)]
+
 # 3. o Python
 mods = {m: importlib.import_module(m) for m in MODULOS}
 py = []
@@ -83,6 +87,10 @@ e = mods["pll"].iniciar(60.0, kp_pll, ki_pll, TS, 10.0)
 for va, vb, vc in pll_v:
     py += [mods["pll"].passo(e, va, vb, vc), e["vd"], e["vq"], e["w"]]
 pll_fim = dict(e)
+for c in COMP:
+    for lim in (1.0, 1e9):
+        e = mods["compensador"].iniciar(*c, TS, -lim, lim, 0.1)
+        py += [mods["compensador"].passo(e, x) for x in erros_pi]
 
 # 4. o C: o mesmo, num programa que imprime cada número em hexadecimal (%.13a: exato)
 H = float.hex
@@ -101,6 +109,8 @@ prog = "\n".join([
     f"  {{ RampaEstado e; rampa_iniciar(&e, 1000.0, {H(TS)}, 0.0); for (k = 0; k < {N}; k++) P(rampa_passo(&e, rampa_ref[k])); }}",
     f"  {{ PllEstado e; pll_iniciar(&e, 60.0, {H(kp_pll)}, {H(ki_pll)}, {H(TS)}, 10.0);"
     f" for (k = 0; k < {N}; k++) {{ P(pll_passo(&e, pll_a[k], pll_b[k], pll_c[k])); P(e.vd); P(e.vq); P(e.w); }} }}",
+    *[f"  {{ CompensadorEstado e; compensador_iniciar(&e, {', '.join(H(x) for x in (*c, TS, -lim, lim, 0.1))});"
+      f" for (k = 0; k < {N}; k++) P(compensador_passo(&e, erros_pi[k])); }}" for c in COMP for lim in (1.0, 1e9)],
     "  return 0;", "}", ""])
 cc = sinais_c.compilador()
 if not cc:
@@ -121,7 +131,7 @@ with tempfile.TemporaryDirectory() as d:
     ok(rf.returncode == 0, f"e em float (como num C28x): {(rf.stderr or '')[-300:]}")
     if r.returncode == 0:
         c_out = [float.fromhex(l) for l in subprocess.run([str(d / ("teste" + X))], capture_output=True, text=True, timeout=60).stdout.split()]
-        partes = [("pi", N), ("pwm serra", 2 * N), ("pwm triangular", 2 * N), ("passa_baixa", N), ("rampa", N), ("pll", 4 * N)]
+        partes = [("pi", N), ("pwm serra", 2 * N), ("pwm triangular", 2 * N), ("passa_baixa", N), ("rampa", N), ("pll", 4 * N), ("compensador", 2 * len(COMP) * N)]
         i = 0
         for nome, n in partes:
             a, b = py[i:i + n], c_out[i:i + n]

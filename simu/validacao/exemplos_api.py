@@ -57,10 +57,10 @@ try:
     nomes = {Path(m["arq"]).stem for m in mods if m.get("grupo") == "exemplos"}
     novos = {"exemplo_buck", "exemplo_buck_degrau", "exemplo_buck_termico", "exemplo_boost", "exemplo_buck_boost", "exemplo_retificador_trifasico", "exemplo_inversor_ponte_completa",
              "exemplo_inversor_trifasico", "exemplo_inversor_meia_ponte", "exemplo_ponte_h_cc", "exemplo_retificador_monofasico",
-             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_chave_botao_led", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento", "exemplo_ina240_meia_ponte", "exemplo_mc34063_buck"}
+             "exemplo_retificador_trifasico_controlado", "exemplo_motor_cc", "exemplo_pmsm", "exemplo_buck_pi_blocos", "exemplo_motor_cc_blocos", "exemplo_buck_compensador", "exemplo_inversor_svm", "exemplo_555_astavel", "exemplo_sg3525_buck", "exemplo_pc817_isolado", "exemplo_tl431_shunt", "exemplo_uc3843_boost", "exemplo_ir2110_meia_ponte", "exemplo_7805_fonte", "exemplo_lm317_ajustavel", "exemplo_74hc_logica", "exemplo_chave_botao_led", "exemplo_tlp250_igbt", "exemplo_ir2104_meia_ponte", "exemplo_tc4420_boost", "exemplo_lm358_lm393_corrente", "exemplo_acs712_chopper", "exemplo_amc1301_shunt", "exemplo_tca785_ponte", "exemplo_moc_triac", "exemplo_tl494_buck", "exemplo_lm2596_buck", "exemplo_irs2153_meia_ponte", "exemplo_tl072_filtro", "exemplo_lm324_lm339_pwm", "exemplo_reguladores_simetrica", "exemplo_uc3844_flyback", "exemplo_6n137_hcpl3120_acionamento", "exemplo_ina240_meia_ponte", "exemplo_mc34063_buck"}
     sub = list((RAIZ / "exemplos" / "subcircuitos").glob("*.ipes")) if (RAIZ / "exemplos" / "subcircuitos").is_dir() else []
-    ok(novos <= nomes and len(nomes) == 47 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
-       f"o Abrir: os 47 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
+    ok(novos <= nomes and len(nomes) == 48 and "exemplo_cascata_hb" not in nomes and not sub and "exemplos do GeckoCIRCUITS" not in grupos,
+       f"o Abrir: os 48 exemplos (sem as células em cascata, que usam o SM-HB do MMC; nenhum subcircuito em exemplos/); sem o grupo do GeckoCIRCUITS ({sorted(grupos)})")
     CONF = [  # arquivo, o que conferir na janela final (a média, salvo dito), alvo, tolerância
         ("buck", "v_o", 24.0, 0.04), ("buck_degrau", "i_L", 24.0 / 5, 0.04),
         # o buck térmico: Tj em regime = 25 °C + P·ΣRth, com P do modo simples do Gecko a 12 A e 48 V (condução
@@ -75,6 +75,8 @@ try:
         ("motor_cc", "n_MDC1", 1500.0, 0.01), ("pmsm", "n_PMSM1", 2000.0, 0.01),
         # os dois com o controle todo em blocos (sem Python, v0.3.1): o buck na referência do último degrau (30 V) e o motor
         # CC na do último degrau de velocidade (1500 rpm); o resto (os degraus, a comparação com o motor_cc) logo abaixo
+        # o buck com o compensador tipo III no controle.c: de volta aos 24,2 V depois do degrau de carga
+        ("buck_compensador", "v_o", 24.2, 0.002),
         ("buck_pi_blocos", "v_o", 30.0, 0.02), ("motor_cc_blocos", "n_MDC1", 1500.0, 0.01),
         # o 555 astável (o CI da paleta): f ≈ 1,44/((R1 + 2·R2)·C) com 1 kΩ, 10 kΩ e 100 nF; o modelo dá ~1 % abaixo (na
         # descarga, a corrente de R1 passa pela chave do DIS e o pino 7 fica em ~0,09 V, como no chip)
@@ -220,6 +222,24 @@ try:
            and sobe < 30 * 1.05 and float(z["d"].max()) < 0.95 and float(z["d"].min()) >= 0,
            f"buck_pi_blocos: v_o {v1:.2f} V (ref 24), {v2:.2f} V depois do degrau de referência e {v3:.2f} V depois do de carga "
            f"(ref 30, ±2 %); i_L {i2:.2f} → {i3:.2f} A (3 → 6); pico {sobe:.2f} V no degrau de referência; d de {float(z['d'].min()):.2f} a {float(z['d'].max()):.2f}")
+    # o buck com o compensador tipo III: o degrau de referência (0,2 V em 2 ms) da rodada chaveada contra o da malha projetada
+    # (maisim_control, com a planta tirada da lista de componentes e os parâmetros do painel); e o de carga (de 10 para 5 Ω)
+    z = zs.get("buck_compensador")
+    if z is not None:
+        import sys
+        sys.path.insert(0, str(RAIZ / "simu/script_api"))
+        import maisim_control as mc
+        par = {x["nome"]: x["valor"] for x in json.loads((RAIZ / "exemplos/exemplo_buck_compensador.controle.json").read_text())["parametros"]}
+        planta = mc.circuit([("V", "U.1", "vin", 0, 48), ("S", "S.1", "vin", "sw", 0.01), ("D", "D.1", 0, "sw", 0.01, 0.6), ("L", "L.1", "sw", "o", 1e-3), ("C", "C.1", "o", 0, 1e-4),
+                             ("R", "R.1", "o", 0, 10)], "S.1", "o", target=24, fs=1e5)
+        malha = mc.Loop(planta, mc.Compensator(*(par[k] for k in ("ki", "fz1", "fz2", "fp1", "fp2"))), 1e-5)
+        m, (tm, y, u) = malha.margins(), malha.step(0.2, time=1.9e-3, limits=(0.0, par["dmax"]))
+        t, v = z["t"], z["v_o"]
+        dif = float(np.max(np.abs(np.interp(2e-3 + tm, t, v) - y)))
+        fundo, fim = float(v[(t > 4e-3) & (t < 4.5e-3)].min()), v[t > 6.8e-3]
+        ok(abs(m["fc"] - 2500) < 2 and abs(m["pm"] - 55) < 0.1 and dif < 0.012 and 22.4 < fundo < 22.9 and np.max(np.abs(fim - 24.2)) < 0.04,
+           f"buck_compensador: {m['fc']:.0f} Hz com {m['pm']:.1f} graus; o degrau de 0,2 V chaveado difere no máximo {dif * 1e3:.1f} mV do calculado; "
+           f"com o dobro da carga, v_o cai a {fundo:.2f} V e volta a {fim.mean():.3f} V")
     # o motor CC em blocos contra o de Python: as mesmas velocidades em regime (±1 %), Tel = Tm + fr·ω, e a resposta parecida
     # (o sobressinal de partida e o do degrau de referência abaixo de 3 %, como no de Python)
     zb, zp = zs.get("motor_cc_blocos"), zs.get("motor_cc")
