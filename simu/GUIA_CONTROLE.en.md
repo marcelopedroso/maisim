@@ -317,6 +317,17 @@ interrupt (the ADC and the control) and the code only writes the comparator. Mai
   after the sample (the run warns if not).
 - Example: `exemplo_controle_pwm` (10 kHz, interrupt at CTR = 0, Ts = 100 µs, PI with a 500 Hz crossover).
 
+### 4.5 Designing the gains: the `compensador` module and `maisim_control`
+
+The library's `compensador` module ("+ File" → Compensator) is a PI, a type II, a type III or a PID with a filter, with
+saturation and anti-windup: C(s) = (ki/s)·(1 + s/wz1)·(1 + s/wz2)/((1 + s/wp1)·(1 + s/wp2)). The panel parameters are
+`ki` and the frequencies `fz1`, `fz2`, `fp1` and `fp2`, in Hz (0: without that zero or pole); the digital coefficients come from
+them and from Ts, in `iniciar`. The same block exists in Python and in C, bit-identical.
+
+What calculates the parameters is `maisim_control`, in script mode (the script guide explains it): the plant comes from the parts
+list or is typed, the design starts from the crossover and the phase margin, and the margins, the root locus and the step are those
+of the digital loop, with the delay of 4.4. Example: `exemplo_buck_compensador` (6.3).
+
 ## 5. How not to go wrong (checklist)
 
 1. **Δt resolves the circuit**: much smaller than the time constants and than the switching period. Gecko uses implicit
@@ -380,6 +391,16 @@ interrupt (the ADC and the control) and the code only writes the comparator. Mai
     over 5,000 samples, which is the leakage through the open switch (100 V / rOFF of 10 MΩ = 1e-5 A, which the
     reference does not model), and the 5,000 switching decisions are identical;
   * in the "Right away" and "At the next sample" modes, the right mode gives 1.0e-5 A and the wrong ones give 0.26 A.
+
+### 6.3 `exemplo_buck_compensador`: buck with a type III compensator
+
+* **Circuit**: Vdc = 48 V, L = 1 mH, C = 100 µF, R = 10 Ω, starting from the steady state at 24 V; the switch S.2 connects another 10 Ω at 4 ms.
+* **Δt** = 10 ns, **Ts** = 10 µs (the 100 kHz PWM of the `pwm` module), **end time** = 7 ms.
+* **Control**: the `compensador` module, with ki = 146.09, zeros at 347 Hz and poles at 30 kHz. The design is that of the script
+  `control/buck_compensator_design`: 2.5 kHz crossover, 55° of phase margin and a gain margin of 4.3 times.
+* **Event**: v_ref 24 → 24.2 V at 2 ms.
+* **Result**: the 0.2 V step of the switching circuit differs by less than 10 mV from what `maisim_control` calculates, and the duty
+  cycle's peak is 0.832 in both; with twice the load, v_o falls to 22.6 V and returns in about 2 ms.
 
 ## 7. Files
 

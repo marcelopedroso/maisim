@@ -78,7 +78,7 @@ void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_r
 ex = json.loads((RAIZ / "simu/validacao/dados/controle_pwm_simples.controle.json").read_text())
 try:
     b = api("editor/controle/biblioteca").get("modulos") or {}
-    ok(sorted(b) == ["passa_baixa", "pi", "pll", "pwm", "rampa"] and all(set(b[m]["py"]) == {f"{m}.py"} and set(b[m]["c"]) == {f"{m}.h", f"{m}.c"} for m in b)
+    ok(sorted(b) == ["compensador", "passa_baixa", "pi", "pll", "pwm", "rampa"] and all(set(b[m]["py"]) == {f"{m}.py"} and set(b[m]["c"]) == {f"{m}.h", f"{m}.c"} for m in b)
        and b["pll"]["precisa"] == ["pi"], f"a rota da biblioteca: {sorted(b)}, cada um com o .py e o par .h/.c; o pll pede o pi")
     r = api("editor/abrir", {"arq": "exemplos/exemplo_controle_pwm.ipes", "modo": "descartar"})
     ok("ERRO" not in r, f"abre o exemplo do buck com PWM {r.get('erro', '')}")

@@ -6,6 +6,9 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Added
+- **Control design: from the plant to the gains** (#534; `simu/script_api/maisim_control.py`, `simu/biblioteca_controle/compensador.*`, `simu/scripts_exemplo/control/buck_compensator_design.py`, `exemplos/exemplo_buck_compensador.*`, `simu/servidor.py`, `simu/static/controle.js`, `simu/static/textos_controle.js`, `simu/GUIA_SCRIPT*.md`, `simu/GUIA_CONTROLE*.md`, `simu/ia/`): scripts can `import maisim_control`. The plant is typed as a transfer function or comes from the circuit's parts list (the averaged model at the operating point; which diodes conduct is found by the function, and discontinuous conduction is refused). `design` returns a PI, type II, type III or PID for the crossover and the phase margin asked for, `suggest` compares them, and the margins, the root locus and the step response are those of the digital loop, with the sampling and the delay. The gains go straight to the control panel: the control library has a new module, **compensador**, in Python and in C (bit-identical), whose parameters are ki and the frequencies of the zeros and poles, in Hz. A script example and a circuit example (a buck with a type III compensator) show the same design; the switching circuit's reference step differs by less than 10 mV in 200 mV from the calculated one.
+
 ## [0.9.0] - 2026-12-31
 
 ### Added

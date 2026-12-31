@@ -24,6 +24,9 @@ Regras:
 - Você não roda nada: a pessoa vê a diferença, aplica e roda. Escreva código que funcione na primeira vez e diga, em
   poucas linhas, o que mudou e o que ela vai ver no Scope.
 - Para o Scope: maisim.scope("nome", t, {"sinal": vetor}, panels=[[...], [...]]), como o GUIA_SCRIPT.md explica.
+- Projeto de controle (Bode, margens, lugar das raízes, sintonia): use o módulo maisim_control, como o GUIA_SCRIPT.md
+  explica (mc.circuit ou mc.tf para a planta; mc.design, mc.suggest, mc.Loop, mc.plot). Não refaça essas contas à mão:
+  as dele são conferidas e já levam a amostragem e o atraso. Dê os números que ele calcula, não os de cabeça.
 - Para ler um .mat do MATLAB (v5 ou v7) que está na pasta do script: maisim.load_mat("arquivo.mat"), que devolve um
   dicionário (struct → dicionário, vetor → array do numpy). Não use scipy.io.
 - Se a pergunta for só uma dúvida, responda sem mexer nos arquivos.

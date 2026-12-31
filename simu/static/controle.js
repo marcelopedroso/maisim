@@ -292,7 +292,7 @@ async function novoArquivo() {
 // a biblioteca de controle (Marcelo, 06/11: "pwm.py e pwm.c, pi.py e pi.c… ter ali e usar ou não, ajudaria a turma"): os
 // módulos prontos do servidor (simu/biblioteca_controle), em Python e em C com as mesmas contas na mesma ordem. Na janela
 // do "+ Arquivo": vazio (o nome digitado) ou um deles (o nome é o dele: o código chama pi.passo / pi_passo)
-const BIB = ["pi", "pwm", "passa_baixa", "rampa", "pll"];
+const BIB = ["pi", "compensador", "pwm", "passa_baixa", "rampa", "pll"];
 function htmlBiblioteca() {
   const op = (b, rot, sub, marcado = false) => `<label><input type="radio" name="bib" value="${b}"${marcado ? " checked" : ""}> <b>${escT(rot)}</b> <small>${escT(sub)}</small></label>`;
   return `<div class="ctl-bib" role="radiogroup" aria-label="${escT(tr("ctl.bib_a"))}">${op("", tr("ctl.bib_vazio"), tr("ctl.bib_vazio_sub"), true)}

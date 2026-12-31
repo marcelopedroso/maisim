@@ -38,8 +38,8 @@ The working folder has:
   prefixed with the module name (leitura_passo); the module's state is a struct of its own inside controle.c's Estado,
   passed by pointer (no mutable globals). When converting a controle.py with modules, each module becomes its own .h/.c
   pair (leitura.py → leitura.h + leitura.c), with the same organization.
-  The MaiSim library (pi, pwm, passa_baixa, rampa, pll: the comment at the top says "MaiSim library") has the same
-  module in Python and in C, with the same operations: if the control already has one, use it (how to use it is in the
+  The MaiSim library (pi, pwm, passa_baixa, rampa, pll, compensador: the comment at the top says "MaiSim
+  library") has the same module in Python and in C, with the same operations: if the control already has one, use it (how to use it is in the
   comment at the top) instead of rewriting it; when converting, pi.py becomes the library's pi.h/pi.c, as they are.
   Several controllers in C: each controller in the list runs the .c named after its .py (aquisicao.py → aquisicao.c), with
   the same contract, and in the run it only sees its own measurements and actuations (the folder's maisim_sinais.h has

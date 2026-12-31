@@ -183,6 +183,21 @@ def buck_pi_blocos():
     return dict(dt=0.5e-6, tfim=0.06, amostras=12000)
 
 
+def buck_compensador():
+    """O buck com um compensador tipo III no controle.c, a 100 kHz (o projeto: scripts_exemplo/control/buck_compensator_design.py).
+    A potência é a do buck_planta, partindo do regime (24 V no capacitor e 2,4 A no indutor); em 2 ms a referência sobe 0,2 V
+    (acionamento) e em 4 ms a carga dobra (o R.2 pela chave S.2: a onda quadrada de 62,5 Hz adiantada de 90°)."""
+    buck_planta()
+    cmd("SETP", "C.1", "uC(0)", 24.0); cmd("SETP", "L.1", "iL(0)", 2.4)
+    poe("S.2", 28, 8, "S", 503); poe("R.2", 28, 12, "R", 503, R=10.0)
+    fio("o", (24, 6), (28, 6)); fio("gnd", (24, 14), (28, 14))
+    sinal("CONST.1", 8, 20, "CONST", saida="g", const=0.0); gate("GATE.1", 16, 20, None, "S.1"); fio_c((10, 20), (14, 20))
+    sinal("SIGNAL.1", 8, 26, "SIGNAL", saida="carga", type=404, amplMAX=1.0, offset=0.0, f=62.5, d=0.5, phase=90.0)
+    gate("GATE.2", 16, 26, None, "S.2"); fio_c((10, 26), (14, 26))
+    mede("VOLT.1", 34, 6, "v_o", no1="o", no2="gnd"); mede("AMP.1", 34, 10, "i_L", componente="L.1"); mede("VOLT.2", 34, 14, "v_sw", no1="sw", no2="gnd")
+    return dict(dt=1e-8, tfim=0.007, amostras=14000)
+
+
 def boost():
     """Boost: 24 V, d = 0,5 (V_o ≈ 48 V), 20 kHz, L 1 mH, C 47 µF, R 40 Ω."""
     poe("U.1", 4, 10, "U", 503, type=401, uDC=24.0)
@@ -1810,7 +1825,7 @@ def chave_botao_led():
     return dict(dt=1e-4, tfim=2.0, amostras=20000)       # nada rápido aqui: com 100 µs o Run anda em tempo real
 
 
-MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
+MONTA = {"buck": buck, "buck_degrau": buck_degrau, "buck_pi_blocos": buck_pi_blocos, "buck_compensador": buck_compensador, "buck_termico": buck_termico, "boost": boost, "buck_boost": buck_boost, "retificador_trifasico": retificador, "inversor_ponte_completa": inversor,
          "inversor_trifasico": inversor_trifasico, "inversor_meia_ponte": inversor_meia_ponte, "ponte_h_cc": ponte_h_cc,
          "retificador_monofasico": retificador_monofasico, "retificador_trifasico_controlado": retificador_controlado,
          "motor_cc": motor_cc, "motor_cc_blocos": motor_cc_blocos, "pmsm": pmsm, "inversor_svm": inversor_svm, "555_astavel": ci_555_astavel, "sg3525_buck": ci_sg3525_buck, "pc817_isolado": ci_pc817_isolado, "tl431_shunt": ci_tl431_shunt, "uc3843_boost": ci_uc3843_boost, "ir2110_meia_ponte": ci_ir2110_meia_ponte, "7805_fonte": ci_7805_fonte, "lm317_ajustavel": ci_lm317_ajustavel, "74hc_logica": ci_74hc_logica, "chave_botao_led": chave_botao_led, "tlp250_igbt": ci_tlp250_igbt, "ir2104_meia_ponte": ci_ir2104_meia_ponte, "tc4420_boost": ci_tc4420_boost, "lm358_lm393_corrente": ci_lm358_lm393_corrente, "acs712_chopper": ci_acs712_chopper, "amc1301_shunt": ci_amc1301_shunt, "tca785_ponte": ci_tca785_ponte, "moc_triac": ci_moc_triac, "tl494_buck": ci_tl494_buck, "lm2596_buck": ci_lm2596_buck, "irs2153_meia_ponte": ci_irs2153_meia_ponte, "tl072_filtro": ci_tl072_filtro, "lm324_lm339_pwm": ci_lm324_lm339_pwm, "reguladores_simetrica": ci_reguladores_simetrica, "uc3844_flyback": ci_uc3844_flyback, "6n137_hcpl3120_acionamento": ci_6n137_hcpl3120_acionamento, "ina240_meia_ponte": ci_ina240_meia_ponte, "mc34063_buck": ci_mc34063_buck}

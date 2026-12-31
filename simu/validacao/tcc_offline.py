@@ -1,6 +1,6 @@
 """O TinyCC embutido nos pacotes (pacote/tcc.sh → <pasta>/tcc, libtcc1.a, include/), sem servidor: o worker do C do SIL
 (controle_worker_c.py) com o TinyCC embutido dá EXATAMENTE as mesmas atuações e o mesmo scope que com o gcc — no buck (o
-controle do controle_c_api.py) e num controle que usa a biblioteca inteira (pi, pwm, passa_baixa, rampa e o pll, com sin e
+controle do controle_c_api.py) e num controle que usa a biblioteca inteira (pi, pwm, passa_baixa, rampa, compensador e o pll, com sin e
 cos) —, compilando com os cabeçalhos mínimos do MaiSim (simu/controle_c/libc, -nostdinc) e sem a libc do sistema na
 ligação (-nostdlib); o printf vai para o log; um erro de compilação do tcc volta com o arquivo e a linha.
 O tcc: MAISIM_TCC_TESTE, ou pacote/.build/tcc/tcc (o CI o monta antes: bash pacote/tcc.sh pacote/.build/tcc)."""
@@ -37,7 +37,7 @@ src = (RAIZ / "simu/validacao/controle_c_api.py").read_text()
 BUCK = src[src.index('CONTROLE_C = r"""') + len('CONTROLE_C = r"""'):]
 BUCK = BUCK[:BUCK.index('"""')]
 BIB = RAIZ / "simu/biblioteca_controle"
-MODS = {f"{m}.{x}": (BIB / f"{m}.{x}").read_text() for m in ("pi", "pwm", "passa_baixa", "rampa", "pll") for x in ("h", "c")}
+MODS = {f"{m}.{x}": (BIB / f"{m}.{x}").read_text() for m in ("pi", "pwm", "passa_baixa", "rampa", "pll", "compensador") for x in ("h", "c")}
 TUDO = r'''#include <stdio.h>
 #include "maisim_controle.h"
 #include "pi.h"
@@ -45,8 +45,9 @@ TUDO = r'''#include <stdio.h>
 #include "passa_baixa.h"
 #include "rampa.h"
 #include "pll.h"
+#include "compensador.h"
 
-typedef struct { PiEstado pi; PwmEstado pwm; PassaBaixaEstado pb; RampaEstado rampa; PllEstado pll; int n; } Estado;
+typedef struct { PiEstado pi; PwmEstado pwm; PassaBaixaEstado pb; RampaEstado rampa; PllEstado pll; CompensadorEstado comp; int n; } Estado;
 
 size_t maisim_tamanho_estado(void) { return sizeof(Estado); }
 
@@ -57,6 +58,7 @@ void maisim_iniciar(const maisim_real p[MAISIM_N_P], void *estado) {
     passa_baixa_iniciar(&e->pb, 500.0, p[P_Ts], 0.0);
     rampa_iniciar(&e->rampa, 1000.0, p[P_Ts], 0.0);
     pll_iniciar(&e->pll, 60.0, 1.76, 158.0, p[P_Ts], 10.0);
+    compensador_iniciar(&e->comp, 60.0, 150.0, 400.0, 2500.0, 3000.0, p[P_Ts], -1.0, 1.0, 0.0);
     e->n = 0;
 }
 
@@ -72,6 +74,7 @@ void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_r
     maisim_scope("th", th);
     maisim_scope("vd", e->pll.vd);
     maisim_scope("x", x);
+    maisim_scope("comp", compensador_passo(&e->comp, 0.1 * (ref - x)));
     maisim_scope("d", d);
     if (e->n++ == 0) printf("o primeiro passo (printf do C)\n");
 }
@@ -116,7 +119,7 @@ arqs2 = {"controle.c": TUDO, **MODS}
 rg2, og2, _ = roda(GCC, arqs2, sin2, {"Ts": Ts2}, am2)
 rt2, ot2, log_t = roda(TCC, arqs2, sin2, {"Ts": Ts2}, am2)
 ok(rg2.get("ok") and rt2.get("ok"), f"a biblioteca compila com os dois {rg2.get('erro', '')} {rt2.get('erro', '')}")
-ok(og2 == ot2 and len(ot2) == 3000, "a biblioteca (pi, pwm, passa_baixa, rampa, pll com sin/cos): o TinyCC ≡ o gcc, bit a bit, em 3000 amostras")
+ok(og2 == ot2 and len(ot2) == 3000, "a biblioteca (pi, pwm, passa_baixa, rampa, compensador, pll com sin/cos): o TinyCC ≡ o gcc, bit a bit, em 3000 amostras")
 ok("o primeiro passo (printf do C)" in log_t, f"o printf (o stdio.h mínimo) vai para o log: {log_t.strip()[:60]!r}")
 # 3. um erro de compilação do tcc: o arquivo e a linha
 os.environ["MAISIM_CC"] = TCC

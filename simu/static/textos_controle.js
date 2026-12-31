@@ -232,6 +232,8 @@ maisimI18n.add({
   "ctl.bib_titulo": { pt: "Da biblioteca do MaiSim — em Python e em C, com as mesmas contas (o Comparar Python × C dá igual bit a bit)", en: "From the MaiSim library — in Python and in C, with the same operations (Compare Python × C gives bit-identical results)" },
   "ctl.bib_pi": { pt: "PI", en: "PI" },
   "ctl.bib_pi_sub": { pt: "controlador PI com saturação e anti-windup", en: "PI controller with saturation and anti-windup" },
+  "ctl.bib_compensador": { pt: "Compensador", en: "Compensator" },
+  "ctl.bib_compensador_sub": { pt: "PI, tipo II, tipo III ou PID com filtro, pelo ki e pelas frequências dos zeros e polos (Hz)", en: "PI, type II, type III or PID with a filter, from ki and the frequencies of the zeros and poles (Hz)" },
   "ctl.bib_pwm": { pt: "PWM", en: "PWM" },
   "ctl.bib_pwm_sub": { pt: "portadora dente de serra ou triangular comparada com o duty", en: "sawtooth or triangular carrier compared with the duty cycle" },
   "ctl.bib_passa_baixa": { pt: "Filtro passa-baixa", en: "Low-pass filter" },
