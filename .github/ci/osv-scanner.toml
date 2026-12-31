@@ -1,0 +1,7 @@
+# Known vulnerabilities of requirements.txt that do not affect MaiSim, for OSV-Scanner and the Scorecard's Vulnerabilities
+# check. Each one says why, and has a date: after it, the finding comes back and has to be looked at again.
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-03-31T00:00:00Z
+reason = "Pillow up to 13.0.0: a crafted TIFF can crash ImageMath's integer division. No fixed version yet (2026-12-31). MaiSim and Matplotlib never call ImageMath. Update Pillow and remove this entry when the fix is out."

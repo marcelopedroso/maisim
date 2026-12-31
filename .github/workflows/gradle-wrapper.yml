@@ -1,0 +1,28 @@
+# The committed gradle-wrapper.jar (Android app) against the checksums published by gradle.org, on the current main. verify
+# does the same check on every PR; this one covers main itself. It is a file of its own because the Scorecard's
+# Binary-Artifacts check only accepts the .jar when a workflow with this step has passed on the last commit of main, and it
+# looks at one file: the first in alphabetical order. That was pacotes.yml, which only runs on main once a week and also
+# fails for reasons that have nothing to do with the wrapper. Keep this name before "pacotes" in the alphabet.
+name: gradle wrapper
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "10 6 * * 1"     # 20 minutes before the weekly Scorecard
+  workflow_dispatch:         # after each merge, by the merge job of verify.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: the Gradle wrapper on main is the official one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the committed gradle-wrapper.jar against the checksums published by gradle.org
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
