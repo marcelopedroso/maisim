@@ -3,6 +3,7 @@
 - a planta tirada do desenho é a do mesmo circuito escrito à mão no maisim_control;
 - os ganhos do painel são os que o exemplo diz ter, e os que a tela manda escrever voltam a dar o mesmo projeto;
 - como o código chega à chave: um CONST no GATE, um CONST contra a portadora, um pulso fixo (vira CONST) ou nada disso;
+- a cascata: nos exemplos, as duas malhas ou o motivo; os nomes dos ganhos, os limites, a malha à vista, os erros da interna;
 - o que fica guardado com o circuito (a chave "projeto") só aceita o conhecido; a planta digitada; os instantes de um pulso lento."""
 import json, math, os, sys, tempfile
 from pathlib import Path
@@ -145,4 +146,44 @@ try:
 except Exception as e:  # noqa: BLE001
     m = str(e)
 ok("v_ref" in m and "projeto." not in m, f"a rodada sem degrau na referência: \"{m}\"")
+
+e1, e2 = (pede("buck_compensador", modo="projeto", tipo=k, fc=30000, pm=60)["erro"] for k in ("type2", "type3"))
+ok("um tipo II não" in e1 and "use o tipo III" in e1 and "um tipo III não" in e2 and "use o tipo III" not in e2, f"o motivo diz o tipo em português, e a dica serve: \"{e2[:60]}… {e2[-38:]}\"")
+
+# a cascata
+q = lambda n, muda=None, **k: pede(n, muda, cascata=True, **k)  # noqa: E731
+a = q("buck_compensador")
+c = a["cascata"]
+nomes = [x["nome"] for x in a["painel"]["parametros"]]
+ok(c["saida"] == "i_L" and c["medidas"] == ["i_L"] and list(c["sufixos"]) == ["_v", "_i"] and a["planta"]["entrada"] == "i_ref" and a["planta"]["vista"]["saida"] == "v_o" and
+   nomes == ["ki_v", "fz1_v", "fz2_v", "fp1_v", "fp2_v", "ki_i", "fz1_i", "fz2_i", "fp1_i", "fp2_i", "i_min", "i_max"] and a["modo"] == "projeto" and not a["opcoes"]["conjuntos"],
+   "a cascata do buck: v_o por fora, i_L por dentro, e os ganhos de cada uma com o seu final")
+r_ = {n: q(n) for n in ("buck", "boost", "buck_boost", "ponte_h_cc", "controle_pi", "buck_termico", "motor_cc")}
+ok(all(r_[n]["cascata"]["interna"]["margens"]["estavel"] and r_[n]["cascata"]["externa"]["margens"]["estavel"] and not r_[n].get("erro") for n in ("buck", "boost", "buck_boost")) and
+   all(r_[n].get("erro") and "projeto." not in r_[n]["erro"] and "{" not in r_[n]["erro"] for n in ("ponte_h_cc", "controle_pi", "buck_termico", "motor_cc")), f"nos exemplos, as duas malhas ou o motivo: \"{r_['ponte_h_cc']['erro'][:60]}…\"")
+ok(r_["buck_boost"]["painel"]["parametros"][0]["valor"] < 0 < r_["buck_boost"]["painel"]["parametros"][5]["valor"], "no buck-boost, de saída negativa, só o ki da externa é negativo")
+def com_cascata(r, c, par=a["painel"]["parametros"]):  # noqa: E302
+    c["parametros"] = [x for x in c["parametros"] if x["nome"] not in ("ki", "fz1", "fz2", "fp1", "fp2")] + [dict(x) for x in par]
+b = q("buck_compensador", com_cascata)
+ok(b["modo"] == "painel" and b["painel"]["igual"] and len(b["opcoes"]["conjuntos"]) == 2 and abs(b["margens"]["fc"] - a["margens"]["fc"]) < 0.1, "com esses ganhos no painel, a tela lê a mesma cascata, sincronizada")
+b = pede("buck_compensador", com_cascata)
+ok(b["modo"] == "projeto" and not b["opcoes"]["conjuntos"] and not b.get("erro"), "e uma malha só não usa os ganhos de um código que tem duas")
+i = q("buck_compensador", malha="interna", interna={"tipo": "pi", "fc": 6000, "pm": 50})
+ok(abs(i["margens"]["fc"] - 6000) < 2 and abs(i["margens"]["pm"] - 50) < 0.1 and i["planta"]["vista"]["saida"] == "i_L" and i["planta"]["entrada"] == "d" and i["degrau"]["i"] is None and i["cascata"]["externa"]["margens"]["fc"] > a["margens"]["fc"],
+   "a interna à vista, com o que se pediu a ela; a externa, sem número pedido, acompanha")
+e1, e2 = q("buck_compensador", interna={"fc": 30000}), q("buck_compensador", malha="interna", interna={"fc": 30000})
+ok("(i_L)" in e1["erro"] and "um PI não" in e1["erro"] and "30000 Hz" in e1["erro"] and "tipo III" not in e1["erro"] and e2["erro"] and "(i_L)" not in e2["erro"], f"a interna que não dá, vista de fora: \"{e1['erro'][:80]}…\"")
+b = q("buck_compensador", imax=2.45, fc=900, degrau=0.5)
+ok(b["degrau"]["satura"] and max(b["degrau"]["u"]) == 2.45 and len(b["degrau"]["i"]) == len(b["degrau"]["u"]) and not b["cascata"]["fora"] and q("buck_compensador", imax=1.0)["cascata"]["fora"], "o limite da i_ref: o degrau para nele; abaixo da corrente do ponto, a tela sabe")
+b = q("buck_compensador", lambda r, c: com_cascata(r, c, [*a["painel"]["parametros"][:-1], {"nome": "i_max", "valor": 1.0, "unidade": "A"}]))
+ok(b["cascata"]["limites"][1] > 2.4 and not b["painel"]["igual"], "um i_max do painel que não deixa chegar ao ponto não serve: a tela propõe outro")
+b = q("buck_compensador", sugerir=True, pm=70, interna={"pm": 50})
+ok(abs(b["cascata"]["externa"]["margens"]["pm"] - 70) < 1 and abs(b["cascata"]["interna"]["margens"]["pm"] - 50) < 1, "Sugerir: cada malha com a sua margem")
+ok(pc.limpa({"cascata": True, "malha": "interna", "imax": 3, "interna": {"saida": "i_L", "fc": 5000, "x": 1, "interna": {}, "tipo": "nada"}}) == {"cascata": True, "malha": "interna", "imax": 3.0, "interna": {"saida": "i_L", "fc": 5000.0}},
+   "o que fica guardado da cascata: só o conhecido")
+ok(pc.sufixos("v_o", "i_L") == ("_v", "_i") and pc.sufixos("v_o", "v_c") == ("_ext", "_int") and pc.sufixos("v_o", "d_x") == ("_ext", "_int"), "os finais dos nomes: a letra da medida, ou ext e int quando ela não separa as duas")
+def pi_v(r, c):  # o painel de um PI de corrente  # noqa: E302
+    c["parametros"] = [{"nome": "i_ref", "valor": 3.0, "unidade": "A"}, {"nome": "Kp", "valor": 0.01, "unidade": ""}, {"nome": "Ki", "valor": 20.0, "unidade": "1/s"}]
+b = q("buck", pi_v)
+ok(b["planta"]["saida"] == "v_o" and b["cascata"]["saida"] == "i_L" and abs(b["cascata"]["ponto"] - pede("buck", pi_v)["planta"]["ponto"]["saida"]) < 0.02, "um controle de corrente que ganha a malha de tensão por fora, no mesmo ponto")
 raise SystemExit(1 if falhas else 0)

@@ -57,6 +57,10 @@ mc.plot(loop, "loop.png", step=0.2)
   PID becomes this block with `mc.from_pid(kp, ki, kd, ff)`.
 - `loop.margins()`, `loop.root_locus()`, `loop.poles()`, `loop.step(...)` and `mc.plot(...)` (Bode, root locus and step
   in one figure). Without `Ts`, the loop is analog, in s.
+- Two loops in cascade: `mc.cascade(current, plant_v)` returns the plant that the outer loop sees, with the inner one closed as it
+  runs. `plant_i` and `plant_v` come from `mc.circuit` with the same parts and the same duty cycle (`duty=`), and
+  `current = mc.Loop(plant_i, mc.design(plant_i, "pi", 5e3, 60, Ts), Ts)`; the outer loop is designed like any other. `loop.step_inside(...)`
+  gives the step with the reference of the inner loop, its measurement and the duty cycle, each with its own limits.
 - The averaged model holds up to about a tenth of the switching frequency and only in continuous conduction: with `fs`,
   the discontinuous one is refused. Check the result with the switching circuit.
 - Example: `control/buck_compensator_design`, and the same design in the circuit `exemplo_buck_compensador`.

@@ -161,7 +161,7 @@ maisimI18n.add({
   "proj.usados": { pt: "no painel: {lista}", en: "in the panel: {lista}" },
   "proj.nao_gravou": { pt: "os ganhos não foram para o painel: há um campo inválido nele", en: "the gains did not go to the panel: it has an invalid field" },
   "proj.cria_texto": { pt: "O MaiSim escreve o controle em Python e em C: a cada amostra ele lê {saida} e o compensador calcula a razão cíclica.", en: "MaiSim writes the control in Python and in C: at every sample it reads {saida} and the compensator calculates the duty cycle." },
-  "proj.cria_troca": { pt: "O código de controle deste circuito vai ser trocado por um novo, em Python e em C: a cada amostra ele lê {saida} e o compensador calcula a razão cíclica. Os parâmetros que já existem ficam.", en: "The control code of this circuit will be replaced by a new one, in Python and in C: at every sample it reads {saida} and the compensator calculates the duty cycle. The parameters that already exist stay." },
+  "proj.cria_troca": { pt: "O código de controle deste circuito vai ser trocado por um novo, em Python e em C: a cada amostra ele lê {saida} e o compensador calcula a razão cíclica. Os ganhos do código de agora saem do painel; os outros parâmetros ficam.", en: "The control code of this circuit will be replaced by a new one, in Python and in C: at every sample it reads {saida} and the compensator calculates the duty cycle. The gains of the present code leave the panel; the other parameters stay." },
   "proj.cria_pwm": { pt: "O PWM também fica no código, e aciona {atu}.", en: "The PWM is in the code too, and it drives {atu}." },
   "proj.cria_d": { pt: "O código escreve a razão cíclica em {atu}, e o PWM continua sendo o do circuito.", en: "The code writes the duty cycle to {atu}, and the PWM is still the circuit's." },
   "proj.cria_gerador": { pt: "O bloco {gerador}, que hoje dá o pulso fixo, vira um CONST ligado no mesmo lugar (dá para desfazer).", en: "The {gerador} block, which now gives the fixed pulse, becomes a CONST connected in the same place (this can be undone)." },
@@ -173,7 +173,7 @@ maisimI18n.add({
   "proj.simulando": { pt: "Simulando…", en: "Simulating…" },
   "proj.simula_dura": { pt: "A simulação passa a durar {tfim}, para a partida assentar antes do degrau.", en: "The simulation will last {tfim}, so the start settles before the step." },
   "proj.compara_passo": { pt: "Esta rodada usou um passo de {dt}, para o PWM ter larguras mais finas.", en: "This run used a time step of {dt}, so the PWM has finer widths." },
-  "proj.compara_ok": { pt: "Degrau de {deg}: a maior diferença entre o calculado e o simulado foi {dif} ({pct} % do degrau).", en: "Step of {deg}: the largest difference between the calculated and the simulated was {dif} ({pct} % of the step)." },
+  "proj.compara_ok": { pt: "Degrau de {deg}: a maior diferença entre o calculado e o simulado, na média de cada período do PWM, foi {dif} ({pct} % do degrau).", en: "Step of {deg}: the largest difference between the calculated and the simulated, averaged over each PWM period, was {dif} ({pct} % of the step)." },
 
   // o que a malha faz
   "proj.explica": { pt: "O que esta malha faz", en: "What this loop does" },
@@ -195,6 +195,29 @@ maisimI18n.add({
   "proj.x_satura": { pt: "Neste degrau, a atuação chega ao limite.", en: "In this step, the actuation reaches its limit." },
   "proj.x_fc_alta": { pt: "O cruzamento passou de um décimo da frequência do PWM ({f}): perto dela, o modelo médio perde precisão.", en: "The crossover is above a tenth of the PWM frequency ({f}): close to it, the averaged model loses accuracy." },
   "proj.x_zero": { pt: "A planta tem um zero no semiplano direito em {f}: a saída primeiro vai para o lado contrário. O cruzamento precisa ficar bem abaixo dele.", en: "The plant has a zero in the right half-plane at {f}: the output first goes the opposite way. The crossover has to stay well below it." },
+
+  // as malhas em cascata
+  "proj.uma": { pt: "Uma malha", en: "One loop" },
+  "proj.t_uma": { pt: "um compensador só: o erro da saída vira a razão cíclica", en: "a single compensator: the output's error becomes the duty cycle" },
+  "proj.cascata": { pt: "Cascata", en: "Cascade" },
+  "proj.t_cascata": { pt: "duas malhas: a externa calcula a referência da interna (uma corrente, por exemplo), e a interna calcula a razão cíclica", en: "two loops: the outer one calculates the inner one's reference (a current, for instance), and the inner one calculates the duty cycle" },
+  "proj.interna": { pt: "Interna", en: "Inner" },
+  "proj.externa": { pt: "Externa", en: "Outer" },
+  "proj.t_malha": { pt: "qual das duas malhas os campos e os gráficos mostram. As duas são calculadas juntas", en: "which of the two loops the fields and the charts show. Both are calculated together" },
+  "proj.mede_interna": { pt: "Medida interna", en: "Inner measurement" },
+  "proj.t_mede_interna": { pt: "o que a malha interna controla: quase sempre a corrente do indutor", en: "what the inner loop controls: almost always the inductor's current" },
+  "proj.imax": { pt: "Limite da referência", en: "Reference limit" },
+  "proj.imax_de": { pt: "Limite da {ref}", en: "{ref} limit" },
+  "proj.t_imax": { pt: "o maior valor que a malha externa pode pedir à interna: é o que protege o circuito numa partida ou sobrecarga. Vazio: o do painel, ou duas vezes o pico deste ponto", en: "the highest value the outer loop can ask the inner one for: it protects the circuit during a start or an overload. Empty: the panel's, or twice the peak at this point" },
+  "proj.g_ideal": { pt: "Escrita com a malha interna ideal. As curvas usam a interna como ela roda.", en: "Written with an ideal inner loop. The curves use the inner loop as it runs." },
+  "proj.falta_externa": { pt: "A malha externa ainda não fecha: {motivo}", en: "The outer loop does not close yet: {motivo}" },
+  "proj.x_interna": { pt: "Dentro dela, a malha de {nome} cruza em {fc}, com {pm}° de margem: {n} vezes mais rápida.", en: "Inside it, the loop of {nome} crosses at {fc}, with a margin of {pm}°: {n} times faster." },
+  "proj.x_externa": { pt: "A malha externa, de {nome}, cruza em {fc}, com {pm}° de margem: {n} vezes mais lenta.", en: "The outer loop, of {nome}, crosses at {fc}, with a margin of {pm}°: {n} times slower." },
+  "proj.x_perto": { pt: "As duas malhas estão próximas. O usual é a externa cruzar umas 5 vezes abaixo da interna.", en: "The two loops are close to each other. The outer one usually crosses about 5 times below the inner one." },
+  "proj.x_satura_ref": { pt: "Neste degrau, a {ref} chega ao limite.", en: "In this step, {ref} reaches its limit." },
+  "proj.x_fora": { pt: "Neste ponto de operação, {nome} vale {i0}, e o limite da {ref} não deixa chegar lá. Mude o limite.", en: "At this operating point, {nome} is {i0}, and the limit of {ref} does not let it get there. Change the limit." },
+  "proj.cria_texto_2": { pt: "O MaiSim escreve as duas malhas em Python e em C: a cada amostra o código lê {saida} e {interna}; a externa calcula a {l}_ref, e a interna, a razão cíclica.", en: "MaiSim writes the two loops in Python and in C: at every sample the code reads {saida} and {interna}; the outer loop calculates {l}_ref, and the inner one, the duty cycle." },
+  "proj.cria_troca_2": { pt: "O código de controle deste circuito vai ser trocado por um novo, com as duas malhas, em Python e em C: a cada amostra ele lê {saida} e {interna}; a externa calcula a {l}_ref, e a interna, a razão cíclica. Os ganhos do código de agora saem do painel; os outros parâmetros ficam.", en: "The control code of this circuit will be replaced by a new one, with the two loops, in Python and in C: at every sample it reads {saida} and {interna}; the outer loop calculates {l}_ref, and the inner one, the duty cycle. The gains of the present code leave the panel; the other parameters stay." },
 
   // o controle criado (controle.py e controle.c)
   "proj.cod_py": { pt: `# Malha de {saida} com o módulo compensador, criada pela tela de projeto do MaiSim.
@@ -391,6 +414,246 @@ void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_r
     u[U_{atu_c}] = {conta};
     maisim_scope("d", d);
     maisim_scope("{ref}", p[P_{ref}]);
+}
+` },
+  "proj.cod_py_2": { pt: `# Malhas em cascata, criadas pela tela de projeto do MaiSim, com o módulo compensador (um para cada malha).
+#   externa: o erro de {saida} vira a referência {l}_ref, entre {l}_min e {l}_max; cruza em {fcv} com {pmv}° de margem de fase
+#   interna: o erro de {interna} vira a razão cíclica d; cruza em {fci} com {pmi}°, já com a amostragem e o atraso
+# Os ganhos estão no painel: os da externa terminam em {se}, e os da interna, em {si}. As frequências são em Hz (0: sem aquele zero ou polo).
+# O PWM é o do módulo pwm: a frequência sai do f_clk e do TBPRD do painel, e o Ts sai deles.
+# A cada amostra: a externa, a interna, e o CMPA = d·TBPRD, que vale na amostra seguinte.
+import compensador
+import pwm
+
+
+def iniciar(p, e):
+    e["pwm"] = pwm.iniciar_registradores(p)
+    # os integradores começam no regime: a externa em {l}0, a interna em d0
+    e["externa"] = compensador.iniciar(p["ki{se}"], p["fz1{se}"], p["fz2{se}"], p["fp1{se}"], p["fp2{se}"], p["Ts"],
+                                       p["{l}_min"], p["{l}_max"], p["{l}0"])
+    e["interna"] = compensador.iniciar(p["ki{si}"], p["fz1{si}"], p["fz2{si}"], p["fp1{si}"], p["fp2{si}"], p["Ts"], 0.0, p["dmax"], p["d0"])
+
+
+def passo(t, m, p, e):
+    {l}_ref = compensador.passo(e["externa"], p["{ref}"] - m["{saida}"])
+    d = compensador.passo(e["interna"], {l}_ref - m["{interna}"])
+    a, b = pwm.pulsos(e["pwm"], t, d * p["TBPRD"])
+    scope("d", d)
+    scope("{ref}", p["{ref}"])
+    scope("{l}_ref", {l}_ref)
+    return {"{atu}": a}
+`, en: `# Loops in cascade, created by MaiSim's design screen, with the compensador module (one for each loop).
+#   outer: the error of {saida} becomes the reference {l}_ref, between {l}_min and {l}_max; it crosses at {fcv} with a {pmv}° phase margin
+#   inner: the error of {interna} becomes the duty cycle d; it crosses at {fci} with {pmi}°, with the sampling and the delay included
+# The gains are in the panel: the outer ones end in {se}, and the inner ones, in {si}. The frequencies are in Hz (0: without that zero or pole).
+# The PWM is the pwm module's: its frequency comes from the panel's f_clk and TBPRD, and Ts comes from them.
+# At every sample: the outer loop, the inner loop, and CMPA = d·TBPRD, which holds in the next one.
+import compensador
+import pwm
+
+
+def iniciar(p, e):
+    e["pwm"] = pwm.iniciar_registradores(p)
+    # the integrators start at the steady state: the outer one at {l}0, the inner one at d0
+    e["externa"] = compensador.iniciar(p["ki{se}"], p["fz1{se}"], p["fz2{se}"], p["fp1{se}"], p["fp2{se}"], p["Ts"],
+                                       p["{l}_min"], p["{l}_max"], p["{l}0"])
+    e["interna"] = compensador.iniciar(p["ki{si}"], p["fz1{si}"], p["fz2{si}"], p["fp1{si}"], p["fp2{si}"], p["Ts"], 0.0, p["dmax"], p["d0"])
+
+
+def passo(t, m, p, e):
+    {l}_ref = compensador.passo(e["externa"], p["{ref}"] - m["{saida}"])
+    d = compensador.passo(e["interna"], {l}_ref - m["{interna}"])
+    a, b = pwm.pulsos(e["pwm"], t, d * p["TBPRD"])
+    scope("d", d)
+    scope("{ref}", p["{ref}"])
+    scope("{l}_ref", {l}_ref)
+    return {"{atu}": a}
+` },
+  "proj.cod_c_2": { pt: `/* Malhas em cascata com o módulo compensador: as mesmas do controle.py, em C (o que vai para o alvo).
+     externa: o erro de {saida} vira a referência {l}_ref, entre {l}_min e {l}_max
+     interna: o erro de {interna} vira a razão cíclica d
+   Os ganhos estão no painel: os da externa terminam em {se}, e os da interna, em {si} (as frequências, em Hz).
+   O PWM e o Ts saem do f_clk e do TBPRD. O CMPA = d·TBPRD escrito numa amostra vale na seguinte. */
+#include "maisim_controle.h"
+#include "compensador.h"
+#include "pwm.h"
+
+typedef struct {
+    CompensadorEstado externa, interna;
+    PwmRegistradores pwm;
+} Estado;
+
+size_t maisim_tamanho_estado(void) { return sizeof(Estado); }
+
+void maisim_iniciar(const maisim_real p[MAISIM_N_P], void *estado) {
+    Estado *e = (Estado *)estado;
+    pwm_iniciar_registradores(&e->pwm, p);
+    /* os integradores começam no regime: a externa em {l}0, a interna em d0 */
+    compensador_iniciar(&e->externa, p[P_ki{se}], p[P_fz1{se}], p[P_fz2{se}], p[P_fp1{se}], p[P_fp2{se}], p[P_Ts],
+                        p[P_{l}_min], p[P_{l}_max], p[P_{l}0]);
+    compensador_iniciar(&e->interna, p[P_ki{si}], p[P_fz1{si}], p[P_fz2{si}], p[P_fp1{si}], p[P_fp2{si}], p[P_Ts], 0.0, p[P_dmax], p[P_d0]);
+}
+
+void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_real p[MAISIM_N_P], void *estado,
+                  maisim_real u[MAISIM_N_U]) {
+    Estado *e = (Estado *)estado;
+    maisim_real {l}_ref = compensador_passo(&e->externa, p[P_{ref}] - m[M_{saida_c}]);
+    maisim_real d = compensador_passo(&e->interna, {l}_ref - m[M_{interna_c}]);
+    (void)u;
+    pwm_pulsos(&e->pwm, t, d * p[P_TBPRD], U_{atu_c}, -1);
+    maisim_scope("d", d);
+    maisim_scope("{ref}", p[P_{ref}]);
+    maisim_scope("{l}_ref", {l}_ref);
+}
+`, en: `/* Loops in cascade with the compensador module: the same as controle.py, in C (what goes to the target).
+     outer: the error of {saida} becomes the reference {l}_ref, between {l}_min and {l}_max
+     inner: the error of {interna} becomes the duty cycle d
+   The gains are in the panel: the outer ones end in {se}, and the inner ones, in {si} (the frequencies, in Hz).
+   The PWM and Ts come from f_clk and TBPRD. The CMPA = d·TBPRD written in one sample holds in the next. */
+#include "maisim_controle.h"
+#include "compensador.h"
+#include "pwm.h"
+
+typedef struct {
+    CompensadorEstado externa, interna;
+    PwmRegistradores pwm;
+} Estado;
+
+size_t maisim_tamanho_estado(void) { return sizeof(Estado); }
+
+void maisim_iniciar(const maisim_real p[MAISIM_N_P], void *estado) {
+    Estado *e = (Estado *)estado;
+    pwm_iniciar_registradores(&e->pwm, p);
+    /* the integrators start at the steady state: the outer one at {l}0, the inner one at d0 */
+    compensador_iniciar(&e->externa, p[P_ki{se}], p[P_fz1{se}], p[P_fz2{se}], p[P_fp1{se}], p[P_fp2{se}], p[P_Ts],
+                        p[P_{l}_min], p[P_{l}_max], p[P_{l}0]);
+    compensador_iniciar(&e->interna, p[P_ki{si}], p[P_fz1{si}], p[P_fz2{si}], p[P_fp1{si}], p[P_fp2{si}], p[P_Ts], 0.0, p[P_dmax], p[P_d0]);
+}
+
+void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_real p[MAISIM_N_P], void *estado,
+                  maisim_real u[MAISIM_N_U]) {
+    Estado *e = (Estado *)estado;
+    maisim_real {l}_ref = compensador_passo(&e->externa, p[P_{ref}] - m[M_{saida_c}]);
+    maisim_real d = compensador_passo(&e->interna, {l}_ref - m[M_{interna_c}]);
+    (void)u;
+    pwm_pulsos(&e->pwm, t, d * p[P_TBPRD], U_{atu_c}, -1);
+    maisim_scope("d", d);
+    maisim_scope("{ref}", p[P_{ref}]);
+    maisim_scope("{l}_ref", {l}_ref);
+}
+` },
+  "proj.cod_py_2d": { pt: `# Malhas em cascata, criadas pela tela de projeto do MaiSim, com o módulo compensador (um para cada malha).
+#   externa: o erro de {saida} vira a referência {l}_ref, entre {l}_min e {l}_max; cruza em {fcv} com {pmv}° de margem de fase
+#   interna: o erro de {interna} vira a razão cíclica d; cruza em {fci} com {pmi}°, já com a amostragem e o atraso
+# Os ganhos estão no painel: os da externa terminam em {se}, e os da interna, em {si}. As frequências são em Hz (0: sem aquele zero ou polo).
+# O PWM é o do circuito: {atu} é comparado com a portadora, e o Ts é o período dela.
+# A cada amostra: a externa, a interna, e a razão cíclica d, que vale na amostra seguinte (como num DSP).
+import compensador
+
+
+def iniciar(p, e):
+    # os integradores começam no regime: a externa em {l}0, a interna em d0
+    e["externa"] = compensador.iniciar(p["ki{se}"], p["fz1{se}"], p["fz2{se}"], p["fp1{se}"], p["fp2{se}"], p["Ts"],
+                                       p["{l}_min"], p["{l}_max"], p["{l}0"])
+    e["interna"] = compensador.iniciar(p["ki{si}"], p["fz1{si}"], p["fz2{si}"], p["fp1{si}"], p["fp2{si}"], p["Ts"], 0.0, p["dmax"], p["d0"])
+
+
+def passo(t, m, p, e):
+    {l}_ref = compensador.passo(e["externa"], p["{ref}"] - m["{saida}"])
+    d = compensador.passo(e["interna"], {l}_ref - m["{interna}"])
+    scope("d", d)
+    scope("{ref}", p["{ref}"])
+    scope("{l}_ref", {l}_ref)
+    return {"{atu}": {conta}}
+`, en: `# Loops in cascade, created by MaiSim's design screen, with the compensador module (one for each loop).
+#   outer: the error of {saida} becomes the reference {l}_ref, between {l}_min and {l}_max; it crosses at {fcv} with a {pmv}° phase margin
+#   inner: the error of {interna} becomes the duty cycle d; it crosses at {fci} with {pmi}°, with the sampling and the delay included
+# The gains are in the panel: the outer ones end in {se}, and the inner ones, in {si}. The frequencies are in Hz (0: without that zero or pole).
+# The PWM is the circuit's: {atu} is compared with the carrier, and Ts is its period.
+# At every sample: the outer loop, the inner loop, and the duty cycle d, which holds in the next sample (as in a DSP).
+import compensador
+
+
+def iniciar(p, e):
+    # the integrators start at the steady state: the outer one at {l}0, the inner one at d0
+    e["externa"] = compensador.iniciar(p["ki{se}"], p["fz1{se}"], p["fz2{se}"], p["fp1{se}"], p["fp2{se}"], p["Ts"],
+                                       p["{l}_min"], p["{l}_max"], p["{l}0"])
+    e["interna"] = compensador.iniciar(p["ki{si}"], p["fz1{si}"], p["fz2{si}"], p["fp1{si}"], p["fp2{si}"], p["Ts"], 0.0, p["dmax"], p["d0"])
+
+
+def passo(t, m, p, e):
+    {l}_ref = compensador.passo(e["externa"], p["{ref}"] - m["{saida}"])
+    d = compensador.passo(e["interna"], {l}_ref - m["{interna}"])
+    scope("d", d)
+    scope("{ref}", p["{ref}"])
+    scope("{l}_ref", {l}_ref)
+    return {"{atu}": {conta}}
+` },
+  "proj.cod_c_2d": { pt: `/* Malhas em cascata com o módulo compensador: as mesmas do controle.py, em C (o que vai para o alvo).
+     externa: o erro de {saida} vira a referência {l}_ref, entre {l}_min e {l}_max
+     interna: o erro de {interna} vira a razão cíclica d
+   Os ganhos estão no painel: os da externa terminam em {se}, e os da interna, em {si} (as frequências, em Hz).
+   O PWM é o do circuito: {atu} é comparado com a portadora. O d de uma amostra vale na seguinte. */
+#include "maisim_controle.h"
+#include "compensador.h"
+
+typedef struct {
+    CompensadorEstado externa, interna;
+} Estado;
+
+size_t maisim_tamanho_estado(void) { return sizeof(Estado); }
+
+void maisim_iniciar(const maisim_real p[MAISIM_N_P], void *estado) {
+    Estado *e = (Estado *)estado;
+    /* os integradores começam no regime: a externa em {l}0, a interna em d0 */
+    compensador_iniciar(&e->externa, p[P_ki{se}], p[P_fz1{se}], p[P_fz2{se}], p[P_fp1{se}], p[P_fp2{se}], p[P_Ts],
+                        p[P_{l}_min], p[P_{l}_max], p[P_{l}0]);
+    compensador_iniciar(&e->interna, p[P_ki{si}], p[P_fz1{si}], p[P_fz2{si}], p[P_fp1{si}], p[P_fp2{si}], p[P_Ts], 0.0, p[P_dmax], p[P_d0]);
+}
+
+void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_real p[MAISIM_N_P], void *estado,
+                  maisim_real u[MAISIM_N_U]) {
+    Estado *e = (Estado *)estado;
+    maisim_real {l}_ref = compensador_passo(&e->externa, p[P_{ref}] - m[M_{saida_c}]);
+    maisim_real d = compensador_passo(&e->interna, {l}_ref - m[M_{interna_c}]);
+    (void)t;
+    u[U_{atu_c}] = {conta};
+    maisim_scope("d", d);
+    maisim_scope("{ref}", p[P_{ref}]);
+    maisim_scope("{l}_ref", {l}_ref);
+}
+`, en: `/* Loops in cascade with the compensador module: the same as controle.py, in C (what goes to the target).
+     outer: the error of {saida} becomes the reference {l}_ref, between {l}_min and {l}_max
+     inner: the error of {interna} becomes the duty cycle d
+   The gains are in the panel: the outer ones end in {se}, and the inner ones, in {si} (the frequencies, in Hz).
+   The PWM is the circuit's: {atu} is compared with the carrier. The d of one sample holds in the next. */
+#include "maisim_controle.h"
+#include "compensador.h"
+
+typedef struct {
+    CompensadorEstado externa, interna;
+} Estado;
+
+size_t maisim_tamanho_estado(void) { return sizeof(Estado); }
+
+void maisim_iniciar(const maisim_real p[MAISIM_N_P], void *estado) {
+    Estado *e = (Estado *)estado;
+    /* the integrators start at the steady state: the outer one at {l}0, the inner one at d0 */
+    compensador_iniciar(&e->externa, p[P_ki{se}], p[P_fz1{se}], p[P_fz2{se}], p[P_fp1{se}], p[P_fp2{se}], p[P_Ts],
+                        p[P_{l}_min], p[P_{l}_max], p[P_{l}0]);
+    compensador_iniciar(&e->interna, p[P_ki{si}], p[P_fz1{si}], p[P_fz2{si}], p[P_fp1{si}], p[P_fp2{si}], p[P_Ts], 0.0, p[P_dmax], p[P_d0]);
+}
+
+void maisim_passo(maisim_real t, const maisim_real m[MAISIM_N_M], const maisim_real p[MAISIM_N_P], void *estado,
+                  maisim_real u[MAISIM_N_U]) {
+    Estado *e = (Estado *)estado;
+    maisim_real {l}_ref = compensador_passo(&e->externa, p[P_{ref}] - m[M_{saida_c}]);
+    maisim_real d = compensador_passo(&e->interna, {l}_ref - m[M_{interna_c}]);
+    (void)t;
+    u[U_{atu_c}] = {conta};
+    maisim_scope("d", d);
+    maisim_scope("{ref}", p[P_{ref}]);
+    maisim_scope("{l}_ref", {l}_ref);
 }
 ` },
 });

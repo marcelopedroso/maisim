@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ["ControlError", "Plant", "tf", "circuit", "Compensator", "from_pid", "Loop", "design", "suggest", "plot"]
+__all__ = ["ControlError", "Plant", "tf", "circuit", "Compensator", "from_pid", "Loop", "cascade", "design", "suggest", "plot"]
 
 HERE = Path(__file__).resolve().parent
 MESSAGES = {
@@ -54,6 +54,7 @@ MESSAGES = {
     "discontinuous": "circuit: the current of {name} reaches zero within the period (discontinuous conduction): the averaged model "
                      "of continuous conduction does not apply",
     "singular": "circuit: the nodes cannot be solved: check the connections (a node without a path to ground, or sources in a loop)",
+    "cascade": "the two outputs of a cascade come from the same circuit, at the same operating point",
     "limits": "the upper limit must be greater than the lower one",
     "delay_long": "the delay is {n:.4g} sampling periods; the calculation goes up to {most}: check Ts and the delay",
 }
@@ -208,6 +209,20 @@ class Plant:
     def gain(self):
         """The gain at zero frequency (infinite with an integrator)."""
         return float(self.num[-1] / self.den[-1]) if self.den[-1] else math.inf
+
+    def _timing(self, Ts, delay):
+        """The sampling period and the delay of a loop around this plant."""
+        return Ts, delay
+
+    def _lag(self, f, Ts, delay):
+        """The phase at f (degrees, as if the gain were positive), counted from zero frequency through each pole and zero: which turn
+        of 360 degrees the exact phase is in."""
+        w, turn = 2 * math.pi * f, lambda r: math.degrees(math.atan2(w - r.imag, -r.real) if r.real <= 0 else -math.atan2(w - r.imag, r.real))
+        return sum(turn(complex(z)) for z in self.zeros) - sum(turn(complex(p)) for p in self.poles) - 360 * f * (self.delay + delay + (Ts or 0.0) / 2)
+
+    def _top(self):
+        """The highest crossover (Hz) that makes sense for a reason of the plant's own."""
+        return math.inf
 
     def sampled(self, Ts, delay):
         """Seen by a digital control: a zero-order hold and `delay` seconds between the sample and the actuation. The measurement
@@ -491,6 +506,86 @@ def circuit(parts, driven, output, duty=None, target=None, complementary=(), fs=
     return Plant(a, b, c, direct, point=point)
 
 
+class _InnerClosed(Plant):
+    """The plant of the outer loop of a cascade (made by cascade()): the input is the reference of the inner loop, which is closed."""
+
+    def __init__(self, inner, plant):
+        own = inner.plant
+        if isinstance(own, _InnerClosed) or own.a.shape != plant.a.shape or not (np.allclose(own.a, plant.a, rtol=1e-9) and np.allclose(own.b, plant.b, rtol=1e-9)) \
+                or own.delay != plant.delay:
+            raise ControlError("cascade")
+        self.inner, self.delay = inner, 0.0
+        # the small signal of the power stage alone, with an ideal inner loop: (output/duty)/(inner output/duty)
+        self.num, self.den = _trim(plant.num), _trim(own.num)
+        if not self.den.any():
+            raise ControlError("zero_gain", fc=0.0)
+        self.point = {**plant.point, "reference": own.point.get("output", 0.0)}
+        if inner.Ts:                                          # one sampled plant with two outputs (the oldest delay state may not be used by one)
+            f, g, ci = own.sampled(inner.Ts, inner.delay)
+            f2, g2, cv = plant.sampled(inner.Ts, inner.delay)
+            if len(f2) > len(f):
+                f, g, ci = f2, g2, np.pad(ci, ((0, 0), (0, 1)))
+            elif len(f) > len(f2):
+                cv = np.pad(cv, ((0, 0), (0, 1)))
+            di = dv = 0.0
+        else:
+            f, g, ci, cv, di, dv = own.a, own.b, own.c, plant.c, own.d, plant.d
+            wait = inner.delay + own.delay
+            if wait:                                          # the delay is before the power stage: the two outputs share it
+                p = _realize(*_pade(wait))
+                f, g, ci, di2 = _series(p, (own.a, own.b, own.c, own.d))
+                _, _, cv, dv2 = _series(p, (own.a, own.b, plant.c, plant.d))
+                di, dv = di2, dv2
+        self._open = (f, g, ci, cv)
+        ac, bc, cc, dc = inner.comp.states(inner.Ts)
+        k, n1, n2 = 1 / (1 + dc * di), len(ac), len(f)
+        act, act_r = k * np.hstack([cc, -dc * ci]), k * dc    # the actuation, from the states and from the reference
+        seen, seen_r = np.hstack([np.zeros((1, n1)), ci]) + di * act, di * act_r
+        a = np.zeros((n1 + n2, n1 + n2))
+        a[:n1, :n1], a[n1:, n1:] = ac, f
+        self.a = a + np.vstack([-bc @ seen, g @ act])
+        self.b = np.vstack([bc * (1 - seen_r), g * act_r])
+        self.c, self.d = np.hstack([np.zeros((1, n1)), cv]) + dv * act, float(dv * act_r)
+
+    def __mul__(self, other):
+        raise ControlError("cascade")
+
+    __rmul__ = __mul__
+
+    @property
+    def poles(self):
+        return np.roots(self.den)
+
+    def _timing(self, Ts, delay):
+        return self.inner.Ts, 0.0                             # the two compensators run in the same sample: the delay is inside
+
+    def _lag(self, f, Ts, delay):
+        inside = complex(self.inner(f)[0])
+        return super()._lag(f, None, 0.0) + math.degrees(np.angle(inside / (1 + inside)))
+
+    def _top(self):
+        return self.inner.margins()["fc"] / 5
+
+    def sampled(self, Ts, delay):
+        return self.a, self.b, self.c
+
+
+def cascade(inner, plant):
+    """The plant that the outer loop of a cascade controls: the inner loop closed, exactly as it runs.
+
+    inner   the inner Loop (a current, for instance), whose plant came from circuit()
+    plant   the outer output, from circuit() with the same parts and the same duty cycle
+
+        gid, gvd = (mc.circuit(parts, "S1", out, duty=0.5) for out in ("i(L1)", "out"))
+        current = mc.Loop(gid, mc.design(gid, "pi", 5e3, 55, Ts), Ts)
+        gvi = mc.cascade(current, gvd)                       # reference of the current -> output voltage
+        voltage = mc.Loop(gvi, mc.design(gvi, "pi", 500, 60))
+
+    In the digital loop the two compensators run in the same sample, the outer one first; Ts and the delay are the inner loop's.
+    num/den are the ones of an ideal inner loop (the textbook's); every calculation uses the real one."""
+    return _InnerClosed(inner, plant)
+
+
 # ------------------------------------------------------------------------------------------------ the compensator
 KINDS = {"pi": (1, 0), "type2": (1, 1), "type3": (2, 2), "pid": (2, 1)}   # how many zeros and poles besides the integrator
 _NAMES = {"pi": "PI", "type2": "type II", "type3": "type III", "pid": "PID"}
@@ -597,6 +692,7 @@ class Loop:
             the next one, as in a DSP); zero for the analog loop. The hold (half a Ts more, on average) is already counted."""
 
     def __init__(self, plant, comp, Ts=None, delay=None):
+        Ts, delay = plant._timing(Ts, delay)
         if Ts is not None and not (math.isfinite(float(Ts)) and Ts > 0):
             raise ControlError("fc")
         self.plant, self.comp, self.Ts = plant, comp, None if Ts is None else float(Ts)
@@ -735,7 +831,9 @@ class Loop:
         """The response to a step of `size` in the reference: (t, y, u). In the digital loop, sample by sample, with the library's
         own compensador.py; `limits` = (lowest, highest) actuation, with its anti-windup, and `start` = (y, u) before the
         step (default: the circuit's operating point, or zero). It is the linear model: large steps in a converter differ."""
-        y0, u0 = start if start is not None else (self.plant.point.get("output", 0.0), self.plant.point.get("duty", self.plant.point.get("input", 0.0)))
+        closed = isinstance(self.plant, _InnerClosed)         # the actuation of an outer loop is the reference of the inner one
+        point = self.plant.point
+        y0, u0 = start if start is not None else (point.get("output", 0.0), point.get("reference", 0.0) if closed else point.get("duty", point.get("input", 0.0)))
         if time is None:
             p = self.poles()
             rate = np.abs(np.log(np.abs(p[np.abs(p) > 1e-6]))) / self.Ts if self.Ts else np.abs(p.real)
@@ -757,18 +855,48 @@ class Loop:
         if not low < high:
             raise ControlError("limits")
         n = min(int(math.ceil(time / self.Ts)) + 1, 200_000)
+        if closed:
+            r = self.step_inside(size, n, (low, high), (y0, u0))
+            return r["t"], r["y"], r["reference"]
         f, g, c, _ = self._plant_z
         x, y, u = np.zeros(len(f)), np.empty(n), np.empty(n)
         g, c = g[:, 0], c[0]
-        backward = self.comp.integrator == "backward"
-        lib = _load("_maisim_pi", HERE.parent / "biblioteca_controle" / "pi.py") if backward else _library()
-        e = lib.iniciar(self.comp.kp, self.comp.ki, self.Ts, low, high, u0) if backward else \
-            lib.iniciar(*self.comp.parameters().values(), self.Ts, low, high, u0)
+        run = _running(self.comp, self.Ts, low, high, u0)
         for k in range(n):
             y[k] = c @ x
-            u[k] = lib.passo(e, size - y[k])
+            u[k] = run(size - y[k])
             x = f @ x + g * (u[k] - u0)
         return np.arange(n) * self.Ts, y0 + y, u
+
+    def step_inside(self, size=1.0, n=1000, limits=(-math.inf, math.inf), start=None, inner_limits=(-math.inf, math.inf)):
+        """The step in the reference of the outer loop of a cascade, with what happens inside, sample by sample: a dict with t, y,
+        reference (of the inner loop), inner (its output) and u (its actuation). `limits` are the reference's; `inner_limits`, the
+        actuation's. start: (output, reference of the inner loop, actuation), by default the operating point's."""
+        if not isinstance(self.plant, _InnerClosed) or not self.Ts:
+            raise ControlError("cascade")
+        if not (limits[0] < limits[1] and inner_limits[0] < inner_limits[1]):
+            raise ControlError("limits")
+        point, inside = self.plant.point, self.plant.inner
+        y0, i0, *d0 = start if start is not None else (point.get("output", 0.0), point.get("reference", 0.0))
+        d0 = d0[0] if d0 else inside.plant.point.get("duty", inside.plant.point.get("input", 0.0))
+        f, g, ci, cv = self.plant._open
+        g, ci, cv, x, out = g[:, 0], ci[0], cv[0], np.zeros(len(f)), np.empty((4, n))
+        outer, inner = _running(self.comp, self.Ts, *limits, i0), _running(inside.comp, self.Ts, *inner_limits, d0)
+        for k in range(n):
+            y, i = cv @ x, ci @ x
+            ref = outer(size - y)
+            u = inner(ref - i0 - i)
+            x = f @ x + g * (u - d0)
+            out[:, k] = y0 + y, ref, i0 + i, u
+        return {"t": np.arange(n) * self.Ts, **dict(zip(("y", "reference", "inner", "u"), out))}
+
+
+def _running(comp, Ts, low, high, start):
+    """The library's own module with these gains: a function from the error to the actuation, one sample per call."""
+    backward = comp.integrator == "backward"
+    lib = _load("_maisim_pi", HERE.parent / "biblioteca_controle" / "pi.py") if backward else _library()
+    e = lib.iniciar(comp.kp, comp.ki, Ts, low, high, start) if backward else lib.iniciar(*comp.parameters().values(), Ts, low, high, start)
+    return lambda error: lib.passo(e, error)
 
 
 def _branches(poles):
@@ -803,6 +931,7 @@ def design(plant, kind, fc, pm, Ts=None, delay=None, fp=None):
             conversion of the compensator to z are inside the calculation, and no pole goes above 0.4/Ts."""
     if kind not in KINDS:
         raise ControlError("kind", kind=kind, kinds=", ".join(KINDS))
+    Ts, delay = plant._timing(Ts, delay)
     fc, pm = float(fc), float(pm)
     if not (math.isfinite(fc) and fc > 0):
         raise ControlError("fc")
@@ -817,13 +946,13 @@ def design(plant, kind, fc, pm, Ts=None, delay=None, fp=None):
     seen = Loop(plant, Compensator(1.0), Ts, delay).plant_response(fc)[0] * _sign(plant)
     if abs(seen) == 0:
         raise ControlError("zero_gain", fc=fc)
+    angle, lag = math.degrees(np.angle(seen)), plant._lag(fc, Ts, (Ts or 0.0) if delay is None else float(delay))
+    angle += 360 * round((lag - angle) / 360)                 # a plant 340 degrees behind is not one 20 degrees ahead
     ratio, comp = 1.0 + 0j, None                              # C in z over C in s at fc: converges in a few turns
     for _ in range(60):
-        g = seen * ratio
-        lead = (pm - 90 - math.degrees(np.angle(g)) + 180) % 360 - 180   # over the -90° of the integrator
-        if lead <= 0 and lead > -90:
+        lead = pm - 90 - angle - math.degrees(np.angle(ratio))   # over the -90° of the integrator
+        if lead <= 0:
             raise ControlError("phase_low", fc=fc, pm=pm, need=-lead)
-        lead %= 360
         most = 90.0 * nz
         fp = 0.0
         if np_:
@@ -866,9 +995,10 @@ def suggest(plant, Ts=None, delay=None, pm=60.0, gm=2.0, ms=2.0, kinds=("pi", "t
     The criterion is the largest ki: after a load or supply step, the integral of the error is proportional to 1/ki. Every candidate
     is checked in the loop as it runs: stable, the phase margin at every crossover, `gm` times the gain both ways and a
     sensitivity peak of up to `ms`. The crossover stays below a tenth of the sampling frequency and a third of a
-    right-half-plane zero, where the averaged model is good."""
+    right-half-plane zero, where the averaged model is good, and below a fifth of the inner loop's, in a cascade."""
+    Ts, delay = plant._timing(Ts, delay)
     corners = [abs(p) / (2 * math.pi) for p in [*plant.poles, *plant.zeros] if abs(p) > 0]
-    top = 0.1 / Ts if Ts else 10 * max(corners or [1.0])
+    top = min(0.1 / Ts if Ts else 10 * max(corners or [1.0]), plant._top())
     wait = plant.delay + (delay if delay is not None else Ts or 0.0)
     if wait:
         top = min(top, 0.15 / wait)

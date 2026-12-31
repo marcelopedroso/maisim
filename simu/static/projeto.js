@@ -12,7 +12,10 @@ const projeto = (() => {
   const virgula = (s) => (dec(0.5) === "0,5" ? s.replace(".", ",") : s), un = (v, u, n = 4) => (u === "1/s" ? `${dec(+(+v).toPrecision(n), 6)} 1/s` : virgula(si(v, u, n)));   // (sem "m1/s": o ki não leva prefixo)
   const hz = (v) => un(v, "Hz", 3), seg = (v) => un(v, "s", 3);
   const TIPOS = ["pi", "type2", "type3", "pid"];
-  const unid = () => ((st.r && st.r.planta && st.r.planta.unidade) || "");
+  // em cascata, os campos e os gráficos são os da malha à vista (est.malha); a interna guarda os números dela em est.interna
+  const cas = () => st.est.cascata === true && st.est.fonte !== "digitada", naInt = () => cas() && st.est.malha === "interna", spec = () => (naInt() ? st.est.interna || {} : st.est);
+  const unidS = () => ((st.r && st.r.planta && st.r.planta.unidade) || ""), vista = () => { const p = (st.r && st.r.planta) || {}; return p.vista || { saida: p.saida, unidade: p.unidade }; }, unid = () => vista().unidade || "";   // unidS: a da saída do circuito
+  const refInt = (C) => `${C.letra}_ref`;                // o nome da referência da interna, no código e na tela
 
   // ---- os pedidos: um por vez, e o último que ficou esperando
   function pede(extra = {}) {
@@ -21,7 +24,10 @@ const projeto = (() => {
     st.voando = true; caixa().classList.add("pj-calculando");
     api("editor/controle/projeto", corpo).then((r) => {
       st.r = r;
-      if (extra.sugerir && !r.erro) { Object.assign(st.est, { modo: "projeto", tipo: r.tipo, fc: r.fc, pm: r.pm }); if (r.fp) st.est.fp = r.fp; else delete st.est.fp; guarda(); }
+      if (extra.sugerir && !r.erro) {
+        const de = (x) => limpo({ tipo: x.tipo, fc: x.fc, pm: x.pm, fp: x.fp || null }), C = r.cascata; for (const k of DA_MALHA) delete st.est[k];
+        Object.assign(st.est, { modo: "projeto" }, de(C ? C.externa : r)); if (C) st.est.interna = { ...soMedida(), ...de(C.interna) }; guarda();
+      }
       desenha();
       if (!st.tentou && !r.erro) { st.tentou = true; compara(true); }
     }, (e) => { st.r = { ...(st.r || {}), erro: e.message }; desenha(); }).finally(() => {
@@ -39,18 +45,31 @@ const projeto = (() => {
     for (const [k, v] of Object.entries(o)) if (v === undefined || v === null || v === "") delete st.est[k]; else st.est[k] = v;
     guarda(); if (calcula) pede(); else desenha();
   }
-  // mexeu no cruzamento, na margem ou no tipo com os ganhos do painel à vista: o projeto parte deles
+  const DA_MALHA = ["tipo", "fc", "pm", "fp"], limpo = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+  const soMedida = () => { const i = st.est.interna || {}; return i.saida ? { saida: i.saida } : {}; };
+  // mexeu no cruzamento, na margem ou no tipo com os ganhos do painel à vista: o projeto parte deles (em cascata, nas duas malhas)
+  function parte(e, c, m) {
+    e = { ...e }; if (!e.tipo) e.tipo = c.fz2 && c.fp2 ? "type3" : c.fz2 ? "pid" : c.fp1 ? "type2" : "pi";
+    if (m.fc && !e.fc) e.fc = +m.fc.toPrecision(3);
+    if (m.pm && !e.pm) e.pm = Math.min(85, Math.max(5, Math.round(m.pm)));   // parte da margem de agora, se um compensador chega a ela
+    if (c.fp1 && !("fp" in e) && e.tipo !== "pid" && e.tipo !== "pi") e.fp = c.fp1;
+    return e;
+  }
   function vaiProjetar(o) {
-    const r = st.r;
-    if (r && r.modo === "painel" && r.compensador) {
-      const c = r.compensador, m = r.margens;
-      const tipo = c.fz2 && c.fp2 ? "type3" : c.fz2 ? "pid" : c.fp1 ? "type2" : "pi";
-      if (!st.est.tipo) st.est.tipo = tipo;
-      if (m.fc && !st.est.fc) st.est.fc = +m.fc.toPrecision(3);
-      if (m.pm && !st.est.pm) st.est.pm = Math.min(85, Math.max(5, Math.round(m.pm)));   // parte da margem de agora, se um compensador chega a ela
-      if (c.fp1 && !("fp" in st.est) && st.est.tipo !== "pid" && st.est.tipo !== "pi") st.est.fp = c.fp1;
+    const r = st.r, C = cas() && r && r.cascata; let fora = Object.fromEntries(DA_MALHA.filter((k) => k in st.est).map((k) => [k, st.est[k]])), dentro = { ...(st.est.interna || {}) };
+    if (r && r.modo === "painel") {
+      if (C) { if (C.externa) fora = parte(fora, C.externa.compensador, C.externa.margens); if (C.interna) dentro = parte(dentro, C.interna.compensador, C.interna.margens); }
+      else if (r.compensador) fora = parte(fora, r.compensador, r.margens);
     }
-    st.k = 1; muda({ modo: "projeto", ...o });
+    if (naInt()) Object.assign(dentro, o); else Object.assign(fora, o);
+    st.k = 1; muda({ modo: "projeto", ...Object.fromEntries(DA_MALHA.map((k) => [k, fora[k]])), ...(cas() ? { interna: limpo(dentro) } : {}) });
+  }
+  // uma malha ou duas: cada forma começa pela sugestão (ou pelos ganhos do painel, se o código dele é dessa forma), e a de antes volta
+  // com os números que tinha
+  function poeCascata(on) {
+    if (on === cas()) return;
+    const dela = [...DA_MALHA, "interna", "conjunto", "imax", ...(vista().unidade === "A" || st.outra ? ["saida", "alvo", "d"] : [])], volta = st.outra || {}, agora = Object.fromEntries(dela.map((k) => [k, st.est[k]]));   // (de uma malha de corrente, a cascata sobe para a tensão)
+    st.outra = agora; st.k = 1; muda({ ...Object.fromEntries(dela.map((k) => [k, volta[k]])), modo: null, cascata: on || null, malha: on ? "externa" : null });
   }
 
   // ---- a página
@@ -90,7 +109,7 @@ const projeto = (() => {
         <section class="pj-cartao pj-dobra" data-c="planta"><h4>${dobra(1, "planta")}</h4><div class="pj-corpo">
           ${segm("pj-fonte", [["circuito", tr("proj.f_circuito"), tr("proj.t_f_circuito")], ["digitada", tr("proj.f_digitada"), tr("proj.t_f_digitada")]], "circuito")}
           <div class="pj-campo pj-arq"><span>${escT(tr("proj.circuito"))}</span>${MOVEL ? '<b id="pj-arq"><span></span></b>' : `<button type="button" id="pj-arq" title="${escT(tr("proj.t_circuito"))}"><span></span></button>`}</div>
-          <div id="pj-gs"></div>
+          <div id="pj-gs"></div><p class="pj-dica" id="pj-gs-nota" hidden>${escT(tr("proj.g_ideal"))}</p>
           <div id="pj-circ">
             <p class="pj-dica" id="pj-varios" hidden>${escT(tr("proj.varios"))}</p>
             <label class="pj-campo"><span>${escT(tr("proj.comando"))}</span><select id="pj-comando" title="${escT(tr("proj.t_comando"))}"></select></label>
@@ -110,6 +129,10 @@ const projeto = (() => {
           </div>
           <div id="pj-avisos"></div></div></section>
         <section class="pj-cartao pj-dobra" data-c="sintonia"><h4>${dobra(2, "sintonia")}<span class="ct-esp"></span><button type="button" id="pj-sugere" title="${escT(tr("proj.t_sugere"))}">${escT(tr("proj.sugere"))}</button></h4><div class="pj-corpo">
+          ${segm("pj-cas", [["1", tr("proj.uma"), tr("proj.t_uma")], ["2", tr("proj.cascata"), tr("proj.t_cascata")]], "1")}
+          <div id="pj-duas" hidden><label class="pj-campo"><span>${escT(tr("proj.mede_interna"))}</span><select id="pj-interna" title="${escT(tr("proj.t_mede_interna"))}"></select></label>
+            ${campo("imax", "imax")}
+            ${segm("pj-malha", [["externa", tr("proj.externa"), tr("proj.t_malha")], ["interna", tr("proj.interna"), tr("proj.t_malha")]], "externa")}</div>
           ${segm("pj-modo", [["painel", tr("proj.m_painel"), tr("proj.t_m_painel")], ["projeto", tr("proj.m_projeto"), tr("proj.t_m_projeto")]], "projeto")}
           <label class="pj-campo" id="pj-conj-l"><span>${escT(tr("proj.conjunto"))}</span><select id="pj-conjunto" title="${escT(tr("proj.t_conjunto"))}"></select></label>
           ${segm("pj-tipo", TIPOS.map((t) => [t, tr(`proj.${t}`), tr(`proj.t_${t}`)]), "type3")}
@@ -144,13 +167,15 @@ const projeto = (() => {
     clica("pj-ve", (v) => { st.ve = v; desenha(); });
     clica("pj-fonte", (v) => { st.k = 1; muda({ fonte: v }); });
     clica("pj-modo", (v) => { st.k = 1; if (v === "projeto") vaiProjetar({}); else muda({ modo: "painel" }); });
-    clica("pj-tipo", (v) => vaiProjetar({ tipo: v, fp: v === "pi" || v === "pid" ? null : st.est.fp }));
+    clica("pj-tipo", (v) => vaiProjetar({ tipo: v, fp: v === "pi" || v === "pid" ? null : spec().fp }));
+    clica("pj-cas", (v) => poeCascata(v === "2")); clica("pj-malha", (v) => { st.k = 1; muda({ malha: v }); });
+    q("#pj-interna").onchange = (e) => { st.k = 1; muda({ interna: { saida: e.target.value }, tipo: null, fc: null, fp: null, imax: null }); };
     clica("pj-digital", (v) => muda({ digital: v === "1", Ts: null, atraso: null }));
     q("#pj-comando").onchange = (e) => muda({ comando: e.target.value, estados: null, alvo: null, d: null, saida: null });
     q("#pj-saida").onchange = (e) => muda({ saida: e.target.value, alvo: null, d: null });
     q("#pj-conjunto").onchange = (e) => muda({ conjunto: e.target.value });
     q("#pj-entrega").onchange = (e) => { const v = st.r && st.r.opcoes && st.r.opcoes.vdc; muda({ vbase: e.target.value === "d" ? 0 : v || 1 }); };
-    num("alvo", "alvo"); num("fpwm", "fpwm"); num("vbase", "vbase"); num("atraso_planta", "atraso_planta"); num("Ts", "Ts"); num("atraso", "atraso");
+    num("alvo", "alvo", (o) => muda({ ...o, ...(cas() && st.r && st.r.cascata ? { saida: st.r.planta.saida, interna: { ...(st.est.interna || {}), saida: st.r.cascata.saida } } : {}) })); num("imax", "imax"); num("fpwm", "fpwm"); num("vbase", "vbase"); num("atraso_planta", "atraso_planta"); num("Ts", "Ts"); num("atraso", "atraso");
     num("fc", "fc", vaiProjetar); num("pm", "pm", vaiProjetar); num("fp", "fp", vaiProjetar);
     for (const k of ["num", "den"]) q(`#pj-${k}`).addEventListener("change", (e) => muda({ [k]: e.target.value.trim() }));
     q("#pj-outras").addEventListener("change", (e) => { const s = e.target.closest("[data-chave]"); if (s) muda({ estados: { ...(st.est.estados || {}), [s.dataset.chave]: s.value } }); });
@@ -179,17 +204,18 @@ const projeto = (() => {
       partes.push([v < 0 ? "-" : "+", t + (i ? `\\,s${i > 1 ? `^{${i}}` : ""}` : "")]); });
     return partes.map(([s, t], i) => (i || s === "-" ? ` ${s} ` : "") + t).join("") || "0";
   }
+  const noTex = (n) => (/^[A-Za-z]$/.test(n) ? n : /^[A-Za-z]_[A-Za-z0-9]+$/.test(n) ? `${n[0]}_{\\mathrm{${n.slice(2)}}}` : `\\mathrm{${String(n).replace(/[^A-Za-z0-9.]/g, "\\_")}}`);   // i_L, v_ref
   function desenhaPlanta(r) {
     const p = r.planta, el = q("#pj-gs");
     if (!p) { el.innerHTML = ""; delete el.dataset.tex; return; }   // (a mesma planta de volta é escrita de novo)
     const base = p.den[p.den.length - 1] || p.den.find((x) => x) || 1, n = p.num.map((x) => x / base), d = p.den.map((x) => x / base);
-    const atr = p.atraso ? `\\,e^{-${dec(p.atraso * 1e6, 2).replace(",", "{,}")}\\cdot 10^{-6}s}` : "", tex = d.length === 1 ? `G(s) = ${polinomio(n)}${atr}` : `G(s) = \\dfrac{${polinomio(n)}}{${polinomio(d)}}${atr}`;
+    const atr = p.atraso ? `\\,e^{-${dec(p.atraso * 1e6, 2).replace(",", "{,}")}\\cdot 10^{-6}s}` : "", G = p.vista ? `\\dfrac{${noTex(p.vista.saida)}}{${noTex(p.entrada)}}` : "G(s)", tex = d.length === 1 ? `${G} = ${polinomio(n)}${atr}` : `${G} = \\dfrac{${polinomio(n)}}{${polinomio(d)}}${atr}`;
     if (el.dataset.tex === tex) return; el.dataset.tex = tex;
     try { el.innerHTML = window.katex.renderToString(tex, { throwOnError: false, output: "html" }); } catch (e) { el.textContent = tex; }
   }
   function desenha() {
     if (caixa().hidden) return;
-    const r = st.r || {}, op = r.opcoes || { comandos: [], medidas: [], conjuntos: [], referencias: [] }, p = r.planta || {}, dig = st.est.fonte === "digitada", m = r.margens;
+    const r = st.r || {}, op = r.opcoes || { comandos: [], medidas: [], conjuntos: [], referencias: [] }, p = r.planta || {}, dig = st.est.fonte === "digitada", m = r.margens, C = cas() ? r.cascata : null, eInt = naInt();
     caixa().classList.toggle("pj-sem", !r.bode || !!r.erro); caixa().dataset.vista = st.vista;
     q("#pj-erro").hidden = !r.erro; if (r.erro && q("#pj-erro").textContent !== r.erro && r.ver_outras) q("#pj-mais").open = true; q("#pj-erro").textContent = r.erro || "";
     marca("pj-vista", st.vista); marca("pj-plano", r.Ts ? st.plano : "s"); marca("pj-ve", st.ve); q("#pj-plano").hidden = !r.Ts;
@@ -200,23 +226,29 @@ const projeto = (() => {
     lista("pj-saida", op.medidas.map((x) => [x.nome, `${x.nome} (${x.tipo})`]), p.saida || st.est.saida);
     q("#pj-circ").classList.toggle("vazio", !op.comandos.length);
     const chave = p.tipo_comando !== "fonte", pt = p.ponto;
-    q("#pj-l-alvo").hidden = !chave; if (pt) poe("alvo", un(pt.saida, unid(), 4));
+    q("#pj-l-alvo").hidden = !chave; if (pt) poe("alvo", un(pt.saida, unidS(), 4)); q("#pj-gs-nota").hidden = !C || eInt || !p.vista;
     q("#pj-ponto").innerHTML = pt ? [pt.d != null ? `<span>d = <b>${dec(pt.d, 3)}</b></span>` : "", ...Object.entries(pt.estados).map(([k, v]) =>
       `<span>${escT(k)}: <b>${un(v, k.startsWith("L") ? "A" : "V", 3)}</b>${k.startsWith("L") && pt.ondulacao[k] ? ` <small>Δ ${un(pt.ondulacao[k], "A", 2)}</small>` : ""}</span>`)].join("") : "";   // i18n-ok (símbolos)
     q("#pj-mais").hidden = !chave; poe("fpwm", st.est.fpwm || op.fpwm ? un(st.est.fpwm || op.fpwm, "Hz") : "");
     const vb = p.vbase || 0; if (document.activeElement !== q("#pj-entrega")) q("#pj-entrega").value = vb ? "v" : "d"; q("#pj-l-vbase").hidden = !vb; if (vb) poe("vbase", un(vb, "V"));
     q("#pj-outras").innerHTML = (p.outras || op.outras || []).map((c) => `<label class="pj-campo"><span>${escT(tr("proj.chave_x", { nome: c.nome }))}</span><select data-chave="${escT(c.nome)}">${["aberta", "fechada", "complementar"].map((e) =>
       `<option value="${e}"${e === c.estado ? " selected" : ""}>${escT(tr(`proj.est_${e}`))}</option>`).join("")}</select></label>`).join("");
-    q("#pj-avisos").innerHTML = (p.avisos || []).map((a) => `<p class="pj-aviso">⚠ ${escT(a)}</p>`).join("");
+    q("#pj-avisos").innerHTML = [...(p.avisos || []), ...(C && C.erro_externa ? [tr("proj.falta_externa", { motivo: C.erro_externa })] : []), ...(C && C.fora ? [tr("proj.x_fora", { nome: C.saida, i0: un(C.ponto, C.unidade, 3), ref: refInt(C) })] : [])].map((a) => `<p class="pj-aviso">⚠ ${escT(a)}</p>`).join("");
     if (dig) { poe("num", st.est.num || ""); poe("den", st.est.den || ""); poe("atraso_planta", st.est.atraso_planta ? seg(st.est.atraso_planta) : "0"); }
     // a sintonia
     const painel = r.modo === "painel";
     marca("pj-modo", r.modo || "projeto"); q("#pj-modo").hidden = !op.conjuntos.length;
-    q("#pj-conj-l").hidden = op.conjuntos.length < 2; lista("pj-conjunto", op.conjuntos.map((c) => [c.id, Object.values(c.nomes).join(", ")]), r.conjunto);
-    marca("pj-tipo", painel ? "" : r.tipo); q("#pj-tipo").hidden = painel;
-    poe("fc", hz(painel ? m && m.fc : st.est.fc || r.fc)); poe("pm", `${dec(painel ? m && m.pm : st.est.pm || r.pm, painel ? 1 : 0)}°`);
-    const temPolo = !painel && (r.tipo === "type2" || r.tipo === "type3"); q("#pj-l-fp").hidden = !temPolo; if (temPolo) poe("fp", st.est.fp ? hz(st.est.fp) : tr("proj.auto"));
-    const [a, b] = faixaFc(), fc = (painel ? m && m.fc : st.est.fc || r.fc) || a, pm = (painel ? m && m.pm : st.est.pm || r.pm) || 60;
+    marca("pj-cas", cas() ? "2" : "1"); q("#pj-cas").hidden = dig; q("#pj-duas").hidden = !cas(); q("#pj-ve [data-v=y]").textContent = C ? vista().saida : tr("proj.ve_y"); q("#pj-ve [data-v=u]").textContent = !C ? tr("proj.ve_u") : eInt ? "d" : refInt(C);
+    if (C) {
+      lista("pj-interna", op.medidas.filter((x) => C.medidas.includes(x.nome)).map((x) => [x.nome, `${x.nome} (${x.tipo})`]), C.saida); marca("pj-malha", eInt ? "interna" : "externa");
+      q("#pj-l-imax span").textContent = tr("proj.imax_de", { ref: refInt(C) }); poe("imax", un(Math.max(...C.limites.map(Math.abs)), C.unidade, 4));
+      for (const [k, nome] of [["externa", p.saida], ["interna", C.saida]]) { const x = C[k], mk = x && x.margens; q(`#pj-malha [data-v=${k}]`).innerHTML = `${escT(tr(`proj.${k}`))} <em>${escT(nome)}</em><small>${!mk ? "–" : mk.estavel ? `${hz(mk.fc)} · ${dec(mk.pm, 0)}°` : escT(tr("proj.instavel"))}</small>`; }
+    }
+    q("#pj-conj-l").hidden = cas() || op.conjuntos.length < 2; lista("pj-conjunto", op.conjuntos.map((c) => [c.id, Object.values(c.nomes).join(", ")]), r.conjunto);
+    marca("pj-tipo", painel ? "" : r.tipo || spec().tipo); q("#pj-tipo").hidden = painel; qq("#pj-tipo [data-v]").forEach((b2) => { b2.hidden = cas() && (b2.dataset.v === "type3" || b2.dataset.v === "pid"); });
+    poe("fc", hz(painel ? m && m.fc : spec().fc || r.fc)); poe("pm", `${dec(painel ? m && m.pm : spec().pm || r.pm, painel ? 1 : 0)}°`);
+    const temPolo = !painel && (r.tipo === "type2" || r.tipo === "type3"); q("#pj-l-fp").hidden = !temPolo; if (temPolo) poe("fp", spec().fp ? hz(spec().fp) : tr("proj.auto"));
+    const [a, b] = faixaFc(), fc = (painel ? m && m.fc : spec().fc || r.fc) || a, pm = (painel ? m && m.pm : spec().pm || r.pm) || 60;
     if (document.activeElement !== q("#pj-fc-r")) q("#pj-fc-r").value = 1000 * Math.log(Math.min(Math.max(fc, a), b) / a) / Math.log(b / a);
     if (document.activeElement !== q("#pj-pm-r")) q("#pj-pm-r").value = 1000 * (Math.min(Math.max(pm, 10), 85) - 10) / 75;
     const c = r.compensador;
@@ -228,22 +260,23 @@ const projeto = (() => {
     q("#pj-ts-dica").textContent = st.est.Ts || st.est.atraso != null ? tr("proj.ts_mudado", { ts: seg(r.Ts_painel) }) : tr("proj.ts_painel");
     // no circuito
     const pn = r.painel, temGanhos = op.conjuntos.length > 0, atuais = Object.fromEntries(((ctl.dados && ctl.dados.controle.parametros) || []).map((x) => [x.nome, x.valor]));
-    q("#pj-par").innerHTML = pn ? `<tr><th></th><th>${escT(tr("proj.col_painel"))}</th><th>${escT(tr("proj.col_projeto"))}</th></tr>` + pn.parametros.map((x) =>
-      `<tr${x.nome in atuais && Math.abs(atuais[x.nome] - x.valor) <= 1e-4 * Math.abs(x.valor) ? "" : ' class="muda"'}><th><code>${escT(x.nome)}</code></th><td>${x.nome in atuais ? un(atuais[x.nome], x.unidade) : "–"}</td><td>${un(x.valor, x.unidade)}</td></tr>`).join("") : "";
+    const mostra = pn && pn.parametros.filter((x) => x.valor || atuais[x.nome] !== 0);   // (um zero ou polo que não existe, e já está em 0 no painel, só encheria a tabela)
+    q("#pj-par").innerHTML = pn ? `<tr><th></th><th>${escT(tr("proj.col_painel"))}</th><th>${escT(tr("proj.col_projeto"))}</th></tr>` + mostra.map((x) =>
+      `<tr${x.nome in atuais && Math.abs(atuais[x.nome] - x.valor) <= 1e-4 * Math.abs(x.valor) ? "" : ' class="muda"'}><th><code>${escT(x.nome)}</code></th><td>${x.nome in atuais ? un(atuais[x.nome], x.unidade || "") : "–"}</td><td>${un(x.valor, x.unidade)}</td></tr>`).join("") : "";
     const semAtu = !dig && chave && !p.aciona, longe = pn && refLonge();
     q("#pj-sinc").className = `pj-sinc ${pn && pn.igual && temGanhos && !longe ? "ok" : ""}`;
     const cc = (ctl.dados && ctl.dados.controle) || {};
-    q("#pj-sinc").textContent = !pn ? "" : dig && !temGanhos ? tr("proj.s_digitada") : pn.troca_forma ? tr("proj.s_troca") : temGanhos && pn.igual && longe ? tr("proj.s_ref", { ref: longe.nome, de: un(longe.de, unid(), 4), para: un(longe.para, unid(), 4) }) : temGanhos ? tr(!pn.igual ? "proj.s_difere" : cc.ativo ? "proj.s_igual" : "proj.s_igual_desl", { ling: cc.c && cc.c.usar ? "C" : "Python" }) : semAtu ? tr("proj.s_sem_atu") : tr("proj.s_sem");
+    q("#pj-sinc").textContent = !pn ? "" : dig && !temGanhos ? tr("proj.s_digitada") : pn.troca_forma ? tr("proj.s_troca") : temGanhos && pn.igual && longe ? tr("proj.s_ref", { ref: longe.nome, de: un(longe.de, unidS(), 4), para: un(longe.para, unidS(), 4) }) : temGanhos ? tr(!pn.igual ? "proj.s_difere" : cc.ativo ? "proj.s_igual" : "proj.s_igual_desl", { ling: cc.c && cc.c.usar ? "C" : "Python" }) : semAtu ? tr("proj.s_sem_atu") : tr("proj.s_sem");
     const preso = travado() || st.simulando;
     q("#pj-usa").hidden = !temGanhos || !!(pn && pn.troca_forma); q("#pj-usa").disabled = !pn || (pn.igual && !longe) || preso;
     q("#pj-cria").hidden = dig || semAtu || !chave || (temGanhos && !(pn && pn.troca_forma)); q("#pj-cria").disabled = !pn || preso;
     q("#pj-simula").hidden = dig || !temGanhos || !!(pn && pn.troca_forma); q("#pj-simula").disabled = !pn || preso; q("#pj-simula").textContent = tr(pn && (!pn.igual || longe) ? "proj.simula_com" : "proj.simula");
     q("#pj-codigo").hidden = dig || !temGanhos || !cc.ativo; q("#pj-ver").textContent = tr("proj.ver", { arq: cc.c && cc.c.usar ? "controle.c" : "controle.py" }); q("#pj-exporta").hidden = !(cc.c && cc.c.usar); q("#pj-exporta").disabled = preso;
     const cv = compVale();
-    q("#pj-compara").textContent = st.simulando ? tr("proj.simulando") : cv ? tr("proj.compara_ok", { dif: un(cv.diferenca, unid(), 2), pct: dec(100 * cv.rel, 1), deg: un(Math.abs(cv.tamanho), unid(), 3) }) + (cv.dt && cv.dt < 0.99 * lerNumero(sim.par.dt) ? ` ${tr("proj.compara_passo", { dt: seg(cv.dt) })}` : "") + (cv.avisos || []).map((x) => ` ${x}`).join("") : st.compMsg;
+    q("#pj-compara").textContent = st.simulando ? tr("proj.simulando") : cv ? tr("proj.compara_ok", { dif: un(cv.diferenca, unidS(), 2), pct: dec(100 * cv.rel, 1), deg: un(Math.abs(cv.tamanho), unidS(), 3) }) + (cv.dt && cv.dt < 0.99 * lerNumero(sim.par.dt) ? ` ${tr("proj.compara_passo", { dt: seg(cv.dt) })}` : "") + (cv.avisos || []).map((x) => ` ${x}`).join("") : st.compMsg;
     q("#pj-compara").classList.toggle("aviso", !!(cv && (cv.avisos || []).length));
     resumo(r, m); explica(r, m, p);
-    poeDobras({ planta: dig ? tr("proj.f_digitada") : p.saida ? `${(op.comandos.find((c) => c.id === p.comando) || {}).rotulo || ""} → ${p.saida}` : "", sintonia: m && m.estavel ? `${painel ? "" : tr(`proj.${r.tipo}`) + " · "}${hz(m.fc)} · ${dec(m.pm, 0)}°` : m ? tr("proj.instavel") : "",
+    poeDobras({ planta: dig ? tr("proj.f_digitada") : p.saida ? `${(op.comandos.find((c) => c.id === p.comando) || {}).rotulo || ""} → ${p.saida}` : "", sintonia: C && C.externa && C.interna ? ["externa", "interna"].map((k) => `${tr(`proj.${k}`)} ${C[k].margens.estavel ? hz(C[k].margens.fc) : tr("proj.instavel")}`).join(" · ") : m && m.estavel ? `${painel ? "" : tr(`proj.${r.tipo}`) + " · "}${hz(m.fc)} · ${dec(m.pm, 0)}°` : m ? tr("proj.instavel") : "",
       amostragem: st.est.digital === false ? tr("proj.analogico") : r.Ts ? `Ts ${seg(r.Ts)} · ${tr("proj.atraso").toLowerCase()} ${seg(r.atraso)}` : "", no_circuito: !pn ? "" : tr(pn.igual && temGanhos ? "proj.mini_igual" : "proj.mini_difere") });   // i18n-ok (símbolos)
     const graficos = () => { grafBode(r); grafRaizes(r); grafDegrau(r, cv); };
     mede(); graficos(); if (mede()) graficos();
@@ -252,21 +285,29 @@ const projeto = (() => {
     q("#pj-k").textContent = `${dec(st.k, 2)}×`; q("#pj-k1").style.visibility = st.k === 1 ? "hidden" : "";
   }
   function resumo(r, m) {
+    if (cas() && r.cascata && !r.erro) {
+      const C = r.cascata; q("#pj-resumo").innerHTML = [["externa", r.planta.saida], ["interna", C.saida]].map(([k, nome]) => { const x = C[k] && C[k].margens; return !x ? "" : `<span class="pj-r2 ${!x.estavel || x.pm < 30 ? "ruim" : x.pm < 45 ? "medio" : "bom"}"><em>${escT(nome)}</em> <b>${x.estavel ? `${hz(x.fc)} · ${dec(x.pm, 0)}° · ${x.gm ? `${dec(x.gm)}×` : "∞"}` : escT(tr("proj.instavel"))}</b></span>`; }).join("");   // i18n-ok (símbolos)
+      return;
+    }
     q("#pj-resumo").innerHTML = !m || r.erro ? "" : m.estavel ? `<span>${escT(tr("proj.fc"))} <b>${hz(m.fc)}</b></span><span class="${m.pm < 30 ? "ruim" : m.pm < 45 ? "medio" : "bom"}">${escT(tr("proj.pm"))} <b>${dec(m.pm)}°</b></span><span class="${m.gm && m.gm < 2 ? "medio" : "bom"}">${escT(tr("proj.gm"))} <b>${m.gm ? `${dec(m.gm)}×` : "∞"}</b></span>`
       : `<span class="ruim"><b>${escT(tr("proj.instavel"))}</b></span>`;
   }
   function explica(r, m, p) {                            // o que esta malha faz, em frases
-    const f = [];
+    const f = [], C = cas() ? r.cascata : null;
     if (m && !r.erro) {
       if (!m.estavel) f.push(tr("proj.x_instavel"));
       else {
         f.push(tr("proj.x_cruza", { fc: hz(m.fc), pm: dec(m.pm, 0) }) + " " + tr(m.pm < 30 ? "proj.x_pm_baixa" : m.pm < 45 ? "proj.x_pm_media" : m.pm <= 72 ? "proj.x_pm_boa" : "proj.x_pm_alta"));
         if ((m.cruzamentos || []).length > 1) f.push(tr("proj.x_varias", { quantos: m.cruzamentos.length }));
+        const o = C && (naInt() ? C.externa : C.interna), mo = o && o.margens;
+        if (mo && mo.estavel && mo.fc && m.fc) {
+          const n = naInt() ? m.fc / mo.fc : mo.fc / m.fc; f.push(tr(naInt() ? "proj.x_externa" : "proj.x_interna", { nome: naInt() ? p.saida : C.saida, fc: hz(mo.fc), pm: dec(mo.pm, 0), n: dec(n, n < 10 ? 1 : 0) }) + (n < 4 ? " " + tr("proj.x_perto") : ""));
+        }
         f.push(m.gm ? tr("proj.x_gm", { gm: dec(m.gm), fg: hz(m.fg) }) : tr("proj.x_gm_inf"));
         const d = r.degrau; if (d && d.pico != null) f.push((d.pico > 1.005 ? tr("proj.x_pico", { pct: dec(100 * (d.pico - 1), 0) }) : tr("proj.x_sem_pico")) + (d.assenta != null ? " " + tr("proj.x_assenta", { t: seg(d.assenta) }) : ""));
         const longe = d && d.assenta == null && d.y.length ? Math.abs(1 - (d.y[d.y.length - 1] - d.y0) / d.tamanho) : 0, c = r.compensador || {};
         if (longe > 0.02) f.push(tr("proj.x_lento", { t: seg(d.tempo), pct: dec(100 * longe, 0) }) + (c.fz2 && c.fz2 < m.fc / 30 ? " " + tr("proj.x_lento_zeros", { fz: hz(Math.min(c.fz1, c.fz2)) }) : ""));
-        if (d && d.satura) f.push(tr("proj.x_satura"));
+        if (d && d.satura) f.push(C && !naInt() ? tr("proj.x_satura_ref", { ref: refInt(C) }) : tr("proj.x_satura")); if (d && d.satura_d) f.push(tr("proj.x_satura"));
       }
       const fs = (r.opcoes && (st.est.fpwm || r.opcoes.fpwm)) || 0;
       if (m.fc && fs && p.tipo_comando === "chave" && m.fc > fs / 10) f.push(tr("proj.x_fc_alta", { f: hz(fs / 10) }));
@@ -358,14 +399,14 @@ const projeto = (() => {
     svg.addEventListener("pointerdown", (ev) => { const g = ev.target.closest(".puxa"); if (!g || !svg._folha) return; ev.preventDefault(); balao(null);
       const F = svg._folha; st.arrasta = { eixo: g.dataset.eixo, F, de: F.X.volta(F.L) }; svg.setPointerCapture(ev.pointerId); caixa().classList.add("pj-arrastando"); });
     svg.addEventListener("pointermove", (ev) => { const A = st.arrasta, F = svg._folha; if (!F) return;
-      if (A) { if (A.eixo === "x") { const [a, b] = faixaFc(), v = +Math.min(b, Math.max(a, A.F.X.volta(posX(svg, ev)))).toPrecision(3); if (v !== st.est.fc) vaiProjetar({ fc: v }); }
-        else { const v = Math.round(Math.min(85, Math.max(10, A.F.Y.volta(posY(svg, ev)) + 180))); if (v !== st.est.pm) vaiProjetar({ pm: v }); } return; }
+      if (A) { if (A.eixo === "x") { const [a, b] = faixaFc(), v = +Math.min(b, Math.max(a, A.F.X.volta(posX(svg, ev)))).toPrecision(3); if (v !== spec().fc) vaiProjetar({ fc: v }); }
+        else { const v = Math.round(Math.min(85, Math.max(10, A.F.Y.volta(posY(svg, ev)) + 180))); if (v !== spec().pm) vaiProjetar({ pm: v }); } return; }
       const x = posX(svg, ev); if (x < F.L || x > F.R) { some(); return; } balao(cursorBode(F.X.volta(x)), ev); });
     const some = () => { st.cursor = null; balao(null); qq(".cursor").forEach((e) => e.remove()); };
     const solta = () => { if (st.arrasta) { st.arrasta = null; caixa().classList.remove("pj-arrastando"); desenha(); } };
     svg.addEventListener("pointerup", solta); svg.addEventListener("pointercancel", solta); svg.addEventListener("pointerleave", () => { if (!st.arrasta) some(); });
     svg.addEventListener("keydown", (ev) => { const g = ev.target.closest(".puxa"), s = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[ev.key], m = st.r && st.r.margens; if (!g || !s || !m) return; ev.preventDefault(); const eixo = g.dataset.eixo;
-      vaiProjetar(eixo === "x" ? { fc: +((st.est.fc || m.fc) * (s > 0 ? 1.05 : 1 / 1.05)).toPrecision(3) } : { pm: Math.max(10, Math.min(85, Math.round((st.est.pm || m.pm) + s))) });
+      vaiProjetar(eixo === "x" ? { fc: +((spec().fc || m.fc) * (s > 0 ? 1.05 : 1 / 1.05)).toPrecision(3) } : { pm: Math.max(10, Math.min(85, Math.round((spec().pm || m.pm) + s))) });
       setTimeout(() => { const n = q(`.puxa[data-eixo="${eixo}"]`); if (n) n.focus(); }, 250); });
   }
   // o lugar das raízes: na malha digital, o plano z ou o s equivalente (s = ln z / Ts), em Hz
@@ -398,22 +439,23 @@ const projeto = (() => {
   function grafDegrau(r, cv) {
     const d = r.degrau; q("#pj-deg-tit").textContent = d ? tr("proj.degrau_de", { v: un(d.tamanho, unid(), 3) }) : tr("proj.v_degrau"); const leg = q("#pj-deg-leg");
     if (!d) { q("#pj-degrau").innerHTML = ""; leg.innerHTML = ""; return; }
-    const y = st.ve === "u" ? d.u : d.y, extra = cv && st.ve === "y" ? cv.y : [], fim = d.tempo, alvo = d.y0 + d.tamanho;
-    const vs = [...y, ...extra.filter((_, i) => cv.t[i] <= fim), ...(st.ve === "y" ? [d.y0, r.margens.estavel ? alvo : d.y0] : [])].filter((v) => v != null && isFinite(v)); let a = Math.min(...vs), b = Math.max(...vs); const folga = (b - a || Math.abs(b) * 0.1 || 1) * 0.08; a -= folga; b += folga;
+    const C = cas() ? r.cascata : null, ext = C && !naInt(), seg2 = ext && st.ve === "u" && d.i ? d.i : [];   // na externa, a atuação é a referência da interna: a medida dela vai junto
+    const y = st.ve === "u" ? d.u : d.y, extra = cv && st.ve === "y" && !naInt() ? cv.y : [], fim = d.tempo, alvo = d.y0 + d.tamanho;
+    const vs = [...y, ...seg2, ...extra.filter((_, i) => cv.t[i] <= fim), ...(st.ve === "y" ? [d.y0, r.margens.estavel ? alvo : d.y0] : [])].filter((v) => v != null && isFinite(v)); let a = Math.min(...vs), b = Math.max(...vs); const folga = (b - a || Math.abs(b) * 0.1 || 1) * 0.08; a -= folga; b += folga;
     const ts = redondos(0, fim, estreito() ? 3 : 5).map((v) => [v, v ? seg(v) : "0"]), ys = redondos(a, b, 5), passo = ys.length > 1 ? ys[1] - ys[0] : 1, casas = Math.max(0, Math.min(6, Math.ceil(-Math.log10(passo) + 0.3)));
-    const F = folha("pj-degrau", estreito() ? 236 : altura.degrau, { de: 0, ate: fim, marcas: ts }, { de: a, ate: b, marcas: ys.map((v) => [v, dec(v, casas).replace("-", "−")]) }, { titulo: st.ve === "u" ? tr(unid() && r.planta.tipo_comando === "fonte" ? "proj.eixo_u_v" : "proj.eixo_u") : tr("proj.eixo_y", { nome: (r.planta && r.planta.saida) || "y", u: unid() || "–" }), me: 58 });
+    const F = folha("pj-degrau", estreito() ? 236 : altura.degrau, { de: 0, ate: fim, marcas: ts }, { de: a, ate: b, marcas: ys.map((v) => [v, dec(v, casas).replace("-", "−")]) }, { titulo: st.ve === "u" ? ext ? tr("proj.eixo_y", { nome: refInt(C), u: C.unidade || "–" }) : tr(unid() && r.planta.tipo_comando === "fonte" ? "proj.eixo_u_v" : "proj.eixo_u") : tr("proj.eixo_y", { nome: vista().saida || "y", u: unid() || "–" }), me: 58 });
     if (st.ve === "y") no_("line", { x1: F.L, x2: F.R, y1: F.Y.vai(alvo), y2: F.Y.vai(alvo), class: "ref" }, F.g);
     else if (d.limites) for (const v of d.limites) no_("line", { x1: F.L, x2: F.R, y1: F.Y.vai(v), y2: F.Y.vai(v), class: "ref" }, F.g);
-    if (extra.length) curva(F, cv.t, cv.y, "c2");
+    if (extra.length) curva(F, cv.t, cv.y, "c2"); if (seg2.length) curva(F, d.t, d.i, "c3");
     if (st.ve === "u" && r.Ts) { const xs = [], us = []; d.t.forEach((t, i) => { xs.push(t, d.t[i + 1] ?? fim); us.push(d.u[i], d.u[i]); }); curva(F, xs, us, "c1"); } else curva(F, d.t, y, "c1");
-    leg.innerHTML = `<i class="c1"></i>${escT(tr("proj.leg_calc"))}${extra.length ? `<i class="c2"></i>${escT(tr("proj.leg_sim"))}` : ""}`;
-    F.svg._degrau = { d, cv: extra.length ? cv : null };
+    leg.innerHTML = seg2.length ? `<i class="c1"></i>${escT(refInt(C))}<i class="c3"></i>${escT(C.saida)}` : `<i class="c1"></i>${escT(tr("proj.leg_calc"))}${extra.length ? `<i class="c2"></i>${escT(tr("proj.leg_sim"))}` : ""}`;
+    F.svg._degrau = { d, cv: extra.length ? cv : null, seg2: seg2.length ? [refInt(C), C.saida, C.unidade] : null };
   }
   function ligaBalao(svg) {
     svg.addEventListener("pointermove", (ev) => { const F = svg._folha; if (!F) return; const x = posX(svg, ev), y = posY(svg, ev);
-      if (svg._degrau) { if (x < F.L || x > F.R) { balao(null); return; } const { d, cv } = svg._degrau, t = F.X.volta(x), em = (ts, vs) => { let i = ts.findIndex((v) => v >= t); if (i < 0) i = ts.length - 1; return vs[i]; };
+      if (svg._degrau) { if (x < F.L || x > F.R) { balao(null); return; } const { d, cv, seg2 } = svg._degrau, t = F.X.volta(x), em = (ts, vs) => { let i = ts.findIndex((v) => v >= t); if (i < 0) i = ts.length - 1; return vs[i]; };
         const u = st.ve === "u" ? "" : unid();
-        balao(`<b>${seg(t)}</b><span><i class="c1"></i>${st.ve === "u" ? dec(em(d.t, d.u), 4) : `${dec(em(d.t, d.y), 4)} ${u}`}</span>${cv ? `<span><i class="c2"></i>${dec(em(cv.t, cv.y), 4)} ${u}</span>` : ""}`, ev); return; }
+        balao(`<b>${seg(t)}</b><span><i class="c1"></i>${st.ve === "u" ? `${dec(em(d.t, d.u), 4)}${seg2 ? ` ${seg2[2]}</span><span><i class="c3"></i>${dec(em(d.t, d.i), 4)} ${seg2[2]}` : ""}` : `${dec(em(d.t, d.y), 4)} ${u}`}</span>${cv ? `<span><i class="c2"></i>${dec(em(cv.t, cv.y), 4)} ${u}</span>` : ""}`, ev); return; }
       const p = (svg._pontos || []).map((k) => [Math.hypot(k[0] - x, k[1] - y), k]).sort((a, b) => a[0] - b[0])[0], Ts = st.r && st.r.Ts;
       if (!p || p[0] > 18) { balao(null); return; }
       const [, , tipo, re, im] = p[1], [sr, si_] = paraS(re, im, Ts), w = Math.hypot(sr || 0, si_ || 0);
@@ -426,12 +468,12 @@ const projeto = (() => {
   // a saída deste projeto e a referência do painel, quando não são a mesma: o projeto é para 12 V, e a simulação iria para 24 V
   function refLonge() {
     const r = st.r, pt = r && r.planta && r.planta.ponto, x = r && r.opcoes && r.opcoes.referencias.find((q1) => q1.nome === r.referencia);
-    return st.est.fonte !== "digitada" && st.est.alvo != null && x && pt && pt.saida != null && Math.abs(x.valor - pt.saida) > 1e-3 * Math.max(Math.abs(pt.saida), Math.abs(x.valor)) ? { nome: x.nome, de: x.valor, para: +pt.saida.toPrecision(5), d: pt.d } : null;
+    return st.est.fonte !== "digitada" && st.est.alvo != null && x && pt && pt.saida != null && Math.abs(x.valor - pt.saida) > 1e-3 * Math.max(Math.abs(pt.saida), Math.abs(x.valor)) ? { nome: x.nome, de: x.valor, para: +pt.saida.toPrecision(5), d: pt.d, i0: cas() && r.cascata ? { nome: `${r.cascata.letra}0`, valor: +r.cascata.ponto.toPrecision(4) } : null } : null;
   }
   async function gravaParametros(novos, leva = null) {   // os valores no painel: o que existe muda, o que falta entra no fim
     const c = coleta(); if (c.invalido) return false;
     if (leva) {                                          // a referência nova: o degrau dela, que é um valor absoluto, e o d0 vão junto
-      novos = [...novos, { nome: leva.nome, valor: leva.para }, ...(leva.d != null && c.parametros.some((x) => x.nome === "d0") ? [{ nome: "d0", valor: +leva.d.toPrecision(4) }] : [])];
+      novos = [...novos, { nome: leva.nome, valor: leva.para }, ...(leva.d != null && c.parametros.some((x) => x.nome === "d0") ? [{ nome: "d0", valor: +leva.d.toPrecision(4) }] : []), ...(leva.i0 ? [leva.i0] : [])];
       c.acionamentos = c.acionamentos.map((x) => (x.alvo === `p:${leva.nome}` ? { ...x, valor: +(x.valor + leva.para - leva.de).toPrecision(8) } : x));
     }
     for (const x of novos) { const i = c.parametros.findIndex((y) => y.nome === x.nome); if (i >= 0) c.parametros[i] = { ...c.parametros[i], valor: x.valor }; else c.parametros.push({ ...x }); }
@@ -441,25 +483,25 @@ const projeto = (() => {
     const pn = st.r && st.r.painel; if (!pn || travado()) return false;
     let leva = refLonge();
     if (leva) {
-      const v = { ref: leva.nome, de: un(leva.de, unid(), 4), para: un(leva.para, unid(), 4) };
+      const v = { ref: leva.nome, de: un(leva.de, unidS(), 4), para: un(leva.para, unidS(), 4) };
       const s = await modal({ titulo: escT(tr("proj.usa")), texto: escT(tr("proj.usa_ref", v)), ok: escT(tr("proj.usa_ref_sim", v)), extra: [{ rotulo: escT(tr("proj.usa_ref_nao")), valor: "so" }] });
       if (!s) return false; if (s._botao) leva = null;
     }
     if (!(await gravaParametros(pn.parametros, leva))) { msg(tr("proj.nao_gravou"), "erro"); return false; }
-    st.k = 1; st.est.modo = "painel"; guarda(); msg(tr("proj.usados", { lista: listaE([...pn.parametros.map((x) => x.nome), ...(leva ? [leva.nome] : [])]) }), "ok"); pede(); return true;
+    st.k = 1; st.est.modo = "painel"; delete st.est.imax; guarda(); msg(tr("proj.usados", { lista: listaE([...pn.parametros.map((x) => x.nome), ...(leva ? [leva.nome] : [])]) }), "ok"); pede(); return true;
   }
   // o degrau que serve para comparar: depois de a partida do circuito assentar (de zero até o valor leva umas duas vezes o tempo do degrau
   // pequeno), e grande perto do que um passo da simulação muda na largura do PWM; a simulação dura até ele acabar
   function ensaio(valor) {
     const r = st.r, d = r.degrau, n = r.planta.num, q = r.planta.den, f = st.est.fpwm || r.opcoes.fpwm || 0, arr = (x, sobe) => { const p = 10 ** (Math.floor(Math.log10(x)) - 1); return +((sobe ? Math.ceil(x / p - 1e-9) : Math.round(x / p)) * p).toPrecision(3); };
-    const ganho = q[q.length - 1] ? Math.abs(n[n.length - 1] / q[q.length - 1]) : 0, nivel = ganho * f * (lerNumero(sim.par.dt) || 0), tf = lerNumero(sim.par.tfim) || 0.01;
+    const ganho = r.ganho_d != null ? Math.abs(r.ganho_d) : q[q.length - 1] ? Math.abs(n[n.length - 1] / q[q.length - 1]) : 0, nivel = ganho * f * (lerNumero(sim.par.dt) || 0), tf = lerNumero(sim.par.tfim) || 0.01;
     const tam = arr(Math.max(Math.abs(d.tamanho), Math.min(5 * nivel, 0.1 * Math.abs(valor)))), t = arr(Math.max(tf / 3, 2.2 * (d.assenta || d.tempo)), true), fim = t + (d.assenta ? 1.5 * d.assenta : d.tempo);
     return { tam, t, tfim: fim > tf ? arr(fim, true) : tf, muda: fim > tf };
   }
   // o passo desta rodada: se o do painel dá ao PWM larguras grossas demais para o degrau, um divisor dele, até 1 milhão de passos
   function passoFino(tam) {
     const r = st.r, n = r.planta.num, q = r.planta.den, f = st.est.fpwm || r.opcoes.fpwm || 0, dt = lerNumero(sim.par.dt), passos = lerNumero(sim.par.tfim) / dt;
-    const nivel = q[q.length - 1] ? Math.abs(n[n.length - 1] / q[q.length - 1]) * f * dt : 0, k = [1, 2, 5, 10, 20, 50].find((x) => nivel / x <= Math.abs(tam) / 20);
+    const nivel = (r.ganho_d != null ? Math.abs(r.ganho_d) : q[q.length - 1] ? Math.abs(n[n.length - 1] / q[q.length - 1]) : 0) * f * dt, k = [1, 2, 5, 10, 20, 50].find((x) => nivel / x <= Math.abs(tam) / 20);
     return k > 1 && passos * k <= 1e6 ? +(dt / k).toPrecision(12) : null;
   }
   function verCodigo() {                                 // o código que roda, no painel, com o circuito ao lado; o Controle do trilho volta à tela
@@ -467,7 +509,9 @@ const projeto = (() => {
     if (larga() && !doTrilho) alarga(false); fechaTela(true); mostraArquivo(arq);
   }
   async function simulaECompara() {
-    const r = st.r, op = r.opcoes, ref = r.referencia; if (st.simulando || travado()) return;
+    if (st.simulando || travado()) return;
+    if (naInt()) { muda({ malha: "externa" }); while (st.voando || st.dePe) await new Promise((ok) => setTimeout(ok, 60)); }   // o degrau da simulação é o da referência de fora
+    const r = st.r, op = r.opcoes, ref = r.referencia; if (r.erro || !r.painel) return;
     if ((!r.painel.igual || refLonge()) && !(await usa())) return;       // o botão já diz: usar os ganhos e simular
     if (!ref) { st.compMsg = tr("proj.sem_ref"); desenha(); return; }
     const valor = (op.referencias.find((x) => x.nome === ref) || {}).valor, acs = ctl.dados.controle.acionamentos || [];
@@ -495,8 +539,8 @@ const projeto = (() => {
   // pulso vira esse CONST) ou o do circuito (o código escreve a razão cíclica que ele compara com a portadora)
   async function cria() {
     const r = st.r, p = r.planta, ac = p && p.aciona; if (!ac || travado()) return;
-    const conf = ctl.dados.controle, vazio = !conf.ativo && !conf.parametros.length, noCodigo = ac.modo !== "d";
-    const q0 = { atu: ac.nome, saida: p.saida, gerador: ac.gerador }, texto = [tr(vazio ? "proj.cria_texto" : "proj.cria_troca", q0), tr(noCodigo ? "proj.cria_pwm" : "proj.cria_d", q0), ac.gerador ? tr("proj.cria_gerador", q0) : ""].join(" ");
+    const conf = ctl.dados.controle, vazio = !conf.ativo && !conf.parametros.length, noCodigo = ac.modo !== "d", C = cas() ? r.cascata : null; if (!r.painel) return;
+    const q0 = { atu: ac.nome, saida: p.saida, gerador: ac.gerador, ...(C ? { interna: C.saida, l: C.letra } : {}) }, texto = [tr(`proj.${vazio ? "cria_texto" : "cria_troca"}${C ? "_2" : ""}`, q0), tr(noCodigo ? "proj.cria_pwm" : "proj.cria_d", q0), ac.gerador ? tr("proj.cria_gerador", q0) : ""].join(" ");
     const s = await modal({ titulo: escT(tr("proj.cria")), texto: escT(texto), ok: escT(tr("proj.cria")), perigo: !vazio }); if (!s) return;
     let bib; try { bib = await bibliotecaControle(); } catch (e) { msg(e.message, "erro"); return; }
     if (ac.gerador) try { await trocaGerador(ac); } catch (e) { msg(e.message, "erro"); return; }
@@ -504,13 +548,19 @@ const projeto = (() => {
     const tem = new Set(c.parametros.map((x) => x.nome)), letra = (p.saida.match(/[A-Za-z]/) || ["v"])[0].toLowerCase(), ref = r.referencia || `${letra}_ref`, fs = st.est.fpwm || r.opcoes.fpwm || 1 / r.Ts;
     let clk = 1e8, prd = Math.round(clk / (2 * fs)); while (prd > 60000) { clk /= 10; prd = Math.round(clk / (2 * fs)); }
     const [lo, hi] = ac.faixa || [0, 1], conta = lo === 0 && hi === 1 ? "d" : `${lo} + ${+(hi - lo).toPrecision(12)} * d`;
-    const q1 = { ...q0, ref, saida_c: idC(p.saida), atu_c: idC(ac.nome), conta, fc: hz(r.margens.fc), pm: dec(r.margens.pm, 0) };
-    const novos = [...(noCodigo ? [["f_clk", clk, "Hz"], ["TBPRD", prd, ""], ["CTRMODE", 2, ""], ["SHDWAMODE", 0, ""], ["INTSEL", 1, ""], ["DB", 0, ""]] : []), [ref, +p.ponto.saida.toPrecision(5), p.unidade], ["dmax", 0.95, ""], ["d0", +p.ponto.d.toPrecision(4), ""]]
-      .filter(([n]) => !tem.has(n) || n === "d0").map(([nome, valor, unidade]) => ({ nome, valor, unidade }));
-    for (const x of [...novos, ...Object.entries(r.compensador).map(([nome, v]) => ({ nome, valor: +v.toPrecision(5), unidade: nome === "ki" ? "1/s" : "Hz" }))]) { const i = c.parametros.findIndex((y) => y.nome === x.nome); if (i >= 0) c.parametros[i] = { ...c.parametros[i], valor: x.valor }; else c.parametros.push(x); }
-    const py = Object.assign({}, noCodigo ? bib.pwm.py : {}, bib.compensador.py), emC = Object.assign({}, noCodigo ? bib.pwm.c : {}, bib.compensador.c, { "controle.c": tr(noCodigo ? "proj.cod_c" : "proj.cod_c_d", q1) });
-    const est = { ...st.est, modo: "painel", vbase: 0, comando: p.comando, saida: p.saida }; for (const k of ["Ts", "atraso", "conjunto"]) delete est[k];
-    Object.assign(c, { ativo: true, codigo: tr(noCodigo ? "proj.cod_py" : "proj.cod_py_d", q1), arquivos: py, controladores: [], atuacoes: [ac.nome], c: { ...c.c, usar: true, arquivos: emC }, atraso: { modo: noCodigo ? "logo" : "amostra", tempo: 0 }, projeto: est }, noCodigo ? {} : { Ts: +(1 / fs).toPrecision(6) });
+    const q1 = { ...q0, ref, saida_c: idC(p.saida), atu_c: idC(ac.nome), conta, fc: hz(r.margens.fc), pm: dec(r.margens.pm, 0),
+      ...(C ? { interna_c: idC(C.saida), se: C.sufixos[0], si: C.sufixos[1], fcv: hz(C.externa.margens.fc), pmv: dec(C.externa.margens.pm, 0), fci: hz(C.interna.margens.fc), pmi: dec(C.interna.margens.pm, 0) } : {}) };
+    const ganhos = C ? r.painel.parametros : Object.entries(r.compensador).map(([nome, v]) => ({ nome, valor: +v.toPrecision(5), unidade: nome === "ki" ? "1/s" : "Hz" }));
+    const novos = [...(noCodigo ? [["f_clk", clk, "Hz"], ["TBPRD", prd, ""], ["CTRMODE", 2, ""], ["SHDWAMODE", 0, ""], ["INTSEL", 1, ""], ["DB", 0, ""]] : []), [ref, +p.ponto.saida.toPrecision(5), p.unidade], ["dmax", 0.95, ""], ["d0", +p.ponto.d.toPrecision(4), ""], ...(C ? [[`${C.letra}0`, +C.ponto.toPrecision(4), C.unidade]] : [])]
+      .filter(([n]) => !tem.has(n) || n === "d0" || (C && n === `${C.letra}0`)).map(([nome, valor, unidade]) => ({ nome, valor, unidade }));
+    // os ganhos do código que sai do circuito não ficam no painel: seriam de uma malha que não existe mais
+    const usados = new Set([...novos, ...ganhos].map((x) => x.nome)), velhos = c.parametros.map((x) => /^ki(_\w+)$/.exec(x.nome)).filter(Boolean).flatMap(([, s]) => [`${s.slice(1)}_min`, `${s.slice(1)}_max`, `${s.slice(1)}0`]);
+    c.parametros = c.parametros.filter((x) => usados.has(x.nome) || !(/^(ki|fz1|fz2|fp1|fp2)(_\w+)?$/.test(x.nome) || velhos.includes(x.nome)));
+    c.acionamentos = c.acionamentos.filter((x) => !x.alvo.startsWith("p:") || x.alvo === `p:${ref}` || c.parametros.some((y) => `p:${y.nome}` === x.alvo));
+    for (const x of [...novos, ...ganhos]) { const i = c.parametros.findIndex((y) => y.nome === x.nome); if (i >= 0) c.parametros[i] = { ...c.parametros[i], valor: x.valor }; else c.parametros.push(x); }
+    const py = Object.assign({}, noCodigo ? bib.pwm.py : {}, bib.compensador.py), emC = Object.assign({}, noCodigo ? bib.pwm.c : {}, bib.compensador.c, { "controle.c": tr(`proj.${noCodigo ? (C ? "cod_c_2" : "cod_c") : C ? "cod_c_2d" : "cod_c_d"}`, q1) });
+    const est = { ...st.est, modo: "painel", vbase: 0, comando: p.comando, saida: p.saida, ...(C ? { interna: { ...st.est.interna, saida: C.saida } } : {}) }; for (const k of ["Ts", "atraso", "conjunto", "imax"]) delete est[k];
+    Object.assign(c, { ativo: true, codigo: tr(`proj.${noCodigo ? (C ? "cod_py_2" : "cod_py") : C ? "cod_py_2d" : "cod_py_d"}`, q1), arquivos: py, controladores: [], atuacoes: [ac.nome], c: { ...c.c, usar: true, arquivos: emC }, atraso: { modo: noCodigo ? "logo" : "amostra", tempo: 0 }, projeto: est }, noCodigo ? {} : { Ts: +(1 / fs).toPrecision(6) });
     try { ctl.dados = await api("editor/controle", { controle: c }); } catch (e) { msg(e.message, "erro"); return; }
     ctl.lista = ["controle.py", ...Object.keys(ctl.dados.controle.arquivos || {}).sort()]; st.k = 1; await recarregaControle(); msg(tr("proj.criado"), "ok"); avisa("controle");
   }
@@ -576,7 +626,7 @@ const projeto = (() => {
     const c = (ctl.dados && ctl.dados.controle) || {}, novo = JSON.stringify([c.ativo, c.Ts, c.parametros, c.atuacoes, c.atraso, c.acionamentos]);
     if (!outro && !circuito && novo === sinal) return;
     sinal = novo; if (circuito) st.comp = null;            // o circuito mudou: a rodada é de antes
-    if (outro) { st.r = null; st.k = 1; st.comp = null; st.compMsg = ""; st.tentou = false; st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) }; }
+    if (outro) { st.r = null; st.k = 1; st.comp = null; st.compMsg = ""; st.tentou = false; st.outra = null; st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) }; }
     if (ctl.tabela === "proj" && !caixa().hidden && caixa().dataset.lingua) pede();
   }
   maisimI18n.aoMudar(() => { if (caixa().dataset.lingua && ctl.tabela === "proj") { monta(); alarga(larga()); poeFecha(); pede(); } });

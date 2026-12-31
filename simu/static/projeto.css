@@ -56,6 +56,8 @@ button#pj-arq { padding:4px 8px; border:1px solid var(--borda); border-radius:6p
 /* os cartões que recolhem: o título é o botão, e recolhido ele mostra o resumo */
 .pj-dobra-bt { display:inline-flex; align-items:center; gap:8px; border:0; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; } .pj-dobra-bt::after { content:"▾"; color:var(--sutil); font-size:11px; font-weight:400; transition:transform .12s; }
 .pj-dobra-bt:hover { color:var(--acento); } .pj-dobra.fechada h4 { margin:0; } .pj-dobra.fechada .pj-dobra-bt::after { transform:rotate(-90deg); } .pj-dobra.fechada #pj-sugere { display:none; }
+#pj-duas { border-left:3px solid var(--acento-suave); padding-left:9px; margin-bottom:8px; } #pj-malha { margin:8px 0 0; } #pj-malha button { line-height:1.35; padding:5px 6px; } #pj-malha :is(em, small) { font-style:normal; } #pj-malha small { display:block; font-size:11.5px; font-weight:400; color:var(--sutil); }
+#pj-resumo .pj-r2 em { font-style:normal; }
 .pj-mini { font-size:12px; font-weight:400; color:var(--sutil); min-width:0; overflow:hidden; text-overflow:ellipsis; } .pj-mini:empty { display:none; }
 #pj-outras { max-height:210px; overflow:auto; }
 
