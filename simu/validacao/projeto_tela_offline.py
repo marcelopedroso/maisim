@@ -5,7 +5,7 @@
 - como o código chega à chave: um CONST no GATE, um CONST contra a portadora, um pulso fixo (vira CONST) ou nada disso;
 - a cascata: nos exemplos, as duas malhas ou o motivo; os nomes dos ganhos, os limites, a malha à vista, os erros da interna;
 - o que fica guardado com o circuito (a chave "projeto") só aceita o conhecido; a planta digitada; os instantes de um pulso lento."""
-import json, math, os, sys, tempfile
+import json, math, os, re, sys, tempfile
 from pathlib import Path
 
 R = Path(__file__).resolve().parents[2]
@@ -141,6 +141,9 @@ q = rodada(lambda t: 0.08 * np.sin(2 * np.pi * 1e5 * t + 1) - 40 * np.maximum(t 
 ok(q["rel"] < 0.03, f"a ondulação do chaveamento e a carga que entra depois do trecho não contam como diferença: {100 * q['rel']:.2f} %")
 q = rodada(lambda t: -0.3 * np.exp(-t / 2e-3))
 ok(q["avisos"] and "2 ms" in q["avisos"][0], f"com a partida ainda assentando: \"{q['avisos'][0] if q['avisos'] else ''}\"")
+q = rodada(lambda t: -3 * np.exp(-t / 2e-3), t0=4.8e-3)
+depois = float(re.findall(r"([\d,.]+) ms", q["avisos"][0])[-1].replace(",", ".")) if q["avisos"] else 0
+ok(depois > 9, f"o instante aconselhado fica sempre depois do que o degrau tem: de 4,8 para {depois:g} ms")
 q = rodada(lambda t: 0.03 * np.sin(2 * np.pi * 1700 * t), dt=1e-7)
 ok(len(q["avisos"]) == 1 and "100" in q["avisos"][0], f"com o passo grosso para o PWM: \"{q['avisos'][0] if q['avisos'] else ''}\"")
 try:

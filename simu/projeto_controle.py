@@ -948,7 +948,7 @@ def compara(arquivo, pedido, r, c, atuadores, redes, pwm, Ts_painel):
     trecho = max(min(tempo / 2, t0 / 2), per * 10)
     a, b = y[(t > t0 - trecho) & (t <= t0 - trecho / 2)], y[(t > t0 - trecho / 2) & (t <= t0)]
     if len(a) > 3 and len(b) > 3 and abs(b.mean() - a.mean()) > max(0.05 * abs(tam), float(np.std(np.concatenate([a - a.mean(), b - b.mean()])))):
-        avisos.append(lingua.tr("projeto.av_mexendo", t=legivel(1e3 * t0), depois=legivel(float(f"{2.2e3 * (calc['assenta'] or calc['tempo']):.2g}"))))
+        avisos.append(lingua.tr("projeto.av_mexendo", t=legivel(1e3 * t0), depois=legivel(float(f"{1e3 * max(2.2 * (calc['assenta'] or calc['tempo']), 2 * t0):.2g}"))))
     if per and len(t) > 1:                               # a conta é da média: a ondulação do chaveamento não conta como diferença
         area = np.concatenate([[0.0], np.cumsum(np.diff(t) * ((y[1:] + y[:-1]) / 2 - base))])   # (do desvio: os 24 V da saída multiplicariam o arredondamento do t)
         x1 = np.minimum(t0 + tm + per / 2, min(t[-1], fim))   # (sem entrar no que vem depois do trecho, como a carga)
