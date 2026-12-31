@@ -6003,10 +6003,17 @@ def _rodar(c, ctl_de_fora=None):
     # a frequência das fontes senoidais do circuito (U e I; a menor, a da rede): o resumo da rodada calcula os fasores nela
     # quando o controle não tem f_nom (antes, 50 Hz também num circuito de 60 Hz só de fontes e diodos)
     f_fontes = min((float(e["par"].get("frequency") or 0) for fl in r["folhas"].values() for e in fl["elementos"]
-                    if e["tipo"] in ("U", "I") and e.get("ativo", True) and int(float(e["par"].get("sourceType") or 0)) == 402
+                    if e["tipo"] in ("U", "I") and e.get("ativo", True) and fonte_senoidal(e)
                     and float(e["par"].get("frequency") or 0) > 0), default=0.0)
     if f_fontes > 0:
         meta["f_fontes"] = f_fontes
+    # sem fonte senoidal, a dos SIGNAL senoidais (a referência de um inversor; a menor): nos inversores de 60 Hz os fasores
+    # saíam em 50 Hz. O de amplitude 0 não conta (é uma constante: a referência de um CI), nem a portadora triangular
+    f_seno = min((float(e["par"].get("frequenz") or 0) for fl in r["folhas"].values() for e in fl["elementos"]
+                  if e["tipo"] == "SIGNAL" and e.get("ativo", True) and codigo_par(e, "typQuelle") == 402
+                  and float(e["par"].get("amplitudeAC") or 0) != 0 and float(e["par"].get("frequenz") or 0) > 0), default=0.0)
+    if f_seno > 0:
+        meta["f_seno"] = f_seno
     if trab:
         cada = max(1, math.ceil(math.ceil(n_tela / nTs) / amostras))   # amostras publicadas: a cada "cada" períodos de controle
         meta.update(dt=dt * nTs * cada, Ts=dt * nTs * cada, controle=dict(Ts=nTs * dt, atuacoes=ctl["atuacoes"],
@@ -8272,21 +8279,60 @@ def fonte_senoidal(e):
     return codigo_par(e, "sourceType") in FONTE_SENO
 
 
+# o que vale do painel de uma fonte U ou I em cada modo dela (o sourceType; os nomes do arquivo). O Gecko guarda os outros
+# valores, mas não os usa: a IA leu o uDC de fábrica (10 V) de uma fonte comandada por sinal e avisou que ela "está em 10 V"
+# (o vídeo M1, 12/2026). O ganho e a corrente inicial são dos modos de fonte controlada direto, que não estão aqui: esses
+# mostram tudo
+FONTE_PARS = {"dcValue", "amplitude", "frequency", "phaseDegrees", "offset", "directPotentialGain", "didtInitialCurrent"}
+FONTE_SINAL = 400                                   # a fonte comandada por um sinal do controle (o nome dele em mede[0])
+FONTE_VALE = {FONTE_SINAL: set(), 401: {"dcValue"}, **{k: {"amplitude", "frequency", "phaseDegrees", "offset"} for k in FONTE_SENO}}
+# com a caixinha das entradas externas marcada, estes vêm das entradas do bloco e os do painel não valem (o EXTERNA do simu.js)
+EXTERNOS = {"SIGNAL": {"amplitudeAC", "frequenz", "anteilDC", "phase", "tastverhaeltnis"}, "LIMIT": {"minLimit", "maxLimit"}, "HYS": {"h"}}
+SIGNAL_FORMAS = {402: "seno", 403: "tri", 404: "ret", 405: "aleat", 406: "arq"}
+# dos blocos de controle, o que não diz nada do circuito (o tamanho do bloco e o que aparece no desenho)
+PARS_BLOCO = {"numberinputterminals", "numberoutputterminals", "showname", "outputbuswidth", "fixedbusenabled", "usematrix", "display"}
+
+
+def pars_sem_efeito(e):
+    """Os parâmetros (nomes do arquivo) que o painel guarda e que não valem no modo de agora do componente."""
+    if e["tipo"] in ("U", "I"):
+        modo = codigo_par(e, "sourceType")
+        return FONTE_PARS - FONTE_VALE[modo] if modo in FONTE_VALE else set()
+    return {"tastverhaeltnis"} if e["tipo"] == "SIGNAL" and codigo_par(e, "typQuelle") == 402 else set()   # a senoidal não tem razão cíclica
+
+
+def bloco_do_sinal(fl, sinal):
+    """O bloco de controle da folha cuja saída está na rede deste nome, ou "" (o sinal vem de fora da folha)."""
+    rede, rot, terms = redes_basicas(fl, "CONTROL")
+    return next((e["nome"] for e, i, t in terms if e["tipo"] not in ("TERM", "SUBCIRCUIT") and t.get("lado") == "s" and rede(e, i) == rot(sinal)), "")
+
+
+def tem_params(e):
+    """O bloco de controle tem algum parâmetro que interessa à IA? (Só então vale perguntar ao Gecko.)"""
+    return e["tipo"] != "TEXT" and any(p["valor"] in ("Double", "Integer", "Boolean") and p["curto"].lower() not in PARS_BLOCO
+                                       for p in PARAMETROS.get(e.get("id_gecko"), []))
+
+
 def params_contexto(e, nome, visto=None):
     """A linha do CONTEXTO.md com os parâmetros do painel de um componente (o nome do Gecko, o valor e a unidade: o que o
     circuito.json usa), ou None. O que vem de uma variável $ diz qual; o Gecko fora do ar não impede o pedido. Em visto
-    ficam os valores que a IA leu (o "de" da proposta é o deles, não o de quando ela termina)."""
+    ficam os valores que a IA leu (o "de" da proposta é o deles, não o de quando ela termina). O que não vale no modo de
+    agora (pars_sem_efeito, as entradas externas) fica de fora da linha."""
     try:
         lst = params_do_elemento(nome, e["dom"], e["typ"])
     except Exception:                                    # o contexto sai sem a linha (o resto do pedido segue)
         return None
-    pars = []
+    pars, fora = [], pars_sem_efeito(e)
+    if any(q.get("id") == "useExternal" and q.get("valor") == 1 for q in lst):
+        fora = fora | EXTERNOS.get(e["tipo"], set())
     for q in lst:
         if "erro" in q or q["nome"].lower() in PARS_DESENHO or q.get("tipo") not in (None, "Double", "Integer", "Boolean"):
             continue
         var = q.get("id") and (e.get("par") or {}).get(q["id"] + "_var")
         if visto is not None:
             visto.setdefault(nome, {})[q["nome"]] = q["valor"]
+        if q.get("id") in fora or abs(q["valor"]) > 1e300 or (e["dom"] == "CONTROL" and q["nome"].lower() in PARS_BLOCO):   # (1,8e308: sem limite)
+            continue
         pars.append(f"`{q['nome']}` = {num_txt(q['valor'])}" + (f" {q['unidade']}" if q.get("unidade") else "") + (f" (`{var}`)" if var else ""))
     return lingua.tr("ia_contexto.elemento_params", nome=nome, lista=", ".join(pars)) if pars else None
 
@@ -8376,7 +8422,8 @@ def claude_contexto(c, dt, tfim, visto=None):
         if not atu:
             L.append(tr("ia_contexto.sem_atuacao"))
         L += ["", tr("ia_contexto.circuito_titulo"), ""]
-        n_pars = 0                                      # os componentes com os parâmetros do painel (cada um pergunta ao Gecko)
+        n_pars = n_blocos = 0                           # os componentes e os blocos com os parâmetros do painel (cada um pergunta ao Gecko)
+        do_codigo = {a["bloco"] for a in atu if a["nome"] in marcadas} if c["ativo"] else set()   # as CONST que o controle escreve
         tem_uk = False                                  # algum mostra `uK`: a nota do que ele é (uma vez, depois do circuito)
         nota_signal = False                             # a convenção da fase do SIGNAL, junto do primeiro (em qualquer folha)
         for fid, fl in ult["folhas"].items():
@@ -8402,7 +8449,8 @@ def claude_contexto(c, dt, tfim, visto=None):
                 L.append(tr("ia_contexto.dentro_de", nome=fl.get('nome')))
             for e in fl["elementos"]:                    # os de potência e os subcircuitos (SMs), com os nós dos terminais
                 if e["tipo"] != "TERM" and e["dom"] != "CONTROL" and (e["dom"] == "LK" or e["nome"] in nos):
-                    par = ", ".join(f"{k_} = {num_txt(v)}" for k_, v in (e.get("par") or {}).items())
+                    fora = pars_sem_efeito(e)
+                    par = ", ".join(f"{k_} = {num_txt(v)}" for k_, v in (e.get("par") or {}).items() if k_.split("_")[0] not in fora)
                     pc = e.get("peca") or {}
                     tipo = (tr("ia_contexto.peca_chave", estado=tr("ia_contexto.fechada" if pc.get("ligada") else "ia_contexto.aberta")) if e.get("ci") == "CHAVE"
                             else tr("ia_contexto.peca_botao") if e.get("ci") == "BOTAO"
@@ -8421,6 +8469,12 @@ def claude_contexto(c, dt, tfim, visto=None):
                     if e["tipo"] in ("U", "I") and fonte_senoidal(e):   # a fase do Gecko é um atraso: sin(2πft − φ)
                         L.append(tr("ia_contexto.fonte_seno_i") if e["tipo"] == "I" else
                                  tr("ia_contexto.fonte_seno_u", a=ns_[0] if len(ns_) == 2 else "?", b=ns_[1] if len(ns_) == 2 else "?"))
+                    if e["tipo"] in ("U", "I") and codigo_par(e, "sourceType") == FONTE_SINAL:   # quem manda é o sinal, não o painel
+                        sinal = (e.get("mede") or [""])[0]
+                        bloco = bloco_do_sinal(fl, sinal) if sinal else ""
+                        L.append(tr("ia_contexto.fonte_sem_sinal") if not sinal else
+                                 tr("ia_contexto.fonte_sinal", q="i" if e["tipo"] == "I" else f"v({','.join(ns_) or '?'})", sinal=sinal,
+                                    origem=tr("ia_contexto.fonte_sinal_bloco", bloco=bloco) if bloco else ""))
                     nome_painel = e["nome"] if fid == "0" else f"{fl.get('nome')}#{e['nome']}"
                     if visto is not None:
                         visto["ativo"][nome_painel] = 2.0 if e.get("curto") else 1.0 if e.get("ativo", True) else 0.0
@@ -8433,14 +8487,23 @@ def claude_contexto(c, dt, tfim, visto=None):
                     elif e["tipo"] != "SUBCIRCUIT" and n_pars == CONTEXTO_PARAMS_MAX:
                         n_pars += 1
                         L.append(tr("ia_contexto.params_cortado", n=CONTEXTO_PARAMS_MAX))
-            outros = [e for e in fl["elementos"] if e["dom"] == "CONTROL" and e["tipo"] not in ("VOLT", "AMP", "CONST", "TERM", "SCOPE")]
+            outros = [e for e in fl["elementos"] if e["dom"] == "CONTROL" and e["tipo"] not in ("VOLT", "AMP", "TERM", "SCOPE")]
             for e in outros:
                 tipo = e.get('nome_tipo') or e['tipo']
+                if e["tipo"] == "SIGNAL" and codigo_par(e, "typQuelle") in SIGNAL_FORMAS:   # a forma (o painel a tem como código)
+                    tipo += ", " + tr(f"ia_contexto.forma_{SIGNAL_FORMAS[codigo_par(e, 'typQuelle')]}")
                 L.append(tr("ia_contexto.bloco_gate", nome=e['nome'], tipo=tipo, alvo=e['mede'][0])
                          if e["tipo"] == "GATE" and e["mede"] and e["mede"][0] else tr("ia_contexto.bloco", nome=e['nome'], tipo=tipo))
                 if not nota_signal and e["tipo"] == "SIGNAL" and codigo_par(e, "typQuelle") in SIGNAL_COM_FASE:
                     nota_signal = True                  # uma vez só (uma ponte de tiristores tem seis geradores de pulso)
                     L.append(tr("ia_contexto.signal_fase"))
+                if n_blocos <= CONTEXTO_PARAMS_MAX and tem_params(e):   # os valores do bloco (a amplitude do SIGNAL, os ganhos do PI…)
+                    n_blocos += 1
+                    nome_painel = e["nome"] if fid == "0" else f"{fl.get('nome')}#{e['nome']}"
+                    linha = (tr("ia_contexto.blocos_cortado", n=CONTEXTO_PARAMS_MAX) if n_blocos > CONTEXTO_PARAMS_MAX
+                             else params_contexto(e, nome_painel, visto["pecas"] if visto is not None else None))
+                    if linha:
+                        L.append(linha + (tr("ia_contexto.const_do_codigo") if nome_painel in do_codigo and n_blocos <= CONTEXTO_PARAMS_MAX else ""))
         if tem_uk:
             L += ["", tr("ia_contexto.perdas_uk")]
         if ult.get("globais"):                          # as variáveis $ (Parameters do Gecko): a IA pode propor o valor delas

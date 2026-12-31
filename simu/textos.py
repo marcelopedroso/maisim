@@ -1066,11 +1066,27 @@ T = {
                                        "φ > 0 atrasa e φ < 0 adianta)",
                                  "en": "  (sine source: i = ampl·sin(2π·f·t − φ) + offset, φ = `phase` in degrees: the phase is a DELAY, "
                                        "φ > 0 lags and φ < 0 leads)"},
+    # a fonte U ou I comandada por um sinal: o painel guarda o uDC de fábrica, que não vale (a IA leu "U.1 está em 10 V")
+    "ia_contexto.fonte_sinal": {"pt": "  (fonte comandada por sinal: {q} = `{sinal}` a cada instante{origem}; os valores do painel dela não valem neste modo)",
+                                "en": "  (signal-controlled source: {q} = `{sinal}` at every instant{origem}; its panel values are not used in this mode)"},
+    "ia_contexto.fonte_sinal_bloco": {"pt": ", a saída do bloco {bloco}", "en": ", the output of block {bloco}"},
+    "ia_contexto.fonte_sem_sinal": {"pt": "  (fonte comandada por sinal, mas sem nenhum sinal escolhido)", "en": "  (signal-controlled source, but no signal is chosen)"},
+    "ia_contexto.forma_seno": {"pt": "senoidal", "en": "sine"},
+    "ia_contexto.forma_tri": {"pt": "triangular", "en": "triangle"},
+    "ia_contexto.forma_ret": {"pt": "retangular", "en": "rectangle"},
+    "ia_contexto.forma_aleat": {"pt": "aleatória", "en": "random"},
+    "ia_contexto.forma_arq": {"pt": "importada de um arquivo", "en": "imported from a file"},
+    "ia_contexto.const_do_codigo": {"pt": " (o do painel: com o controle ligado, quem escreve este bloco é o código)",
+                                    "en": " (the panel's: with the control on, the code writes this block)"},
+    "ia_contexto.blocos_cortado": {"pt": "- (os parâmetros dos blocos de controle vêm só nos primeiros {n}: o circuito é grande)",
+                                   "en": "- (the parameters of the control blocks are listed only for the first {n}: the circuit is large)"},
     "ia_contexto.signal_fase": {"pt": "  (nos blocos SIGNAL, φ = `phase` em graus é um ATRASO: a senoidal é amplMAX·sin(2π·f·t − φ) + offset; "
-                                      "a triangular e a retangular vêm φ/360 de período mais tarde — com φ = 0 a triangular sai do offset "
+                                      "a triangular vai de offset − amplMAX a offset + amplMAX; a retangular vale offset + amplMAX durante a fração `d` do "
+                                      "período e offset no resto (não offset − amplMAX); a triangular e a retangular vêm φ/360 de período mais tarde — com φ = 0 a triangular sai do offset "
                                       "subindo e a retangular sobe em t = 0; com φ = 90 a retangular sobe a um quarto do período)",
                                 "en": "  (in the SIGNAL blocks, φ = `phase` in degrees is a DELAY: the sine is amplMAX·sin(2π·f·t − φ) + offset; "
-                                      "the triangle and the rectangle come φ/360 of a period later — with φ = 0 the triangle leaves the offset "
+                                      "the triangle goes from offset − amplMAX to offset + amplMAX; the rectangle is offset + amplMAX during the fraction `d` of "
+                                      "the period and offset in the rest (not offset − amplMAX); the triangle and the rectangle come φ/360 of a period later — with φ = 0 the triangle leaves the offset "
                                       "going up and the rectangle rises at t = 0; with φ = 90 the rectangle rises a quarter period later)"},
     "ia_contexto.elemento_desativado": {"pt": "- {nome} ({tipo}) [desativado]: nós {nos}", "en": "- {nome} ({tipo}) [disabled]: nodes {nos}"},
     "ia_contexto.bloco": {"pt": "- bloco {nome} ({tipo})", "en": "- block {nome} ({tipo})"},
@@ -1143,7 +1159,9 @@ T = {
                              "reference (x ≈ X·cos(ωt + φ)); \"AC RMS\" is the standard deviation (without the mean)"},
     "resumo.fasores_origem.f_nom": {"pt": "(o f_nom do controle)", "en": "(the control's f_nom)"},
     "resumo.fasores_origem.fontes": {"pt": "(a das fontes senoidais do circuito)", "en": "(that of the circuit's sinusoidal sources)"},
-    "resumo.fasores_origem.padrao": {"pt": "(o padrão: sem f_nom no controle e sem fonte senoidal)", "en": "(the default: no f_nom in the control and no sinusoidal source)"},
+    "resumo.fasores_origem.sinais": {"pt": "(a dos sinais senoidais do circuito)", "en": "(that of the circuit's sinusoidal signals)"},
+    "resumo.fasores_origem.padrao": {"pt": "(o padrão: sem f_nom no controle e sem fonte nem sinal senoidal)",
+                                     "en": "(the default: no f_nom in the control and no sinusoidal source or signal)"},
     "resumo.janelas": {"pt": "- janelas: {lista}", "en": "- windows: {lista}"},
     "resumo.bancada": {"pt": "- Run (rodada sem fim, até o Parar): a gravação é só a última janela, de {t0} a {t1} s; o resto da sessão não foi guardado",
                        "en": "- continuous run (no end, until Stop): the recording is only the last window, from {t0} to {t1} s; the rest of the session was not kept"},
