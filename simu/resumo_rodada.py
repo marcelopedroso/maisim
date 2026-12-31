@@ -65,8 +65,9 @@ def _fasor(t, x, f0):
 
 def frequencia_fasores(meta):
     """A frequência dos fasores e de onde ela vem: o f_nom do controle; sem ele, a das fontes senoidais do circuito
-    (meta["f_fontes"], gravado pela rodada); sem nenhum dos dois, 50 Hz."""
-    for v, origem in (((meta.get("controle") or {}).get("parametros") or {}).get("f_nom"), "f_nom"), (meta.get("f_fontes"), "fontes"):
+    (meta["f_fontes"], gravado pela rodada); sem elas, a dos sinais senoidais (meta["f_seno"]: a referência de um inversor);
+    sem nenhum dos três, 50 Hz."""
+    for v, origem in (((meta.get("controle") or {}).get("parametros") or {}).get("f_nom"), "f_nom"), (meta.get("f_fontes"), "fontes"), (meta.get("f_seno"), "sinais"):
         try:
             f = float(v)
         except (TypeError, ValueError):
