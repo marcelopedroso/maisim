@@ -38,7 +38,7 @@ Exemplos prontos ficam em [`exemplos/`](exemplos/), com os medidores no lugar:
 
 | | |
 |---|---|
-| **Windows** (Microsoft Store) | <a href="https://apps.microsoft.com/detail/9NT6S0SV4XCB"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/pt-br%20dark.svg"><img src="https://get.microsoft.com/images/pt-br%20light.svg" alt="Baixe na Microsoft Store" height="44"></picture></a> |
+| **Windows** (Microsoft Store) | <a href="https://apps.microsoft.com/detail/9NT6S0SV4XCB?cid=github-readme"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/pt-br%20dark.svg"><img src="https://get.microsoft.com/images/pt-br%20light.svg" alt="Baixe na Microsoft Store" height="44"></picture></a> |
 | **Windows** (instalador) | [**MaiSim-Setup.exe**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-Setup.exe) |
 | **Linux** (AppImage, sem instalar) | [**MaiSim-x86_64.AppImage**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-x86_64.AppImage) |
 | **Linux ARM** (aarch64: Raspberry Pi 4/5, notebooks ARM; experimental) | [**MaiSim-aarch64.AppImage**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-aarch64.AppImage) · em pasta, para o Android: [**MaiSim-aarch64.tar.gz**](https://github.com/marcelopedroso/maisim/releases/latest/download/MaiSim-aarch64.tar.gz) |
