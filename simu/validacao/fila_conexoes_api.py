@@ -1,6 +1,7 @@
 """As conexões à espera (instância de teste): a página, o editor e o scope recebem muitos pedidos ao mesmo tempo (o editor de
 código são dezenas de arquivos, e cada janela tem os seus). Com a fila de 5 do Python, os que sobravam
 tentavam de novo 0,5 s (Windows) ou 1 s (Linux) depois, às vezes mais de uma vez. Confere: 40 conexões juntas, várias vezes, em cada servidor: todas respondidas, e quase nenhuma esperando."""
+import os
 import socket
 import sys
 import threading
@@ -45,5 +46,13 @@ def mede(porta, rota):
 for nome, url, rota in (("a página", PAGINA_URL, "/manifest.webmanifest"), ("o editor", SIMU_URL, "/maisim/simu/nada"), ("o scope", SCOPE_URL, "/nada")):
     caiu, lentas, pior = mede(urlparse(url).port, rota)
     ok(not caiu and lentas <= 2, f"{nome}: {JUNTAS * VOLTAS} conexões, {JUNTAS} por vez: {len(caiu)} caíram {sorted(set(caiu)) or ''}, {lentas} esperaram mais de 0,9 s (a pior, {pior:.2f} s)")
+if os.name == "nt":                                      # o navegador tenta o ::1 antes do 127.0.0.1: sem resposta ali, 0,3 s a mais em cada pedido
+    try:
+        with socket.create_connection(("::1", urlparse(PAGINA_URL).port), timeout=10) as c:
+            c.sendall(f"GET /manifest.webmanifest HTTP/1.1\r\nHost: localhost:{urlparse(PAGINA_URL).port}\r\nConnection: close\r\n\r\n".encode())
+            veio = c.recv(20)
+    except OSError as e:
+        veio = repr(e).encode()
+    ok(veio.startswith(b"HTTP/1.1 200"), f"no Windows, a página também atende em ::1 ({veio[:60]!r})")
 print("falhas:", falhas)
 sys.exit(1 if falhas else 0)

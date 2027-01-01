@@ -398,17 +398,19 @@ with srv.trava:
 cauda = bytes(buf[buf.rfind(b"event: inicio\n"):]) if b"event: inicio\n" in buf else b""
 msgs = [m for m in cauda.split(b"\n\n") if m]
 nomes = [m.split(b"\n", 1)[0][7:].decode() for m in msgs]
-quadro = json.loads(msgs[1].split(b"data: ", 1)[1]) if len(msgs) > 1 and nomes[1] == "quadro" else {}
-# (no Windows, o sistema às vezes aumenta os buffers da conexão parada e a fila toda já saiu: aí vale o que ele recebeu, logo abaixo)
+quadros = [json.loads(m.split(b"data: ", 1)[1]) for m, n in zip(msgs, nomes) if n == "quadro"]
+# (no Windows, o sistema às vezes aumenta os buffers da conexão parada: a marca sai antes do fim e outra entra no lugar. Ele recebe a
+# tela atual mais de uma vez, e a fila pode já ter saído toda: aí vale o que ele recebeu, sempre a tela atual e sem o atraso)
+WIN = os.name == "nt"
+em_ordem = nomes[:1] == ["inicio"] and nomes[-1:] == ["fim"] and b'"queda2"' in msgs[0] and (
+    "quadro" in nomes and set(nomes[1:-1]) <= {"quadro", "bancada"} and len(nomes) < 300 if WIN else nomes == ["inicio", "quadro", "fim"])
 na_fila = [x.split(b" ", 1)[0] for x in fila_cli] == [b"inicio", b"EM_DIA", b"fim"] and b'"queda2"' in fila_cli[0]
-ja_saiu = os.name == "nt" and not fila_cli and nomes == ["inicio", "quadro", "fim"] and b'"queda2"' in msgs[0]
-ok(ficou and (na_fila or ja_saiu),
+ok(ficou and (na_fila or (WIN and em_ordem)),
    f"o leitor que parou de ler fica inscrito, com o início da rodada nova, a marca e o fim no lugar do atraso "
-   f"({[x[:24] for x in fila_cli] or nomes})")
-ok(not eof and b'"queda2"' in (msgs[0] if msgs else b"") and nomes == ["inicio", "quadro", "fim"]
-   and quadro.get("y") == [float(i) for i in range(1010, 1060)],
-   f"quando volta a ler: o início da rodada nova, a tela atual dela (y de {(quadro.get('y') or [None])[0]} a "
-   f"{(quadro.get('y') or [None])[-1]}) e o fim, com a conexão aberta ({nomes}, EOF {eof})")
+   f"({[x[:24] for x in fila_cli] or nomes[:8]})")
+ok(not eof and em_ordem and all(q.get("y") == [float(i) for i in range(1010, 1060)] for q in quadros),
+   f"quando volta a ler: o início da rodada nova, a tela atual dela (y de {[(q.get('y') or [None])[0] for q in quadros][:4]} a "
+   f"{[(q.get('y') or [None])[-1] for q in quadros][:4]}) e o fim, com a conexão aberta ({len(nomes)}: {nomes[:8]}, EOF {eof})")
 ok(posta({"tipo": "bancada", "atual": {}}) == 200, "com a rodada começada, o mostrador é aceito")
 
 def eventos_scope(quais, prazo=10):

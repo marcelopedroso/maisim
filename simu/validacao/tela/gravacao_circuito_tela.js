@@ -90,6 +90,9 @@ const limpa = () => {
     await sc.waitForFunction(() => typeof carregaEscolhidas === "function" && document.getElementById("sel-a"), null, { timeout: 30000 });
     const vis = (F) => F.evaluate(() => ({ v: !document.getElementById("bt-abrir-circuito").hidden, txt: document.getElementById("bt-abrir-circuito").textContent, title: document.getElementById("bt-abrir-circuito").title }));
     const carregaNo = async (F, a) => { await F.evaluate(async (q) => { entraComparar("carregar"); await listaRodadas(); $("sel-a").value = q; await carregaEscolhidas(); }, a); await F.waitForFunction((q) => A && A.arq === q, a, { timeout: 30000 }); };
+    // (o Scope abre na última gravação deste circuito: só depois de ela chegar se passa ao vivo; lido antes, dependia da pressa da máquina)
+    await sc.waitForFunction(() => modo !== "vivo" && A && A.arq && !document.getElementById("bt-abrir-circuito").hidden, null, { timeout: 30000 });
+    await sc.evaluate(() => $("bt-vivo").click()); await sc.waitForFunction(() => modo === "vivo" && !A, null, { timeout: 30000 });
     const aoVivo = await vis(sc); await carregaNo(sc, rec.arquivo); const carregado = await vis(sc);
     await pg.screenshot({ path: "gravacao_scope_no_simu.png" });
     ok(!aoVivo.v && carregado.v && carregado.txt === T.pt && /circuito novo/.test(carregado.title), `no Scope: o botão só com uma gravação aberta (ao vivo: ${aoVivo.v}; carregada: "${carregado.txt}")`);
