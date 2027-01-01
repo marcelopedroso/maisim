@@ -151,7 +151,7 @@ logo in the side menu, or in [`VERSION`](VERSION)):
   author  = {Pedroso, Marcelo Dias},
   title   = {{MaiSim}: open-source power electronics simulation and control platform},
   year    = {2027},
-  version = {0.10.0},
+  version = {0.10.1},
   doi     = {10.5281/zenodo.24913880},
   url     = {https://github.com/marcelopedroso/maisim}
 }
