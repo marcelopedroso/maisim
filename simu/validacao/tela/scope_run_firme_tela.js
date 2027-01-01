@@ -12,6 +12,7 @@
 // - o Único com o disparo entre dois quadros: armando, armado, capturado; o Medir nas amostras da captura; a janela grande avisa;
 // - numa gravação, o gatilho ligado com o Pausar marcado desenha; no celular, dois dedos num gatilho dão zoom nele, não no tempo.
 const { chromium } = require("playwright");
+const { insiste } = require("./_conexao");
 const { spawn, execFileSync } = require("child_process");
 const fs = require("fs"), http = require("http"), net = require("net"), os = require("os"), path = require("path");
 let falhas = 0;
@@ -20,13 +21,13 @@ const RAIZ = path.resolve(__dirname, "../../..");
 const livre = () => new Promise((feito) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => feito(p)); }); });
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 let PORTA, rodada = null, atentos = [], vigiando = [];
-const pub = (obj) => new Promise((feito, erro) => {
+const pub = (obj) => insiste(() => new Promise((feito, erro) => {
   if (obj.tipo !== "inicio") obj = Object.assign({ rodada }, obj);
   const d = Buffer.from(JSON.stringify(obj));
   const r = http.request({ host: "127.0.0.1", port: PORTA, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { let b = ""; res.on("data", (x) => { b += x; }); res.on("end", () => { const j = JSON.parse(b || "{}"); if (obj.tipo === "inicio") rodada = j.rodada; atentos = j.atentos || []; feito(res.statusCode); }); });
   r.on("error", erro); r.end(d);
-});
+}));
 const J = 4000, DT = 1e-5, T0 = 1048, META = { planta: "gecko-maisim", rotulo: "run_firme", dt: DT, bancada: { janela: J } };
 let k = 0, publicando = false;
 const amostras = (i0, n, t0 = T0) => { const t = [], v = [], c = []; for (let i = 0; i < n; i++) { const tt = t0 + (i0 + i) * DT, w = 2 * Math.PI * 50 * tt;

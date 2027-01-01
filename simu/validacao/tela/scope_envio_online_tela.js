@@ -9,6 +9,7 @@
 // ~5 % fora dela); ele pede as amostras de verdade do trecho dele (/xy), no orçamento da página, e diz o passo; os últimos 2
 // períodos vêm densos; parada, a tela inteira volta a valer; em inglês, o aviso do passo.
 const { chromium } = require("playwright");
+const { insiste } = require("./_conexao");
 const { spawn } = require("child_process");
 const http = require("http"), net = require("net"), path = require("path");
 let falhas = 0;
@@ -17,13 +18,13 @@ const RAIZ = path.resolve(__dirname, "../../..");
 const livre = () => new Promise((feito) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => feito(p)); }); });
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 let PORTA, rodada = null;
-const pub = (obj) => new Promise((feito, erro) => {
+const pub = (obj) => insiste(() => new Promise((feito, erro) => {
   if (obj.tipo !== "inicio") obj = Object.assign({ rodada }, obj);
   const d = Buffer.from(JSON.stringify(obj));
   const r = http.request({ host: "127.0.0.1", port: PORTA, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { let b = ""; res.on("data", (x) => { b += x; }); res.on("end", () => { if (obj.tipo === "inicio") rodada = JSON.parse(b).rodada; feito(res.statusCode); }); });
   r.on("error", erro); r.end(d);
-});
+}));
 const J = 20000;
 let k = 0, publicando = false;
 const quadro = () => { const t = [], v = [], c = []; for (let i = 0; i < J; i++) { const tt = (k * J + i) * 1e-5; t.push(+tt.toFixed(8));

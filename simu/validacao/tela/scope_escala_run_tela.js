@@ -13,6 +13,7 @@
 // contam do agora (… −1, 0) na unidade da largura, o título diz o agora em min e s, a leitura do instante, o Medir e os
 // cursores também; pausado, do começo do trecho (0, 1 …); em inglês, com ponto.
 const { chromium } = require("playwright");
+const { insiste } = require("./_conexao");
 const { spawn } = require("child_process");
 const http = require("http"), net = require("net"), path = require("path");
 let falhas = 0;
@@ -21,13 +22,13 @@ const RAIZ = path.resolve(__dirname, "../../..");
 const livre = () => new Promise((feito) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => feito(p)); }); });
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 let PORTA, rodada = null;
-const pub = (obj) => new Promise((feito, erro) => {
+const pub = (obj) => insiste(() => new Promise((feito, erro) => {
   if (obj.tipo !== "inicio") obj = Object.assign({ rodada }, obj);
   const d = Buffer.from(JSON.stringify(obj));
   const r = http.request({ host: "127.0.0.1", port: PORTA, path: "/maisim/scope/publicar", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": d.length } },
     (res) => { let b = ""; res.on("data", (x) => { b += x; }); res.on("end", () => { if (obj.tipo === "inicio") rodada = JSON.parse(b).rodada; feito(res.statusCode); }); });
   r.on("error", erro); r.end(d);
-});
+}));
 const J = 2000, DT = 1e-5, T0 = 1048;                   // o Run já em 17 min 28 s
 let k = 0, publicando = false;
 let t0q = T0;
