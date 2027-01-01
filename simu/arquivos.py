@@ -34,6 +34,19 @@ def troca(tmp, arq):
     _de_novo(lambda: os.replace(tmp, arq))
 
 
+def grava(arq, texto):
+    """Grava o texto inteiro ou nada: num provisório ao lado, trocado no fim. Interrompida no meio, fica o que havia. Se a troca não
+    passa no Windows (outro programa com o arquivo aberto o tempo todo), grava direto. Uma gravação por vez: a trava é de quem chama."""
+    arq = Path(arq)
+    tmp = arq.with_name(f".{arq.name}.novo")
+    tmp.write_text(texto)
+    try:
+        troca(tmp, arq)
+    except PermissionError:
+        arq.write_text(texto)
+        apaga(tmp)
+
+
 def apaga(arq):
     """Apaga o arquivo (se existir), com novas tentativas no Windows."""
     _de_novo(lambda: Path(arq).unlink(missing_ok=True))

@@ -1436,6 +1436,7 @@ def main():
     ap.add_argument("--porta", type=int, default=int(os.environ["MAISIM_PORTA_SCOPE"]))
     a = ap.parse_args()
     PORTAS_PAGINA.add(a.porta)                       # a página do scope servida direto por ele (sem a do MaiSim)
+    ThreadingHTTPServer.request_queue_size = 128         # conexões à espera, como no app/pagina.py
     srv = ThreadingHTTPServer(("127.0.0.1", a.porta), Manipulador)
     def aquece():                                        # a 1ª lista já rápida: lê os metas em segundo plano ao subir
         for base in BUSCA:

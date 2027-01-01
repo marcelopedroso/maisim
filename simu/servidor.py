@@ -3065,16 +3065,40 @@ def verifica_arquivos(c, usados):
     return erros, avisos
 
 
+trava_guardados = threading.RLock()        # o controle de trabalho e a aparência: ninguém lê no meio de uma gravação (vinha em branco)
+
+
+def le_guardado(arq):
+    with trava_guardados:
+        return json.loads(arquivos.de_novo(arq.read_text))
+
+
+def grava_guardado(arq, d):
+    with trava_guardados:
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arquivos.grava(arq, json.dumps(d, ensure_ascii=False, indent=1))
+
+
 def le_controle():
     try:
-        return enxuga_controladores(limpa_controle(json.loads(CONTROLE.read_text())))
+        return enxuga_controladores(limpa_controle(le_guardado(CONTROLE)))
     except (OSError, ValueError, RecursionError):
         return controle_padrao()
 
 
 def grava_controle(c):
-    CONTROLE.parent.mkdir(parents=True, exist_ok=True)
-    CONTROLE.write_text(json.dumps(c, ensure_ascii=False, indent=1))
+    grava_guardado(CONTROLE, c)
+
+
+editor["controle_id"] = uuid.uuid4().hex   # muda quando o controle de trabalho passa a ser o de outro circuito
+
+
+def troca_controle(c):
+    """O controle de trabalho passa a ser o de outro circuito. A página que ainda mostra o de antes manda ao sair a mudança que
+    faltava com o controle_id dele: não é mais o daqui, e ela não cai no circuito novo."""
+    with trava_guardados:
+        editor["controle_id"] = uuid.uuid4().hex
+        grava_controle(c)
 
 
 def arquivo_controle(arq_ipes):
@@ -3279,16 +3303,15 @@ def limpa_aparencia(a):
 
 def le_aparencia():
     try:
-        return limpa_aparencia(json.loads(APARENCIA.read_text()))
+        return limpa_aparencia(le_guardado(APARENCIA))
     except (OSError, ValueError, RecursionError):
         return limpa_aparencia({})
 
 
 def grava_aparencia(a):
-    APARENCIA.parent.mkdir(parents=True, exist_ok=True)
     a = limpa_aparencia(a)
     a["pontas"] = {k: v for k, v in a["pontas"].items() if v}
-    APARENCIA.write_text(json.dumps(a, ensure_ascii=False, indent=1))
+    grava_guardado(APARENCIA, a)
 
 
 def le_cores():
@@ -3578,7 +3601,7 @@ def salva_controle_junto(dest):
 
 
 def carrega_controle_de(arq_ipes):
-    grava_controle(controle_do_arquivo(arq_ipes))
+    troca_controle(controle_do_arquivo(arq_ipes))
     anota_se_de_fora(arq_ipes, le_controle())             # o de um compartilhado, não confirmado: de fora aonde for
 
 
@@ -4980,6 +5003,7 @@ def vistas_do_circuito(c):
 
 
 def painel_controle(c=None):
+    cid = editor["controle_id"]                         # antes de ler: se outro circuito entra no meio, este id já não vale
     c = c or le_controle()
     ult = editor.get("ultimo")
     do_codigo = {}
@@ -5011,7 +5035,7 @@ def painel_controle(c=None):
         conferencia += [dict(x, arquivo=arq) for x in confere_codigo(cod, c["parametros"], locais_a, locais_m if ult else None,
                                                                     [{"nome": k} for k in locais_a], extras={"id", "controlador", "subcircuito"},
                                                                     so_scope=so_scope_de(ult))]
-    return dict(modelo_c=modelo_c(), controle=c, erros=erros, avisos=erros_ctl + avisos + avisos_ctl, erros_controladores=erros_ctl, conferencia=conferencia,
+    return dict(controle_id=cid, modelo_c=modelo_c(), controle=c, erros=erros, avisos=erros_ctl + avisos + avisos_ctl, erros_controladores=erros_ctl, conferencia=conferencia,
                 compartilhados=com_codigo(avisos + avisos_ctl, "importado_compartilhado"),
                 entradas=entradas, atuadores=atu, pots=pots, modelo=modelo_codigo("controle"), circuito=bool(ult),
                 modelos={**modelos_arquivos(), "modulo": modelo_codigo("modulo"), "outro": modelo_codigo("outro")}, lingua=lingua.atual(),
@@ -7209,7 +7233,7 @@ def abre_gravacao(rel, modo=""):
     claude_esquece("(sem arquivo)")                      # i18n-ok (a chave da conversa)
     esquece_vistas("")
     anota_da_gravacao(meta, c, outras)                   # (antes: o controle de trabalho nunca fica com o de fora sem anotar)
-    grava_controle(c)
+    troca_controle(c)
     grava_aparencia(ap)
     esquece(tudo=True)                                   # outro circuito: o desfazer recomeça
     r = estado()
@@ -10464,6 +10488,8 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
             if rodada.get("estado") in RODANDO:
                 return self._resposta(409, {"erro": lingua.tr("controle.travado_rodando")})
             def guarda():
+                if corpo.get("controle_id") not in (None, editor["controle_id"]):
+                    raise ErroMotor(lingua.tr("controle.outro_circuito"))
                 pedido = corpo.get("controle") or {}
                 antes = le_controle()
                 if isinstance(pedido, dict):             # quem não manda o controle em C ou as escolhas da tela de projeto não os apaga
@@ -10558,7 +10584,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                     esquece(tudo=True)               # fechado não se desfaz (o circuito está no arquivo, se foi salvo); as cópias saem do disco
                 claude_esquece("(sem arquivo)")      # folha nova: conversa nova com o Claude  # i18n-ok (a chave da conversa)
                 esquece_vistas("")                   # e sem o que foi nas mensagens da folha sem arquivo de antes
-                grava_controle(controle_padrao())
+                troca_controle(controle_padrao())
                 grava_aparencia({})
                 r = estado()
                 marca_base()
@@ -10815,6 +10841,7 @@ def main():
     atexit.register(claude_login_cancela)
     atexit.register(claude_para)
     atexit.register(claude_instala_para)
+    ThreadingHTTPServer.request_queue_size = 128         # conexões à espera, como no app/pagina.py
     srv = ThreadingHTTPServer(("127.0.0.1", a.porta), Manipulador)   # a porta ocupada sai aqui, antes de mexer no cache
     srv.daemon_threads = True
     separa_devolver()                                # antes de atender: daqui em diante o devolver.json é das rodadas novas

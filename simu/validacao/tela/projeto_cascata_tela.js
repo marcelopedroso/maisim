@@ -27,7 +27,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       if (await pg.evaluate(() => $("ctl-projeto").hidden)) await pg.click("#ctl-proj-bt"); await calma(); };
     const R = (f) => pg.evaluate(f), txt = (s) => pg.textContent(s);
     const simula = async () => {                         // Simular e comparar, com a janela do degrau, se aparecer
-      await R(() => { projeto.estado.comp = null; projeto.estado.compMsg = ""; }); await pg.click("#pj-simula"); await pg.waitForTimeout(700);
+      await R(() => { projeto.estado.comp = null; projeto.estado.compMsg = ""; }); await pg.click("#pj-simula");
+      await pg.waitForFunction(() => document.querySelector(".modal") || projeto.estado.simulando || projeto.estado.comp || projeto.estado.compMsg, null, { timeout: 30000 }); await pg.waitForTimeout(300);   // o que vier primeiro: a janela ou a rodada
       let janela = ""; if (await pg.$(".modal")) { janela = await txt(".modal p"); await pg.click(".modal .m-ok"); }
       await pg.waitForFunction(() => !projeto.estado.simulando && (projeto.estado.comp || projeto.estado.compMsg), null, { timeout: 90000 }); await pg.waitForTimeout(300);
       return { janela, ...(await R(() => ({ rel: projeto.estado.comp && projeto.estado.comp.rel, frase: $("pj-compara").textContent, curvas: document.querySelectorAll("#pj-degrau path.c2").length, n: projeto.estado.comp ? projeto.estado.comp.t.length : 0 }))) }; };
@@ -55,6 +56,11 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       await cascata(false); let r = await R(() => ({ modo: projeto.estado.r.modo, fc: projeto.estado.r.margens.fc, duas: $("pj-duas").hidden, sinc: $("pj-sinc").className })); ok(r.duas && r.modo === "painel" && Math.abs(r.fc - 2500) < 3 && /\bok\b/.test(r.sinc), `de volta a uma malha: os ganhos do painel, ${Math.round(r.fc)} Hz`);
       await cascata(); c = await cC(); ok(Math.abs(c.interna.fc - 6000) < 5 && Math.abs(c.externa.fc - 500) < 1, "e a cascata volta com os números que tinha");
       await entra(); c = await cC(); ok(Math.abs(c.interna.fc - 6000) < 5 && Math.abs(c.externa.fc - 500) < 1, "as duas malhas ficam guardadas com o circuito, mesmo recarregando logo depois da última mudança");
+      // a gravação já saiu, mas não chegou (a rede lenta): recarregar cancela o pedido, e a mudança vai de novo na saída da página
+      await pg.route("**/editor/controle", async (q) => { if (q.request().method() !== "POST") return q.continue(); await new Promise((s) => setTimeout(s, 4000)); await q.continue().catch(() => {}); }, { times: 1 });
+      const saindo = pg.waitForRequest((q) => q.method() === "POST" && /editor\/controle$/.test(q.url())); await pg.fill("#pj-fc", "450"); await pg.keyboard.press("Enter"); await saindo; await entra(); c = await cC();
+      ok(Math.abs(c.externa.fc - 450) < 1 && Math.abs(c.interna.fc - 6000) < 5, `recarregar com a gravação a caminho também não perde a mudança: externa em ${Math.round(c.externa.fc)} Hz`);
+      await poe("fc", "500"); await pg.waitForTimeout(1300);
     }
     // 2. o código das duas malhas, a simulação, o C contra o Python e o limite da corrente
     if (faz("2")) {

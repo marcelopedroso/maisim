@@ -150,8 +150,8 @@ logo in the side menu, or in [`VERSION`](VERSION)):
 @software{pedroso_maisim,
   author  = {Pedroso, Marcelo Dias},
   title   = {{MaiSim}: open-source power electronics simulation and control platform},
-  year    = {2026},
-  version = {0.9.0},
+  year    = {2027},
+  version = {0.10.0},
   doi     = {10.5281/zenodo.24913880},
   url     = {https://github.com/marcelopedroso/maisim}
 }

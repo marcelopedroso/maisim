@@ -11,11 +11,15 @@ if (pw && pw.chromium && !pw.chromium.__lingua) {
   // e não salvos; quem testa a pergunta guarda "1" antes (salvar_antes_tela)
   const fixa = (ctx) => ctx.addInitScript((l) => { try { if (!localStorage.getItem("maisim-lingua")) localStorage.setItem("maisim-lingua", l);
     if (!localStorage.getItem("maisim-simu-salvar-antes")) localStorage.setItem("maisim-simu-salvar-antes", "0"); } catch (e) { /* ok */ } }, L).then(() => ctx);
+  // quando um teste falha, o registro diz que pedidos da página caíram (num Windows, uma falha rara só se entende com isto)
+  const T0 = Date.now(), caidos = [], anota = (ctx) => { ctx.on("requestfailed", (r) => { const e = (r.failure() || {}).errorText || "";
+    if (!/ERR_ABORTED/.test(e) && caidos.length < 20) caidos.push(`${((Date.now() - T0) / 1000).toFixed(1)} s ${e} ${r.url().slice(0, 160)}`); }); return ctx; };
+  process.on("exit", (c) => { if (c && caidos.length) console.log("pedidos da página que caíram:\n  " + caidos.join("\n  ")); });
   const launch = pw.chromium.launch.bind(pw.chromium);
   pw.chromium.launch = async (...a) => {
     const b = await launch(...a);
     const novoCtx = b.newContext.bind(b), novaPag = b.newPage.bind(b);
-    b.newContext = async (o = {}) => fixa(await novoCtx({ locale: LOCALE, ...o }));
+    b.newContext = async (o = {}) => fixa(anota(await novoCtx({ locale: LOCALE, ...o })));
     b.newPage = async (o = {}) => { const ctx = await b.newContext(o); const pg = await ctx.newPage(); pg.close = async (...x) => { await ctx.close(...x); }; return pg; };
     return b;
   };

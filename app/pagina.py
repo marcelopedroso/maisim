@@ -326,6 +326,23 @@ class Pagina(socketserver.BaseRequestHandler):
 class Servidor(socketserver.ThreadingTCPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128      # conexões à espera: com as 5 do Python, as que sobram tentam de novo 0,5 a 1 s depois
+
+
+class ServidorV6(Servidor):
+    address_family = socket.AF_INET6
+
+
+def atende_v6(porta):
+    """No Windows, o navegador procura o "localhost" primeiro em ::1. Sem ninguém ali, ele só tenta o 127.0.0.1 uns 0,3 s
+    depois, em cada conexão (e cada pedido é uma), e uma falha rara do sistema nessa segunda tentativa virava "conexão
+    recusada". A página atende nos dois endereços, só desta máquina; sem IPv6, ou com a porta ocupada nele, fica como antes."""
+    try:
+        s = ServidorV6(("::1", porta), Pagina)
+    except OSError as e:
+        print(f"maisim-pagina: sem o endereço ::1 ({e})", flush=True)   # i18n-ok (log)
+        return
+    lingua.thread(s.serve_forever).start()
 
 
 def main():
@@ -334,6 +351,8 @@ def main():
     a = ap.parse_args()
     PORTA["pagina"] = a.porta
     with Servidor(("127.0.0.1", a.porta), Pagina) as s:
+        if os.name == "nt":
+            atende_v6(a.porta)
         print(f"maisim-pagina em http://localhost:{a.porta}/", flush=True)   # i18n-ok (log; o maisim.sh confere a porta)
         s.serve_forever()
 

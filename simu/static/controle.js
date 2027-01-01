@@ -21,10 +21,18 @@ function poeQuebra(on) {
   if (ctl.texto) ctl.texto.style.whiteSpace = on ? "pre-wrap" : "pre";   // sem o Monaco: a caixa de texto simples
 }
 
+// um arquivo que não veio (a conexão caiu por um instante): tenta mais uma vez, do zero, antes da caixa de texto simples
 function carregaMonaco() {
+  return tentaMonaco().catch(async (e) => {
+    if (e.demorou && MONACO !== MONACO_LOCAL) throw e;     // 15 s sem resposta da internet: outra espera igual não ajuda
+    if (window.require && window.require.reset) window.require.reset();   // esquece o arquivo que falhou
+    await new Promise((ok) => setTimeout(ok, 500)); return tentaMonaco();
+  });
+}
+function tentaMonaco() {
   return new Promise((ok, falha) => {
     if (window.monaco) return ok(window.monaco);
-    const prazo = setTimeout(() => falha(new Error(tr("ctl.monaco_falhou"))), 15000);
+    const prazo = setTimeout(() => falha(Object.assign(new Error(tr("ctl.monaco_falhou")), { demorou: true })), 15000);
     fetch(`${MONACO_LOCAL}/loader.js`).then((r) => r.ok, () => false).then((local) => { if (local) MONACO = MONACO_LOCAL; carrega(); });
     function carrega() {
     window.MonacoEnvironment = { getWorkerUrl: () => `data:text/javascript;charset=utf-8,${encodeURIComponent(
@@ -32,6 +40,7 @@ function carregaMonaco() {
     const s = document.createElement("script"); s.src = `${MONACO}/loader.js`;
     s.onload = () => { window.require.config({ paths: { vs: MONACO } });
       window.require(["vs/editor/editor.main"], () => { clearTimeout(prazo); ok(window.monaco); }, (e) => { clearTimeout(prazo); falha(e); }); };
+    if (window.require) { s.onload(); return; }            // a segunda tentativa: o carregador já está na página (e só pode entrar uma vez)
     s.onerror = () => { clearTimeout(prazo); falha(new Error(tr("ctl.monaco_falhou"))); };
     document.head.appendChild(s);
     }
