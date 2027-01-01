@@ -3065,16 +3065,29 @@ def verifica_arquivos(c, usados):
     return erros, avisos
 
 
+trava_guardados = threading.RLock()        # o controle de trabalho e a aparência: ninguém lê no meio de uma gravação (vinha em branco)
+
+
+def le_guardado(arq):
+    with trava_guardados:
+        return json.loads(arquivos.de_novo(arq.read_text))
+
+
+def grava_guardado(arq, d):
+    with trava_guardados:
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arquivos.grava(arq, json.dumps(d, ensure_ascii=False, indent=1))
+
+
 def le_controle():
     try:
-        return enxuga_controladores(limpa_controle(json.loads(CONTROLE.read_text())))
+        return enxuga_controladores(limpa_controle(le_guardado(CONTROLE)))
     except (OSError, ValueError, RecursionError):
         return controle_padrao()
 
 
 def grava_controle(c):
-    CONTROLE.parent.mkdir(parents=True, exist_ok=True)
-    CONTROLE.write_text(json.dumps(c, ensure_ascii=False, indent=1))
+    grava_guardado(CONTROLE, c)
 
 
 def arquivo_controle(arq_ipes):
@@ -3279,16 +3292,15 @@ def limpa_aparencia(a):
 
 def le_aparencia():
     try:
-        return limpa_aparencia(json.loads(APARENCIA.read_text()))
+        return limpa_aparencia(le_guardado(APARENCIA))
     except (OSError, ValueError, RecursionError):
         return limpa_aparencia({})
 
 
 def grava_aparencia(a):
-    APARENCIA.parent.mkdir(parents=True, exist_ok=True)
     a = limpa_aparencia(a)
     a["pontas"] = {k: v for k, v in a["pontas"].items() if v}
-    APARENCIA.write_text(json.dumps(a, ensure_ascii=False, indent=1))
+    grava_guardado(APARENCIA, a)
 
 
 def le_cores():

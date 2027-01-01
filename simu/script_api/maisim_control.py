@@ -315,6 +315,31 @@ def _check_parts(parts):
     return out
 
 
+def _cannot_solve(parts, esr):
+    """True when the nodal equations of these parts have no single answer, read from the connections: the arithmetic alone may miss it,
+    since the rounding depends on the processor. Either part of the circuit reaches the rest only through inductors (the neutral of a
+    star: the currents would have to add to zero), or sources and capacitors close a loop. An open switch still conducts a little."""
+    def groups(kinds):
+        root = {"0": "0"}
+
+        def find(n):
+            root.setdefault(n, n)
+            while root[n] != n:
+                n = root[n]
+            return n
+        loop = False
+        for p in parts:
+            a, b = find(p[2]), find(p[3])
+            if p[0] in kinds:
+                loop = loop or a == b
+                root[b if b != "0" else a] = a if b != "0" else b
+        return find, loop
+    find, _ = groups("RSDCV")
+    if any(find(n) != "0" for p in parts for n in p[2:4]):
+        return True
+    return groups("V" if esr else "CV")[1]
+
+
 def _position(parts, closed, esr=0.0):
     """One position of the switches: the nodal equations with every L as a current source and every C as a voltage source.
     → {A, B} of x' = A x + B u, with x = [i_L…, v_C…] and u = [sources…, diode drops…], and the maps from (x, u) to the node
@@ -355,7 +380,7 @@ def _position(parts, closed, esr=0.0):
             if n >= 0:
                 e[n, k] += sign
     try:
-        v = np.linalg.solve(y, e)
+        v = np.full_like(e, np.nan) if _cannot_solve(parts, esr) else np.linalg.solve(y, e)
     except np.linalg.LinAlgError:
         v = np.full_like(e, np.nan)
     if not np.all(np.isfinite(v)) or np.max(np.abs(y @ v - e)) > 1e-6 * max(1.0, np.max(np.abs(e))):

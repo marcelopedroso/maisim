@@ -217,6 +217,26 @@ ok(all(erro(k, f) for k, f in (
     ("part_name", lambda: mc.circuit(buck, "S9", "out", duty=0.5)), ("part_value", lambda: mc.circuit([("R", "R1", "a", 0, -1)], [], "a", duty=0.5)), ("output", lambda: mc.circuit(buck, "S1", "nada", duty=0.5)),
     ("part_name", lambda: mc.circuit(buck, "S1", "i(X)", duty=0.5)), ("duty", lambda: mc.circuit(buck, "S1", "out", duty=1.5)), ("duty_or_target", lambda: mc.circuit(buck, "S1", "out")))),
    "a condução descontínua, a saída impossível e os enganos na lista são recusados")
+# uma carga em estrela sem neutro: não há solução, e a resposta é a mesma em qualquer processador (em alguns, o arredondamento da conta a
+# deixava passar, e a tela dava outra mensagem). Aqui, a mesma conta com as equações em outra ordem faz as vezes do outro processador
+conta, sorte, vistas = np.linalg.solve, np.random.default_rng(5), set()
+
+
+def em_outra_ordem(a, b):
+    i, j, v = sorte.permutation(len(a)), sorte.permutation(len(a)), np.empty_like(b)
+    v[j] = conta(a[np.ix_(i, j)], b[i])
+    return v
+
+
+np.linalg.solve = em_outra_ordem
+try:
+    for carga in [3.3, 10, 47] * 40:
+        estrela = [("V", "Vcc", "p", "0", 400)] + [x for f in "abc" for x in (("S", f"S{f}1", "p", f, 1e-2), ("S", f"S{f}2", f, "0", 1e-2), ("L", f"L{f}", f, f"m{f}", 5e-3), ("R", f"R{f}", f"m{f}", "n", carga))]
+        try: mc.circuit(estrela, "Sa1", "i(La)", duty=0.5, complementary=("Sa2",)); vistas.add("passou")
+        except mc.ControlError as e: vistas.add(e.key)
+finally:
+    np.linalg.solve = conta
+ok(vistas == {"singular"}, f"uma carga em estrela sem neutro é sempre recusada pelo mesmo motivo, com qualquer arredondamento ({sorted(vistas)})")
 
 # 7. o PID, a sugestão, a figura e as mensagens
 pid = {"kp": 0.05, "ki": 20.0, "kd": 1e-5, "ff": 2e4}

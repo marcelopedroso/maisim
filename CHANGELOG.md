@@ -18,6 +18,8 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ### Fixed
 - **A choice in the Control design screen is no longer lost when the page is reloaded while it is being saved** (#537; `simu/static/projeto.js`, `simu/validacao/tela/projeto_cascata_tela.js`): leaving the page cancelled the save on its way. The screen now sends the choice again on the way out, until the server has confirmed it.
+- **The control and the colors are no longer read half-written, nor lost when a save is interrupted** (#537; `simu/arquivos.py`, `simu/servidor.py`, `simu/validacao/controle_gravacao_offline.py`): each save rewrote the file in place, and a window that read it at that instant received an empty control. The new file now replaces the old one only when it is complete.
+- **A star-connected load gives the same message on every computer** (#537; `simu/script_api/maisim_control.py`, `simu/validacao/projeto_controle_offline.py`): on some processors, the rounding hid that the circuit of a three-phase inverter has no single plant, and the Control design screen asked to check the other switches instead of saying what to do. It is now read from the connections.
 - **The code editor opens even when one of its files does not arrive the first time** (#537; `simu/static/controle.js`, `simu/static/script.js`, `simu/validacao/tela/editor_codigo_de_novo_tela.js`): the Control panel and the Script page gave up on the first failed request and showed a plain text box until the page was reloaded. They now try once more, and the plain text box is left for when the editor really cannot load.
 
 ## [0.9.0] - 2026-12-31
