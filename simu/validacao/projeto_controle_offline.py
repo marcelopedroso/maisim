@@ -8,6 +8,8 @@ a mesma conta.
 - o lugar das raízes: em k = 0 os polos abertos, em k = 1 os fechados, os ramos contínuos;
 - a planta do circuito: buck, boost, buck-boost, SEPIC e buck síncrono com filtro de entrada, contra o mapa exato de um período
   chaveado (sem média); os diodos que conduzem achados sozinhos; a condução descontínua e a saída impossível recusadas;
+- a cascata: a planta da externa contra Ti·Gv/Gi, com a interna fechada; o degrau, amostra a amostra, contra o sistema linear; os
+  limites; a margem do Bode contra o ganho que leva um polo à fronteira; o que não é uma cascata, recusado;
 - o PID ↔ zeros e polos; a sugestão cumpre o que promete; a figura é gravada; cada mensagem com os seus valores."""
 import math
 import re
@@ -227,6 +229,11 @@ planta = mc.circuit(buck, "S1", "out", target=24, fs=fs)
 s_ = mc.suggest(planta, 1 / fs)
 bons = [(m["stable"], m["pm"] > 59, m["gm"] >= 2, m["ms"] <= 2, m["fc"] <= 1.001e4) for _, _, m in s_]
 ok(s_[0][0] == "type3" and s_[0][1].ki == max(c.ki for _, c, _ in s_) and all(all(x) for x in bons), f"a sugestão para o buck: {s_[0][0]}, {s_[0][2]['fc'] / 1e3:.1f} kHz com {s_[0][2]['pm']:.0f} graus e {s_[0][2]['gm']:.1f} vezes de ganho; as outras também cumprem")
+k_, c_, m_ = mc.suggest(mc.tf("5"))[0]                     # só um ganho, sem amostragem: qualquer integrador dá 90 graus ou mais
+ok(m_["stable"] and m_["pm"] > 90, f"planta com fase de sobra: a sugestão usa a margem que dá ({m_['pm']:.0f} graus), em vez de recusar")
+try: mc.suggest(mc.tf("1", "s^2"), 1e-5, kinds=("pi",)); r_ = "aceitou"
+except mc.ControlError as e: r_ = e.key
+ok(r_ == "no_design", f"e a planta em que falta fase continua recusada, com o motivo certo ({r_})")
 sb = mc.suggest(pb, 1 / fs)[0]
 ok(sb[2]["fc"] <= max(z.real for z in pb.zeros) / 2 / np.pi / 3 * 1.001, f"no boost, o cruzamento sugerido ({sb[2]['fc']:.0f} Hz) fica abaixo de um terço do zero")
 # uma fonte comandada (sem chave) e uma planta de ganho negativo (o buck-boost medido contra o terra)
@@ -249,6 +256,83 @@ with tempfile.TemporaryDirectory() as d:
         ok(min(tam) > 20_000, "a figura (Bode, lugar das raízes e degrau), da malha digital e da analógica")
     except ImportError:
         print("      (sem o matplotlib: a figura não foi conferida)")
+# a fase de uma planta com muito atraso passa de uma volta: 340 graus atrás não é 20 graus à frente
+def atras(planta, f, T_, espera):  # noqa: E302
+    varre = np.geomspace(1e-1, f, 5000)
+    return float(np.degrees(np.unwrap(np.angle(mc.Loop(planta, mc.Compensator(1.0), T_, espera).plant_response(varre))))[-1])
+longe = []
+for _ in range(150):
+    pares = [2 * np.pi * 10 ** sorte.uniform(1, 4) for _ in range(2)]
+    amort = sorte.uniform(0.03, 0.9)
+    den_ = np.polymul([1 / pares[0] ** 2, 2 * amort / pares[0], 1], [1 / pares[1], 1])
+    num_ = [sorte.choice([-1, 1]) / (2 * np.pi * 10 ** sorte.uniform(2, 4.5)), 1]
+    p_ = mc.Plant(*mc._realize(np.array(num_), den_), 0.0, np.array(num_), den_)
+    f_, T_, espera = 10 ** sorte.uniform(1.5, 4.6), sorte.choice([0, 1e-5]) or None, sorte.uniform(0, 2e-5)
+    longe.append(abs(atras(p_, f_, T_, espera) - p_._lag(f_, T_, espera)))
+ok(max(longe) < 40, f"a fase contada a partir da frequência zero, em 150 plantas ao acaso: na volta certa (até {max(longe):.0f} graus da exata)")
+p_ = mc.tf("48", "1 + 1e-4 s + 1e-7 s^2")
+ok(erro("phase", lambda: mc.design(p_, "type3", 30e3, 60, 1e-5)) and erro("phase", lambda: mc.design(p_, "type3", 45e3, 60, 1e-5)), "um cruzamento alto demais diz que falta fase (e não que sobra)")
+
+# a cascata: corrente por dentro, tensão por fora
+boost = [("V", "V1", "in", "0", 24.0), ("L", "L1", "in", "x", 220e-6), ("S", "S1", "x", "0", 0.01), ("D", "D1", "x", "o", 0.01, 0.6),
+         ("R", "RE", "o", "c", 0.03), ("C", "C1", "c", "0", 220e-6), ("R", "R1", "o", "0", 20.0)]
+buck_ = [("V", "V1", "in", "0", 48.0), ("S", "S1", "in", "x", 0.01), ("D", "D1", "0", "x", 0.01, 0.6), ("L", "L1", "x", "o", 1e-3), ("C", "C1", "o", "0", 100e-6), ("R", "R1", "o", "0", 10.0)]
+pior, prontos, degraus, limites = 0.0, [], [], []
+for partes, d_ in ((boost, 0.52), (buck_, 0.5)):
+    for T_, espera in ((1e-5, 1e-5), (1e-5, 0.4e-5), (None, 2e-6)):
+        gi, gv = (mc.circuit(partes, "S1", s, duty=d_, fs=1e5) for s in ("i(L1)", "o"))
+        dentro = mc.Loop(gi, mc.design(gi, "pi", 5e3, 55, T_, espera), T_, espera)
+        gc = mc.cascade(dentro, gv)
+        f_ = np.geomspace(5, 4e4, 200)
+        um = [mc.Loop(g, mc.Compensator(1.0), T_, espera).plant_response(f_) for g in (gi, gv)]
+        fora = mc.Loop(gc, mc.design(gc, "pi", 400, 62))
+        pior = max(pior, float(np.max(np.abs(fora.plant_response(f_) / (dentro(f_) / (1 + dentro(f_)) * um[1] / um[0]) - 1))))
+        m_ = fora.margins()
+        prontos.append(m_["stable"] and abs(m_["fc"] - 400) < 0.1 and abs(m_["pm"] - 62) < 0.05 and abs(m_["gm"] / fora.critical_gain() - 1) < 2e-3)
+        if T_:                                                   # o degrau linear: o compensador de fora e a planta fechada num só sistema
+            ac, bc, cc, dc = fora.comp.states(T_)
+            A_, B_, C_ = gc.a, gc.b, gc.c
+            M_ = np.block([[ac, -bc @ C_], [B_ @ cc, A_ - B_ @ (dc * C_)]])
+            N_ = np.vstack([bc, B_ * dc])
+            x_, y_ = np.zeros((len(M_), 1)), []
+            for _ in range(500):
+                y_.append(float((C_ @ x_[len(ac):])[0, 0]))
+                x_ = M_ @ x_ + N_ * 0.1
+            q_ = fora.step_inside(0.1, 500)
+            degraus.append(float(np.max(np.abs(q_["y"] - q_["y"][0] - y_))) / 0.1)
+            topo = q_["reference"][0] * 0 + gi.point["output"] + 0.05
+            q_ = fora.step_inside(3.0, 3000, limits=(0.0, topo), inner_limits=(0.0, 0.6))
+            limites.append(q_["reference"].max() <= topo and q_["u"].max() <= 0.6 and q_["inner"][-1] < topo + 1e-3 and q_["inner"][-1] > topo - 1e-3)
+ok(pior < 1e-6, f"a cascata: a planta da malha externa é Ti·Gv/Gi com a interna como ela roda (diferença até {pior:.0e}), digital e analógica")
+ok(all(prontos), "a externa cruza em 400 Hz com 62 graus, e a margem de ganho do Bode é o ganho que leva um polo à fronteira")
+ok(max(degraus) < 1e-9, f"o degrau das duas malhas, amostra a amostra, é o do sistema linear (diferença até {max(degraus):.0e} do degrau)")
+ok(all(limites), "com o limite da corrente logo acima do ponto, a referência para nele, e a corrente fica nela")
+ok(erro("cascade", lambda: mc.cascade(dentro, mc.circuit(boost, "S1", "o", duty=0.3, fs=1e5))) and erro("cascade", lambda: gc * 2.0) and erro("cascade", lambda: mc.cascade(fora, gv)) and
+   erro("cascade", lambda: dentro.step_inside(1.0)), "outro ponto de operação, uma terceira malha ou um ganho no meio: recusados")
+s_ = mc.suggest(gc, kinds=("pi",))[0]
+ok(s_[2]["fc"] <= dentro.margins()["fc"] / 4.9 and s_[2]["pm"] >= 59.9, f"a sugestão da externa fica um quinto abaixo da interna ({s_[2]['fc']:.0f} de {dentro.margins()['fc']:.0f} Hz)")
+
+# a mesma cascata com plantas digitadas: a segunda sai da medida interna. O motor, com a f.c.e.m. e com ou sem atrito: a inércia é um
+# zero da corrente e o polo da velocidade, e conta uma vez só
+R_, L_, J_, K_ = 0.5, 5e-3, 5e-3, 1.0
+pior, prontos, estados = 0.0, [], []
+for B_ in (0.0, 2e-3):
+    gi = mc.tf(f"{B_} + {J_} s", f"{K_ ** 2 + R_ * B_} + {L_ * B_ + R_ * J_} s + {L_ * J_} s^2")
+    gw, gt = mc.tf(str(K_), f"{B_} + {J_} s"), mc.tf(str(K_), f"{K_ ** 2 + R_ * B_} + {L_ * B_ + R_ * J_} s + {L_ * J_} s^2")   # w/i e w/u
+    for T_ in (5e-5, None):
+        dentro = mc.Loop(gi, mc.design(gi, "pi", 500, 60, T_), T_)
+        gc = mc.cascade(dentro, after=gw)
+        fora = mc.Loop(gc, mc.design(gc, "pi", 32, 60))
+        f_ = np.geomspace(1, 5e3, 200)
+        um = [mc.Loop(g, mc.Compensator(1.0), T_).plant_response(f_) for g in (gi, gt)]   # w/u amostrada direto, sem passar pela corrente
+        pior = max(pior, float(np.max(np.abs(fora.plant_response(f_) / (dentro(f_) / (1 + dentro(f_)) * um[1] / um[0]) - 1))))
+        m_ = fora.margins()
+        prontos.append(dentro.stable and m_["stable"] and abs(m_["fc"] - 32) < 0.1 and abs(m_["pm"] - 60) < 0.05)
+        estados.append(len(gc.a))
+ok(pior < 1e-6 and all(prontos) and estados == [4, 3, 4, 3], f"plantas digitadas, o motor: a externa é Ti·Gw/Gi (diferença até {pior:.0e}), estável com e sem atrito, e a inércia conta uma vez")
+ok(erro("cascade", lambda: mc.cascade(dentro)) and erro("cascade", lambda: mc.cascade(dentro, gw, gw)) and erro("cascade", lambda: mc.cascade(fora, after=gw)) and
+   erro("after_delay", lambda: mc.cascade(dentro, after=mc.tf("1", "1 + s", 1e-3))), "sem a segunda planta, com duas, uma terceira malha ou o atraso no lugar errado: recusados")
+
 fonte = (RAIZ / "simu/script_api/maisim_control.py").read_text(encoding="utf-8")
 usadas = set(re.findall(r'ControlError\("(\w+)"', fonte))
 ok(usadas == set(mc.MESSAGES), f"cada erro com a sua mensagem, e nenhuma sobrando ({len(usadas)}) {usadas ^ set(mc.MESSAGES) or ''}")

@@ -320,7 +320,8 @@ de seta volta ao tamanho do painel) e com um gráfico por vez no celular. São q
    de operação aparecem na hora) ou uma digitada em s, como `48` e `1 + 1e-4 s + 1e-7 s^2`. A do circuito é o modelo médio no
    modo de condução contínua: com motor, transformador, tiristor ou fonte CA, a tela diz por que não dá e a saída é digitar.
 2. **Sintonia**: "Ganhos do painel" mostra a malha com os parâmetros que estão no painel; "Projetar" calcula um PI, um tipo II, um
-   tipo III ou um PID para o cruzamento e a margem de fase pedidos. O **Sugerir** propõe um ponto de partida.
+   tipo III ou um PID para o cruzamento e a margem de fase pedidos. O **Sugerir** propõe um ponto de partida. **Cascata** troca a
+   malha única por duas (abaixo).
 3. **Amostragem**: a malha do `.c`, com o Ts e o atraso do painel (4.4), ou a analógica, para comparar.
 4. **Código e simulação**: os valores do painel ao lado dos do projeto. **Usar estes ganhos** os escreve no painel, e os dois códigos, em
    Python e em C, leem de lá. Quando a saída do projeto não é a referência do painel, a tela pergunta se ela vai junto, com o degrau. **Criar o controle** aparece quando o circuito ainda não tem controle: escreve o laço completo nas
@@ -332,6 +333,27 @@ O título de cada cartão o recolhe, com um resumo à vista, e a página lembra 
 malha é a de um comando: em "Outras chaves", diga o que cada uma das outras faz enquanto ele muda (a do par da mesma perna já vem como
 complementar). Num inversor trifásico ou num MMC, em que cada chave tem o seu sinal, digite a planta da malha: a corrente de uma
 fase, com carga RL equilibrada e a razão cíclica como comando, é `Vcc / (L s + R)`.
+
+**Duas malhas em cascata.** A malha externa controla a saída e pede uma referência à interna, que quase sempre é a corrente do
+indutor; a interna calcula a razão cíclica. Escolha **Cascata** na Sintonia: a tela já traz uma sugestão para as duas, e as abas
+**Externa** e **Interna** dizem de qual são os campos e os gráficos. Comece pela interna: quando ela muda, a externa é recalculada, porque a
+planta da externa é a interna fechada, como ela roda, com a amostragem e o atraso. O usual é a externa cruzar umas 5 vezes abaixo da
+interna. O **limite da i_ref** é a maior corrente que a externa pode pedir. Criar o controle escreve as duas malhas em Python e em C, com
+um `compensador` para cada uma: os ganhos da externa terminam em `_v` e os da interna em `_i` (a letra da medida), e o painel ganha
+`i_min`, `i_max` e o valor de partida `i0`. As duas rodam na mesma amostra, a externa primeiro. A cascata precisa de duas medidas que
+não pulem junto com a chave: a tensão num capacitor e a corrente de um indutor servem; a corrente da chave, não. As opções são os
+medidores do circuito: para ter outra, ponha um voltímetro ou um amperímetro.
+
+O cartão **Como as duas malhas se ligam** mostra o caminho do sinal em blocos. A malha 1 é a externa e a malha 2, a interna: `C₁(s)` e
+`C₂(s)` são os controladores, `G₂(s)` vai da atuação até a medida interna, e `G₁(s)`, dela até a saída. A saída de `C₁` é o pedido da
+malha 2. Cada bloco traz a função de transferência com os números do circuito aberto. Clicar numa malha leva os campos e os gráficos
+para ela, e o tipo de cada controlador (PI, tipo II, tipo III ou PID) se escolhe no próprio bloco.
+
+**Quando a planta não sai do circuito** (um motor, um transformador, um inversor trifásico), a cascata também aceita as duas
+**digitadas**: a interna, da atuação até a medida interna, e a externa, da medida interna até a saída. No `exemplo_motor_cc`, com a
+atuação em volts, a da corrente é `1` sobre `0.5 + 5e-3 s` (Ra e La), e a da velocidade, `1` sobre `5e-3 s` (J sobre a constante do
+motor). Dê às medidas os nomes que elas têm no seu controle: a primeira letra diz quais ganhos do painel são de cada malha (`Kp_w` e `Ki_w`,
+`Kp_i` e `Ki_i`), e **Usar estes ganhos** os escreve lá. Sem esses ganhos no painel, copie os valores para o seu código.
 
 Os gráficos são o Bode da malha, da planta e do compensador, o lugar das raízes (no plano s ou no z) e o degrau na referência (a
 saída ou a atuação). No Bode, arraste o ponto do ganho para mudar o cruzamento e o da fase para mudar a margem; com o teclado, as
@@ -438,7 +460,7 @@ por estas rotas (JSON):
 | `POST editor/abrir_gravacao {"arq": "<rodada>/scope_<nome>.npz"}` | abre, como um circuito novo (sem arquivo), o circuito exato que gerou uma gravação, com o controle dela; rodar de novo com o `dt`, o `tfim` e as `amostras` que vêm em `gravacao` dá as mesmas formas de onda. O circuito de origem não muda. Com mudanças não salvas, recusa e pede `"modo": "descartar"` ou `"salvar"` |
 | `GET editor/controle` | a configuração (`controle`), erros e avisos do código, `entradas` (as medidas), `atuadores` (com `destinos` e `atraso_gecko`) |
 | `POST editor/controle {"controle": {...}}` | grava a configuração (recusada durante a rodada) |
-| `POST editor/controle/projeto {"modo": "projeto", "tipo": "type3", "fc": 2500, "pm": 55}` | as contas da tela de projeto (4.6) sem mudar nada: `planta`, `margens`, `bode`, `raizes`, `degrau` e `painel` (os parâmetros a escrever); `POST editor/controle/projeto/compara {}`: a última rodada contra o calculado |
+| `POST editor/controle/projeto {"modo": "projeto", "tipo": "type3", "fc": 2500, "pm": 55}` | as contas da tela de projeto (4.6) sem mudar nada: `planta`, `margens`, `bode`, `raizes`, `degrau` e `painel` (os parâmetros a escrever); com `"cascata": true`, as duas malhas (`"interna": {"fc": 5000, "pm": 60}`, e `"malha"` diz de qual são as curvas); `POST editor/controle/projeto/compara {}`: a última rodada contra o calculado |
 | `POST editor/destino {"uid": "…", "scope": true, "controle": false}` | para onde vai o sinal de um componente (as caixinhas → Scope e → Controle; recusado durante a rodada); `GET editor/estado` traz `fora_scope` e `fora_controle` |
 | `POST editor/rodar {"dt": "1e-6", "tfim": "0.01", "nome": "teste", "amostras": "100000"}` | começa a rodada (o controle vai junto se `ativo`) |
 | `GET editor/rodada` | `estado` (preparando, rodando, pausada, fim, erro ou parada), `t`, `avisos`, `erro`, `erro_controle` (`linha`, `rastro`), `saida_controle`, `arquivo` (o `.npz`), `segundos` |

@@ -339,7 +339,8 @@ of the design:
    averaged model in continuous conduction: with a motor, a transformer, a thyristor or an AC source, the screen says why it cannot
    be done, and the way out is to type it.
 2. **Tuning**: "Panel gains" shows the loop with the parameters that are in the panel; "Design" calculates a PI, a type II, a
-   type III or a PID for the crossover and the phase margin asked for. **Suggest** proposes a starting point.
+   type III or a PID for the crossover and the phase margin asked for. **Suggest** proposes a starting point. **Cascade** replaces the
+   single loop with two (below).
 3. **Sampling**: the loop of the `.c`, with the panel's Ts and delay (4.4), or the analog one, to compare.
 4. **Code and simulation**: the panel's values next to the design's. **Use these gains** writes them in the panel, and both codes, in
    Python and in C, read them from there. When the output of the design is not the panel's reference, the screen asks whether it goes too, with its step. **Create the control** appears when the circuit has no control yet: it writes the whole
@@ -352,6 +353,29 @@ The title of each card collapses it, with a summary in view, and the page rememb
 switches, the loop is the one of a single command: in "Other switches", say what each of the others does while it changes (the one of
 the same leg already comes as complementary). In a three-phase inverter or an MMC, where each switch has its own signal, type the plant
 of the loop: the current of one phase, with a balanced RL load and the duty cycle as the command, is `Vdc / (L s + R)`.
+
+**Two loops in cascade.** The outer loop controls the output and asks the inner one for a reference, which is almost always the
+inductor's current; the inner loop calculates the duty cycle. Choose **Cascade** in Tuning: the screen already brings a suggestion for both, and the
+**Outer** and **Inner** tabs say which one the fields and the charts belong to. Start with the inner one: when it changes, the outer one is
+calculated again, because the plant of the outer loop is the inner loop closed, as it runs, with the sampling and the delay. The outer loop
+usually crosses about 5 times below the inner one. The **i_ref limit** is the highest current the outer loop can ask for. Create the
+control writes the two loops in Python and in C, with one `compensador` for each: the gains of the outer loop end in `_v` and those of the
+inner one in `_i` (the letter of the measurement), and the panel gets `i_min`, `i_max` and the starting value `i0`. Both run in the same
+sample, the outer one first. A cascade needs two measurements that do not jump with the switch: the voltage across a capacitor and the
+current of an inductor will do; the current of the switch will not. The options are the circuit's meters: to have another one, add a
+voltmeter or an ammeter.
+
+The **How the two loops connect** card shows the path of the signal in blocks. Loop 1 is the outer one and loop 2, the inner one: `C₁(s)` and
+`C₂(s)` are the controllers, `G₂(s)` goes from the actuation to the inner measurement, and `G₁(s)`, from there to the output. The output of `C₁` is
+the request of loop 2. Each block brings the transfer function with the numbers of the open circuit. Clicking a loop takes the fields and
+the charts to it, and the type of each controller (PI, type II, type III or PID) is chosen in its own block.
+
+**When the plant does not come from the circuit** (a motor, a transformer, a three-phase inverter), the cascade also takes the two of
+them **typed**: the inner one, from the actuation to the inner measurement, and the outer one, from the inner measurement to the output. In
+`exemplo_motor_cc`, with the actuation in volts, the current's is `1` over `0.5 + 5e-3 s` (Ra and La), and the speed's, `1` over `5e-3 s`
+(J over the motor's constant). Give the measurements the names that they have in your control: the first letter says which of the panel's gains
+belong to each loop (`Kp_w` and `Ki_w`, `Kp_i` and `Ki_i`), and **Use these gains** writes them there. Without those gains in the panel,
+copy the values to your code.
 
 The charts are the Bode plot of the loop, the plant and the compensator, the root locus (in the s-plane or the z-plane) and the
 step in the reference (the output or the actuation). In the Bode plot, drag the point on the gain to change the crossover, and the
@@ -464,7 +488,7 @@ through these routes (JSON):
 | `POST editor/abrir_gravacao {"arq": "<run>/scope_<name>.npz"}` | opens, as a new circuit (without a file), the exact circuit that made a recording, with its control; running it again with the `dt`, `tfim` and `amostras` that come in `gravacao` gives the same waveforms. The circuit it came from does not change. With unsaved changes, it refuses and asks for `"modo": "descartar"` (discard) or `"salvar"` (save) |
 | `GET editor/controle` | the configuration (`controle`), the code's errors and warnings, `entradas` (the measurements), `atuadores` (with `destinos` and `atraso_gecko`) |
 | `POST editor/controle {"controle": {...}}` | saves the configuration (refused during the run) |
-| `POST editor/controle/projeto {"modo": "projeto", "tipo": "type3", "fc": 2500, "pm": 55}` | the calculations of the design screen (4.6), changing nothing: `planta`, `margens`, `bode`, `raizes`, `degrau` and `painel` (the parameters to write); `POST editor/controle/projeto/compara {}`: the last run against the calculated |
+| `POST editor/controle/projeto {"modo": "projeto", "tipo": "type3", "fc": 2500, "pm": 55}` | the calculations of the design screen (4.6), changing nothing: `planta`, `margens`, `bode`, `raizes`, `degrau` and `painel` (the parameters to write); with `"cascata": true`, the two loops (`"interna": {"fc": 5000, "pm": 60}`, and `"malha"` says which one the curves belong to); `POST editor/controle/projeto/compara {}`: the last run against the calculated |
 | `POST editor/destino {"uid": "…", "scope": true, "controle": false}` | where a component's signal goes (the → Scope and → Control checkboxes; refused during the run); `GET editor/estado` has `fora_scope` and `fora_controle` |
 | `POST editor/rodar {"dt": "1e-6", "tfim": "0.01", "nome": "teste", "amostras": "100000"}` | starts the run (the control goes along if `ativo`) |
 | `GET editor/rodada` | `estado` (preparando, rodando, pausada, fim, erro or parada: preparing, running, paused, done, error or stopped), `t`, `avisos`, `erro`, `erro_controle` (`linha`, `rastro`), `saida_controle`, `arquivo` (the `.npz`), `segundos` |

@@ -57,6 +57,11 @@ mc.plot(loop, "loop.png", step=0.2)
   PID vira esse bloco com `mc.from_pid(kp, ki, kd, ff)`.
 - `loop.margins()`, `loop.root_locus()`, `loop.poles()`, `loop.step(...)` e `mc.plot(...)` (Bode, lugar das raízes e
   degrau numa figura). Sem `Ts`, a malha é analógica, em s.
+- Duas malhas em cascata: `mc.cascade(corrente, plant_v)` devolve a planta que a malha externa vê, com a interna fechada como ela
+  roda. `plant_i` e `plant_v` vêm de `mc.circuit` com os mesmos componentes e a mesma razão cíclica (`duty=`), e
+  `corrente = mc.Loop(plant_i, mc.design(plant_i, "pi", 5e3, 60, Ts), Ts)`; a externa é projetada como qualquer outra. `loop.step_inside(...)`
+  dá o degrau com a referência da interna, a medida dela e a razão cíclica, cada uma com os seus limites. Com plantas digitadas,
+  `mc.cascade(corrente, after=mc.tf("1", "5e-3 s"))`: a segunda vai da medida interna até a saída (num motor, da corrente à velocidade).
 - O modelo médio vale até cerca de um décimo da frequência de chaveamento e só em condução contínua: com `fs`, a
   descontínua é recusada. Confira o resultado com o circuito chaveado.
 - Exemplo: `control/buck_compensator_design`, e o mesmo projeto no circuito `exemplo_buck_compensador`.
