@@ -651,6 +651,8 @@ T = {
                             "en": "color: channel (letters, digits and _) and #rrggbb"},
     "controle.travado_rodando": {"pt": "a simulação está rodando: o controle fica travado até ela parar",
                                  "en": "the simulation is running: the control stays locked until it stops"},
+    "controle.outro_circuito": {"pt": "outro circuito foi aberto: esta mudança era do controle de antes e não foi guardada",
+                                "en": "another circuit was opened: this change belonged to the previous control and was not saved"},
     "controle.pares_invalidos": {"pt": "pares inválidos: [[nome de antes, nome novo], …]",
                                  "en": "invalid pairs: [[old name, new name], …]"},
     "editor.nenhum_aberto": {"pt": "nenhum circuito aberto: abra um ou comece um novo",

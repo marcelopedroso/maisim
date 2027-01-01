@@ -41,15 +41,17 @@ const projeto = (() => {
   function guarda() {                                    // as escolhas vão com o circuito (só quando a pessoa muda algo)
     if (!ctl.dados) return;
     ctl.dados.controle.projeto = { ...st.est };
-    falta = true; clearTimeout(tGuarda); tGuarda = setTimeout(() => { tGuarda = null; if (!ctl.carregado || travado() || !ctl.dados) return;
+    falta = true; clearTimeout(tGuarda); tGuarda = setTimeout(() => { tGuarda = null; if (!ctl.carregado || !ctl.dados) return;
+      if (travado()) { guarda(); return; }               // com a simulação no ar o servidor não grava: espera ela acabar
       ctl.dados.controle.projeto = { ...st.est }; guardaControle().then((foi) => { if (foi && !tGuarda) falta = false; }); }, 900);
   }
-  // saiu da página antes de gravar, ou com a gravação a caminho (sair cancela o pedido): vai já (o keepalive termina o pedido sem a página)
+  // saiu da página antes de gravar, ou com a gravação a caminho (sair cancela o pedido): vai já (o keepalive termina o pedido sem a página).
+  // Com o controle_id: se outro circuito já foi aberto, o servidor recusa, e o controle dele fica como está
   addEventListener("pagehide", () => {
     if (!falta) return; falta = false; clearTimeout(tGuarda); tGuarda = null;
     if (!ctl.carregado || travado() || !ctl.dados) return;
     ctl.dados.controle.projeto = { ...st.est }; const pedido = coleta(); if (pedido.invalido) return;
-    fetch("editor/controle", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ controle: pedido }) }).catch(() => {});
+    fetch("editor/controle", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ controle: pedido, controle_id: ctl.dados.controle_id }) }).catch(() => {});
   });
   function muda(o, calcula = true) {
     for (const [k, v] of Object.entries(o)) if (v === undefined || v === null || v === "") delete st.est[k]; else st.est[k] = v;

@@ -326,6 +326,7 @@ class Pagina(socketserver.BaseRequestHandler):
 class Servidor(socketserver.ThreadingTCPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128      # conexões à espera: com as 5 do Python, as que sobram tentam de novo 0,5 a 1 s depois
 
 
 def main():

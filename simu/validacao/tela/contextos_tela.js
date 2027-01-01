@@ -49,6 +49,7 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
     await pg.click(".cx-salvar .m-guardar"); await pg.waitForTimeout(600);
     const salvo = await pg.evaluate(() => ({ modal: !!document.querySelector(".cx-salvar"), aviso: $("cc-aviso").textContent, verde: $("cc-aviso").classList.contains("ok") }));
     const novos = () => (fs.existsSync(CTX) ? fs.readdirSync(CTX) : []).filter((x) => !antes.has(x) && !x.startsWith("."));
+    const fica = async (n) => { for (let k = 0; k < 100 && novos().length !== n; k++) await pg.waitForTimeout(100); };   // até a pasta mudar (num Windows ocupado, passa de 0,6 s)
     ok(!salvo.modal && /contexto salvo: Buck — Kp dobrado/.test(salvo.aviso) && salvo.verde && novos().length === 1, `guardar: a janela fecha, "${salvo.aviso}" em verde, 1 pasta nova em ${CTX}`);
     const id = novos()[0];
     // a biblioteca: usar nesta conversa (numa conversa nova)
@@ -93,7 +94,7 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
     ok(!!(await pg.$(ant)), "conversas anteriores: a de antes do \"nova\" está lá");
     await pg.click(`${ant} [data-a="salvar-ant"]`); await pg.waitForSelector(".cx-salvar");
     const semGerar = !(await pg.$(".cx-salvar .cx-gerar")) && !!(await pg.$(".cx-salvar .cx-resumo-ia:not([disabled])"));
-    await pg.fill(".cx-salvar .cx-resumo", "a conversa antiga"); await pg.click(".cx-salvar .m-guardar"); await pg.waitForTimeout(600);
+    await pg.fill(".cx-salvar .cx-resumo", "a conversa antiga"); await pg.click(".cx-salvar .m-guardar"); await pg.waitForTimeout(600); await fica(3);
     ok(semGerar && novos().length === 3, `salvar uma conversa anterior (com a opção do resumo pela IA): ${novos().length} na pasta`);
     // "exportar" no topo da conversa, juntando com o contexto em uso (Marcelo, 21/10): salva um contexto novo que continua
     // daquele (um resumo só pela IA, as duas conversas) e já baixa o .maisimctx — depois que o resumo fica pronto

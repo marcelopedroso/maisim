@@ -399,9 +399,12 @@ cauda = bytes(buf[buf.rfind(b"event: inicio\n"):]) if b"event: inicio\n" in buf 
 msgs = [m for m in cauda.split(b"\n\n") if m]
 nomes = [m.split(b"\n", 1)[0][7:].decode() for m in msgs]
 quadro = json.loads(msgs[1].split(b"data: ", 1)[1]) if len(msgs) > 1 and nomes[1] == "quadro" else {}
-ok(ficou and [x.split(b" ", 1)[0] for x in fila_cli] == [b"inicio", b"EM_DIA", b"fim"] and b'"queda2"' in fila_cli[0],
+# (no Windows, o sistema às vezes aumenta os buffers da conexão parada e a fila toda já saiu: aí vale o que ele recebeu, logo abaixo)
+na_fila = [x.split(b" ", 1)[0] for x in fila_cli] == [b"inicio", b"EM_DIA", b"fim"] and b'"queda2"' in fila_cli[0]
+ja_saiu = os.name == "nt" and not fila_cli and nomes == ["inicio", "quadro", "fim"] and b'"queda2"' in msgs[0]
+ok(ficou and (na_fila or ja_saiu),
    f"o leitor que parou de ler fica inscrito, com o início da rodada nova, a marca e o fim no lugar do atraso "
-   f"({[x[:24] for x in fila_cli]})")
+   f"({[x[:24] for x in fila_cli] or nomes})")
 ok(not eof and b'"queda2"' in (msgs[0] if msgs else b"") and nomes == ["inicio", "quadro", "fim"]
    and quadro.get("y") == [float(i) for i in range(1010, 1060)],
    f"quando volta a ler: o início da rodada nova, a tela atual dela (y de {(quadro.get('y') or [None])[0]} a "
