@@ -14,8 +14,11 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" }); await pg.waitForTimeout(1500);
     await pg.locator("#l-exemplos .linha", { hasText: "exemplo_buck_compensador" }).first().tap(); let simu = null;
     for (let k = 0; k < 60 && !simu; k++) { await pg.waitForTimeout(400); simu = pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url())); }
-    const F = pg.frameLocator("#f-simu"); await pg.waitForTimeout(2500); const de = F.locator(".modal button", { hasText: "Descartar" }); if (await de.count()) { await de.first().tap(); await pg.waitForTimeout(2500); }
-    for (let k = 0; k < 40 && !/elementos/.test(await pg.locator("#sub").textContent()); k++) await pg.waitForTimeout(400);
+    // o Descartar (o rascunho de um teste anterior) vem quando o computador deixa: com um tempo fixo, num Windows lento ele veio depois e cobriu o
+    // botão Projetar. Espera o que vier primeiro, o aviso ou o circuito aberto, como no movel_tela
+    const F = pg.frameLocator("#f-simu"), de = F.locator(".modal button", { hasText: "Descartar" }); const abriu = async () => /elementos/.test(await pg.locator("#sub").textContent()); await pg.waitForTimeout(2500);
+    for (let k = 0; k < 150 && !(await abriu()); k++) { if (await de.count().catch(() => 0)) await de.first().tap({ timeout: 5000 }).catch(() => {}); await pg.waitForTimeout(400); }
+    ok(await abriu() && !(await F.locator(".modal").count()), `o circuito abriu, sem aviso por cima (${(await pg.locator("#sub").textContent()).trim()})`);
     const calma = () => simu.waitForFunction(() => projeto.estado.r && !projeto.estado.voando && !projeto.estado.dePe, null, { timeout: 30000 }).then(() => pg.waitForTimeout(250));
     await pg.locator('.aba[data-tab="controle"]').tap(); await simu.waitForFunction(() => ctl.carregado, null, { timeout: 30000 }); await pg.waitForTimeout(800);
     await F.locator("#ctl-proj-bt").tap(); await calma();
@@ -47,7 +50,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.setViewportSize({ width: 360, height: 640 }); await pg.waitForTimeout(700); m = await mede(); const dg = await simu.evaluate(() => ({ erro: projeto.estado.r.erro, i: $("pj-nome-i").value, y: $("pj-nome-c").value, alt: $("pj-inum").offsetHeight, larg: $("pj-inum").offsetWidth })); ok(!dg.erro && dg.i === "i_L" && dg.y === "v_o" && dg.alt < 60 && dg.larg > 220 && !m.lado && !m.fora.length && !m.pequenos.length && !m.letra, `as duas plantas digitadas em 360 px, com os nomes das medidas do circuito (campos de ${dg.larg} × ${dg.alt} px) ${dg.erro || ""} ${m.fora.join(", ")} ${m.pequenos.join(", ")}`);
     await simu.evaluate(() => { const r = document.querySelector(".pj-rolo"); r.scrollTop += $("pj-dig2").getBoundingClientRect().top - document.querySelector(".pj-graficos").getBoundingClientRect().bottom - 8; }); await pg.waitForTimeout(250); await pg.screenshot({ path: "projeto_cascata_digitada_movel.png" });
     ok(!erros.length, `sem erros de JS ${erros.join(" ; ")}`);
-  } catch (e) { ok(false, "o teste caiu: " + e.message.split("\n").slice(0, 3).join(" ")); }
+  } catch (e) { ok(false, "o teste caiu: " + e.message.split("\n").slice(0, 12).join(" ").slice(0, 900)); }
   if (b) await b.close();
   process.exit(falhas ? 1 : 0);
 })();
