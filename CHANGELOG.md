@@ -6,6 +6,11 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-01
+
+### Fixed
+- **The Control design screen is right at every size of MaiSim** (#NNN; `simu/static/projeto.js`, `simu/validacao/tela/projeto_zoom_tela.js`): with the + and − of the side bar at anything but 100%, dragging the point of the Bode plot gave another frequency or phase (at 90%, 2.5 kHz became 1.4 kHz), the wires of the block diagram did not reach the blocks, and the reading followed the cursor from afar. A new test checks the screen at 80, 90, 100, 110, 125 and 140%.
+
 ## [0.10.0] - 2027-01-01
 
 ### Added

@@ -289,17 +289,21 @@ const projeto = (() => {
     fiosMalhas();
     return C ? `${ref} → ${refInt(C)} → ${u} → ${i} → ${y}` : `${ref} → ${u} → ${y}`;
   }
+  // o tamanho do MaiSim (o + e o − do trilho: zoom do CSS no <html>, maisim-nav.js): o mouse e getBoundingClientRect vêm em px da tela;
+  // o desenho, o left e o top, sem o zoom. Toda medida da tela que volta para o desenho passa por aqui
+  const tamanho = () => parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const noDesenho = (e, O) => { const b = e.getBoundingClientRect(), z = tamanho(); return { left: (b.left - O.left) / z, right: (b.right - O.left) / z, top: (b.top - O.top) / z, bottom: (b.bottom - O.top) / z }; };
   function fiosMalhas() {
     const el = q("#pj-ml"), svg = el.querySelector("svg"); if (!svg || !el.offsetWidth) return;
     const pe = el.classList.contains("em-pe"), O = el.getBoundingClientRect(), W = el.scrollWidth, H = el.offsetHeight; svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     // a: o começo e o fim de cada peça no sentido do sinal; m: o eixo do fio, o mesmo para todas
-    const cx = (n) => { const e = el.querySelector(`[data-b="${n}"]`); if (!e) return null; const b = e.getBoundingClientRect(); return pe ? { a: b.top - O.top, z: b.bottom - O.top, m: (b.left + b.right) / 2 - O.left, l: b.left - O.left } : { a: b.left - O.left, z: b.right - O.left, m: (b.top + b.bottom) / 2 - O.top, l: b.bottom - O.top }; };
+    const cx = (n) => { const e = el.querySelector(`[data-b="${n}"]`); if (!e) return null; const b = noDesenho(e, O); return pe ? { a: b.top, z: b.bottom, m: (b.left + b.right) / 2, l: b.left } : { a: b.left, z: b.right, m: (b.top + b.bottom) / 2, l: b.bottom }; };
     const xy = (s, t) => (pe ? `${t.toFixed(1)} ${s.toFixed(1)}` : `${s.toFixed(1)} ${t.toFixed(1)}`), eixo = cx("s1").m; let d = "", pontas = "", nos = "";
     const seta = (s, t, dir) => { pontas += dir === "volta" ? (pe ? `M${t - 8} ${s - 4}L${t} ${s}L${t - 8} ${s + 4}Z` : `M${s - 4} ${t + 8}L${s} ${t}L${s + 4} ${t + 8}Z`) : (pe ? `M${t - 4} ${s - 8}L${t} ${s}L${t + 4} ${s - 8}Z` : `M${s - 8} ${t - 4}L${s} ${t}L${s - 8} ${t + 4}Z`); };
     const seguida = [...el.querySelectorAll(".ml-b, .ml-s")].map((e) => cx(e.dataset.b)), ini = cx("ref"), fim = cx("y");
     let antes = ini.a; for (const c of seguida) { d += `M${xy(antes, eixo)}L${xy(c.a, eixo)}`; seta(c.a, eixo); antes = c.z; }
     d += `M${xy(antes, eixo)}L${xy(fim.z, eixo)}`; seta(fim.z, eixo);
-    const volta = (no, soma, caixaEl) => { const n = cx(no), s = cx(soma), b = caixaEl.getBoundingClientRect(), fora = pe ? b.left - O.left + (no === "p2" ? 13 : 12) : b.bottom - O.top - (no === "p2" ? 12 : 11), sn = (n.a + n.z) / 2, ss = (s.a + s.z) / 2, borda = s.l;
+    const volta = (no, soma, caixaEl) => { const n = cx(no), s = cx(soma), b = noDesenho(caixaEl, O), fora = pe ? b.left + (no === "p2" ? 13 : 12) : b.bottom - (no === "p2" ? 12 : 11), sn = (n.a + n.z) / 2, ss = (s.a + s.z) / 2, borda = s.l;
       d += `M${xy(sn, eixo)}L${xy(sn, fora)}L${xy(ss, fora)}L${xy(ss, borda)}`; seta(ss, borda, "volta"); const [nx, ny] = pe ? [eixo, sn] : [sn, eixo]; nos += `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="3"/>`; };
     volta("p1", "s1", el.querySelector(".ml-ext")); if (el.querySelector(".ml-int")) volta("p2", "s2", el.querySelector(".ml-int"));
     svg.innerHTML = `<path class="fio" d="${d}"/><path class="ponta" d="${pontas}"/>${nos}`;
@@ -486,9 +490,9 @@ const projeto = (() => {
       no_("line", { x1: x, x2: x, y1: F.T, y2: F.B, class: "cursor" }, F.svg); }
     return `<b>${hz(b.f[i])}</b><span><i class="c1"></i>${dec(b.L[i])} dB · ${dec(b.fase[i], 0)}°</span><span><i class="c3"></i>${dec(b.G[i])} dB · ${dec(b.faseG[i], 0)}°</span><span><i class="c4"></i>${dec(b.C[i])} dB · ${dec(b.faseC[i], 0)}°</span>`;   // i18n-ok (unidades)
   }
-  function balao(html, ev) { const b = q("#pj-balao"); if (!html) { b.hidden = true; return; } b.innerHTML = html; b.hidden = false; const c = caixa().getBoundingClientRect(), w = b.offsetWidth, x = ev.clientX - c.left, y = ev.clientY - c.top;
-    b.style.left = `${x + 16 + w > c.width ? Math.max(4, x - w - 14) : x + 16}px`; b.style.top = `${Math.max(4, Math.min(y - 20, c.height - b.offsetHeight - 4))}px`; }
-  const posX = (svg, ev) => ev.clientX - svg.getBoundingClientRect().left, posY = (svg, ev) => ev.clientY - svg.getBoundingClientRect().top;
+  function balao(html, ev) { const b = q("#pj-balao"); if (!html) { b.hidden = true; return; } b.innerHTML = html; b.hidden = false; const c = caixa().getBoundingClientRect(), z = tamanho(), L = c.width / z, A = c.height / z, w = b.offsetWidth, x = (ev.clientX - c.left) / z, y = (ev.clientY - c.top) / z;
+    b.style.left = `${x + 16 + w > L ? Math.max(4, x - w - 14) : x + 16}px`; b.style.top = `${Math.max(4, Math.min(y - 20, A - b.offsetHeight - 4))}px`; }
+  const posX = (svg, ev) => (ev.clientX - svg.getBoundingClientRect().left) / tamanho(), posY = (svg, ev) => (ev.clientY - svg.getBoundingClientRect().top) / tamanho();
   function ligaBode(svg) {
     svg.addEventListener("pointerdown", (ev) => { const g = ev.target.closest(".puxa"); if (!g || !svg._folha) return; ev.preventDefault(); balao(null);
       const F = svg._folha; st.arrasta = { eixo: g.dataset.eixo, F, de: F.X.volta(F.L) }; svg.setPointerCapture(ev.pointerId); caixa().classList.add("pj-arrastando"); });
@@ -678,7 +682,7 @@ const projeto = (() => {
   function alarga(on) {
     const el = caixa(); on = on && !MOVEL;
     if (on !== larga()) { if (on) document.body.appendChild(el); else $("ctl-tabela").before(el); }
-    if (on) { const h = document.querySelector("header").getBoundingClientRect(); Object.assign(el.style, { left: `${h.width ? h.left : 0}px`, top: `${h.bottom}px` }); } else el.style.left = el.style.top = "";
+    if (on) { const h = document.querySelector("header").getBoundingClientRect(), z = tamanho(); Object.assign(el.style, { left: `${h.width ? h.left / z : 0}px`, top: `${h.bottom / z}px` }); } else el.style.left = el.style.top = "";
     el.classList.toggle("larga", on); const b = q("#pj-larga"); b.hidden = MOVEL; b.textContent = on ? "⤡" : "⤢"; b.title = tr(on ? "proj.t_estreita" : "proj.t_larga"); b.setAttribute("aria-label", b.title); b.setAttribute("aria-pressed", String(on));
     desenha();
   }
