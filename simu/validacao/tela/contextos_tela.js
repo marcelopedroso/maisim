@@ -30,6 +30,8 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
     await pg.reload(); await pg.waitForFunction(() => typeof dados !== "undefined" && dados && dados.folhas, null, { timeout: 30000 });
     await pg.click("#bt-ctl"); await pg.waitForFunction(() => ctl.carregado && editorPronto(), null, { timeout: 30000 });
     await pg.click("#bt-ia"); await pg.waitForTimeout(1200);
+    // espera o que a tela tem de mostrar, e não um tempo fixo (num Windows ocupado, a resposta passa de 0,5 s); quem confere é o ok()
+    const quando = (f, a) => pg.waitForFunction(f, a, { timeout: 15000 }).catch(() => {});
     // uma conversa: um pedido
     await pg.fill("#cc-texto", "dobre o Kp"); await pg.click("#cc-enviar");
     await pg.waitForFunction(() => cc.estado && !cc.estado.andamento && (cc.estado.conversa.historico || []).length === 1, null, { timeout: 60000 })
@@ -46,7 +48,7 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
     fs.writeFileSync(path.join(CONF, "falso_resumo_lento"), "3");
     await pg.check(".cx-salvar .cx-resumo-ia");                    // o resumo pela IA, depois de salvar, invisível
     await pg.fill(".cx-salvar .cx-titulo", "Buck — Kp dobrado"); await pg.fill(".cx-salvar .cx-etiquetas", "buck, teste");
-    await pg.click(".cx-salvar .m-guardar"); await pg.waitForTimeout(600);
+    await pg.click(".cx-salvar .m-guardar"); await quando(() => !document.querySelector(".cx-salvar") && /contexto salvo/.test($("cc-aviso").textContent));
     const salvo = await pg.evaluate(() => ({ modal: !!document.querySelector(".cx-salvar"), aviso: $("cc-aviso").textContent, verde: $("cc-aviso").classList.contains("ok") }));
     const novos = () => (fs.existsSync(CTX) ? fs.readdirSync(CTX) : []).filter((x) => !antes.has(x) && !x.startsWith("."));
     const fica = async (n) => { for (let k = 0; k < 100 && novos().length !== n; k++) await pg.waitForTimeout(100); };   // até a pasta mudar (num Windows ocupado, passa de 0,6 s)
@@ -62,7 +64,7 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
     ok(/gerando/.test(gerando.txt || "") && gerando.diodo, `o resumo pela IA: "gerando…" com o diodo animado, depois "pronto ✓" sozinho (que não entra na conversa: contextos_api)`);
     fs.rmSync(path.join(CONF, "falso_resumo_lento"), { force: true });
     ok(/Buck — Kp dobrado/.test(lin) && /buck/.test(lin) && /claude-falso/.test(lin), `na biblioteca: ${lin.slice(0, 120)}…`);
-    await pg.click(`${item} [data-a="usar"]`); await pg.waitForTimeout(500);
+    await pg.click(`${item} [data-a="usar"]`); await quando(() => document.querySelector("#cc-anexos .cx-em-uso"));
     const uso = await pg.evaluate((s) => ({ bt: document.querySelector(`${s} [data-a="usar"]`).textContent, chip: [...document.querySelectorAll("#cc-anexos .cx-em-uso")].map((x) => x.textContent.trim()) }), item);
     ok(uso.bt === "Em uso ✓" && uso.chip.length === 1 && /Buck — Kp dobrado/.test(uso.chip[0]), `usar nesta conversa: "${uso.bt}", a etiqueta ${JSON.stringify(uso.chip)} ao lado dos anexos`);
     // abrir: o resumo formatado e a conversa; editar o título
@@ -73,7 +75,7 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
        `abrir: a nota e o resumo pela IA formatados (${ab.h.join(", ")}; ${ab.tex} equação), "${ab.conv}"`);
     await pg.click(".cx-abrir .m-editar"); await pg.fill(".cx-abrir .cx-titulo", "Buck — Kp dobrado (rev)");
     const resEdit = await pg.inputValue(".cx-abrir .cx-resumo");
-    await pg.click(".cx-abrir .m-guardar"); await pg.waitForTimeout(700);
+    await pg.click(".cx-abrir .m-guardar"); await quando((s) => /\(rev\)/.test((document.querySelector(`${s} .cx-tit`) || {}).textContent || ""), item);
     const tit = await pg.evaluate((s) => document.querySelector(`${s} .cx-tit`).textContent, item);
     ok(/^## O que lembrar/.test(resEdit) && /Kp dobrado \(rev\)/.test(tit), `editar: a nota vem para editar; o título novo na lista ("${tit.trim()}")`);
     // exportar: baixa o .maisimctx
@@ -89,8 +91,8 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
       lista: (cx.lista.contextos || []).map((c) => [c.id, !!c.importado]) })));
     ok(imp === 1 && novos().length === 2, `importar: o contexto volta com a marca "importado" (${novos().length} na pasta)`);
     // conversas anteriores: a de antes do "nova", salva como contexto
-    await pg.click('.cx-bib [data-aba="anteriores"]'); await pg.waitForTimeout(300);
-    const ant = `.cx-bib .cx-item[data-sid="${sidAntigo}"]`;
+    await pg.click('.cx-bib [data-aba="anteriores"]');
+    const ant = `.cx-bib .cx-item[data-sid="${sidAntigo}"]`; await quando((s) => document.querySelector(s), ant);
     ok(!!(await pg.$(ant)), "conversas anteriores: a de antes do \"nova\" está lá");
     await pg.click(`${ant} [data-a="salvar-ant"]`); await pg.waitForSelector(".cx-salvar");
     const semGerar = !(await pg.$(".cx-salvar .cx-gerar")) && !!(await pg.$(".cx-salvar .cx-resumo-ia:not([disabled])"));
@@ -123,7 +125,7 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
     const novo = novos().find((x) => JSON.parse(fs.readFileSync(path.join(CTX, x, "meta.json"), "utf8")).continua_de);
     const zipJ = path.join(require("os").tmpdir(), `teste_junta_${novo}.maisimctx`); await dj.saveAs(zipJ);
     const noZip = JSON.parse(execSync(`"${process.env.MAISIM_PYTHON || "python3"}" -I -c "import sys, zipfile, json; z = zipfile.ZipFile(sys.argv[1]); print(json.dumps({n.split('/', 1)[1]: (z.read(n).decode() if n.endswith('resumo_ia.md') else '') for n in z.namelist()}))" "${zipJ}"`).toString());
-    await pg.waitForTimeout(300);
+    await quando(() => !document.querySelector(".cx-salvar") && /contexto salvo e exportado/.test($("cc-aviso").textContent));
     const avJ = await pg.evaluate(() => ({ modal: !!document.querySelector(".cx-salvar"), aviso: $("cc-aviso").textContent }));
     ok(novo && dj.suggestedFilename() === `${novo}.maisimctx` && "anterior.md" in noZip && /li anterior\.md: Buck — Kp dobrado \(rev\)/.test(noZip["resumo_ia.md"] || "")
        && !avJ.modal && /contexto salvo e exportado: Buck — continuação \(continua de “Buck — Kp dobrado \(rev\)”\) — com o resumo pela IA/.test(avJ.aviso),
@@ -135,10 +137,10 @@ const antes = new Set(fs.existsSync(CTX) ? fs.readdirSync(CTX) : []);
     await pg.click(".cx-bib .m-fechar");
     fs.rmSync(zipJ, { force: true }); fs.rmSync(path.join(CONF, "falso_resumo_lento"), { force: true });
     // o × da etiqueta tira da conversa; apagar pergunta e tira da biblioteca
-    await pg.click("#cc-anexos .cx-em-uso button"); await pg.waitForTimeout(500);
+    await pg.click("#cc-anexos .cx-em-uso button"); await quando(() => !document.querySelector("#cc-anexos .cx-em-uso"));
     ok(!(await pg.$("#cc-anexos .cx-em-uso")), "o × da etiqueta: o contexto sai da conversa");
     await pg.click("#cc-contextos"); await pg.waitForSelector(".cx-bib .cx-item");
-    await pg.click(`${item} [data-a="apagar"]`); await pg.waitForSelector(".modal .m-ok.perigo"); await pg.click(".modal .m-ok.perigo"); await pg.waitForTimeout(600);
+    await pg.click(`${item} [data-a="apagar"]`); await pg.waitForSelector(".modal .m-ok.perigo"); await pg.click(".modal .m-ok.perigo"); await quando((s) => !document.querySelector(s), item);
     ok(!(await pg.$(item)) && !fs.existsSync(path.join(CTX, id)), "apagar: pergunta e some (da lista e da pasta)");
     await pg.click(".cx-bib .m-fechar");
     ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
