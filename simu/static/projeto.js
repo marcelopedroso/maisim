@@ -37,14 +37,16 @@ const projeto = (() => {
       if (st.dePe) { const c = st.dePe; st.dePe = null; pede(c.sugerir ? { sugerir: true } : {}); }
     });
   }
-  let tGuarda = null;
+  let tGuarda = null, falta = false;                     // falta: há uma mudança que o servidor ainda não confirmou
   function guarda() {                                    // as escolhas vão com o circuito (só quando a pessoa muda algo)
     if (!ctl.dados) return;
     ctl.dados.controle.projeto = { ...st.est };
-    clearTimeout(tGuarda); tGuarda = setTimeout(() => { tGuarda = null; if (ctl.carregado && !travado() && ctl.dados) { ctl.dados.controle.projeto = { ...st.est }; guardaControle(); } }, 900);
+    falta = true; clearTimeout(tGuarda); tGuarda = setTimeout(() => { tGuarda = null; if (!ctl.carregado || travado() || !ctl.dados) return;
+      ctl.dados.controle.projeto = { ...st.est }; guardaControle().then((foi) => { if (foi && !tGuarda) falta = false; }); }, 900);
   }
-  addEventListener("pagehide", () => {                   // saiu da página antes de gravar: vai já (o keepalive termina o pedido sem a página)
-    if (!tGuarda) return; clearTimeout(tGuarda); tGuarda = null;
+  // saiu da página antes de gravar, ou com a gravação a caminho (sair cancela o pedido): vai já (o keepalive termina o pedido sem a página)
+  addEventListener("pagehide", () => {
+    if (!falta) return; falta = false; clearTimeout(tGuarda); tGuarda = null;
     if (!ctl.carregado || travado() || !ctl.dados) return;
     ctl.dados.controle.projeto = { ...st.est }; const pedido = coleta(); if (pedido.invalido) return;
     fetch("editor/controle", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ controle: pedido }) }).catch(() => {});
@@ -718,7 +720,7 @@ const projeto = (() => {
     const c = (ctl.dados && ctl.dados.controle) || {}, novo = JSON.stringify([c.ativo, c.Ts, c.parametros, c.atuacoes, c.atraso, c.acionamentos]);
     if (!outro && !circuito && novo === sinal) return;
     sinal = novo; if (circuito) st.comp = null;            // o circuito mudou: a rodada é de antes
-    if (outro) { st.r = null; st.k = 1; st.comp = null; st.compMsg = ""; st.tentou = false; st.outra = st.daOutra = null; st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) }; }
+    if (outro) { falta = false; clearTimeout(tGuarda); tGuarda = null; st.r = null; st.k = 1; st.comp = null; st.compMsg = ""; st.tentou = false; st.outra = st.daOutra = null; st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) }; }
     if (ctl.tabela === "proj" && !caixa().hidden && caixa().dataset.lingua) pede();
   }
   maisimI18n.aoMudar(() => { if (caixa().dataset.lingua && ctl.tabela === "proj") { monta(); alarga(larga()); poeFecha(); pede(); } });

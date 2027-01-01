@@ -27,7 +27,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       if (await pg.evaluate(() => $("ctl-projeto").hidden)) await pg.click("#ctl-proj-bt"); await calma(); };
     const R = (f) => pg.evaluate(f), txt = (s) => pg.textContent(s);
     const simula = async () => {                         // Simular e comparar, com a janela do degrau, se aparecer
-      await R(() => { projeto.estado.comp = null; projeto.estado.compMsg = ""; }); await pg.click("#pj-simula"); await pg.waitForTimeout(700);
+      await R(() => { projeto.estado.comp = null; projeto.estado.compMsg = ""; }); await pg.click("#pj-simula");
+      await pg.waitForFunction(() => document.querySelector(".modal") || projeto.estado.simulando || projeto.estado.comp || projeto.estado.compMsg, null, { timeout: 30000 }); await pg.waitForTimeout(300);   // o que vier primeiro: a janela ou a rodada
       let janela = ""; if (await pg.$(".modal")) { janela = await txt(".modal p"); await pg.click(".modal .m-ok"); }
       await pg.waitForFunction(() => !projeto.estado.simulando && (projeto.estado.comp || projeto.estado.compMsg), null, { timeout: 90000 }); await pg.waitForTimeout(300);
       return { janela, ...(await R(() => ({ rel: projeto.estado.comp && projeto.estado.comp.rel, frase: $("pj-compara").textContent, curvas: document.querySelectorAll("#pj-degrau path.c2").length, n: projeto.estado.comp ? projeto.estado.comp.t.length : 0 }))) }; };
@@ -76,8 +77,10 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(!n.vis && !n.painel && !n.menu && n.simu && !n.url && await R(() => window.semRecarregar === 1), "o Simu do trilho volta ao desenho, com o painel Controle fechado, como estava");
     await pg.goto(PAGINA_URL + "/maisim/scope/"); await pg.click('#maisim-nav a.item[href="/maisim/simu/?projeto=1"]'); await pg.waitForFunction(() => typeof projeto !== "undefined" && projeto.noTrilho(), null, { timeout: 30000 }); await calma(); n = await trilho();
     ok(n.vis && n.larga && n.menu && n.url, "de outra página, o Controle do trilho abre o editor já na tela"); await pg.reload(); await pg.waitForFunction(() => typeof projeto !== "undefined" && projeto.noTrilho(), null, { timeout: 30000 }); await calma(); ok((await trilho()).vis, "recarregar a página volta à tela");
-    await pg.click("#pj-arq"); await pg.fill(".busca-abrir", "exemplo_boost.ipes"); await pg.waitForTimeout(300); await pg.keyboard.press("Enter"); await pg.waitForTimeout(600); if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok");
-    await pg.waitForFunction(() => $("pj-arq").textContent === "exemplo_boost", null, { timeout: 20000 }); await calma(); n = await trilho();
+    await pg.click("#pj-arq"); await pg.fill(".busca-abrir", "exemplo_boost.ipes"); await pg.waitForTimeout(300); await pg.keyboard.press("Enter");
+    // as mudanças não salvas: a pergunta vem quando o servidor responde (com um tempo fixo, num Windows ela veio depois e o teste ficou esperando o circuito)
+    await pg.waitForFunction(() => document.querySelector(".modal .m-ok") || $("pj-arq").textContent === "exemplo_boost", null, { timeout: 30000 }); if (await pg.$(".modal .m-ok")) await pg.click(".modal .m-ok");
+    await pg.waitForFunction(() => $("pj-arq").textContent === "exemplo_boost", null, { timeout: 30000 }); await calma(); n = await trilho();
     ok(n.vis && n.url && (await servidor("editor/aberto")).aberto === "exemplos/exemplo_boost.ipes", `trocar o circuito pela tela: agora a planta é a do ${n.arq}`);
     await pg.screenshot({ path: "projeto_trilho.png" }); await pg.click("#bt-scope"); await pg.waitForTimeout(500); n = await trilho();
     ok(!n.vis && await R(() => col.scope && $("col-scope").offsetWidth > 100), "o botão Scope do cabeçalho tira a tela e mostra o Scope"); await R(() => escondeDoca("scope"));

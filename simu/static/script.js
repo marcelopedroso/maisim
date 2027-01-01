@@ -58,17 +58,26 @@ async function api(rota, corpo) {
 }
 
 // ----------------------------------------------------------------- editor e abas
+// um arquivo que não veio (a conexão caiu por um instante): tenta mais uma vez, do zero, como no controle.js
 function carregaMonaco() {
+  return tentaMonaco().catch(async (e) => {
+    if (e.demorou && e.base !== MONACO_LOCAL) throw e;
+    if (window.require && window.require.reset) window.require.reset();   // esquece o arquivo que falhou
+    await new Promise((ok) => setTimeout(ok, 500)); return tentaMonaco();
+  });
+}
+function tentaMonaco() {
   return new Promise((ok, falha) => {
     if (window.monaco) return ok(window.monaco);
-    const prazo = setTimeout(() => falha(new Error("monaco")), 15000);
+    let base = ""; const prazo = setTimeout(() => falha(Object.assign(new Error("monaco"), { demorou: true, base })), 15000);
     fetch(`${MONACO_LOCAL}/loader.js`).then((r) => r.ok, () => false).then((local) => {
-      const base = local ? MONACO_LOCAL : MONACO_CDN;
+      base = local ? MONACO_LOCAL : MONACO_CDN;
       window.MonacoEnvironment = { getWorkerUrl: () => `data:text/javascript;charset=utf-8,${encodeURIComponent(
         `self.MonacoEnvironment = { baseUrl: "${base}/../" }; importScripts("${base}/base/worker/workerMain.js");`)}` };
       const s = document.createElement("script"); s.src = `${base}/loader.js`;
       s.onload = () => { window.require.config({ paths: { vs: base } });
         window.require(["vs/editor/editor.main"], () => { clearTimeout(prazo); ok(window.monaco); }, (e) => { clearTimeout(prazo); falha(e); }); };
+      if (window.require) { s.onload(); return; }          // a segunda tentativa: o carregador já está na página (e só pode entrar uma vez)
       s.onerror = () => { clearTimeout(prazo); falha(new Error("monaco")); };
       document.head.appendChild(s);
     });
