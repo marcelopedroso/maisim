@@ -82,6 +82,8 @@ class MainActivity : Activity() {
         logo.layoutParams = LinearLayout.LayoutParams(220, 220)
         raiz.addView(preparo); raiz.addView(web)
         setContentView(raiz)
+        // o fundo é claro: o relógio e a bateria em escuro (no Android 15 a barra de cima é transparente, e eles sumiam)
+        if (android.os.Build.VERSION.SDK_INT >= 30) android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS.let { window.insetsController?.setSystemBarsAppearance(it, it) }
         configuraWeb()
         if (android.os.Build.VERSION.SDK_INT >= 33 &&                  // (antes do Android 13 a notificação não pede permissão)
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
