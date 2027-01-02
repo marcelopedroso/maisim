@@ -34,6 +34,7 @@ class MaiSimService : Service() {
     private var trava: PowerManager.WakeLock? = null
     @Volatile private var parando = false
     private var querLigar = false                                     // aberto de novo enquanto o Parar ainda desligava
+    private var querParar = false                                     // o Parar enquanto o Religar ainda trabalhava
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,9 +45,12 @@ class MaiSimService : Service() {
         try { primeiroPlano() } catch (_: IllegalStateException) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action == "religar") { religa(); return START_STICKY }
         if (parando) { querLigar = true; return START_STICKY }
-        if (!Estado.rodando) { Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() }
+        if (!Estado.rodando) comeca()
         return START_STICKY
     }
+
+    private val naPrincipal = android.os.Handler(android.os.Looper.getMainLooper())
+    private fun comeca() { Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() }
 
     private fun primeiroPlano() {
         val preparando = !File(Caminhos(this).app, "AppRun").exists()
@@ -83,7 +87,8 @@ class MaiSimService : Service() {
                 }
                 File(c.logs, "maisim.log").let { if (it.exists()) it.renameTo(File(c.logs, "maisim-antes.log")) }   // (por que caiu: fica nos registros)
                 val log = File(c.logs, "maisim.log").printWriter()
-                Thread { p.inputStream.bufferedReader().forEachLine { if (!it.startsWith("proot warning: can't sanitize")) Estado.anota(it); log.println(it); log.flush() } }.start()
+                // (desligar o proot corta esta leitura no meio: sem o runCatching, o app fechava com erro no Parar e no Religar)
+                Thread { runCatching { p.inputStream.bufferedReader().forEachLine { if (!it.startsWith("proot warning: can't sanitize")) Estado.anota(it); log.println(it); log.flush() } } }.start()
                 val prazo = System.currentTimeMillis() + PRAZO_MIN * 60_000L
                 while (p.isAlive && !Estado.pronto) {                  // pronto quando a tela do celular responde
                     if (responde()) { Estado.erro = null; Estado.pronto = true } else Thread.sleep(1000)
@@ -120,13 +125,14 @@ class MaiSimService : Service() {
     // caído, preso sem responder). Ainda preparando a primeira vez: nada a religar, a preparação segue
     private fun religa() {
         if (parando || (Estado.rodando && proc == null)) return
+        val ligado = synchronized(this) { parando = true; proc != null }
         Thread {
-            val ligado = synchronized(this) { parando = true; proc != null }
             desliga(ligado)
             while (Estado.rodando) Thread.sleep(200)                   // o roda() de antes terminou
-            synchronized(this) { parando = false; proc = null }
-            Estado.erro = null; Estado.pronto = false; Estado.rodando = true
-            roda()
+            naPrincipal.post {
+                parando = false; proc = null; querLigar = false
+                if (querParar) { querParar = false; para() } else comeca()
+            }
         }.start()
     }
 
@@ -155,21 +161,20 @@ class MaiSimService : Service() {
     // parar: o MaiSim e o serviço. Quem abre o app no meio disso espera desligar, e ele liga de novo (o fim é na linha principal,
     // a mesma do onStartCommand: um pedido não se perde entre uma coisa e outra)
     private fun para() {
-        if (parando) return
-        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        if (parando) { querLigar = false; querParar = true; return }
         val preparando = synchronized(this) { parando = true; Estado.rodando && proc == null }
         // desligado, o app fecha inteiro (a tela dele ficava aberta, parada em "ligando"), a não ser que alguém o abra nesse instante
         fun fim() {
             trava?.let { if (it.isHeld) it.release() }; trava = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
-            h.postDelayed({ if (preparando || !Estado.rodando) android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
+            naPrincipal.postDelayed({ if (preparando || !Estado.rodando) android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
         }
         if (preparando) { fim(); return }              // não há MaiSim para desligar; o que já foi baixado fica para a próxima vez
         Thread {
             desliga(proc != null)
             while (Estado.rodando) Thread.sleep(100)                   // o roda() terminou
-            h.post {
-                parando = false; proc = null
-                if (querLigar) { querLigar = false; Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() } else fim()
+            naPrincipal.post {
+                parando = false; proc = null; querParar = false
+                if (querLigar) { querLigar = false; comeca() } else fim()
             }
         }.start()
     }

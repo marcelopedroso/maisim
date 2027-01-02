@@ -29,9 +29,11 @@ mata_app() { adb shell am force-stop app.maisim; sleep 2; }
 tela_diz() { adb exec-out uiautomator dump /dev/tty 2> /dev/null | grep -qE "$1"; }        # o texto na tela do preparo
 # toca no texto da tela (o botão do preparo ou de um aviso)
 toca() { local p; p=$(adb exec-out uiautomator dump /dev/tty 2> /dev/null | tr '>' '\n' | grep -iE "$1" | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | head -1); [ -n "$p" ] && adb shell input tap $(echo "$p" | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }'); }
-# o navegador do Android emulado é o da imagem do Google (o do 10 é o 74) e não se atualiza: abaixo do 88 o app avisa a cada vez que
+# o navegador do Android emulado é o da imagem do Google (o do 10 é o 74) e não se atualiza: abaixo do 94 o app avisa a cada vez que
 # abre, e a tela do MaiSim não dá para conferir
-velho() { [ "$NAVEGADOR" -lt 88 ]; }
+velho() { [ "$NAVEGADOR" -lt 94 ]; }
+# o app fechou com erro alguma vez ("o MaiSim parou de funcionar")?
+sem_queda() { local q; q=$(adb logcat -d -b crash 2> /dev/null | grep -A25 "FATAL EXCEPTION" | grep -A24 "Process: app.maisim"); [ -z "$q" ] || { echo "$q" | head -30; falhou "o app fechou com erro"; }; }
 sem_aviso() { ! velho || espera 40 toca 'text="(Go on anyway|Continuar assim)"' || falhou "o navegador $NAVEGADOR é velho e o app não avisou"; }
 servidor() { [ -n "$SRV" ] && kill "$SRV" 2> /dev/null; python3 "$R/pacote/android/emulador/servidor.py" 8899 "$PAC" "$SAI/servidor.txt" "$@" & SRV=$!; sleep 1; }
 
@@ -43,14 +45,14 @@ liga_android() {   # liga_android [tamanho da área de dados, em MB]
   done
   echo no | avdmanager create avd -n prova -k "$img" -d pixel_6 --force > /dev/null || exit 1
   c="$ANDROID_AVD_HOME/prova.avd/config.ini"; [ -f "$c" ] || { echo "::error::o Android emulado não foi criado"; exit 1; }
-  # o Android 12 faz as vezes de um celular simples: 2 GB de memória e uma tela pequena (360 × 640)
-  local mem=4096; [ "$API" = 31 ] && mem=2048
+  # o Android 13 faz as vezes de um celular simples: 2 GB de memória e uma tela pequena (360 × 640)
+  local mem=4096; [ "$API" = 33 ] && mem=2048
   printf 'hw.ramSize=%s\nhw.cpu.ncore=4\ndisk.dataPartition.size=%sM\n' $mem "${1:-6144}" >> "$c"
   emulator -avd prova -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -dns-server 8.8.8.8,1.1.1.1 > "$SAI/emulador.txt" 2>&1 &
   EMU=$!; espera 300 ligou_ou_morreu; ligou || { tail -20 "$SAI/emulador.txt"; falhou "o Android não ligou"; }
   [ -n "${COM_REDE:-}" ] || adb shell 'svc wifi disable; svc data disable'      # sem internet: só o servidor daqui, pelo cabo
   NAVEGADOR=$(adb shell dumpsys webviewupdate | sed -nE 's/.*Current WebView package.*, ([0-9]+)\..*/\1/p' | head -1); NAVEGADOR=${NAVEGADOR:-0}
   echo "Android $API: o navegador dele é o $NAVEGADOR"
-  [ "$API" != 31 ] || adb shell 'wm size 720x1280; wm density 320'
+  [ "$API" != 33 ] || adb shell 'wm size 720x1280; wm density 320'
   adb reverse tcp:8899 tcp:8899 > /dev/null; adb forward tcp:7300 tcp:7300 > /dev/null
 }

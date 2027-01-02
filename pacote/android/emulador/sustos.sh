@@ -49,6 +49,11 @@ outro_motor() { local m; m=$(motor); [ -n "$m" ] && [ "$m" != "$velho_motor" ] &
 espera 180 outro_motor || falhou "só o motor fechado: antes [$antes], depois [$(pecas)]"
 funciona || { tail -5 "$SAI/fumaca.txt"; falhou "só o motor fechado: voltou, mas não roda"; }
 echo "OK    só o motor fechado: voltou com o mesmo circuito aberto, e os exemplos rodam"
+# e só o simulador
+sistema 'pkill -9 -f simu/servidor[.]py'; espera 20 caiu || falhou "matar o simulador não o tirou do ar"
+espera 90 no_ar || falhou "só o simulador fechado: não voltou"
+funciona || { tail -5 "$SAI/fumaca.txt"; falhou "só o simulador fechado: voltou, mas não roda"; }
+echo "OK    só o simulador fechado: voltou, e os exemplos rodam"
 # o Parar da notificação não deixa nada para trás, nem quando vem no meio da partida; e o Religar liga de novo
 pede() { sistema "am startservice -n app.maisim/.MaiSimService -a $1" > /dev/null; }
 nada_no_ar() { [ -z "$(sistema 'pgrep -f "libproot[.]so|/root/maisim[-]app"')" ]; }
@@ -56,11 +61,11 @@ pede religar; espera 45 caiu || falhou "o Religar não desligou"; espera 180 no_
 pede parar; espera 60 nada_no_ar || falhou "o Parar deixou processos no ar: $(sistema 'pgrep -af "libproot[.]so|/root/maisim[-]app"' | cut -c1-200 | head -5)"
 abre_app; sleep 4; pede parar; espera 60 nada_no_ar || falhou "o Parar no meio da partida deixou processos no ar"
 abre_app; espera 180 no_ar || falhou "depois do Parar, não ligou"
-pede parar; sleep 1; abre_app; espera 30 caiu; espera 180 no_ar || falhou "aberto de novo enquanto o Parar desligava: não ligou"
+pede parar; sleep 1; abre_app; espera 30 caiu; sleep 4; espera 180 no_ar || falhou "aberto de novo enquanto o Parar desligava: não ligou"
 echo "OK    o Religar liga de novo, e o Parar não deixa nada no ar, nem no meio da partida"
 # e o app inteiro morto em segundo plano: o Android pode religar o serviço; o app não pode cair ("parou de funcionar")
-adb logcat -c; adb shell input keyevent HOME; sistema 'kill -9 $(pidof app.maisim)'; sleep 25
-adb logcat -d | grep -A12 "FATAL EXCEPTION" | grep -A12 "app.maisim" && falhou "o app caiu ao ser religado pelo Android"
+adb shell input keyevent HOME; sistema 'kill -9 $(pidof app.maisim)'; sleep 25
+sem_queda
 mata_app; abre_app; espera 180 no_ar || falhou "depois de morto em segundo plano, não ligou"
 echo "OK    o app morto em segundo plano: abrir de novo liga"
 
@@ -79,4 +84,4 @@ foto sustos-estragado; servidor; toca 'text="(Try again|Tentar de novo)"' || fal
 espera 600 no_ar || falhou "depois do pacote estragado, não ligou"
 [ "$(dentro 'cat files/MaiSim/meu.ipes' | tr -d '\r\n')" = circuito ] || falhou "o circuito de quem usa sumiu"
 echo "OK    sem espaço e com o pacote estragado: a tela diz, o Tentar de novo resolve e o circuito continua lá"
-echo "Android $API: os sustos ok"
+sem_queda; echo "Android $API: os sustos ok"

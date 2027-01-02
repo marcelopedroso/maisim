@@ -33,7 +33,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val NAVEGADOR_MIN = 88      // o Chrome mais antigo que entende as telas do MaiSim (o :is() do CSS; o ?? e o replaceChildren são de antes)
+private const val NAVEGADOR_MIN = 94      // o Chrome mais antigo que entende as telas do MaiSim (o editor do código de controle; as outras, o 88)
 
 // a tela do app: enquanto prepara (a primeira vez) e liga, o progresso; pronto, o MaiSim do celular (/movel.html) numa
 // WebView. Os links de fora (o site, o login da IA) abrem no navegador; o Exportar vai para os Downloads; o Importar abre o
@@ -88,10 +88,12 @@ class MainActivity : Activity() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&                  // (antes do Android 13 a notificação não pede permissão)
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        liga()
         avisaNavegador()
         h.post(object : Runnable { override fun run() { mostra(); h.postDelayed(this, 300) } })
     }
+
+    // a cada vez que o app aparece (e não só ao ser criado): reaberto logo depois do Parar, ele vinha para a frente sem ligar nada
+    override fun onStart() { super.onStart(); liga() }
 
     private fun liga() { startForegroundService(Intent(this, MaiSimService::class.java)) }
 

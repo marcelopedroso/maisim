@@ -32,4 +32,4 @@ t0=$SECONDS; abre_app
 espera 180 no_ar || falhou "a segunda abertura"
 echo "Android $API: a segunda abertura levou $((SECONDS - t0)) s"; sleep 6; foto 4-segunda
 echo "Android $API: o app ocupa $(dentro 'du -sm files 2> /dev/null' | tail -1 | cut -f1) MB"
-registros > /dev/null; echo "Android $API: ok"
+sem_queda; registros > /dev/null; echo "Android $API: ok"

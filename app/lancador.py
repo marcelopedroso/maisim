@@ -312,6 +312,7 @@ class Lancador:
         self.vigiar = False                              # a vigia religa o Gecko e o motor (depois que subiram)
         self.faltou = {}                                 # porta fechada na checagem anterior: nome → 1
         self.religadas = []                              # quando religou (time.monotonic), para o limite
+        self.religadas_servidor = []
         self.abrir = False                               # aberto com --abrir (a atualização da versão de programador reabre igual)
         # o Java: o do pacote (a pasta jre ao lado do código, no instalador do Windows), o de MAISIM_JAVA (o AppRun do
         # AppImage) ou o do sistema (a versão de programador)
@@ -361,8 +362,10 @@ class Lancador:
         espera(lambda: cond() or saiu(), segundos * paciencia())
         return bool(cond())
 
+    SERVIDORES = (("pagina", "PAGINA", "app/pagina.py"), ("scope", "SCOPE", "scope/servidor.py"), ("simu", "SIMU", "simu/servidor.py"))
+
     def servidores(self):
-        for nome, k, arq in (("pagina", "PAGINA", "app/pagina.py"), ("scope", "SCOPE", "scope/servidor.py"), ("simu", "SIMU", "simu/servidor.py")):
+        for nome, k, arq in self.SERVIDORES:
             if no_ar(self.porta(k)):
                 fala(f"{nome} já estava no ar (porta {self.porta(k)})", f"{nome} was already running (port {self.porta(k)})")
                 continue
@@ -549,6 +552,24 @@ class Lancador:
             return False
         self.faltou[nome] = self.faltou.get(nome, 0) + 1
         return self.faltou[nome] >= 2
+
+    def vigia_servidores(self):
+        """A página, o scope ou o simulador saiu (no Android, o sistema fecha qualquer processo do app quando falta memória; aqui ou
+        lá, um crash): sobe de novo, com o mesmo limite do motor. Sem isto, o MaiSim ficava no ar pela metade até alguém o fechar e
+        abrir. O circuito não se perde: fica no Gecko, e o simulador novo o reconhece."""
+        if self.parando:
+            return
+        for nome, k, arq in self.SERVIDORES:
+            p = self.subiu.get(nome)
+            if p is None or p.poll() is None or no_ar(self.porta(k)):
+                continue
+            agora = time.monotonic()
+            self.religadas_servidor = [x for x in self.religadas_servidor if agora - x < self.RELIGA_JANELA]
+            if len(self.religadas_servidor) >= self.RELIGA_MAX * int(paciencia()):
+                continue                                 # (já dito no registro, a cada religada)
+            self.religadas_servidor.append(agora)
+            fala(f"{nome} caiu: religando", f"{nome} fell: restarting it")
+            self.sobe(nome, [sys.executable, str(RAIZ / arq), "--porta", str(self.porta(k))], f"{nome}.log")
 
     def vigia(self):
         """A cada 5 s, do laço do lançador: o Gecko ou o motor do editor caiu (no Android, o sistema mata processos pesados
@@ -1050,7 +1071,8 @@ def main():
             fim()
         n += 1
         if n % 5 == 0:
-            lc.vigia()                                   # o Gecko ou o motor caiu: religa
+            lc.vigia_servidores()                        # a página, o scope ou o simulador caiu: religa
+            lc.vigia()                                   # o Gecko ou o motor
         if a.abrir and n % 5 == 0 and lc.sem_janela():   # a janela do MaiSim fechou (e nenhuma outra página dele aberta)
             fala("a janela do MaiSim fechou: desligando", "the MaiSim window was closed: shutting down")
             if not parar["ja"]:
