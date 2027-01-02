@@ -31,11 +31,15 @@ abre_app; espera 600 no_ar || falhou "morto ao instalar: não ligou depois"
 echo "OK    morto no meio de instalar: abrir de novo liga o MaiSim"
 
 # o Android fecha o MaiSim com o app em segundo plano (memória, bateria): ele volta sozinho, sem ninguém tocar em nada
-adb shell input keyevent HOME; dentro 'pkill -9 -f libproot.so; pkill -9 -f maisim-app' > /dev/null
-espera 20 caiu || falhou "matar o MaiSim não o tirou do ar"; espera 180 no_ar || falhou "fechado pelo Android: não voltou sozinho"
-echo "OK    fechado pelo Android em segundo plano: voltou sozinho"
+# (com o root do Android emulado: o run-as não pode mandar um SIGKILL. O [.] é para o pkill não achar a si mesmo)
+sistema() { adb shell "su 0 sh -c '$1'" < /dev/null; }
+funciona() { MAISIM_FUMACA_S=6 python3 "$R/pacote/fumaca_api.py" 7300 "$R" > "$SAI/fumaca.txt" 2>&1; }
+adb shell input keyevent HOME; sistema 'pkill -9 -f libproot[.]so'
+espera 30 caiu || falhou "matar o MaiSim não o tirou do ar"; espera 180 no_ar || falhou "fechado pelo Android: não voltou sozinho"
+funciona || { tail -5 "$SAI/fumaca.txt"; falhou "fechado pelo Android: voltou, mas não roda"; }
+echo "OK    fechado pelo Android em segundo plano: voltou sozinho, e os exemplos rodam"
 # e o app inteiro morto em segundo plano: o Android pode religar o serviço; o app não pode cair ("parou de funcionar")
-adb logcat -c; adb shell input keyevent HOME; dentro 'kill -9 $(pidof app.maisim)' > /dev/null; sleep 25
+adb logcat -c; adb shell input keyevent HOME; sistema 'kill -9 $(pidof app.maisim)'; sleep 25
 adb logcat -d | grep -A12 "FATAL EXCEPTION" | grep -A12 "app.maisim" && falhou "o app caiu ao ser religado pelo Android"
 mata_app; abre_app; espera 180 no_ar || falhou "depois de morto em segundo plano, não ligou"
 echo "OK    o app morto em segundo plano: abrir de novo liga"
