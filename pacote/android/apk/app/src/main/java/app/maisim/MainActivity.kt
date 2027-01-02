@@ -128,7 +128,7 @@ class MainActivity : Activity() {
         etapa.setTextColor(Color.parseColor(if (erro != null) "#c0303a" else "#1b1d2a"))
         barra.isIndeterminate = Estado.progresso < 0 && erro == null
         if (Estado.progresso >= 0) barra.progress = Estado.progresso
-        linhas.poe(Estado.ultimas())
+        linhas.poe(Estado.ultimas(erro != null))
         tentar.visibility = if (erro != null && !Estado.rodando) View.VISIBLE else View.GONE
         religar.visibility = if (erro != null && Estado.rodando) View.VISIBLE else View.GONE      // ligado, mas sem responder
         enviar.visibility = if (erro != null) View.VISIBLE else View.GONE

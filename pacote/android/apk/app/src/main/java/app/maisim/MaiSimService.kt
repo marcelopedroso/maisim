@@ -24,7 +24,7 @@ object Estado {
     fun etapa(t: String) { etapa = t; progresso = -1; bytes = 0; total = 0; aviso = null }
     fun progresso(p: Int, b: Long = 0, t: Long = 0) { progresso = p; bytes = b; total = t }
     fun anota(l: String) = synchronized(linhas) { linhas.addLast(l); while (linhas.size > 12) linhas.removeFirst() }
-    fun ultimas(): String = synchronized(linhas) { linhas.joinToString("\n") }
+    fun ultimas(tudo: Boolean): String = synchronized(linhas) { linhas.filter { tudo || !it.startsWith("rede: ") }.joinToString("\n") }   // (o motivo técnico de a internet cair: só num erro)
 }
 
 // o serviço em primeiro plano: prepara (a primeira vez), liga o MaiSim dentro do proot e o mantém ligado enquanto o app é
