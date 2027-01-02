@@ -158,6 +158,17 @@ try:
     ok(rodou, f"uma rodada depois do Gecko novo: {j.get('estado')}")
     ok("o Gecko caiu: religando" in log1.read_text() and "o motor do editor caiu: religando" in log1.read_text(), "o log do lançador conta as religadas")
 
+    # 3b. o simulador cai (o processo; o circuito está no Gecko): volta em segundos, com o mesmo circuito
+    s0 = pids()["simu"]
+    mata(s0)
+    t0 = time.time()
+    voltou = ate(lambda: pids().get("simu") not in (None, s0) and no_ar(B + 1), 30)
+    ok(voltou, f"o simulador caiu (SIGKILL {s0}) e voltou em {round(time.time() - t0)} s (pid {pids().get('simu')})")
+    ate(lambda: elementos()[0] == antes, 30)
+    ok(elementos()[0] == antes, "o mesmo circuito no simulador novo")
+    rodou, j = roda("religa_2b")
+    ok(rodou, f"uma rodada depois do simulador novo: {j.get('estado')}")
+
     # 4. "pela metade" na partida: o Gecko vivo sem o motor (uma mudança sem salvar segura o Gecko no --parar)
     c("MOVE", um, 3, 3)
     parar()

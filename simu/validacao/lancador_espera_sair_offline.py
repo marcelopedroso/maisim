@@ -346,5 +346,91 @@ with tempfile.TemporaryDirectory() as base:
        f"a troca sempre falhando: o registro gravado no lugar, com o conteúdo novo (pronto {j1.get('pronto')}; depois de sumir: "
        f"{'parando ' + str(j2.get('parando')) if j2 else 'não existe'}), sobras {sobras or 'nenhuma'}")
 
+# o --parar que chega enquanto o lançador ainda sobe (02/01/2027, no Android): o pedido era apagado no fim da partida, e o MaiSim
+# ficava no ar. O de antes da partida não vale; o do meio vale assim que ele estiver no ar
+def no_meio(antes, durante):
+    """main() com um Lancador de mentira; o pedido escrito antes da partida e/ou no meio dela. Devolve (o de antes ainda estava lá
+    quando os servidores subiram, parou em até 3 s)."""
+    with tempfile.TemporaryDirectory() as base:
+        est, visto = Path(base) / "lancador.json", {"parou": False}
+        pedido = est.with_name("lancador.parar")
+
+        class Falso:
+            estado, logs, subiu, vigiar, pronto = est, base, {}, False, False
+            def __init__(self, *_): pass
+            def servidores(self):
+                visto["antes"] = pedido.exists()
+                if durante:
+                    pedido.write_text("parar")
+                return True
+            def gecko(self): return False
+            def para(self, motivo=""): visto["parou"] = True
+            def adota(self, _): pass
+            def grava(self): pass
+            def vigia(self): pass
+            def porta(self, _): return 0
+        orig = {n: getattr(lancador, n) for n in ("Lancador", "vez_de_subir", "espera_forcado", "do_registro")}
+        sinais = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+        dorme, n = time.sleep, [0]
+        def sono(s):                                     # sem o pedido, o laço não acaba: sai depois de 3 voltas
+            n[0] += 1
+            if n[0] > 3:
+                raise SystemExit(9)
+            dorme(0.01)
+        lancador.Lancador, lancador.vez_de_subir, lancador.espera_forcado, lancador.do_registro = Falso, lambda *_: None, lambda *_: None, lambda *_: {}
+        lancador.time.sleep = sono
+        arg, amb = sys.argv, dict(os.environ)
+        sys.argv = ["lancador.py", "--sem-gecko"]; os.environ["MAISIM_CACHE"] = base
+        try:
+            if antes:
+                pedido.write_text("parar")
+            lancador.main()
+        except SystemExit:
+            pass
+        finally:
+            sys.argv = arg; os.environ.clear(); os.environ.update(amb); lancador.time.sleep = dorme
+            for k, v in orig.items():
+                setattr(lancador, k, v)
+            for s, v in sinais.items():
+                signal.signal(s, v)
+        return visto.get("antes"), visto["parou"]
+
+
+velho, parou = no_meio(True, False)
+ok(velho is False and not parou, f"um pedido de parar de antes da partida não vale (ainda lá: {velho}; parou: {parou})")
+_, parou = no_meio(False, True)
+ok(parou, "um pedido de parar no meio da partida vale assim que ele sobe (antes, se perdia)")
+
+# a partida paciente (02/01/2027, num celular simples): o prazo × MAISIM_PACIENCIA, e sem esperar por um processo que já saiu
+class Um:
+    subiu = {}
+    subindo = lancador.Lancador.subindo
+os.environ["MAISIM_PACIENCIA"] = "4"
+um = Um(); um.subiu = {"gecko": subprocess.Popen([sys.executable, "-c", "pass"])}; um.subiu["gecko"].wait()
+t0 = time.monotonic(); r = um.subindo(lambda: False, ("gecko",), 5); d = time.monotonic() - t0
+ok(r is False and d < 2, f"um processo que saiu ao subir: não espera o prazo inteiro ({d:.1f} s)")
+um.subiu = {"gecko": subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])}
+t0 = time.monotonic(); r = um.subindo(lambda: time.monotonic() - t0 > 2, ("gecko",), 1); d = time.monotonic() - t0
+ok(r is True and 2 <= d < 4, f"com MAISIM_PACIENCIA=4, o que leva 2 s com o prazo de 1 s sobe ({d:.1f} s)")
+os.environ.pop("MAISIM_PACIENCIA")
+t0 = time.monotonic(); r = um.subindo(lambda: time.monotonic() - t0 > 3, ("gecko",), 1)
+ok(r is False, "sem ela, o prazo é o de sempre")
+um.subiu["gecko"].kill(); um.subiu["gecko"].wait()
+
+# o simulador que caiu volta sozinho; com MAISIM_RELIGA_SERVIDORES=0 (os testes, que o derrubam de propósito), não
+class Vigia:
+    SERVIDORES, RELIGA_JANELA, RELIGA_MAX = lancador.Lancador.SERVIDORES, lancador.Lancador.RELIGA_JANELA, lancador.Lancador.RELIGA_MAX
+    vigia_servidores, parando = lancador.Lancador.vigia_servidores, False
+    def __init__(self):
+        self.religadas_servidor, self.subidos = [], []
+        morto = subprocess.Popen([sys.executable, "-c", "pass"]); morto.wait(); self.subiu = {"simu": morto}
+    def porta(self, _): return 1                         # (ninguém escuta na porta 1)
+    def sobe(self, nome, *_): self.subidos.append(nome)
+v = Vigia(); v.vigia_servidores()
+ok(v.subidos == ["simu"], f"o simulador caiu: o lançador o religa ({v.subidos})")
+os.environ["MAISIM_RELIGA_SERVIDORES"] = "0"
+v = Vigia(); v.vigia_servidores(); os.environ.pop("MAISIM_RELIGA_SERVIDORES")
+ok(v.subidos == [], f"na instância dos testes, não ({v.subidos})")
+
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

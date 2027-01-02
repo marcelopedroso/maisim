@@ -33,6 +33,19 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       if (await primeiro([["descartar", tem(botaoDescartar())], ["abriu", abriu]]) !== "descartar") return false;
       await botaoDescartar().first().tap(); return true;
     };
+    // o simulador ainda ligando quando a página abre (no Android, na primeira abertura): a lista diz que ele está ligando, tenta de
+    // novo sozinha, e os exemplos e a versão aparecem sem tocar em nada (antes, a lista ficava vazia)
+    const cedo = await ctx.newPage(); let ligado = false, cedoN = 0;
+    cedo.on("pageerror", (e) => erros.push(e.message));
+    await cedo.route("**/maisim/simu/**", (r) => { cedoN++; return ligado ? r.continue() : r.fulfill({ status: 502, contentType: "text/plain", body: "desligado" }); });
+    await cedo.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" }); await cedo.waitForTimeout(2500);
+    ok(/Ligando o simulador/.test(await cedo.locator("#l-exemplos").textContent()) && cedoN >= 3, `o simulador ainda desligado: "${await cedo.locator("#l-exemplos").textContent()}" (${cedoN} pedidos)`);
+    ligado = true;
+    await cedo.locator("#l-exemplos .linha").nth(4).waitFor({ timeout: 8000 }).catch(() => {});
+    ok(await cedo.locator("#l-exemplos .linha").count() >= 5, `ele ligou: ${await cedo.locator("#l-exemplos .linha").count()} exemplos, sem tocar em nada`);
+    await cedo.waitForFunction(() => /MaiSim \d/.test(document.getElementById("atu-v").textContent), null, { timeout: 8000 }).catch(() => {});
+    ok(/MaiSim \d/.test(await cedo.locator("#atu-v").textContent()), `e a versão: "${await cedo.locator("#atu-v").textContent()}"`);
+    await cedo.close();
     await pg.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" }); await pg.waitForTimeout(1500);
     const exemplos = await pg.locator("#l-exemplos .linha").count();
     ok(exemplos >= 5, `Início: ${exemplos} exemplos do servidor na lista`);
@@ -318,6 +331,42 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const visto = ok99 ? "" : ` · a página antes da peça: ${JSON.stringify(antesR)}; o servidor: ${JSON.stringify(await pg.evaluate(async () => (await (await fetch("/maisim/simu/editor/aberto", { cache: "no-store" })).json())).catch((e) => e.message))}`;
     ok(ok99, `uma peça posta logo depois de abrir muda a contagem (${n0} → "${subLogo}")${visto}`);
     await pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url())).evaluate(() => desfazer()); await pg.waitForTimeout(1200);   // (o próximo teste começa com o circuito como estava)
+    {
+    // salvar o que a página monta na hora, no app do Android (MaiSimApp.salva): inteiro, em pedaços, com o nome; fora dele, nada muda
+    const app = await ctx.newPage(); app.on("pageerror", (e) => erros.push(e.message));
+    await app.addInitScript(() => { window.partes = {}; window.MaiSimApp = { salva: (id, nome, parte, fim) => { const x = window.partes[nome] = window.partes[nome] || { n: 0, tudo: "" }; x.n++; x.tudo += atob(parte); x.fim = fim; return true; } }; });
+    await app.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" });
+    const sv = await app.evaluate(async () => {
+      const dados = new Uint8Array(2000001).map((_, i) => (i * 7) % 251), a = document.createElement("a"), c = document.createElement("canvas"); c.width = c.height = 20;
+      a.href = URL.createObjectURL(new Blob([dados])); a.download = "figura.pdf"; a.click(); URL.revokeObjectURL(a.href);
+      const i = document.createElement("a"); i.href = c.toDataURL("image/png"); i.download = "painel.png"; i.click();
+      for (let k = 0; k < 50 && !(window.partes["figura.pdf"] && window.partes["figura.pdf"].fim && window.partes["painel.png"]); k++) await new Promise((r) => setTimeout(r, 100));
+      const f = window.partes["figura.pdf"], p = window.partes["painel.png"];
+      return { n: f.n, igual: f.fim && f.tudo.length === dados.length && dados.every((x, j) => f.tudo.charCodeAt(j) === x), png: p.fim && p.tudo.slice(1, 4) };
+    });
+    ok(sv.n === 3 && sv.igual && sv.png === "PNG", `no app do Android, a figura e a imagem vão inteiras para os Downloads (${sv.n} pedaços, ${sv.png})`);
+    await app.close();
+    // o Voltar do celular (o app do Android chama maisimVoltar): o painel da peça, o diálogo, as abas até o Início; lá, false
+    await pg.locator('.aba[data-tab="inicio"]').tap();
+    await pg.locator("#l-exemplos .linha", { has: pg.getByText("exemplo_buck", { exact: true }) }).tap(); await pg.waitForTimeout(1500); await descartaSePerguntar();
+    await primeiro([["abriu", abriu]]); const qS = pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url())), volta = () => pg.evaluate(() => maisimVoltar());
+    const onde = () => pg.evaluate(() => document.querySelector('.aba[aria-selected="true"]').dataset.tab);
+    await qS.locator("#svg g.el").first().waitFor(); await qS.locator('#svg g.el[data-i="0"]').click({ force: true });
+    await qS.waitForFunction(() => document.body.classList.contains("mv-props"));
+    const v1 = await volta(), painelV = await qS.evaluate(() => document.body.classList.contains("mv-props"));
+    ok(v1 === true && !painelV && await onde() === "circuito", `Voltar com o painel da peça aberto: fecha o painel, no mesmo circuito (${v1}, ${await onde()})`);
+    await pg.locator("#mais").tap(); const v2 = await volta();
+    ok(v2 === true && !await pg.evaluate(() => document.getElementById("gaveta").classList.contains("on")), "Voltar com o ⋯ aberto: fecha o ⋯");
+    await pg.locator("#mais").tap(); await pg.locator("#gaveta button", { hasText: "Salvar como" }).tap(); await qS.locator(".modal").waitFor();
+    const v3 = await volta();
+    ok(v3 === true && await qS.locator(".modal").count() === 0 && await onde() === "circuito", "Voltar com um diálogo aberto: cancela o diálogo");
+    await pg.locator('.aba[data-tab="scope"]').tap(); await pg.waitForTimeout(800); const srcS = await pg.locator("#f-scope").getAttribute("src");
+    const v4 = await volta(), o4 = await onde();
+    await pg.locator('.aba[data-tab="controle"]').tap(); const v5 = await volta(), o5 = await onde();
+    ok(v4 === true && o4 === "circuito" && v5 === true && o5 === "circuito" && await pg.locator("#f-scope").getAttribute("src") === srcS, `Voltar do Scope e do Controle: o Circuito (${o4}, ${o5})`);
+    const v6 = await volta(), o6 = await onde(), v7 = await volta();
+    ok(v6 === true && o6 === "inicio" && v7 === false, `Voltar do Circuito: o Início; no Início, o app vai para trás (${o6}, ${v7})`);
+    }
     ok(!erros.length, `sem erros na casca${erros.length ? ": " + erros.join(" · ") : ""}`);
   } catch (e) { ok(false, `o teste caiu: ${e.message}`); }
   finally { if (b) await b.close(); }

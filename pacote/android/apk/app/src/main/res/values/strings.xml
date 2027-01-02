@@ -2,16 +2,13 @@
 <resources>
     <string name="app_name">MaiSim</string>
     <string name="preparando">Getting MaiSim ready</string>
-    <string name="primeira_vez">The first time takes a few minutes and needs the internet (about 200 MB).</string>
+    <string name="primeira_vez">Only the first time: it takes a few minutes and downloads about 175 MB. If the internet drops, it goes on from where it stopped.</string>
     <string name="testando">Checking the phone…</string>
-    <string name="baixando_ubuntu">Downloading the Linux base…</string>
-    <string name="extraindo_ubuntu">Installing the Linux base…</string>
-    <string name="baixando_maisim">Downloading MaiSim %1$s…</string>
-    <string name="extraindo_maisim">Installing MaiSim…</string>
+    <string name="extraindo_base">1 of 4: setting up the Linux base…</string>
+    <string name="baixando_maisim">2 of 4: downloading MaiSim %1$s…</string>
+    <string name="extraindo_maisim">3 of 4: installing MaiSim…</string>
     <string name="ligando">Starting MaiSim…</string>
-    <string name="ligando_1a">Starting MaiSim (the first time it also installs what it needs)…</string>
-    <string name="ferramentas">Installing the basic tools (curl)…</string>
-    <string name="erro_ferramentas">Could not install curl inside Linux (see the lines above). Try again.</string>
+    <string name="ligando_1a">4 of 4: starting MaiSim…</string>
     <string name="erro_instalar">Could not put MaiSim in place (%1$s). Try again.</string>
     <string name="erro_espaco">Not enough space: MaiSim needs about %1$s GB to set up and the phone has %2$s GB free. Free some space and try again.</string>
     <string name="aviso_memoria">Note: this phone has %1$s GB of RAM; MaiSim works best with 4 GB (it may be slow or close).</string>
@@ -27,8 +24,20 @@
     <string name="salvo">Saved to Downloads: %1$s</string>
     <string name="erro_salvar">Could not save: %1$s</string>
     <string name="erro_proot">This phone could not start the Linux base (proot): %1$s</string>
-    <string name="erro_rede">No internet: %1$s</string>
+    <string name="erro_rede">The internet did not come back (%1$s). What was already downloaded is kept: tap Try again to go on.</string>
     <string name="erro_parou">MaiSim stopped (code %1$d). See the lines above.</string>
-    <string name="erro_conferencia">The download did not check out (SHA-256). Try again.</string>
+    <string name="erro_conferencia">The download arrived damaged. Tap Try again to download it again.</string>
     <string name="erro_sem_pacote">MaiSim\'s ARM package was not found.</string>
+    <string name="mb_de">%1$d of %2$d MB</string>
+    <string name="conferindo">Checking the download…</string>
+    <string name="esperando_rede">No internet. It goes on from where it stopped when it is back…</string>
+    <string name="erro_servidor">The server did not deliver MaiSim (%1$s). Try again in a while.</string>
+    <string name="erro_encheu">The phone ran out of space during the setup. Free some space and tap Try again.</string>
+    <string name="notif_preparando">Getting ready for the first launch. Tap to see it.</string>
+    <string name="ligando_de_novo">Android closed MaiSim. Starting it again…</string>
+    <string name="caiu">MaiSim closed (code %1$d); starting it again</string>
+    <string name="navegador_tit">Update the phone’s browser</string>
+    <string name="navegador_txt">MaiSim’s screen uses Android System WebView, and the one on this phone is old (version %1$d; it needs %2$d or newer). Without the update, the circuit may not open.</string>
+    <string name="navegador_atualizar">Update</string>
+    <string name="navegador_assim">Go on anyway</string>
 </resources>

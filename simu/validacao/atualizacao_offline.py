@@ -2,7 +2,7 @@
 (estável sem as prerelease; teste com elas; rascunho nunca), só a release com o arquivo deste jeito de instalação e o
 .sha256, o SHA-256 (baixar com o certo; o errado recusa e não deixa nada), a origem fora do GitHub recusada, o AppImage
 trocado no lugar (executável, rename) — com releases de mentira em arquivos (file://); nada é instalado nem reiniciado."""
-import hashlib, json, os, sys, tempfile, time
+import hashlib, http.server, json, os, sys, tempfile, threading, time
 from pathlib import Path
 R = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(R / "config"), str(R / "simu")]
@@ -72,6 +72,44 @@ with tempfile.TemporaryDirectory() as d:
         A.baixa(url, d / "baixado2", errado); ok(False, "o SHA-256 errado deveria ser recusado")
     except ValueError as x:
         ok("SHA-256" in str(x) and not (d / "baixado2").exists(), f"o SHA-256 errado: recusado e apagado ({x})")
+    # a internet que cai no meio: o servidor fecha a conexão aos 30 %, responde 503 uma vez e cai de novo aos 70 %. O download
+    # continua do byte em que parou (Range), e o arquivo sai inteiro; sem Range no servidor, recomeça e também sai inteiro
+    grande = os.urandom(3 << 20); pedidos, quedas, com_range = [], [], [True]
+
+    class S(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path.endswith(".sha256"):
+                c = hashlib.sha256(grande).hexdigest().encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(c))); self.end_headers(); self.wfile.write(c); return
+            r = self.headers.get("Range") if com_range[0] else None
+            ini = int(r[6:-1]) if r else 0
+            pedidos.append(self.headers.get("Range"))
+            if quedas and quedas[0] == "503":
+                quedas.pop(0); self.send_response(503); self.send_header("Content-Length", "0"); self.end_headers(); return
+            fim = int(len(grande) * quedas.pop(0)) if quedas else len(grande)
+            self.send_response(206 if r else 200); self.send_header("Content-Length", str(len(grande) - ini)); self.end_headers()
+            self.wfile.write(grande[ini:fim])
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), S); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    u = f"http://127.0.0.1:{srv.server_port}/m.tar.gz"; antes, A.ESPERA, A.TENTATIVAS = (A.ESPERA, A.TENTATIVAS), 0.05, 4
+    try:
+        quedas[:] = [0.3, "503", 0.7]; visto = []
+        f = A.baixa(u, d / "retomado", u + ".sha256", lambda a, b: visto.append((a, b)))
+        ok(f.read_bytes() == grande and len(pedidos) == 4 and pedidos[0] is None and pedidos[1] == pedidos[2] == f"bytes={int(len(grande) * 0.3)}-"
+           and pedidos[3] == f"bytes={int(len(grande) * 0.7)}-", f"a internet caiu três vezes: continuou de onde parou ({pedidos})")
+        ok(visto[-1] == (len(grande), len(grande)) and {b for _, b in visto} == {len(grande)}, "o andamento conta o arquivo inteiro, não só o pedaço")
+        com_range[0] = False; pedidos.clear(); quedas[:] = [0.5]
+        ok(A.baixa(u, d / "sem-range", u + ".sha256").read_bytes() == grande and len(pedidos) == 2, "um servidor sem Range: recomeça, e o arquivo sai inteiro")
+        srv.shutdown(); srv.server_close()
+        try:
+            A.baixa(u, d / "sem-rede", u + ".sha256"); ok(False, "sem rede nenhuma deveria falhar")
+        except OSError as x:
+            ok(not (d / "sem-rede").exists(), f"sem rede o tempo todo: desiste e não deixa pedaço ({x})")
+    finally:
+        A.ESPERA, A.TENTATIVAS = antes
     # o AppImage inteiro (sem reiniciar): releases de mentira com o arquivo em file://
     alvo = d / "MaiSim.AppImage"; alvo.write_bytes(b"velho"); alvo.chmod(0o644)
     r = [{"tag_name": "v9.0.0", "prerelease": False, "assets": [{"name": "MaiSim-9.0.0-x86_64.AppImage", "browser_download_url": url, "size": len(dados)},

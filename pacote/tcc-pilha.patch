@@ -1,0 +1,34 @@
+A marca PT_GNU_STACK (pilha sem execução) em tudo o que este TinyCC gera. Sem ela, o glibc 2.41 ou mais novo (Debian 13,
+Ubuntu 25.04, Fedora 42) recusa carregar a biblioteca do controle em C: "cannot enable executable stack as shared object
+requires". O TinyCC ganhou a marca depois do commit fixado no pacote/tcc.sh (772dc70d e 4bd5c199, com -Wl,-z,noexecstack);
+aqui vai só ela, para o código que o compilador gera continuar o mesmo. Sai quando o commit fixado passar desses.
+
+--- a/tccelf.c
++++ b/tccelf.c
+@@ -2415,7 +2415,7 @@
+     Section *s;
+     addr_t addr, tmp, align, s_align, base;
+     ElfW(Phdr) *ph = NULL, *ph2;
+-    int i, f, n, phnum, phfill;
++    int i, f, n, phnum, phfill, pilha;
+     int file_offset;
+ 
+     /* compute number of program headers */
+@@ -2434,6 +2434,7 @@
+         d->ehfr = phnum++;
+     if (d->relro)
+         d->relro = phnum++;
++    pilha = phnum++;
+     d->phnum = phnum;
+     d->phdr = tcc_mallocz(phnum * sizeof(ElfW(Phdr)));
+ 
+@@ -2550,6 +2551,9 @@
+         fill_phdr(&d->phdr[d->ehfr], PT_GNU_EH_FRAME, eh_frame_hdr_section);
+     if (d->interp)
+         fill_phdr(&d->phdr[1], PT_INTERP, d->interp);
++    ph = fill_phdr(&d->phdr[pilha], PT_GNU_STACK, NULL);   /* MaiSim: the stack is not executable */
++    ph->p_flags = PF_R | PF_W;
++    ph->p_align = 16;
+     if (phfill) {
+         ph = &d->phdr[0];
+         ph->p_offset = sizeof(ElfW(Ehdr));

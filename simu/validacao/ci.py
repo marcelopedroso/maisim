@@ -64,7 +64,9 @@ def prepara(cfg):
 def sobe(maisim, cfg, log):
     """O lançador da pasta maisim com o perfil de teste; espera ele dizer que está no ar."""
     amb = {k: x for k, x in os.environ.items() if not k.startswith("MAISIM_")}
-    amb.update(MAISIM_PERFIL="teste", MAISIM_NAVEGADOR="nenhum", PYTHONUNBUFFERED="1", PYTHONUTF8="1")
+    # (os testes derrubam e sobem o simulador por conta própria, reinicia.py: se o lançador o religasse no meio, ficavam dois na
+    # mesma porta, disputando o motor. Visto em 02/01/2027: o janela_gecko_api e os quatro seguintes)
+    amb.update(MAISIM_PERFIL="teste", MAISIM_NAVEGADOR="nenhum", PYTHONUNBUFFERED="1", PYTHONUTF8="1", MAISIM_RELIGA_SERVIDORES="0")
     cmd = [sys.executable, str(Path(maisim) / "app" / "lancador.py")]
     f = open(log, "wb")
     proc = subprocess.Popen(cmd, cwd=maisim, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, env=amb,

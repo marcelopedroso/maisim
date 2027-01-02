@@ -117,3 +117,25 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", pronto);
   else pronto();
 })();
+
+// No app do Android (este arquivo é o que todas as páginas do MaiSim carregam): o navegador de dentro dele não sabe salvar o que a
+// página monta na hora (um <a download> para blob: ou data:), e as figuras, a imagem do Scope, as visões e o controle em C não
+// saíam. O app oferece o MaiSimApp.salva (MainActivity.kt), que grava nos Downloads; aqui o conteúdo vai para ele, em pedaços
+(() => {
+  const app = window.MaiSimApp; if (!app || !app.salva) return;
+  const PEDACO = 3 << 18, blobs = new Map(), cria = URL.createObjectURL, solta = URL.revokeObjectURL, clica = HTMLAnchorElement.prototype.click;   // (múltiplo de 3: o base64 de cada pedaço se fecha)
+  URL.createObjectURL = (b) => { const u = cria.call(URL, b); blobs.set(u, b); return u; };
+  URL.revokeObjectURL = (u) => { blobs.delete(u); solta.call(URL, u); };
+  const base64 = (b) => new Promise((certo, erro) => { const l = new FileReader(); l.onerror = () => erro(l.error); l.onload = () => certo(l.result.slice(l.result.indexOf(",") + 1)); l.readAsDataURL(b); });
+  async function salva(nome, b) {
+    const id = `${Date.now()}-${Math.random()}`;
+    try {
+      let i = 0;
+      do { const p = b.slice(i, i + PEDACO); i += PEDACO; if (!app.salva(id, nome, p.size ? await base64(p) : "", i >= b.size)) return; } while (i < b.size);
+    } catch (e) { app.salva(id, nome, null, true); }
+  }
+  const deData = (u) => { const m = /^data:([^;,]*)[^,]*;base64,(.*)$/s.exec(u); return m && new Blob([Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0))], { type: m[1] }); };
+  const pega = (a) => { const b = a.download && /^(blob|data):/.test(a.href) && (blobs.get(a.href) || deData(a.href)); if (b) salva(a.download, b); return !!b; };
+  HTMLAnchorElement.prototype.click = function () { if (!pega(this)) clica.call(this); };
+  document.addEventListener("click", (ev) => { const a = ev.target.closest && ev.target.closest("a[download]"); if (a && pega(a)) ev.preventDefault(); });
+})();

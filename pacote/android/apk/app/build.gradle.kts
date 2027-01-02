@@ -9,6 +9,11 @@ fun codigoDe(v: String): Int {                             // 0.3.8-rc3 → 3080
     return a.toInt() * 1_000_000 + b.toInt() * 10_000 + c.toInt() * 100 + (rc.toIntOrNull() ?: 99)
 }
 
+// o APK de verdade é só arm64 e baixa o MaiSim da release desta versão. O teste do CI que abre o app num Android (o emulador é
+// x86_64) monta um APK de debug com -PmaisimAbi=x86_64 e o endereço de um servidor dele em -PmaisimPacote
+val abi = (findProperty("maisimAbi") as String?) ?: "arm64-v8a"
+val pacote = (findProperty("maisimPacote") as String?) ?: "https://github.com/marcelopedroso/maisim/releases/download/v$versaoMaisim/MaiSim-$versaoMaisim-aarch64.tar.gz"
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -23,7 +28,8 @@ android {
         targetSdk = 35
         versionCode = codigoDe(versaoMaisim)
         versionName = versaoMaisim
-        ndk { abiFilters += listOf("arm64-v8a") }
+        ndk { abiFilters += listOf(abi) }
+        buildConfigField("String", "PACOTE", "\"$pacote\"")
     }
     signingConfigs {
         create("release") {                                // a chave de verdade vem do ambiente (os segredos do CI)
@@ -41,6 +47,7 @@ android {
         }
     }
     buildFeatures { buildConfig = true }
+    androidResources { noCompress += "bin" }               // a base Linux (assets/base.bin) já é um .tar.gz: o app a lê direto do APK
     // o que não existe na versão mínima do Android (29) quebra o app num celular antigo: o lint barra (o CI roda antes de montar)
     lint { fatal += listOf("NewApi", "InlinedApi"); abortOnError = true; checkReleaseBuilds = true }
     packaging { jniLibs { useLegacyPackaging = true } }    // extrai os .so (sem isso o proot não fica executável)
@@ -49,5 +56,8 @@ android {
 }
 
 dependencies {
-    implementation("org.apache.commons:commons-compress:1.27.1")   // o tar do Ubuntu e do MaiSim (links simbólicos e permissões)
+    implementation("org.apache.commons:commons-compress:1.27.1")   // o tar da base e do MaiSim (links simbólicos e permissões)
 }
+
+// a base Linux vem do CI (pacote/android/base/monta.sh), como o proot: sem ela, o app não teria o que montar na primeira abertura
+tasks.named("preBuild") { doFirst { check(file("src/main/assets/base.bin").isFile) { "falta app/src/main/assets/base.bin (ver o LEIA.md)" } } }

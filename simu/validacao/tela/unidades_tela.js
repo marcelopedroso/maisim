@@ -171,18 +171,20 @@ const BUCK = "exemplos/exemplo_buck.ipes";
     n.ts = await nota("#ctl-ts");
     const est = await pg.evaluate(() => $("ctl-estado").textContent + ` (no campo: "${$("ctl-ts").value}")`);
     ok(n.ts.erro && n.ts.inv && (await pg.evaluate(() => api("editor/controle"))).controle.Ts === tsAntes && /valor inválido/.test(est), `Ts "2x": "${n.ts.txt}", não guardado (${tsAntes}) · "${est}"`);
-    await pg.fill("#ctl-ts", "2u"); await pg.press("#ctl-ts", "Tab"); await pg.waitForTimeout(900);
-    ok((await pg.evaluate(() => api("editor/controle"))).controle.Ts === 2e-6, "Ts \"2u\": guardado como 2e-6");
+    // (o painel grava 0,6 s depois de digitar: espera a gravação, e não um tempo fixo, que num Windows ocupado às vezes não bastava)
+    await pg.fill("#ctl-ts", "2u"); await pg.press("#ctl-ts", "Tab");
+    ok(await espera(async () => (await api("editor/controle")).controle.Ts === 2e-6, null, 10000), "Ts \"2u\": guardado como 2e-6");
     // a tabela dos parâmetros p[...]: o valor com prefixo, na unidade da linha ("20k" Hz → "= 20 kHz", guardado 20000)
     await pg.click('#ctl-var-lista [data-tabela="par"]'); await pg.click("#ctl-par-novo"); await pg.waitForTimeout(900);
     const linhaP = '#ctl-par .ctl-par:last-child';
     await pg.fill(`${linhaP} [data-k="unidade"]`, "Hz"); await pg.fill(`${linhaP} [data-k="valor"]`, "20k");
     n.p = await nota(`${linhaP} [data-k="valor"]`);
-    await pg.press(`${linhaP} [data-k="valor"]`, "Tab"); await pg.waitForTimeout(900);
+    await pg.press(`${linhaP} [data-k="valor"]`, "Tab");
+    await espera(async () => { const l = (await api("editor/controle")).controle.parametros, q = l[l.length - 1]; return q && q.valor === 20000 && q.unidade === "Hz"; }, null, 10000);
     const pars = (await pg.evaluate(() => api("editor/controle"))).controle.parametros, k1 = pars[pars.length - 1];
     ok(n.p.txt === "= 20 kHz" && k1 && k1.valor === 20000 && k1.unidade === "Hz", `p["${k1 && k1.nome}"] = "20k" Hz: "${n.p.txt}", guardado ${k1 && k1.valor}`);
-    await pg.click(`${linhaP} [data-rm]`); await pg.waitForTimeout(900);
-    ok((await pg.evaluate(() => api("editor/controle"))).controle.parametros.length === pars.length - 1, "e tirado de novo");
+    await pg.click(`${linhaP} [data-rm]`);
+    ok(await espera(async (n) => (await api("editor/controle")).controle.parametros.length === n, pars.length - 1, 10000), "e tirado de novo");
     ok(!erros.length, `sem erros de JS nem diálogos ${erros.join(" ; ")}`);
   } catch (e) { ok(false, "erro: " + (e.stack || e.message)); }
   finally {

@@ -249,6 +249,15 @@ def espera(cond, segundos):
     return False
 
 
+def paciencia():
+    """Quantas vezes o prazo normal a partida espera (MAISIM_PACIENCIA; o app do Android pede 4: num celular simples, o Python e
+    o Java levam muito mais que num computador, e o lançador desistia com eles ainda subindo)."""
+    try:
+        return max(1.0, float(os.environ.get("MAISIM_PACIENCIA") or 1))
+    except ValueError:
+        return 1.0
+
+
 def no_log(arq, texto):
     try:
         return texto in Path(arq).read_text(errors="replace")
@@ -303,6 +312,7 @@ class Lancador:
         self.vigiar = False                              # a vigia religa o Gecko e o motor (depois que subiram)
         self.faltou = {}                                 # porta fechada na checagem anterior: nome → 1
         self.religadas = []                              # quando religou (time.monotonic), para o limite
+        self.religadas_servidor = []
         self.abrir = False                               # aberto com --abrir (a atualização da versão de programador reabre igual)
         # o Java: o do pacote (a pasta jre ao lado do código, no instalador do Windows), o de MAISIM_JAVA (o AppRun do
         # AppImage) ou o do sistema (a versão de programador)
@@ -346,13 +356,21 @@ class Lancador:
         except OSError:
             pass
 
+    def subindo(self, cond, nomes, segundos):
+        """Espera cond() até segundos × paciencia(); para antes se um desses processos saiu (não vai subir mais)."""
+        saiu = lambda: any(self.subiu[n].poll() is not None for n in nomes if n in self.subiu)   # noqa: E731
+        espera(lambda: cond() or saiu(), segundos * paciencia())
+        return bool(cond())
+
+    SERVIDORES = (("pagina", "PAGINA", "app/pagina.py"), ("scope", "SCOPE", "scope/servidor.py"), ("simu", "SIMU", "simu/servidor.py"))
+
     def servidores(self):
-        for nome, k, arq in (("pagina", "PAGINA", "app/pagina.py"), ("scope", "SCOPE", "scope/servidor.py"), ("simu", "SIMU", "simu/servidor.py")):
+        for nome, k, arq in self.SERVIDORES:
             if no_ar(self.porta(k)):
                 fala(f"{nome} já estava no ar (porta {self.porta(k)})", f"{nome} was already running (port {self.porta(k)})")
                 continue
             self.sobe(nome, [sys.executable, str(RAIZ / arq), "--porta", str(self.porta(k))], f"{nome}.log")
-        ok = espera(lambda: all(no_ar(self.porta(k)) for k in ("PAGINA", "SCOPE", "SIMU")), 30)
+        ok = self.subindo(lambda: all(no_ar(self.porta(k)) for k in ("PAGINA", "SCOPE", "SIMU")), ("pagina", "scope", "simu"), 30)
         if not ok:
             fala(f"a página, o scope ou o simulador não subiu (veja {self.logs})", f"the page, scope or simulator did not start (see {self.logs})")
         return ok
@@ -435,7 +453,7 @@ class Lancador:
         self.sobe("gecko", [self.java, *opcoes_java(self.cfg, "MAISIM_JAVA_GECKO"), *UTF8_JAVA, f"-Duser.home={c / 'home'}", "-Dpolyglot.js.nashorn-compat=true", *extra, "-jar", str(self.jar), str(modelo), "-p", str(pg)],
                   "gecko.log", env)
         fala("subindo o Gecko (até ~1 min)…", "starting Gecko (up to ~1 min)…")
-        if not espera(lambda: no_log(log, "GeckoCIRCUITS is ready"), 120):
+        if not self.subindo(lambda: no_log(log, "GeckoCIRCUITS is ready"), ("gecko",), 120):
             fala(f"o Gecko não ficou pronto (veja {log})", f"Gecko did not get ready (see {log})")
             return False
         if not self.motor():
@@ -483,7 +501,7 @@ class Lancador:
         mlog.write_text("")
         self.sobe("motor", [self.java, *opcoes_java(self.cfg, "MAISIM_JAVA_MOTOR"), *UTF8_JAVA, "-cp", os.pathsep.join([str(self.jar), str(m / "bin")]), "maisim.MaiSimMotor",
                             "--gecko-port", str(pg), "--porta", str(pm)], "motor.log")
-        if not espera(lambda: no_log(mlog, "ouvindo"), 30):     # "ouvindo": o que o motor escreve ao subir
+        if not self.subindo(lambda: no_log(mlog, "ouvindo"), ("motor",), 30):     # "ouvindo": o que o motor escreve ao subir
             fala(f"o motor do editor não subiu (veja {mlog})", f"the editor engine did not start (see {mlog})")
             return False
         return True
@@ -535,6 +553,25 @@ class Lancador:
         self.faltou[nome] = self.faltou.get(nome, 0) + 1
         return self.faltou[nome] >= 2
 
+    def vigia_servidores(self):
+        """A página, o scope ou o simulador saiu (no Android, o sistema fecha qualquer processo do app quando falta memória; aqui ou
+        lá, um crash): sobe de novo, com o mesmo limite do motor. Sem isto, o MaiSim ficava no ar pela metade até alguém o fechar e
+        abrir. O circuito não se perde: fica no Gecko, e o simulador novo o reconhece.
+        MAISIM_RELIGA_SERVIDORES=0 desliga isto: os testes derrubam e sobem o simulador por conta própria (simu/validacao/ci.py)."""
+        if self.parando or os.environ.get("MAISIM_RELIGA_SERVIDORES") == "0":
+            return
+        for nome, k, arq in self.SERVIDORES:
+            p = self.subiu.get(nome)
+            if p is None or p.poll() is None or no_ar(self.porta(k)):
+                continue
+            agora = time.monotonic()
+            self.religadas_servidor = [x for x in self.religadas_servidor if agora - x < self.RELIGA_JANELA]
+            if len(self.religadas_servidor) >= self.RELIGA_MAX * int(paciencia()):
+                continue                                 # (já dito no registro, a cada religada)
+            self.religadas_servidor.append(agora)
+            fala(f"{nome} caiu: religando", f"{nome} fell: restarting it")
+            self.sobe(nome, [sys.executable, str(RAIZ / arq), "--porta", str(self.porta(k))], f"{nome}.log")
+
     def vigia(self):
         """A cada 5 s, do laço do lançador: o Gecko ou o motor do editor caiu (no Android, o sistema mata processos pesados
         quando falta memória ou o app vai para segundo plano; no PC, falta de memória ou um crash)? Religa. O motor não
@@ -548,11 +585,12 @@ class Lancador:
             return
         agora = time.monotonic()
         self.religadas = [x for x in self.religadas if agora - x < self.RELIGA_JANELA]
-        if len(self.religadas) >= self.RELIGA_MAX:
+        maximo = self.RELIGA_MAX * int(paciencia())           # (no celular, o Android fecha o motor cada vez que falta memória)
+        if len(self.religadas) >= maximo:
             self.vigiar = False
-            fala(f"o {'Gecko' if gecko else 'motor do editor'} caiu de novo: já religado {self.RELIGA_MAX} vezes em "
+            fala(f"o {'Gecko' if gecko else 'motor do editor'} caiu de novo: já religado {maximo} vezes em "
                  f"{self.RELIGA_JANELA // 60} min, a vigia parou (veja {self.logs}; feche e abra o MaiSim)",
-                 f"{'Gecko' if gecko else 'the editor engine'} fell again: already restarted {self.RELIGA_MAX} times in "
+                 f"{'Gecko' if gecko else 'the editor engine'} fell again: already restarted {maximo} times in "
                  f"{self.RELIGA_JANELA // 60} min, the watchdog stopped (see {self.logs}; close and open MaiSim)")
             return
         self.religadas.append(agora)
@@ -994,6 +1032,10 @@ def main():
         espera_forcado(est)                              # um --parar --forcar nesse meio tempo: ele saiu, e os filhos ainda não
         anterior = do_registro(est) or anterior          # o que ele deixou no ar (o Gecko de um circuito sem salvar)
     lc.adota(anterior)
+    # um pedido de parar de antes não vale; o que chegar depois do registro (ainda subindo) vale assim que ele estiver no ar. Apagado
+    # só no fim da partida, o --parar de quem desistiu no meio se perdia, e o MaiSim ficava no ar
+    pedido = lc.estado.with_name("lancador.parar")
+    apaga_pedido(pedido)
     lc.grava()
     parar = {"ja": False}
 
@@ -1022,8 +1064,6 @@ def main():
     lc.grava()
     fala(f"no ar em http://localhost:{lc.porta('PAGINA')}/ — Ctrl+C (ou --parar) derruba o que subiu",
          f"running at http://localhost:{lc.porta('PAGINA')}/ — Ctrl+C (or --parar) stops what it started")
-    pedido = lc.estado.with_name("lancador.parar")
-    apaga_pedido(pedido)
     n = 0
     while True:                                          # o --parar (de outro terminal, ou o atalho "Desligar o MaiSim") pede aqui
         time.sleep(1)
@@ -1032,7 +1072,8 @@ def main():
             fim()
         n += 1
         if n % 5 == 0:
-            lc.vigia()                                   # o Gecko ou o motor caiu: religa
+            lc.vigia_servidores()                        # a página, o scope ou o simulador caiu: religa
+            lc.vigia()                                   # o Gecko ou o motor
         if a.abrir and n % 5 == 0 and lc.sem_janela():   # a janela do MaiSim fechou (e nenhuma outra página dele aberta)
             fala("a janela do MaiSim fechou: desligando", "the MaiSim window was closed: shutting down")
             if not parar["ja"]:
