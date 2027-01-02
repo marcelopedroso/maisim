@@ -25,7 +25,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // um texto da tela do próprio Android (o seletor de arquivos), pelo uiautomator
   const acha = async (re) => { const x = (await sh("uiautomator dump /sdcard/u.xml > /dev/null; cat /sdcard/u.xml")).split("<node").find((no) => re.test(no)); return x && (x.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]/) || []).slice(1).map(Number); };
   const toca = async (re, s = 12) => { for (const fim = Date.now() + s * 1000; Date.now() < fim;) { const r = await acha(re); if (r && r.length) { await sh(`input tap ${(r[0] + r[2]) >> 1} ${(r[1] + r[3]) >> 1}`); return true; } } return false; };
-  const baixado = async (re) => { let l = ""; for (let k = 0; k < 40; k++) { l = (await sh("su 0 ls -s /data/media/0/Download/")).split("\n").find((x) => re.test(x) && !/^ *0 /.test(x)) || ""; if (l) return l.trim(); await pg.waitForTimeout(500); } return ""; };
+  const baixado = async (re) => { let l = ""; for (let k = 0; k < 40; k++) { l = (await sh("su 0 ls -1s /data/media/0/Download/")).split("\n").find((x) => re.test(x) && !/^ *0 /.test(x)) || ""; if (l) return l.trim(); await pg.waitForTimeout(500); } return ""; };
   // a janela que o MaiSim abriu por cima (pelo endereço: o Android cria antes uma provisória, que some)
   const janela = async (re) => { for (const fim = Date.now() + 30000; Date.now() < fim; await pg.waitForTimeout(300)) { const j = pg.context().pages().find((x) => re.test(x.url()) && !x.isClosed()); if (j) return j; } throw new Error(`a janela ${re} não abriu: ${pg.context().pages().map((x) => x.url())}`); };
   const t0 = Date.now(), seg = () => ((Date.now() - t0) / 1000).toFixed(1) + " s";
