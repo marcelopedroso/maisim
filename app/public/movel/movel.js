@@ -319,5 +319,29 @@
     location.href = `/maisim/simu/msd/exportar?arq=${encodeURIComponent(est.arq)}&rodadas=${encodeURIComponent(pastas.join(","))}`;
   }
 
+  // ── o Voltar do celular (o app do Android pergunta aqui): fecha o que está por cima; do Scope, do Controle e da IA, vai ao
+  // Circuito; dele, ao Início. No Início devolve false, e o app vai para trás. Antes o app andava no histórico, que é o dos quadros
+  // (o editor e o Scope): o Scope ficava em branco, ou o editor voltava ao circuito anterior com o nome deste ──
+  function fechaNoEditor() {                             // um diálogo, um painel de baixo, o Mover ou um subcircuito aberto no editor?
+    let d; try { d = fSimu.contentDocument; } catch (e) { return false; }
+    if (!d || !d.body) return false;
+    const tem = (id) => { const x = d.getElementById(id); return !!x && !x.hidden; }, c = d.body.classList;
+    const dialogo = [...d.querySelectorAll(".modal")].pop();
+    if (dialogo) {                                       // (o Escape, que todos entendem; o que não fechou, pelo botão dele)
+      dialogo.dispatchEvent(new fSimu.contentWindow.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      if (dialogo.isConnected) { const b = dialogo.querySelector(".m-cancela, .m-fechar"); if (b) b.click(); }
+      return !dialogo.isConnected;
+    }
+    const alvo = c.contains("mv-paleta") ? "#paleta .mv-alca button" : c.contains("mv-props") ? "#props .mv-alca button" : tem("mv-faixa") ? "#mv-faixa button" : tem("mv-volta") ? "#mv-volta" : "";
+    const b = alvo && d.querySelector(alvo); if (b) b.click();
+    return !!b;
+  }
+  window.maisimVoltar = () => {
+    if ($("gaveta").classList.contains("on")) { fecha(); return true; }
+    if (est.tab === "inicio") return false;
+    if (est.tab !== "scope" && fechaNoEditor()) return true;
+    aba(est.tab === "circuito" || !est.arq ? "inicio" : "circuito"); return true;
+  };
+
   aplicaTema(); marcaLingua(); maisimI18n.aplica(); carregaModelos(); aba("inicio");
 })();

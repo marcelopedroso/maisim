@@ -195,6 +195,10 @@ class MainActivity : Activity() {
         super.onActivityResult(req, res, data)
     }
 
-    @Deprecated("o voltar do sistema: a página anterior, ou o app vai para trás (o MaiSim continua ligado)")
-    override fun onBackPressed() { if (web.visibility == View.VISIBLE && web.canGoBack()) web.goBack() else moveTaskToBack(true) }
+    // (pela página, e não pelo histórico do navegador, que é o dos quadros dela: o Scope ficava em branco)
+    @Deprecated("o voltar do sistema: a página fecha o que está aberto ou volta ao Início; nele, o app vai para trás (o MaiSim continua ligado)")
+    override fun onBackPressed() {
+        if (web.visibility != View.VISIBLE) { moveTaskToBack(true); return }
+        web.evaluateJavascript("!!(window.maisimVoltar && maisimVoltar())") { if (it != "true") moveTaskToBack(true) }
+    }
 }
