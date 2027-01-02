@@ -417,5 +417,20 @@ t0 = time.monotonic(); r = um.subindo(lambda: time.monotonic() - t0 > 3, ("gecko
 ok(r is False, "sem ela, o prazo é o de sempre")
 um.subiu["gecko"].kill(); um.subiu["gecko"].wait()
 
+# o simulador que caiu volta sozinho; com MAISIM_RELIGA_SERVIDORES=0 (os testes, que o derrubam de propósito), não
+class Vigia:
+    SERVIDORES, RELIGA_JANELA, RELIGA_MAX = lancador.Lancador.SERVIDORES, lancador.Lancador.RELIGA_JANELA, lancador.Lancador.RELIGA_MAX
+    vigia_servidores, parando = lancador.Lancador.vigia_servidores, False
+    def __init__(self):
+        self.religadas_servidor, self.subidos = [], []
+        morto = subprocess.Popen([sys.executable, "-c", "pass"]); morto.wait(); self.subiu = {"simu": morto}
+    def porta(self, _): return 1                         # (ninguém escuta na porta 1)
+    def sobe(self, nome, *_): self.subidos.append(nome)
+v = Vigia(); v.vigia_servidores()
+ok(v.subidos == ["simu"], f"o simulador caiu: o lançador o religa ({v.subidos})")
+os.environ["MAISIM_RELIGA_SERVIDORES"] = "0"
+v = Vigia(); v.vigia_servidores(); os.environ.pop("MAISIM_RELIGA_SERVIDORES")
+ok(v.subidos == [], f"na instância dos testes, não ({v.subidos})")
+
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

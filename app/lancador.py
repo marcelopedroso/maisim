@@ -556,8 +556,9 @@ class Lancador:
     def vigia_servidores(self):
         """A página, o scope ou o simulador saiu (no Android, o sistema fecha qualquer processo do app quando falta memória; aqui ou
         lá, um crash): sobe de novo, com o mesmo limite do motor. Sem isto, o MaiSim ficava no ar pela metade até alguém o fechar e
-        abrir. O circuito não se perde: fica no Gecko, e o simulador novo o reconhece."""
-        if self.parando:
+        abrir. O circuito não se perde: fica no Gecko, e o simulador novo o reconhece.
+        MAISIM_RELIGA_SERVIDORES=0 desliga isto: os testes derrubam e sobem o simulador por conta própria (simu/validacao/ci.py)."""
+        if self.parando or os.environ.get("MAISIM_RELIGA_SERVIDORES") == "0":
             return
         for nome, k, arq in self.SERVIDORES:
             p = self.subiu.get(nome)
