@@ -114,7 +114,7 @@ class MainActivity : Activity() {
     private fun enviaRegistros() {
         val c = Caminhos(this)
         val cache = File(c.ubuntu, "root/.cache/maisim/logs")
-        val arqs = listOf(File(c.logs, "maisim.log")) + (cache.listFiles()?.filter { it.name.endsWith(".log") }?.sortedBy { it.name } ?: emptyList())
+        val arqs = listOf(File(c.logs, "maisim-antes.log"), File(c.logs, "maisim.log")) + (cache.listFiles()?.filter { it.name.endsWith(".log") }?.sortedBy { it.name } ?: emptyList())
         val txt = StringBuilder("MaiSim ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n")
         for (f in arqs) if (f.isFile) {
             val l = try { f.readLines() } catch (_: Exception) { emptyList() }

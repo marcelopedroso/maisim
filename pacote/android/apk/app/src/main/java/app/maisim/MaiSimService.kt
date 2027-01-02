@@ -70,12 +70,13 @@ class MaiSimService : Service() {
                 val primeira = !File(c.app, "AppRun").exists(); Estado.primeira = primeira
                 Instalador(this, c).garante()
                 if (parando) return                                    // o Parar durante a preparação: não liga o MaiSim
-                if (primeira) primeiroPlano()                          // (a notificação: de preparando para ligado)
+                if (primeira) runCatching { primeiroPlano() }          // (a notificação: de preparando para ligado)
                 Estado.etapa(getString(if (primeira) R.string.ligando_1a else if (seguidas > 0) R.string.ligando_de_novo else R.string.ligando))
                 val p = synchronized(this) {                            // (o Parar pode chegar agora: confere de novo junto com o start)
                     if (parando) return
                     Proot.processo(c, listOf("/root/maisim-app/AppRun")).redirectErrorStream(true).start().also { proc = it }
                 }
+                File(c.logs, "maisim.log").let { if (it.exists()) it.renameTo(File(c.logs, "maisim-antes.log")) }   // (por que caiu: fica nos registros)
                 val log = File(c.logs, "maisim.log").printWriter()
                 Thread { p.inputStream.bufferedReader().forEachLine { Estado.anota(it); log.println(it); log.flush() } }.start()
                 val prazo = System.currentTimeMillis() + PRAZO_MIN * 60_000L
