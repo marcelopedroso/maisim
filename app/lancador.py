@@ -563,11 +563,12 @@ class Lancador:
             return
         agora = time.monotonic()
         self.religadas = [x for x in self.religadas if agora - x < self.RELIGA_JANELA]
-        if len(self.religadas) >= self.RELIGA_MAX:
+        maximo = self.RELIGA_MAX * int(paciencia())           # (no celular, o Android fecha o motor cada vez que falta memória)
+        if len(self.religadas) >= maximo:
             self.vigiar = False
-            fala(f"o {'Gecko' if gecko else 'motor do editor'} caiu de novo: já religado {self.RELIGA_MAX} vezes em "
+            fala(f"o {'Gecko' if gecko else 'motor do editor'} caiu de novo: já religado {maximo} vezes em "
                  f"{self.RELIGA_JANELA // 60} min, a vigia parou (veja {self.logs}; feche e abra o MaiSim)",
-                 f"{'Gecko' if gecko else 'the editor engine'} fell again: already restarted {self.RELIGA_MAX} times in "
+                 f"{'Gecko' if gecko else 'the editor engine'} fell again: already restarted {maximo} times in "
                  f"{self.RELIGA_JANELA // 60} min, the watchdog stopped (see {self.logs}; close and open MaiSim)")
             return
         self.religadas.append(agora)
