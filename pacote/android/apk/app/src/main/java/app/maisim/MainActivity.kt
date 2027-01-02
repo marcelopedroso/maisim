@@ -95,7 +95,9 @@ class MainActivity : Activity() {
         if (Estado.pronto) { web.visibility = View.VISIBLE; preparo.visibility = View.GONE; return }
         if (!Estado.pronto && carregou) { carregou = false; web.visibility = View.GONE }   // parou ou religando: a tela do preparo
         preparo.visibility = View.VISIBLE
-        etapa.text = erro ?: Estado.etapa
+        val mb = if (Estado.total > 0) "\n" + getString(R.string.mb_de, Estado.bytes shr 20, Estado.total shr 20) else ""
+        etapa.text = erro ?: (Estado.etapa + mb + (Estado.aviso?.let { "\n$it" } ?: ""))
+        preparo.keepScreenOn = erro == null                         // enquanto prepara, a tela não apaga (o Android corta a rede de quem dorme)
         etapa.setTextColor(Color.parseColor(if (erro != null) "#c0303a" else "#1b1d2a"))
         barra.isIndeterminate = Estado.progresso < 0 && erro == null
         if (Estado.progresso >= 0) barra.progress = Estado.progresso

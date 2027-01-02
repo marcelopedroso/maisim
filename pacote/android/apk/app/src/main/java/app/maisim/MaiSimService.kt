@@ -17,9 +17,10 @@ import java.net.URL
 object Estado {
     @Volatile var etapa = ""; @Volatile var progresso = -1; @Volatile var bytes = 0L; @Volatile var total = 0L
     @Volatile var pronto = false; @Volatile var erro: String? = null; @Volatile var rodando = false
+    @Volatile var aviso: String? = null                        // a internet caiu: esperando para continuar (não é um erro)
     private val linhas = ArrayDeque<String>()
-    fun etapa(t: String) { etapa = t; progresso = -1; bytes = 0; total = 0 }
-    fun progresso(p: Int, b: Long, t: Long) { progresso = p; bytes = b; total = t }
+    fun etapa(t: String) { etapa = t; progresso = -1; bytes = 0; total = 0; aviso = null }
+    fun progresso(p: Int, b: Long = 0, t: Long = 0) { progresso = p; bytes = b; total = t }
     fun anota(l: String) = synchronized(linhas) { linhas.addLast(l); while (linhas.size > 12) linhas.removeFirst() }
     fun ultimas(): String = synchronized(linhas) { linhas.joinToString("\n") }
 }

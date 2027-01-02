@@ -28,7 +28,7 @@ python3 "$R/pacote/fumaca_api.py" "$P" "$R"   # o buck, o PDF do Figuras e o con
 ok=$?
 "$A/python/bin/python3" "$A/maisim/app/lancador.py" --produto --parar > "$T/parar.log" 2>&1
 sleep 3
-sobra=$(ss -ltn | grep -cE ":76(0[0-6]) ")
+sobra=$(for p in $(seq $P $((P + 6))); do (exec 3<> "/dev/tcp/127.0.0.1/$p") 2> /dev/null && echo "$p"; done | wc -l)   # (sem o ss: a base do Android não tem)
 if [ $ok -ne 0 ] || [ "$sobra" -ne 0 ]; then
   fala "fumaça: FALHOU (a API: $ok; portas ainda no ar: $sobra)" "smoke: FAILED (API: $ok; ports still up: $sobra)" >&2
   tail -20 "$T/lancador.log" >&2; exit 1; fi

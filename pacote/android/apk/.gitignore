@@ -5,3 +5,5 @@ local.properties
 # o proot e o loader vêm do CI (pacote/android/proot); não ficam no repositório
 app/src/main/jniLibs/
 *.keystore
+# a base Linux também (pacote/android/base/monta.sh)
+app/src/main/assets/base.bin

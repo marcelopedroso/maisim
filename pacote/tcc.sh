@@ -21,6 +21,8 @@ git -C "$F" checkout -q "$COMMIT" && [ "$(git -C "$F" rev-parse HEAD)" = "$COMMI
   || { fala "tcc: o commit $COMMIT da fonte não confere" "tcc: the source commit $COMMIT does not match" >&2; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 git -C "$F" archive "$COMMIT" | tar x -C "$T"
+(cd "$T" && git apply "$R/pacote/tcc-pilha.patch") \
+  || { fala "tcc: o pacote/tcc-pilha.patch não se aplica a esta fonte" "tcc: pacote/tcc-pilha.patch does not apply to this source" >&2; exit 1; }
 # estático: o AppImage roda em sistemas com um glibc mais antigo que o da máquina que monta (o tcc só compila para arquivo:
 # não precisa do dlopen); a biblioteca do controle que ele gera acha a libc e a libm do sistema ao carregar
 if ! (cd "$T" && ./configure --prefix="$T/inst" --extra-ldflags=-static --config-bcheck=no > "$T/build.log" 2>&1 && make -j"$(nproc)" >> "$T/build.log" 2>&1 \
@@ -30,4 +32,9 @@ fi
 rm -rf "$DEST"; mkdir -p "$DEST"
 cp "$T/inst/bin/tcc" "$T/inst/lib/tcc/libtcc1.a" "$T/COPYING" "$DEST/"
 cp -r "$T/inst/lib/tcc/include" "$DEST/"
+# a biblioteca que ele gera diz que não precisa de pilha executável (o glibc 2.41+ recusa carregar a que não diz)
+echo 'int f(int a) { return 2 * a; }' > "$T/p.c"
+"$DEST/tcc" -B"$DEST" -shared -nostdlib -o "$T/p.so" "$T/p.c" "$DEST/libtcc1.a"
+readelf -lW "$T/p.so" | grep -qE 'GNU_STACK .* RW +0x' \
+  || { fala "tcc: a biblioteca saiu sem a marca da pilha (PT_GNU_STACK)" "tcc: the library came out without the stack header (PT_GNU_STACK)" >&2; exit 1; }
 fala "tcc: pronto → $DEST ($("$DEST/tcc" -v 2>&1 | head -1))" "tcc: done → $DEST ($("$DEST/tcc" -v 2>&1 | head -1))"
