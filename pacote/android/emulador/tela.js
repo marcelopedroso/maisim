@@ -19,7 +19,9 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const foto = async (n) => { await pg.waitForTimeout(1200); fs.writeFileSync(path.join(SAI, `tela-${n}.png`), await cel.screenshot()); };
   const sh = async (c) => (await cel.shell(c)).toString().trim(), onde = () => pg.evaluate(() => document.querySelector('.aba[aria-selected="true"]').dataset.tab);
   // o Voltar do sistema, e o que tem de acontecer depois dele (espera: num celular lento, leva um pouco)
-  const volta = async (cond) => { await sh("input keyevent 4"); for (const fim = Date.now() + 15000; Date.now() < fim; await pg.waitForTimeout(200)) if (await cond()) return true; return false; };
+  // (antes, a janela do app pronta: no meio da animação de girar a tela, o Android descarta o toque)
+  const pronta = async () => /app\.maisim/.test(await sh("dumpsys window | grep mCurrentFocus"));
+  const volta = async (cond) => { await pg.waitForTimeout(1000); for (let k = 0; k < 20 && !await pronta(); k++) await pg.waitForTimeout(300); await sh("input keyevent 4"); for (const fim = Date.now() + 15000; Date.now() < fim; await pg.waitForTimeout(200)) if (await cond()) return true; return false; };
   // um texto da tela do próprio Android (o seletor de arquivos), pelo uiautomator
   const acha = async (re) => { const x = (await sh("uiautomator dump /sdcard/u.xml > /dev/null; cat /sdcard/u.xml")).split("<node").find((no) => re.test(no)); return x && (x.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]/) || []).slice(1).map(Number); };
   const toca = async (re, s = 12) => { for (const fim = Date.now() + s * 1000; Date.now() < fim;) { const r = await acha(re); if (r && r.length) { await sh(`input tap ${(r[0] + r[2]) >> 1} ${(r[1] + r[3]) >> 1}`); return true; } } return false; };
