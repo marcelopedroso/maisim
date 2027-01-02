@@ -332,6 +332,20 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     ok(ok99, `uma peça posta logo depois de abrir muda a contagem (${n0} → "${subLogo}")${visto}`);
     await pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url())).evaluate(() => desfazer()); await pg.waitForTimeout(1200);   // (o próximo teste começa com o circuito como estava)
     {
+    // salvar o que a página monta na hora, no app do Android (MaiSimApp.salva): inteiro, em pedaços, com o nome; fora dele, nada muda
+    const app = await ctx.newPage(); app.on("pageerror", (e) => erros.push(e.message));
+    await app.addInitScript(() => { window.partes = {}; window.MaiSimApp = { salva: (id, nome, parte, fim) => { const x = window.partes[nome] = window.partes[nome] || { n: 0, tudo: "" }; x.n++; x.tudo += atob(parte); x.fim = fim; return true; } }; });
+    await app.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" });
+    const sv = await app.evaluate(async () => {
+      const dados = new Uint8Array(2000001).map((_, i) => (i * 7) % 251), a = document.createElement("a"), c = document.createElement("canvas"); c.width = c.height = 20;
+      a.href = URL.createObjectURL(new Blob([dados])); a.download = "figura.pdf"; a.click(); URL.revokeObjectURL(a.href);
+      const i = document.createElement("a"); i.href = c.toDataURL("image/png"); i.download = "painel.png"; i.click();
+      for (let k = 0; k < 50 && !(window.partes["figura.pdf"] && window.partes["figura.pdf"].fim && window.partes["painel.png"]); k++) await new Promise((r) => setTimeout(r, 100));
+      const f = window.partes["figura.pdf"], p = window.partes["painel.png"];
+      return { n: f.n, igual: f.fim && f.tudo.length === dados.length && dados.every((x, j) => f.tudo.charCodeAt(j) === x), png: p.fim && p.tudo.slice(1, 4) };
+    });
+    ok(sv.n === 3 && sv.igual && sv.png === "PNG", `no app do Android, a figura e a imagem vão inteiras para os Downloads (${sv.n} pedaços, ${sv.png})`);
+    await app.close();
     // o Voltar do celular (o app do Android chama maisimVoltar): o painel da peça, o diálogo, as abas até o Início; lá, false
     await pg.locator('.aba[data-tab="inicio"]').tap();
     await pg.locator("#l-exemplos .linha", { has: pg.getByText("exemplo_buck", { exact: true }) }).tap(); await pg.waitForTimeout(1500); await descartaSePerguntar();

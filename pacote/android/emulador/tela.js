@@ -1,6 +1,7 @@
 // A tela do app do MaiSim num Android (o emulador do pacote/android/emulador/prova.sh), pela WebView do próprio app, como quem
 // usa com o dedo: o Início com os exemplos, abrir o buck, tocar numa peça, escrever nela com o teclado do celular, rodar, ver o Scope,
-// as abas Controle e IA, exportar para os Downloads, deitar o celular, e o Voltar do sistema em cada um. Uma foto do celular em cada
+// as abas Controle e IA, exportar para os Downloads (o circuito, uma imagem, uma figura) e importar de lá, o que abre por cima e no
+// navegador, deitar o celular, e o Voltar do sistema em cada um. Uma foto do celular em cada
 // passo. Qualquer erro de JavaScript reprova.
 // uso: node pacote/android/emulador/tela.js <pasta das fotos>   (precisa do pacote playwright e do adb; o APK de teste, de debug)
 const { _android } = require("playwright");
@@ -18,6 +19,10 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   const foto = async (n) => { await pg.waitForTimeout(1200); fs.writeFileSync(path.join(SAI, `tela-${n}.png`), await cel.screenshot()); };
   const sh = async (c) => (await cel.shell(c)).toString().trim(), onde = () => pg.evaluate(() => document.querySelector('.aba[aria-selected="true"]').dataset.tab);
   const volta = async () => { await sh("input keyevent 4"); await pg.waitForTimeout(700); };   // o Voltar do sistema
+  // um texto da tela do próprio Android (o seletor de arquivos), pelo uiautomator
+  const acha = async (re) => { const x = (await sh("uiautomator dump /sdcard/u.xml > /dev/null; cat /sdcard/u.xml")).split("<node").find((no) => re.test(no)); return x && (x.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]/) || []).slice(1).map(Number); };
+  const toca = async (re, s = 12) => { for (const fim = Date.now() + s * 1000; Date.now() < fim;) { const r = await acha(re); if (r && r.length) { await sh(`input tap ${(r[0] + r[2]) >> 1} ${(r[1] + r[3]) >> 1}`); return true; } } return false; };
+  const baixado = async (re) => { let l = ""; for (let k = 0; k < 40; k++) { l = (await sh("ls -s /sdcard/Download/")).split("\n").find((x) => re.test(x) && !/^ *0 /.test(x)) || ""; if (l) return l.trim(); await pg.waitForTimeout(500); } return ""; };
   const t0 = Date.now(), seg = () => ((Date.now() - t0) / 1000).toFixed(1) + " s";
   try {
     console.log("     " + await pg.evaluate(() => `${innerWidth} × ${innerHeight}, ${navigator.userAgent.match(/Chrome\/[\d.]+/)}`));
@@ -54,8 +59,30 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.locator('.aba[data-tab="inicio"]').click(); await pg.locator("#l-exemplos .linha").first().waitFor(); ok(true, "Controle, IA e de volta ao Início");
     // exportar o .msd: o app baixa e grava nos Downloads do celular
     await pg.locator('.aba[data-tab="circuito"]').click(); await pg.locator("#mais").click(); await pg.locator("#gaveta button", { hasText: /Export/ }).click();
-    let msd = ""; for (let k = 0; k < 40 && !/\.msd/.test(msd); k++) { await pg.waitForTimeout(500); msd = await sh("ls -s /sdcard/Download/ | grep msd"); }
-    ok(/[1-9]\d* .*exemplo_buck.*\.msd$/m.test(msd), `exportar: nos Downloads (${msd || "nada"})`);
+    const msd = await baixado(/exemplo_buck\.msd$/); ok(msd, `exportar o circuito: nos Downloads (${msd || await sh("ls /sdcard/Download/") || "nada"})`);
+    // o que a página monta na hora: a imagem de um painel do Scope (data:) e uma figura (blob:), esta numa janela por cima
+    await pg.locator('.aba[data-tab="scope"]').click(); const C = pg.frameLocator("#f-scope");
+    await C.locator(".cartao .b-opc").first().click(); await C.locator(".menu-opc .o-png").click();
+    const png = await baixado(/\.png$/); ok(png, `a imagem do Scope: nos Downloads (${png || "nada"})`);
+    await pg.evaluate(() => { window.mesmaTela = 1; });
+    await C.locator(".cartao .b-opc").first().click(); let nova = pg.context().waitForEvent("page"); await C.locator(".menu-opc .o-figuras").click();
+    const fig = await nova; fig.on("pageerror", (e) => erros.push("figuras: " + e.message)); await fig.locator('[data-formato="pdf"]').waitFor(); await pg.waitForTimeout(2500); await foto("9-figuras");
+    await fig.locator('[data-formato="pdf"]').click(); const pdf = await baixado(/figura_maisim.*\.pdf$/); ok(pdf, `a figura em PDF: nos Downloads (${pdf || "nada"})`);
+    await volta(); ok(await onde() === "scope" && await pg.evaluate(() => window.mesmaTela) === 1 && fig.isClosed(), "o Voltar fecha o Figuras, e o Scope está como estava");
+    // o guia do controle, por cima; e um endereço de fora, no navegador do celular
+    await pg.locator('.aba[data-tab="controle"]').click(); nova = pg.context().waitForEvent("page"); await S.locator("#ctl-guia").click(); await nova; await pg.waitForTimeout(1500); await foto("10-guia");
+    await volta(); ok(await onde() === "controle" && await pg.evaluate(() => window.mesmaTela) === 1, "o guia do controle abre por cima, e o Voltar retorna ao Controle");
+    await sh("logcat -c"); await pg.evaluate(() => { const a = document.createElement("a"); a.id = "de-fora"; a.href = "https://maisim.org/"; a.target = "_blank"; a.textContent = "x"; a.style.cssText = "position:fixed;left:0;top:0;width:90px;height:90px;z-index:999;background:#fff"; document.body.append(a); });
+    await pg.locator("#de-fora").click(); await pg.waitForTimeout(3000);
+    const fora = await sh("logcat -d -s ActivityTaskManager | grep -m1 'android.intent.action.VIEW.*maisim.org'"); await sh("am start -n app.maisim/.MainActivity"); await pg.waitForTimeout(2000);
+    await pg.evaluate(() => document.getElementById("de-fora").remove());
+    ok(fora && await onde() === "controle" && await pg.evaluate(() => window.mesmaTela) === 1, `um endereço de fora abre no navegador do celular, e o app fica como estava${fora ? "" : " (não abriu)"}`);
+    // importar o .msd que saiu, pelo seletor de arquivos do Android
+    await pg.locator('.aba[data-tab="inicio"]').click(); await pg.locator("#imp-msd").click();
+    let achou = await toca(/text="exemplo_buck\.msd"/); if (!achou) { await foto("11-seletor"); await toca(/content-desc="(Show roots|Mostrar ra[^"]*)"/); await pg.waitForTimeout(1500); await toca(/text="Downloads?"/); achou = await toca(/text="exemplo_buck\.msd"/); }
+    const veio = achou && await pg.waitForFunction(() => /exemplo_buck/.test(document.getElementById("aviso-tx").textContent), null, { timeout: 40000 }).then(() => true, () => false); await foto("12-importado");
+    ok(veio, `importar o .msd: "${await pg.locator("#aviso-tx").textContent()}"`);
+    await pg.locator('.aba[data-tab="circuito"]').click();
     // deitado, e de pé de novo: o circuito e a barra de baixo na tela
     await sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); await pg.waitForFunction(() => innerWidth > innerHeight, null, { timeout: 20000 });
     const barra = await pg.evaluate(() => { const r = document.querySelector(".aba").getBoundingClientRect(); return r.bottom <= innerHeight + 1 && r.height > 20; });

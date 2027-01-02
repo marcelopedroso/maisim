@@ -3,19 +3,25 @@ package app.maisim
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.provider.MediaStore
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -30,6 +36,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -39,7 +46,9 @@ private const val NAVEGADOR_MIN = 94      // o Chrome mais antigo que entende as
 // WebView. Os links de fora (o site, o login da IA) abrem no navegador; o Exportar vai para os Downloads; o Importar abre o
 // seletor de arquivos do Android
 class MainActivity : Activity() {
+    private lateinit var raiz: FrameLayout
     private lateinit var web: WebView
+    private val janelas = ArrayList<WebView>()                        // o que o MaiSim abriu por cima (o Figuras, o guia), na ordem
     private lateinit var preparo: LinearLayout
     private lateinit var etapa: TextView
     private lateinit var nota: TextView
@@ -55,7 +64,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        val raiz = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#f4f4f8")) }
+        raiz = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#f4f4f8")) }
         raiz.setOnApplyWindowInsetsListener { v, ins ->               // de ponta a ponta (Android 15): as barras e o teclado
             if (android.os.Build.VERSION.SDK_INT >= 30) {             // (WindowInsets.Type e CONSUMED: Android 11+)
                 val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
@@ -84,7 +93,8 @@ class MainActivity : Activity() {
         setContentView(raiz)
         // o fundo é claro: o relógio e a bateria em escuro (no Android 15 a barra de cima é transparente, e eles sumiam)
         if (android.os.Build.VERSION.SDK_INT >= 30) android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS.let { window.insetsController?.setSystemBarsAppearance(it, it) }
-        configuraWeb()
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // o APK de teste: chrome://inspect pelo cabo
+        configuraWeb(web)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&                  // (antes do Android 13 a notificação não pede permissão)
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -93,7 +103,9 @@ class MainActivity : Activity() {
     }
 
     // a cada vez que o app aparece (e não só ao ser criado): reaberto logo depois do Parar, ele vinha para a frente sem ligar nada
+    // (o toque no ícone com ele já na tela chega pelo onNewIntent)
     override fun onStart() { super.onStart(); liga() }
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); liga() }
 
     private fun liga() { startForegroundService(Intent(this, MaiSimService::class.java)) }
 
@@ -106,9 +118,9 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this).setTitle(R.string.navegador_tit).setMessage(getString(R.string.navegador_txt, v, NAVEGADOR_MIN))
             .setPositiveButton(R.string.navegador_atualizar) { _, _ ->
                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${p.packageName}"))) }
-                catch (_: android.content.ActivityNotFoundException) {          // um celular sem a Play Store
+                catch (_: ActivityNotFoundException) {          // um celular sem a Play Store
                     try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${p.packageName}"))) }
-                    catch (_: android.content.ActivityNotFoundException) { }
+                    catch (_: ActivityNotFoundException) { }
                 }
             }.setNegativeButton(R.string.navegador_assim, null).show()
     }
@@ -119,7 +131,7 @@ class MainActivity : Activity() {
         val erro = Estado.erro
         if (Estado.pronto && !carregou) { carregou = true; web.loadUrl("$base/movel.html") }
         if (Estado.pronto) { web.visibility = View.VISIBLE; preparo.visibility = View.GONE; return }
-        if (!Estado.pronto && carregou) { carregou = false; web.visibility = View.GONE }   // parou ou religando: a tela do preparo
+        if (!Estado.pronto && carregou) { carregou = false; web.visibility = View.GONE; janelas.toList().forEach { fechaJanela(it) } }   // parou ou religando: a tela do preparo
         preparo.visibility = View.VISIBLE
         nota.visibility = if (Estado.primeira) View.VISIBLE else View.INVISIBLE      // (o recado da primeira vez, só nela)
         val mb = if (Estado.total > 0) "\n" + getString(R.string.mb_de, Estado.bytes shr 20, Estado.total shr 20) else ""
@@ -151,43 +163,99 @@ class MainActivity : Activity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun configuraWeb() {
-        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // o APK de teste: chrome://inspect pelo cabo
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
-                val host = r.url.host ?: return false
-                if (host == "127.0.0.1" || host == "localhost") return false
-                startActivity(Intent(Intent.ACTION_VIEW, r.url)); return true       // o site, o login da IA: no navegador
+    private fun configuraWeb(w: WebView) {
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.settings.setSupportMultipleWindows(true)                            // o Figuras e o guia, por cima (onCreateWindow)
+        w.addJavascriptInterface(Ponte(), "MaiSimApp")
+        w.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean = deFora(v, r.url)
+            override fun onPageStarted(v: WebView, url: String, icone: Bitmap?) {
+                if (v === web || v !in janelas || deFora(v, Uri.parse(url))) return
+                if (v.parent == null && url != "about:blank") raiz.addView(v)     // (só agora: o endereço de fora não pisca uma tela em branco)
             }
-            override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean { carregou = false; recreate(); return true }
+            // (as janelas dividem o mesmo processo: quando ele cai, cada uma é avisada, e a principal refaz a tela)
+            override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean { if (v === web) { carregou = false; recreate() }; return true }
         }
-        web.webChromeClient = object : WebChromeClient() {
+        w.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 escolha?.onReceiveValue(null); escolha = cb
                 // ".msd" não é um tipo conhecido do Android: todos os arquivos (o MaiSim confere o que veio)
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 7)
+                try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 7) }
+                catch (e: ActivityNotFoundException) { escolha = null; cb.onReceiveValue(null); avisa(e.message ?: "") }
                 return true
             }
+            // o que o MaiSim abre em outra janela (o Figuras, o guia do controle): por cima, e o Voltar fecha. Sem isto abria no
+            // lugar da tela inteira, e o circuito saía da vista
+            override fun onCreateWindow(v: WebView, dialogo: Boolean, toque: Boolean, msg: Message): Boolean {
+                val j = WebView(this@MainActivity).apply { setBackgroundColor(Color.WHITE) }
+                configuraWeb(j); janelas.add(j)
+                (msg.obj as WebView.WebViewTransport).webView = j; msg.sendToTarget(); return true
+            }
+            override fun onCloseWindow(v: WebView) { fechaJanela(v) }
         }
-        web.setDownloadListener { url, _, disp, mime, _ -> baixa(url, disp, mime) }
+        w.setDownloadListener { url, _, disp, mime, _ -> baixa(url, disp, mime); if (w !== web && w.parent == null) fechaJanela(w) }
     }
 
-    // o Exportar (.msd, imagens): o próprio app baixa, com os cookies da página, e grava nos Downloads (sem permissão)
+    // o site, o login da IA: no navegador do celular
+    private fun deFora(v: WebView, u: Uri): Boolean {
+        val host = u.host ?: return false
+        if (host == "127.0.0.1" || host == "localhost") return false
+        if (v !== web) v.stopLoading()
+        try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e: ActivityNotFoundException) { avisa(e.message ?: u.toString()) }
+        if (v !== web && v.parent == null) h.post { fechaJanela(v) }               // (a janela que só existiu para abrir o navegador)
+        return true
+    }
+
+    private fun fechaJanela(v: WebView) { if (janelas.remove(v)) { raiz.removeView(v); v.destroy() } }
+
+    private fun avisa(t: String) = h.post { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
+
+    // um arquivo novo nos Downloads (sem permissão). O tipo é o da extensão do nome: com outro tipo, o Android põe mais uma extensão
+    private fun novoArquivo(nome: String): Uri {
+        val limpo = nome.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+        val tipo = MimeTypeMap.getSingleton().getMimeTypeFromExtension(limpo.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        val cv = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, limpo); put(MediaStore.Downloads.MIME_TYPE, tipo) }
+        return contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw Exception("MediaStore")
+    }
+
+    // o Exportar (.msd): o próprio app baixa, com os cookies da página, e grava nos Downloads, com o nome que o MaiSim deu (o
+    // Android 15 trocava o .msd por .bin, e o arquivo não abria no PC)
     private fun baixa(url: String, disp: String?, mime: String?) {
-        val nome = URLUtil.guessFileName(url, disp, mime)
+        val nome = Regex("filename=\"([^\"]+)\"").find(disp ?: "")?.groupValues?.get(1) ?: URLUtil.guessFileName(url, disp, mime)
         Thread {
+            var uri: Uri? = null
             try {
                 val con = URL(url).openConnection() as HttpURLConnection
                 CookieManager.getInstance().getCookie(url)?.let { con.setRequestProperty("Cookie", it) }
-                val cv = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, nome); put(MediaStore.Downloads.MIME_TYPE, mime ?: "application/octet-stream") }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw Exception("MediaStore")
-                con.inputStream.use { ent -> contentResolver.openOutputStream(uri)!!.use { ent.copyTo(it) } }
-                h.post { Toast.makeText(this, getString(R.string.salvo, nome), Toast.LENGTH_LONG).show() }
-            } catch (e: Exception) { h.post { Toast.makeText(this, getString(R.string.erro_salvar, e.message), Toast.LENGTH_LONG).show() } }
+                con.inputStream.use { ent -> uri = novoArquivo(nome); contentResolver.openOutputStream(uri!!)!!.use { ent.copyTo(it) } }
+                avisa(getString(R.string.salvo, nome))
+            } catch (e: Exception) { uri?.let { contentResolver.delete(it, null, null) }; avisa(getString(R.string.erro_salvar, e.message)) }
         }.start()
     }
+
+    // o que a página monta na hora (uma figura, a imagem do Scope, o controle em C): o navegador de dentro do app não sabe salvar,
+    // então a página manda em pedaços (app/public/maisim-i18n.js) e daqui vai para os Downloads. Devolve false se não deu
+    inner class Ponte {
+        private val abertos = HashMap<String, Pair<Uri, OutputStream>>()
+        @JavascriptInterface @Synchronized
+        fun salva(id: String, nome: String, parte: String?, fim: Boolean): Boolean {
+            var aqui = abertos[id]
+            try {
+                if (parte == null) throw Exception(nome)                        // a página não conseguiu ler o que montou
+                if (aqui == null) aqui = novoArquivo(nome).let { it to contentResolver.openOutputStream(it)!! }.also { abertos[id] = it }
+                aqui.second.write(Base64.decode(parte, Base64.DEFAULT))
+                if (fim) { aqui.second.close(); abertos.remove(id); avisa(getString(R.string.salvo, nome)) }
+                return true
+            } catch (e: Exception) {                                             // (sem espaço, por exemplo: não deixa um arquivo pela metade)
+                abertos.remove(id); aqui?.let { runCatching { it.second.close() }; contentResolver.delete(it.first, null, null) }
+                avisa(getString(R.string.erro_salvar, e.message)); return false
+            }
+        }
+    }
+
+    // (refeita, quando o Android fecha o processo do navegador para liberar memória: a tela de antes não fica viva por trás da nova)
+    override fun onDestroy() { h.removeCallbacksAndMessages(null); janelas.toList().forEach { fechaJanela(it) }; raiz.removeView(web); web.destroy(); super.onDestroy() }
 
     @Deprecated("Activity sem AndroidX")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -199,6 +267,7 @@ class MainActivity : Activity() {
     @Deprecated("o voltar do sistema: a página fecha o que está aberto ou volta ao Início; nele, o app vai para trás (o MaiSim continua ligado)")
     override fun onBackPressed() {
         if (web.visibility != View.VISIBLE) { moveTaskToBack(true); return }
+        janelas.lastOrNull { it.parent != null }?.let { fechaJanela(it); return }
         web.evaluateJavascript("!!(window.maisimVoltar && maisimVoltar())") { if (it != "true") moveTaskToBack(true) }
     }
 }

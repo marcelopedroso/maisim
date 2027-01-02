@@ -54,6 +54,13 @@ sistema 'pkill -9 -f simu/servidor[.]py'; espera 20 caiu || falhou "matar o simu
 espera 90 no_ar || falhou "só o simulador fechado: não voltou"
 funciona || { tail -5 "$SAI/fumaca.txt"; falhou "só o simulador fechado: voltou, mas não roda"; }
 echo "OK    só o simulador fechado: voltou, e os exemplos rodam"
+# e só o processo do navegador de dentro do app (é dos primeiros que o Android fecha, sem memória): a tela se refaz sozinha
+pid=$(sistema 'pidof app.maisim' | tr -d '\r'); sistema 'pkill -9 -f sandboxed[_]process'
+adb forward tcp:9333 "localabstract:webview_devtools_remote_$pid" > /dev/null
+tela_de_volta() { [ "$(curl -s -m 3 http://127.0.0.1:9333/json/list | grep -c '"url": *"http://127.0.0.1:7300/movel.html"')" = 1 ]; }
+sleep 4; espera 60 tela_de_volta || falhou "só o navegador do app fechado: a tela não voltou"
+[ "$(sistema 'pidof app.maisim' | tr -d '\r')" = "$pid" ] || falhou "só o navegador do app fechado: o app caiu junto"
+echo "OK    só o navegador do app fechado: a tela voltou"
 # o Parar da notificação não deixa nada para trás, nem quando vem no meio da partida; e o Religar liga de novo
 pede() { sistema "am startservice -n app.maisim/.MaiSimService -a $1" > /dev/null; }
 nada_no_ar() { [ -z "$(sistema 'pgrep -f "libproot[.]so|/root/maisim[-]app"')" ]; }
