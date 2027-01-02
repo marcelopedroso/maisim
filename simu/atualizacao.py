@@ -35,7 +35,9 @@ novidade é um commit que o daqui não tem (o número da versão pode ser o mesm
 Atualizar: com o código sem mudanças à mão, vai para o commit novo (o main local avança; um commit solto vai para o
 novo), monta o Gecko de novo só se os patches mudaram (o código volta ao de antes se não montar) e reinicia pelo lançador
 (--parar e o mesmo modo de antes; a página aberta recarrega sozinha, sem outra janela)."""
+import errno
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -47,6 +49,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -62,6 +65,7 @@ DE_FORA = ("online", "loja")         # a versão é trocada por outro (a platafo
 INTERVALO = 6 * 3600
 PRAZO = 8                            # s: a consulta das releases (sem rede: desiste rápido)
 TETO = 2 << 30                       # bytes: o maior arquivo aceito
+TENTATIVAS, ESPERA = 10, 2           # o download sem rede: quantas vezes seguidas sem avançar (uns 2 min) e a 1ª espera, em s
 WIN = os.name == "nt"
 PRAZO_GIT = 60                       # s: o git fetch (sem rede: desiste)
 REF = "refs/remotes/maisim-atualiza/main"   # o main do remoto, buscado aqui (sem mexer no origin/main de quem programa)
@@ -217,11 +221,30 @@ def escolhe(releases, canal, atual, tipo):
     return melhor
 
 
-def _abre(url, prazo):
-    """Um endereço http(s), file:// ou um caminho de arquivo (os testes)."""
+def _abre(url, prazo, desde=0):
+    """Um endereço http(s), file:// ou um caminho de arquivo (os testes); desde: só o que vem a partir desse byte (Range)."""
     if not re.match(r"^[a-z]+://", url):
         url = Path(url).resolve().as_uri()
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "MaiSim"}), timeout=prazo)
+    cab = {"Accept": "application/vnd.github+json", "User-Agent": "MaiSim", **({"Range": f"bytes={desde}-"} if desde else {})}
+    return urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=prazo)
+
+
+def _insiste(faz, avanco=lambda: 0):
+    """Chama faz() de novo enquanto a internet falha (a espera vai de 2 a 15 s); desiste depois de TENTATIVAS seguidas sem
+    avançar nada. Um arquivo que não existe (404) ou o disco cheio não são a internet: o erro sai na hora."""
+    seguidas, visto = 0, avanco()
+    while True:
+        try:
+            return faz()
+        except (OSError, http.client.HTTPException) as e:
+            if getattr(e, "errno", None) == errno.ENOSPC or (isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code not in (408, 429)):
+                raise
+            if avanco() > visto:
+                seguidas, visto = 0, avanco()
+            seguidas += 1
+            if seguidas >= TENTATIVAS:
+                raise
+            time.sleep(min(ESPERA * 2 ** (seguidas - 1), 15))
 
 
 def le_releases(url=None, prazo=PRAZO):
@@ -236,29 +259,42 @@ def sha_do_texto(txt):
 
 
 def baixa(url, destino, sha_url, progresso=None, prazo=30):
-    """Baixa url para destino conferindo o SHA-256 do .sha256 (sha_url); não bateu (ou falhou): apaga e levanta ValueError."""
+    """Baixa url para destino conferindo o SHA-256 do .sha256 (sha_url); não bateu (ou falhou): apaga e levanta ValueError.
+    Se a internet cai no meio, espera e continua de onde parou (no celular, são 173 MB)."""
     if not os.environ.get("MAISIM_RELEASES_URL") and not (url.startswith(BAIXAR) and sha_url.startswith(BAIXAR)):
         raise ValueError(lingua.tr("atualiza.origem", url=url))
-    with _abre(sha_url, prazo) as r:
-        esperado = sha_do_texto(r.read(4096).decode("utf-8", "replace"))
+
+    def le_sha():
+        with _abre(sha_url, prazo) as r:
+            return sha_do_texto(r.read(4096).decode("utf-8", "replace"))
+    esperado = _insiste(le_sha)
     if not esperado:
         raise ValueError(lingua.tr("atualiza.sem_sha"))
     destino = Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
     h, feito = hashlib.sha256(), 0
     try:
-        with _abre(url, prazo) as r, open(destino, "wb") as f:
-            total = int(r.headers.get("Content-Length") or 0)
-            while True:
-                bloco = r.read(1 << 20)
-                if not bloco:
-                    break
-                feito += len(bloco)
-                if feito > TETO:
-                    raise ValueError(lingua.tr("atualiza.grande"))
-                h.update(bloco); f.write(bloco)
-                if progresso:
-                    progresso(feito, total)
+        with open(destino, "wb") as f:
+            def pedaco():
+                nonlocal h, feito
+                with _abre(url, prazo, feito) as r:
+                    if feito and getattr(r, "status", None) != 206:      # um servidor sem Range manda tudo de novo
+                        f.seek(0); f.truncate(); h, feito = hashlib.sha256(), 0
+                    resto = int(r.headers.get("Content-Length") or 0)
+                    total = feito + resto if resto else 0
+                    while True:
+                        bloco = r.read(1 << 20)
+                        if not bloco:
+                            break
+                        feito += len(bloco)
+                        if feito > TETO:
+                            raise ValueError(lingua.tr("atualiza.grande"))
+                        h.update(bloco); f.write(bloco)
+                        if progresso:
+                            progresso(feito, total)
+                    if total and feito < total:                        # a conexão fechou antes do fim
+                        raise ConnectionError(f"{feito >> 20} / {total >> 20} MB")
+            _insiste(pedaco, lambda: feito)
         if h.hexdigest() != esperado:
             raise ValueError(lingua.tr("atualiza.sha_nao_bate", arq=destino.name))
     except BaseException:

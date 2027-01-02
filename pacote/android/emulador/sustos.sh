@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Os sustos do app do MaiSim num Android emulado (como o prova.sh): o Android mata o app no meio de montar a base, no meio do
+# download e no meio de instalar; o pacote chega estragado; o celular não tem espaço. Em cada um, abrir de novo (ou tocar em
+# Tentar de novo) resolve, sem baixar o que já veio; e os circuitos de quem usa ficam onde estavam.
+# uso: pacote/android/emulador/sustos.sh <versão da API> <app-debug.apk, x86_64> <MaiSim-….tar.gz, x86_64> <pasta das fotos e dos registros>
+set -uo pipefail
+R="$(cd "$(dirname "$0")/../../.." && pwd)"; API=$1; APK=$2; PAC=$3; SAI=$4
+. "$R/pacote/android/emulador/_android.sh"
+TAM=$(stat -c %s "$PAC"); BASE=files/ubuntu; PEDACO="files/$(basename "$PAC").parte"
+tem() { [ "$(dentro "[ -e $1 ] && echo sim")" = sim ]; }
+tamanho() { dentro "stat -c %s $1 2> /dev/null" | tr -d '\r'; }
+liga_android; servidor devagar
+adb install -r -g "$APK" > /dev/null || falhou "o APK não instalou"
+
+abre_app; espera 60 tem $BASE/usr/bin || falhou "a base não começou a ser montada"
+mata_app; tem $BASE/.maisim-ok && echo "(a base já estava pronta quando o app morreu)"
+abre_app; espera 120 tem $BASE/.maisim-ok || falhou "morto ao montar a base: não montou de novo"
+echo "OK    morto no meio de montar a base: abrir de novo monta"
+
+espera 120 tem "$PEDACO" || falhou "o download não começou"
+mais_de() { [ "$(tamanho "$PEDACO" || echo 0)" -gt "$1" ] 2> /dev/null; }
+espera 120 mais_de $((TAM / 4)) || falhou "o download não andou"
+mata_app; veio=$(tamanho "$PEDACO"); abre_app
+espera 60 grep -qE " (ini|caiu|desistiu|inteiro|parcial) $veio " "$SAI/servidor.txt" || falhou "morto no download em $veio: não continuou dali"
+echo "OK    morto no meio do download: continuou do byte $veio de $TAM"
+
+espera 300 tem $BASE/root/.maisim-app.novo/maisim-app/AppRun || espera 5 tem $BASE/root/maisim-app/AppRun || falhou "a instalação não começou"
+mata_app; tem $BASE/root/maisim-app/AppRun && echo "(já estava instalado quando o app morreu)"
+abre_app; espera 600 no_ar || falhou "morto ao instalar: não ligou depois"
+echo "OK    morto no meio de instalar: abrir de novo liga o MaiSim"
+
+# um circuito de quem usa, e uma base perdida (o pior caso): o circuito fica
+dentro 'echo circuito > files/MaiSim/meu.ipes'; mata_app
+dentro "rm -rf $BASE/.maisim-ok $BASE/root/maisim-app $BASE/root/.cache"
+# sem espaço: enche o disco até sobrarem uns 400 MB; a tela diz, e com espaço de novo o Tentar de novo resolve
+livre=$(adb shell df /data | awk 'END { print int($4 / 1024) }'); adb shell "dd if=/dev/zero of=/data/local/tmp/cheio bs=1048576 count=$((livre - 400))" > /dev/null 2>&1
+abre_app; espera 40 tela_diz 'GB (to set up|para montar)' || falhou "sem espaço: a tela não disse"
+foto sustos-sem-espaco; adb shell rm /data/local/tmp/cheio
+# e, com o espaço de volta, o pacote chega estragado uma vez: o app percebe pelo SHA-256 e avisa; de novo, vem certo
+servidor estragado; toca() { local p; p=$(adb exec-out uiautomator dump /dev/tty 2> /dev/null | tr '>' '\n' | grep -iE "$1" | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | head -1); [ -n "$p" ] && adb shell input tap $(echo "$p" | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }'); }
+toca 'text="(Try again|Tentar de novo)"' || falhou "sem o botão Tentar de novo"
+espera 200 tela_diz 'SHA-256' || falhou "um pacote estragado passou"
+foto sustos-estragado; servidor; toca 'text="(Try again|Tentar de novo)"' || falhou "sem o botão Tentar de novo"
+espera 600 no_ar || falhou "depois do pacote estragado, não ligou"
+[ "$(dentro 'cat files/MaiSim/meu.ipes' | tr -d '\r\n')" = circuito ] || falhou "o circuito de quem usa sumiu"
+echo "OK    sem espaço e com o pacote estragado: a tela diz, o Tentar de novo resolve e o circuito continua lá"
+echo "Android $API: os sustos ok"
