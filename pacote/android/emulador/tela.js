@@ -9,7 +9,9 @@ let falhas = 0;
 const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!c) falhas++; };
 (async () => {
   const [cel] = await _android.devices();
-  const pg = await (await cel.webView({ pkg: "app.maisim" }, { timeout: 60000 })).page(), erros = [];
+  // (pelo nome do soquete: por "pkg", o Playwright confunde o app com os processos que ele abriu, o proot e o MaiSim)
+  const pid = (await cel.shell("pidof app.maisim")).toString().trim().split(/\s+/)[0];
+  const pg = await (await cel.webView({ socketName: `webview_devtools_remote_${pid}` }, { timeout: 60000 })).page(), erros = [];
   pg.setDefaultTimeout(60000);
   pg.on("pageerror", (e) => erros.push(e.message));
   const foto = async (n) => { await pg.waitForTimeout(1200); fs.writeFileSync(path.join(SAI, `tela-${n}.png`), await cel.screenshot()); };

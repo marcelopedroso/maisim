@@ -33,6 +33,19 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       if (await primeiro([["descartar", tem(botaoDescartar())], ["abriu", abriu]]) !== "descartar") return false;
       await botaoDescartar().first().tap(); return true;
     };
+    // o simulador ainda ligando quando a página abre (no Android, na primeira abertura): a lista diz que ele está ligando, tenta de
+    // novo sozinha, e os exemplos e a versão aparecem sem tocar em nada (antes, a lista ficava vazia)
+    const cedo = await ctx.newPage(); let ligado = false, cedoN = 0;
+    cedo.on("pageerror", (e) => erros.push(e.message));
+    await cedo.route("**/maisim/simu/**", (r) => { cedoN++; return ligado ? r.continue() : r.fulfill({ status: 502, contentType: "text/plain", body: "desligado" }); });
+    await cedo.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" }); await cedo.waitForTimeout(2500);
+    ok(/Ligando o simulador/.test(await cedo.locator("#l-exemplos").textContent()) && cedoN >= 3, `o simulador ainda desligado: "${await cedo.locator("#l-exemplos").textContent()}" (${cedoN} pedidos)`);
+    ligado = true;
+    await cedo.locator("#l-exemplos .linha").nth(4).waitFor({ timeout: 8000 }).catch(() => {});
+    ok(await cedo.locator("#l-exemplos .linha").count() >= 5, `ele ligou: ${await cedo.locator("#l-exemplos .linha").count()} exemplos, sem tocar em nada`);
+    await cedo.waitForFunction(() => /MaiSim \d/.test(document.getElementById("atu-v").textContent), null, { timeout: 8000 }).catch(() => {});
+    ok(/MaiSim \d/.test(await cedo.locator("#atu-v").textContent()), `e a versão: "${await cedo.locator("#atu-v").textContent()}"`);
+    await cedo.close();
     await pg.goto(PAGINA_URL + "/movel.html", { waitUntil: "load" }); await pg.waitForTimeout(1500);
     const exemplos = await pg.locator("#l-exemplos .linha").count();
     ok(exemplos >= 5, `Início: ${exemplos} exemplos do servidor na lista`);

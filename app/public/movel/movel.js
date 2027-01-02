@@ -43,7 +43,18 @@
   // ── o Início: os circuitos do servidor (os seus e os exemplos), como na tela inicial do PC ──
   const nomeDe = (arq) => (arq || "").split("/").pop().replace(/\.ipes$/, "");
   const quando = (s) => { const d = Date.now() / 1000 - s; return d < 3600 ? maisimI18n.hora(s * 1000) : maisimI18n.data(s * 1000, { day: "2-digit", month: "2-digit" }); };
-  async function carregaModelos() { try { const r = await fetch("/maisim/simu/modelos"); est.modelos = await r.json(); } catch (e) { est.modelos = []; } listaModelos(); carregaComp(); }
+  // no celular, o simulador leva uns segundos a mais que a página para ligar: enquanto ele não responde, a lista diz isso e a
+  // página tenta de novo (sem isto, na primeira abertura os exemplos ficavam vazios até alguém trocar de aba)
+  let vezMod = 0;
+  async function carregaModelos() {
+    const minha = ++vezMod; let esperou = false;
+    for (;;) {
+      try { const r = await fetch("/maisim/simu/modelos"); if (!r.ok) throw new Error(r.status); const l = await r.json(); if (minha !== vezMod) return; est.modelos = l; break; }
+      catch (e) { if (minha !== vezMod) return; esperou = est.ligando = true; listaModelos(); await new Promise((f) => setTimeout(f, 1000)); if (minha !== vezMod) return; }
+    }
+    est.ligando = false; listaModelos(); carregaComp();
+    if (esperou) { carregaVersao(); carregaAberto(); }     // (também perguntaram cedo demais)
+  }
   // Compartilhados comigo: os circuitos que outras pessoas compartilharam com a sua conta (o grupo só aparece se houver).
   // Abrir traz a versão mais nova para a pasta dele (fora dos seus) e abre no editor
   est.comp = [];
@@ -79,8 +90,8 @@
     const linha = (m, icone) => { const b = el("button", { class: "linha", type: "button", html: `<span class="ic">${IC(icone)}</span>` },
       el("span", { class: "tx" }, el("b", null, nomeDe(m.arq)), el("span", null, m.grupo && m.id_grupo !== "exemplos" ? `${m.grupo} · ${tr("mv.alterado", { quando: quando(m.alterado) })}` : tr("mv.alterado", { quando: quando(m.alterado) }))));
       b.onclick = () => abre(m.arq); return b; };
-    $("l-meus").replaceChildren(...(meus.length ? meus.map((m) => linha(m, '<path d="M3 12h4l2-6 4 12 2-6h6"/>')) : [el("div", { class: "vazio-lista" }, tr("mv.nenhum"))]));
-    $("l-exemplos").replaceChildren(...ex.map((m) => linha(m, '<path d="M4 6h6l3 4h7M4 18h16M13 10v8"/>')));
+    $("l-meus").replaceChildren(...(meus.length ? meus.map((m) => linha(m, '<path d="M3 12h4l2-6 4 12 2-6h6"/>')) : [el("div", { class: "vazio-lista" }, tr(est.ligando ? "mv.ligando" : "mv.nenhum"))]));
+    $("l-exemplos").replaceChildren(...(est.ligando && !ex.length ? [el("div", { class: "vazio-lista" }, tr("mv.ligando"))] : ex.map((m) => linha(m, '<path d="M4 6h6l3 4h7M4 18h16M13 10v8"/>'))));
   }
   $("busca").oninput = () => { listaModelos(); listaComp(); };
   // importar um .msd (o mesmo caminho da tela inicial do PC): a prévia, e grava tudo o que veio (com outro nome, se já existe)
