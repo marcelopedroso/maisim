@@ -59,9 +59,9 @@ sozinho na primeira abertura.
 - **Linux ARM (aarch64), experimental**: o mesmo, com o `MaiSim-aarch64.AppImage`. Mais lento que num PC (um Raspberry
   Pi 5 roda os exemplos; rodadas longas demoram mais).
 - **Android 10+ (ARM de 64 bits), experimental**: instale o `MaiSim-Android.apk` (o Android pede uma vez para permitir
-  instalar pelo navegador) e abra. Na primeira abertura ele baixa e monta uma base Linux e o MaiSim (uns 200 MB, alguns
-  minutos, com internet), e o MaiSim abre no app do celular: abas Início, Circuito, Scope, Controle e IA, feitas para o
-  toque. Roda tudo no próprio celular. Os circuitos ficam no app; Início → Ajustes → Atualizar atualiza o MaiSim; Exportar
+  instalar pelo navegador) e abra. Na primeira abertura ele monta a base Linux que vem dentro do app e baixa o MaiSim (uns
+  175 MB, alguns minutos; se a internet cair, continua de onde parou). Precisa de 1 GB livre. Depois o MaiSim abre no app do
+  celular: abas Início, Circuito, Scope, Controle e IA, feitas para o toque. Roda tudo no próprio celular. Os circuitos ficam no app; Início → Ajustes → Atualizar atualiza o MaiSim; Exportar
   `.msd` leva um circuito, o controle e as rodadas para o PC. Sem Termux. (Quem desenvolve ainda pode rodar num Ubuntu
   dentro do [Termux](https://termux.dev): `curl -fsSL https://raw.githubusercontent.com/marcelopedroso/maisim/main/pacote/android/instala.sh | bash`.)
 - **IA (opcional):** uma conta Claude. No Windows, o MaiSim instala o Claude Code para você, pela janela de contas da IA.

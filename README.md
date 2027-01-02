@@ -60,8 +60,9 @@ itself up on first launch.
 - **Linux ARM (aarch64), experimental**: the same, with `MaiSim-aarch64.AppImage`. Slower than on a PC (a Raspberry Pi 5
   runs the examples; long runs take longer).
 - **Android 10+ (64-bit ARM), experimental**: install `MaiSim-Android.apk` (Android asks once to allow installing from
-  your browser) and open it. The first launch downloads and sets up a Linux base and MaiSim (about 200 MB, a few minutes,
-  with internet), then MaiSim opens in the phone app: tabs for Home, Circuit, Scope, Control and AI, made for touch. It
+  your browser) and open it. The first launch sets up the Linux base that comes inside the app and downloads MaiSim (about
+  175 MB, a few minutes; if the internet drops, it goes on from where it stopped). It needs 1 GB of free space. Then MaiSim
+  opens in the phone app: tabs for Home, Circuit, Scope, Control and AI, made for touch. It
   runs entirely on the phone. Your circuits stay in the app; Home → Settings → Update updates MaiSim; Export `.msd` takes
   a circuit, its control and runs to the PC. No Termux needed. (Developers can still run it in an Ubuntu inside
   [Termux](https://termux.dev): `curl -fsSL https://raw.githubusercontent.com/marcelopedroso/maisim/main/pacote/android/instala.sh | bash`.)

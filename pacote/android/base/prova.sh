@@ -3,7 +3,8 @@
 # (a pasta maisim-app do .tar.gz) sobe dentro dela, como root, e passa o mesmo teste de fumaça do Linux (o buck, o PDF do
 # Figuras, o controle em C, os exemplos). Se faltasse algo na base, o AppRun tentaria o apt, que sem rede falha.
 # Com PROOT=1, em vez do docker, o proot do Termux com as opções do app (Proot.kt), como no celular: compilado aqui, do mesmo
-# commit da fonte do que vai no APK (o do APK é ligado ao Android e não roda num Linux comum). Pede o sudo (a rede desligada).
+# commit da fonte do que vai no APK (o do APK é ligado ao Android e não roda num Linux comum). Pede o sudo (a rede
+# desligada), o gcc, o make e o libtalloc-dev.
 # uso: [PROOT=1] pacote/android/base/prova.sh <base.tar.gz> <pasta do pacote: maisim-app, ou pacote/.build/MaiSim.AppDir>
 set -euo pipefail
 R="$(cd "$(dirname "$0")/../../.." && pwd)"

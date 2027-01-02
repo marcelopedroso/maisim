@@ -6,6 +6,13 @@ Each pull request adds its line under **Unreleased**; a release moves them under
 
 ## [Unreleased]
 
+### Changed
+- **Android: the first launch downloads one file, and goes on from where it stopped** (#N; `pacote/android/base/monta.sh`, `pacote/android/apk/app/src/main/java/app/maisim/Instalador.kt`, `pacote/android/apk/app/src/main/java/app/maisim/MainActivity.kt`, `pacote/android/apk/app/src/main/java/app/maisim/MaiSimService.kt`, `pacote/android/apk/app/build.gradle.kts`, `pacote/android/apk/NOTICE.md`, `pacote/android/apk/LEIA.md`): the app used to download an Ubuntu base, up to 74 packages and then MaiSim, about 300 MB from three servers, and started a file over when the internet dropped. The Linux base (Debian 13) now comes inside the app, already with everything MaiSim needs, and only MaiSim is downloaded (about 175 MB). If the internet drops, the download waits and goes on from the same point, and the screen shows how many MB have arrived. The screen stays on while the app gets ready, and each error says what happened. Phones already set up stay as they are.
+- **The Android app is opened on an Android before each release** (#N; `pacote/android/emulador/`, `pacote/android/base/prova.sh`, `.github/workflows/pacotes.yml`, `pacote/linux/fumaca.sh`, `pacote/fumaca_api.py`): until now the app was only built. The packages workflow now installs it on Android 10 and Android 15 (emulated), drops the download twice, runs the examples and opens it again; and runs MaiSim on the app's Linux base on ARM, with no network.
+
+### Fixed
+- **Control in C works on the newest Linux systems** (#N; `pacote/tcc.sh`, `pacote/tcc-pilha.patch`): with glibc 2.41 or newer (Debian 13, Ubuntu 25.04, Fedora 42), a run with its control in C stopped with "cannot enable executable stack as shared object requires". The compiler that comes with MaiSim now marks the library it makes as not needing it. The compiled code is the same.
+
 ## [0.10.1] - 2027-01-01
 
 ### Fixed
