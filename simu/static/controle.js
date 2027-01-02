@@ -35,8 +35,8 @@ function tentaMonaco() {
     const prazo = setTimeout(() => falha(Object.assign(new Error(tr("ctl.monaco_falhou")), { demorou: true })), 15000);
     fetch(`${MONACO_LOCAL}/loader.js`).then((r) => r.ok, () => false).then((local) => { if (local) MONACO = MONACO_LOCAL; carrega(); });
     function carrega() {
-    window.MonacoEnvironment = { getWorkerUrl: () => `data:text/javascript;charset=utf-8,${encodeURIComponent(
-      `self.MonacoEnvironment = { baseUrl: "${MONACO}/../" }; importScripts("${MONACO}/base/worker/workerMain.js");`)}` };
+    window.MonacoEnvironment = { getWorkerUrl: () => URL.createObjectURL(new Blob([   // um blob é desta página: no MaiSim Online, o pedido leva a sessão
+      `self.MonacoEnvironment = { baseUrl: "${MONACO}/../" }; importScripts("${MONACO}/base/worker/workerMain.js");`], { type: "text/javascript" })) };
     const s = document.createElement("script"); s.src = `${MONACO}/loader.js`;
     s.onload = () => { window.require.config({ paths: { vs: MONACO } });
       window.require(["vs/editor/editor.main"], () => { clearTimeout(prazo); ok(window.monaco); }, (e) => { clearTimeout(prazo); falha(e); }); };

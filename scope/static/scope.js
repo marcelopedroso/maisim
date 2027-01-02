@@ -1889,7 +1889,7 @@ function adicionaSecao(titulo, posicao, recolhida) {
   const s = { tipo: "secao", titulo, recolhida: !!recolhida };
   const el = document.createElement("div"); el.className = "secao";
   el.innerHTML = `<span class="b-arrasta" draggable="true" title="${escH(tr("scope.s.t_arrasta"))}" data-tr-title="scope.s.t_arrasta">⠿</span><button class="b-rec">${ICONE_SETA}</button>
-    <input class="titulo-secao" type="text"><span class="n-rec"></span><button class="b-mais" title="${escH(tr("scope.s.t_mais"))}" data-tr-title="scope.s.t_mais" data-tr="scope.h.painel">${escH(tr("scope.h.painel"))}</button>
+    <input class="titulo-secao" type="text" title="${escH(tr("scope.p.t_titulo"))}" data-tr-title="scope.p.t_titulo"><span class="n-rec"></span><button class="b-mais" title="${escH(tr("scope.s.t_mais"))}" data-tr-title="scope.s.t_mais" data-tr="scope.h.painel">${escH(tr("scope.h.painel"))}</button>
     <button class="b-rem" title="${escH(tr("scope.s.t_rem"))}" data-tr-title="scope.s.t_rem">✕</button><span class="dica" data-tr="scope.s.dica">${escH(tr("scope.s.dica"))}</span>`;
   s.el = el;
   const tit = el.querySelector(".titulo-secao"); tit.value = titulo;

@@ -128,6 +128,9 @@ baixo, alto = (mc.design(p, "type3", 2e3, 55, 1e-5, fp=x) for x in (None, 30e3))
 ma = mc.Loop(p, alto, 1e-5).margins()
 ok(alto.fp1 == alto.fp2 == 30e3 and abs(ma["fc"] - 2e3) < 1e-6 and abs(ma["pm"] - 55) < 1e-6 and alto.ki > 1.8 * baixo.ki and erro("fp", lambda: mc.design(p, "type3", 2e3, 55, 1e-5, fp=1e3)),
    f"com os polos fixados em 30 kHz, o mesmo cruzamento e a mesma margem, com o ki {alto.ki / baixo.ki:.1f} vezes maior")
+buck = mc.tf(50, "1 + 5e-5 s + 1e-7 s^2")                     # o resto da conta em z = -1 (1e-20) não pode virar margem
+gms = [mc.Loop(buck, mc.Compensator(c.ki * g, c.fz1, c.fz2, c.fp1, c.fp2), 1e-5).margins()["gm"] for c in [mc.design(buck, "type3", 2.5e3, 50, 1e-5)] for g in np.geomspace(1, 12, 40)]
+ok(all(g < 100 or g == math.inf for g in gms) and gms[0] > 1 and math.inf in gms, f"acima do ganho crítico não sobra margem de ganho, nem um número gigante (de {gms[0]:.2f} vezes a {gms[-1]})")
 ok(pior_g < 1e-6, f"a margem de ganho do Bode é o ganho que leva um polo à fronteira (diferença {pior_g:.0e})")
 ok(degraus == 12, "o degrau, com o compensador.py: abaixo do ganho crítico assenta, acima cresce (12 malhas)")
 ok(all(erro(k, f) for k, f in (

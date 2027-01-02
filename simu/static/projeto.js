@@ -475,7 +475,7 @@ const projeto = (() => {
     no_("line", { x1: P.L, x2: P.R, y1: P.Y.vai(-180), y2: P.Y.vai(-180), class: "ref" }, P.svg);
     curva(P, f, b.fase, "c1");
     if (m.fc) { const x = F.X.vai(m.fc), fase = m.pm - 180;
-      if (m.gm && m.fg) { const xg = F.X.vai(m.fg), y = -20 * Math.log10(m.gm); no_("line", { x1: xg, x2: xg, y1: F.Y.vai(0), y2: F.Y.vai(y), class: "margem" }, F.g); rotulo(F, xg + 8, F.Y.vai(y / 2) + 4, `${dec(m.gm)}×`); }
+      if (m.estavel && m.gm && m.fg) { const xg = F.X.vai(m.fg), y = -20 * Math.log10(m.gm); no_("line", { x1: xg, x2: xg, y1: F.Y.vai(0), y2: F.Y.vai(y), class: "margem" }, F.g); rotulo(F, xg + 8, F.Y.vai(y / 2) + 4, `${dec(m.gm)}×`); }
       no_("line", { x1: x, x2: x, y1: F.Y.vai(0), y2: F.B, class: "guia" }, F.svg); no_("line", { x1: x, x2: x, y1: P.T, y2: P.Y.vai(Math.max(fase, -180)), class: "guia" }, P.svg);
       no_("line", { x1: x, x2: x, y1: P.Y.vai(-180), y2: P.Y.vai(fase), class: "margem" }, P.g);
       rotulo(F, x + 11, F.Y.vai(0) - 9, hz(m.fc)); rotulo(P, x - 10, P.Y.vai(fase / 2 - 90) + 4, `${dec(m.pm, 0)}°`, "end");
@@ -679,10 +679,11 @@ const projeto = (() => {
   // larga: por cima do desenho, da barra de cima para baixo (a caixa muda de lugar na página; o painel Controle continua aberto
   // atrás, e fechá-lo a fecha). A escolha fica no navegador; sem escolha, ela abre larga quando o painel é estreito
   const LARGA = "maisim-simu-projeto-larga", larga = () => caixa().parentElement === document.body;
+  function encosta() { const h = document.querySelector("header").getBoundingClientRect(), z = tamanho(); Object.assign(caixa().style, { left: `${h.width ? h.left / z : 0}px`, top: `${h.bottom / z}px` }); }
   function alarga(on) {
     const el = caixa(); on = on && !MOVEL;
     if (on !== larga()) { if (on) document.body.appendChild(el); else $("ctl-tabela").before(el); }
-    if (on) { const h = document.querySelector("header").getBoundingClientRect(), z = tamanho(); Object.assign(el.style, { left: `${h.width ? h.left / z : 0}px`, top: `${h.bottom / z}px` }); } else el.style.left = el.style.top = "";
+    if (on) encosta(); else el.style.left = el.style.top = "";
     el.classList.toggle("larga", on); const b = q("#pj-larga"); b.hidden = MOVEL; b.textContent = on ? "⤡" : "⤢"; b.title = tr(on ? "proj.t_estreita" : "proj.t_larga"); b.setAttribute("aria-label", b.title); b.setAttribute("aria-pressed", String(on));
     desenha();
   }
@@ -693,7 +694,7 @@ const projeto = (() => {
     if (nova || !larga()) alarga(!!doTrilho || largaDeInicio()); poeFecha();
     if (!st.r) st.est = { ...((ctl.dados && ctl.dados.controle.projeto) || {}) };
     if (!tam && typeof ResizeObserver === "function") { let w = 0, a = 0; tam = new ResizeObserver(() => { const n = caixa().clientWidth, h = caixa().clientHeight; if (n && (Math.abs(n - w) > 3 || Math.abs(h - a) > 3)) { w = n; a = h; desenha(); } }); tam.observe(caixa()); }
-    if (!abre.vigia && typeof ResizeObserver === "function") { abre.vigia = new ResizeObserver(() => { caixa().classList.toggle("sem-painel", larga() && !doTrilho && !$("painel-controle").offsetWidth); }); abre.vigia.observe($("painel-controle")); }
+    if (!abre.vigia && typeof ResizeObserver === "function") { abre.vigia = new ResizeObserver(() => { caixa().classList.toggle("sem-painel", larga() && !doTrilho && !$("painel-controle").offsetWidth); if (larga()) encosta(); }); abre.vigia.observe($("painel-controle")); abre.vigia.observe(document.querySelector("header")); }   // a barra de cima ganha e perde linhas (o aviso de uma rodada)
     desenha(); pede();
   }
   // pelo trilho (o item Controle): a tela larga, como uma página do MaiSim. O painel Controle, se estava fechado, abre atrás e fecha

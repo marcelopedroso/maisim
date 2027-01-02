@@ -25,7 +25,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       for (let k = 0; k < 60 && !(await pg.evaluate(() => typeof dados !== "undefined" && dados && dados.editor)); k++) { if (await pg.$(".modal-fundo")) await pg.click(".modal .m-ok"); await pg.waitForTimeout(400); }
       await pg.evaluate(() => mostraDoca("controle")); await pg.waitForFunction(() => ctl.carregado && ctl.editor, null, { timeout: 30000 });
       if (await pg.evaluate(() => $("ctl-projeto").hidden)) await pg.click("#ctl-proj-bt"); await calma(); };
-    const R = (f) => pg.evaluate(f), txt = (s) => pg.textContent(s);
+    const R = (f, a) => pg.evaluate(f, a), txt = (s) => pg.textContent(s);
     const simula = async () => {                         // Simular e comparar, com a janela do degrau, se aparecer
       await R(() => { projeto.estado.comp = null; projeto.estado.compMsg = ""; }); await pg.click("#pj-simula");
       await pg.waitForFunction(() => document.querySelector(".modal") || projeto.estado.simulando || projeto.estado.comp || projeto.estado.compMsg, null, { timeout: 30000 }); await pg.waitForTimeout(300);   // o que vier primeiro: a janela ou a rodada
@@ -40,6 +40,14 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
       resumo: $("pj-resumo").textContent, sinc: $("pj-sinc").className, cols: new Set([...document.querySelectorAll(".pj-form, .pj-explica, .pj-direita")].map((x) => Math.round(x.getBoundingClientRect().left))).size, vaza: [...document.querySelectorAll("#ctl-projeto .pj-cartao")].filter((x) => x.scrollWidth > x.clientWidth + 1).length, tex: !!document.querySelector("#pj-gs .katex") }; });
     ok(v.larga && v.cobre && v.cols === 3 && !v.vaza && v.tex, `aberta por cima do desenho, em três colunas, sem nada cortado (${Math.round(v.w)} px)`);
     ok(/2,5 kHz/.test(v.resumo) && /55°/.test(v.resumo) && /4,3×/.test(v.resumo) && /\bok\b/.test(v.sinc) && /código em C usam/.test(await txt("#pj-sinc")), `os ganhos do painel: ${v.resumo.trim()}; sincronizado`);
+    // a barra de cima muda de altura sem a janela mudar: a tela do projeto acompanha; o editor de código com o processo auxiliar dele
+    const enc = () => R(() => { const c = $("ctl-projeto").getBoundingClientRect(), h = document.querySelector("header").getBoundingClientRect(); return Math.round(Math.abs(c.top - h.bottom) * 10) / 10; }); await R(() => { document.querySelector("header").style.paddingBottom = "40px"; }); await pg.waitForTimeout(250);
+    const e1 = await enc(); await R(() => { document.querySelector("header").style.paddingBottom = ""; }); await pg.waitForTimeout(250); const e2 = await enc(); ok(e1 < 2 && e2 < 2, `a barra de cima com mais uma linha não cobre a tela do projeto (${e1} e ${e2} px)`);
+    ok(pg.workers().length > 0 && pg.workers().every((w) => /^blob:/.test(w.url())), `o editor de código usa o processo auxiliar, num endereço da própria página (${pg.workers().map((w) => w.url().slice(0, 30)).join(", ") || "nenhum"})`);
+    // acima do ganho limite: diz instável, e não escreve margem de ganho no Bode
+    const regua = async (v) => { await R((v) => { const x = $("pj-k-r"); x.value = v; x.dispatchEvent(new Event("input", { bubbles: true })); }, v); await pg.waitForTimeout(150); await calma(); return R(() => ({ k: $("pj-k").textContent, inst: !projeto.estado.r.margens.estavel, gm: projeto.estado.r.margens.gm, bode: [...document.querySelectorAll("#pj-ganho text.rot")].map((x) => x.textContent) })); };
+    const acima = []; for (const v of [850, 880, 910, 940, 970, 1000]) { const x = await regua(v); if (x.inst) acima.push(x); } ok(acima.length > 2 && acima.every((x) => !x.bode.some((t) => /×/.test(t)) && !(x.gm > 1e6)), `acima do ganho limite (${acima.map((x) => x.k).join(", ")}): instável, sem margem de ganho escrita no Bode`);
+    await pg.click("#pj-k1"); await pg.waitForTimeout(150); await calma();
     await pg.click("#pj-larga"); await pg.waitForTimeout(300); const e = await R(() => ({ larga: $("ctl-projeto").classList.contains("larga"), dentro: $("ctl-codigo").contains($("ctl-projeto")), vista: getComputedStyle($("pj-vista")).display, graf: [...document.querySelectorAll("#ctl-projeto .pj-g")].filter((x) => x.offsetHeight).length }));
     ok(!e.larga && e.dentro && e.vista === "flex" && e.graf === 1, "de volta ao painel estreito: um gráfico por vez, com Bode, Raízes e Degrau para escolher");
     await pg.click("#pj-larga"); await pg.waitForTimeout(300);

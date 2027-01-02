@@ -96,6 +96,7 @@ maisimI18n.add({
   "inicio.msd_fechar": { pt: "Fechar", en: "Close" },
   "inicio.circ_nada": { pt: "nenhum circuito com esse nome", en: "no circuit with that name" },
   "inicio.circ_pasta": { pt: "os seus circuitos ficam em {pasta} (o Salvar do simu grava lá)", en: "your circuits are kept in {pasta} (the simu's Save writes there)" },
+  "inicio.circ_online": { pt: "os seus circuitos ficam guardados no seu MaiSim Online, mesmo com ele desligado", en: "your circuits are kept in your MaiSim Online, even while it is off" },
   "inicio.ultimas": { pt: "Últimas simulações", en: "Latest simulations" },
   "inicio.sub_ult": { pt: "a mais recente de cada circuito", en: "the most recent of each circuit" },
   "inicio.filtro_ph": { pt: "filtrar: circuito, nome da rodada, data (ex.: 22/10), guardada…", en: "filter: circuit, run name, date (e.g. 10/22), kept…" },
