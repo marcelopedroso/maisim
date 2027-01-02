@@ -38,7 +38,7 @@ Os testes, no mesmo workflow (os três impedem a publicação se falharem):
 
 - `pacote/android/base/prova.sh`, no runner ARM: o MaiSim do pacote sobe dentro da base, sem rede, e roda o teste de fumaça
   (o buck, o PDF, o controle em C, os exemplos), no docker e no proot com as opções do app.
-- `pacote/android/emulador/prova.sh`, job android-emulator: abre o app num Android 10 e num Android 15 (o emulador do Google,
+- `pacote/android/emulador/prova.sh`, job android-emulator: abre o app no Android 10, no 12 e no 15 (o emulador do Google,
   com um APK de teste x86_64), sem internet, com um servidor que derruba o download duas vezes; confere que ele continuou de
   onde parou, usa a tela do app com o dedo (`tela.js`), roda o teste de fumaça no MaiSim do app e abre o app de novo. As fotos
   da tela ficam nos artefatos da rodada.
