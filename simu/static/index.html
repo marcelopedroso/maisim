@@ -103,6 +103,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   .lista-abrir .op:hover .apaga-arq { opacity:.9; } .lista-abrir .apaga-arq:hover { background:var(--erro-bg); }
   .grupo-bt.icones button, #g-scope button { display:inline-flex; align-items:center; justify-content:center; padding:3px 7px; }
   .grupo-bt.icones svg, #g-scope svg { width:16px; height:16px; }
+  @media (max-width:1500px) and (pointer:fine) { .grupo-bt.icones button, #g-scope button { padding:3px 6px; } }   /* num notebook, o cabeçalho continua numa linha */
   #g-sim #bt-play { color:var(--ok); } #g-sim #bt-parar:not(:disabled) { color:var(--erro); } #g-sim button:disabled { color:var(--fraco); cursor:default; }
   #g-sim #bt-play.ativo { background:var(--ok-bg); color:var(--ok); border-color:var(--ok-borda); }
   #bt-desfazer { float:right; font-size:11px; padding:1px 7px; text-transform:none; letter-spacing:0; font-weight:600; }
@@ -874,6 +875,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
   <button id="bt-novo" title="novo circuito (folha em branco)" data-tr-title="simu.t_novo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5z"/><path d="M9 1.5v4h4"/><path d="M8 8.2v4M6 10.2h4"/></svg></button>
   <button id="bt-salvar" data-tr-js title="salvar (Ctrl+S)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5.5V2.5"/><rect x="4.5" y="9" width="7" height="4.5" rx=".5"/></svg></button>
   <button id="bt-salvar-como" title="salvar como… (com outro nome, na pasta do MaiSim)" data-tr-title="simu.t_salvar_como"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13.5H2.5v-11h9l2 2V7"/><path d="M5 2.5v3.5h5.5V2.5"/><path d="M9.5 13.6l.4-1.8 3.4-3.4 1.4 1.4-3.4 3.4z"/></svg></button>
+  <button id="bt-svg" title="salvar o desenho do circuito em SVG (vetorial, para um relatório ou artigo)" data-tr-title="simu.t_svg"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5v-5h-11v11H7"/><path d="M2.5 11l3-3.4 2 2"/><circle cx="10" cy="5.6" r="1"/><path d="M11.6 9v5M9.6 12.2l2 2 2-2"/></svg></button>
   <button id="bt-fechar" title="fechar o circuito: o simu fica sem nenhum aberto (o arquivo fica como foi salvo)" data-tr-title="simu.t_fechar"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5z"/><path d="M9 1.5v4h4"/><path d="M6 8.5l4 4M10 8.5l-4 4"/></svg></button>
   <button id="bt-editar" data-tr-js title="travado: só ver · clique para editar"><svg class="cad-fechado" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="7" width="9.6" height="6.8" rx="1.3"/><path d="M5.3 7V5.1a2.7 2.7 0 0 1 5.4 0V7"/></svg><svg class="cad-aberto" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="7" width="9.6" height="6.8" rx="1.3"/><path d="M5.3 7V5.1a2.7 2.7 0 0 1 5.2-1"/></svg></button>
   </div>
@@ -1032,6 +1034,7 @@ try { const z = parseFloat(localStorage.getItem("maisim-escala")); if ((function
 <!-- o KaTeX antes do simu.js e do controle.js: o controle carrega o Monaco, cujo AMD (define) faria o KaTeX virar módulo -->
 <script src="static/katex/katex.min.js"></script>
 <script src="static/simu.js"></script>
+<script src="static/svg.js"></script>
 <script src="static/controle.js"></script>
 <script src="static/projeto.js"></script>
 <script src="static/claude.js"></script>

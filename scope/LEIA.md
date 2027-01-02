@@ -32,6 +32,7 @@ continuam (quem publica rodadas de fora usa `/publicar`).
   passam a valer só para ele. O zoom Y vale só para o painel onde foi feito. **Ctrl + roda** = zoom no tempo;
   Ctrl + Shift + roda = vertical (a roda sozinha rola a página). O cursor continua sincronizado entre todos os painéis.
   **Fixar eixos** (ao vivo não reajusta), **Pausar** (não redesenha). **Salvar figura**: todos os painéis num PNG.
+  No ⋯ de um painel: ele em PNG ou em **SVG**, ou todos em SVG, com os traços e os textos da tela (`static/svg.js`).
 - **Medir** (em cada painel): média, série de Fourier (pico ∠ fase de cada harmônico pedido) e THD (h 2–50) de cada
   sinal do painel numa janela de **n períodos inteiros de f₀ a partir de t₀**. **Shift + arrastar** no gráfico escolhe o
   intervalo (começa onde o arrasto começa, com os períodos inteiros que cabem; não dá zoom); **usar o visível** pega o

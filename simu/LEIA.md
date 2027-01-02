@@ -20,7 +20,8 @@ As portas e as pastas ficam em [`config/padrao.env`](../config/padrao.env).
 
 - **Abrir** mostra os circuitos em grupos: os exemplos do repositório ([`exemplos/`](../exemplos/)), os seus
   (`~/.local/share/maisim/circuitos`), a biblioteca de subcircuitos e, se o GeckoCIRCUITS foi baixado, os exemplos dele.
-- **Arquivo ›** novo circuito, salvar (disquete ou Ctrl+S; o pontinho laranja indica mudança não salva), salvar como….
+- **Arquivo ›** novo circuito, salvar (disquete ou Ctrl+S; o pontinho laranja indica mudança não salva), salvar como…, salvar o desenho
+  do circuito em SVG (a folha que está à vista, inteira, com o que o olho mostra; `static/svg.js`).
   Um exemplo do repositório não é gravado por cima: ele vai para os seus circuitos com Salvar como.
 - **Editar:** a paleta (as abas do Gecko e a busca) põe componentes na folha; arrastar move, R gira, Delete apaga,
   Shift seleciona vários, Ctrl+C / Ctrl+X / Ctrl+V copiam, recortam e colam, e dá para desfazer. Selecionar mostra o
