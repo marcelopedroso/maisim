@@ -146,6 +146,12 @@ print(pasta)
       return { feitos: feitos.map((f) => f.banc), saida, m: m && { w: m.w, h: m.h }, tinta }; });
     ok(png.feitos.includes("mostrador") && png.feitos.includes("rolagem") && png.saida && png.m && png.m.h > 100 && png.tinta > 200,
        `"Salvar figura": o Mostrador entra no PNG, com os números desenhados (${JSON.stringify({ ...png, tinta: png.tinta })})`);
+    // 4c. o SVG (issue #145): a tabela do Mostrador e as curvas da rolagem viram textos e traços, com o Run andando
+    const svg = await sc.evaluate(() => { const r = {}, baixaOrig = window.baixaSVG; window.baixaSVG = (s) => { r.todos = s; }; try { salvaTodosSVG(); } finally { window.baixaSVG = baixaOrig; }
+      const p = paineis().find((q) => bancDe(q) === "mostrador"), d = new DOMParser().parseFromString(gravaSVG(() => canvasPainel(p)), "image/svg+xml"), t = new DOMParser().parseFromString(r.todos, "image/svg+xml");
+      const tela = [...p.area.querySelectorAll("table.most tr[data-c] td")].map((x) => x.textContent.trim()).filter(Boolean), arq = [...d.querySelectorAll("text")].map((x) => x.textContent.trim());
+      return { erro: !!(d.querySelector("parsererror") || t.querySelector("parsererror")), tela: tela.length, numeros: arq.filter((x) => /\d/.test(x)).length, tracos: t.querySelectorAll("path").length, arq: arq.slice(0, 12) }; });
+    ok(!svg.erro && svg.tela > 3 && svg.numeros >= 3 && svg.tracos > 5, `em SVG: o Mostrador com os números e a rolagem com as curvas (${JSON.stringify(svg)})`);
 
     // 5. o layout guarda os modos
     await sc.reload(); await sc.evaluate(() => maisimI18n.muda("pt"));

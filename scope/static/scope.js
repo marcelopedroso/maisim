@@ -1994,10 +1994,14 @@ function menuOpc(p) {
   m.innerHTML = `<h4>${escH(tr("scope.p.l_titulo"))}</h4><div class="seg">${LARGURAS.map(([n, r]) => `<button data-l="${n}" class="${p.largura === n ? "ativo" : ""}">${r || escH(tr("scope.p.l_inteira"))}</button>`).join("")}</div>
     <h4>${escH(tr("scope.p.h_titulo"))}</h4><div class="seg">${ALTURAS.map(([h, r]) => `<button data-h="${h}" class="${p.altura === h ? "ativo" : ""}">${escH(tr(`scope.p.h_${r}`))}</button>`).join("")}</div>
     <h4>${escH(tr("scope.p.img"))}</h4><button class="o-png">${escH(tr("scope.p.png"))}</button>
+    <button class="o-svg" title="${escH(tr("scope.p.t_svg"))}">${escH(tr("scope.p.svg"))}</button>
+    <button class="o-svg-todos" title="${escH(tr("scope.p.t_svg"))}">${escH(tr("scope.p.svg_todos"))}</button>
     <button class="o-figuras" ${A && A.arq ? "" : "disabled"} title="${escH(tr(A && A.arq ? "scope.p.t_figuras" : "scope.p.t_figuras_vivo"))}">${escH(tr("scope.p.figuras"))}</button>`;
   m.querySelectorAll("[data-l]").forEach((b) => b.onclick = () => { p.largura = +b.dataset.l; aplicaLargura(p); guardaLayout(); m.remove(); setTimeout(redimensiona, 0); });
   m.querySelectorAll("[data-h]").forEach((b) => b.onclick = () => { p.altura = +b.dataset.h; guardaLayout(); criaGrafico(p); m.remove(); });
   m.querySelector(".o-png").onclick = () => { baixa(canvasPainel(p), `${nomeArq(p.titulo)}.png`); m.remove(); };
+  m.querySelector(".o-svg").onclick = () => { baixaSVG(gravaSVG(() => { redesenhaJa(p); return canvasPainel(p); }, p.titulo), `${nomeArq(p.titulo)}.svg`); m.remove(); };
+  m.querySelector(".o-svg-todos").onclick = () => { salvaTodosSVG(); m.remove(); };
   m.querySelector(".o-figuras").onclick = () => abreNoFiguras(p, m);
   return m;
 }
@@ -3418,7 +3422,7 @@ async function abreCaptura() {                         // no Carregar (a bancada
 }
 
 // ---------------------------------------------------------------- PNG
-function nomeArq(s) { return (s || "scope").normalize("NFD").replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").slice(0, 80); }
+function nomeArq(s) { return (s || "scope").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").slice(0, 80); }
 function canvasMostrador(p) {                          // o Mostrador no PNG: o título, a tabela e a nota, como na tela
   const r = devicePixelRatio || 1, C = cores(), tb = p.area.querySelector("table.most");
   const linhas = tb ? [...tb.querySelectorAll("tr[data-c]")] : [], larg = Math.max(200, p.el.clientWidth - 14) * r;
@@ -3480,9 +3484,11 @@ function canvasPainel(p) {
   if (txtGat) { g.fillStyle = C.titulo; g.font = `${12 * r}px system-ui, sans-serif`; g.fillText(txtGat, 8 * r, 30 * r + src.height + (linhas + 0.6) * 18 * r); }
   return c;
 }
-function salvaTodos() {
-  const ps = paineis().filter((p) => (p.u || (mostOn(p) && p.area.querySelector("table.most"))) && !p.el.classList.contains("oculto"));   // os que estão à vista, nas linhas da tela (o Mostrador: a tabela)
-  if (!ps.length) return;
+const paineisDaFigura = () => paineis().filter((p) => (p.u || (mostOn(p) && p.area.querySelector("table.most"))) && !p.el.classList.contains("oculto"));   // os que estão à vista, nas linhas da tela (o Mostrador: a tabela)
+// na hora (o redraw sozinho espera a vez), para o gravador do SVG: os traços são refeitos, e a escala fica como está na tela
+// (o redraw(true) refaz a faixa do y)
+const redesenhaJa = (p) => { if (p.u) p.u.batch(() => { p.u.series.forEach((q) => { q._paths = null; }); p.u.redraw(false); }); };
+function canvasTodos(ps) {
   const linhas = []; let topo = null;
   for (const p of ps) { const t = p.el.offsetTop; if (topo === null || Math.abs(t - topo) > 5) { linhas.push([]); topo = t; } linhas[linhas.length - 1].push(canvasPainel(p)); }
   const gap = Math.round(10 * (devicePixelRatio || 1));
@@ -3492,9 +3498,16 @@ function salvaTodos() {
   const g = out.getContext("2d"); g.fillStyle = cores().fundo; g.fillRect(0, 0, out.width, out.height);
   let y = 0;
   linhas.forEach((l, i) => { let x = 0; for (const c of l) { g.drawImage(c, x, y); x += c.width + gap; } y += altL[i] + gap; });
-  baixa(out, `maisim-scope_${nomeArq((A && A.meta && A.meta.planta) || "")}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`);
+  return out;
 }
+const nomeDaFigura = () => `maisim-scope_${nomeArq((A && A.meta && A.meta.planta) || "")}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
+function salvaTodos() { const ps = paineisDaFigura(); if (ps.length) baixa(canvasTodos(ps), `${nomeDaFigura()}.png`); }
+function salvaTodosSVG() { const ps = paineisDaFigura(); if (ps.length) baixaSVG(gravaSVG(() => { ps.forEach(redesenhaJa); return canvasTodos(ps); }, nomeDaFigura()), `${nomeDaFigura()}.svg`); }
 function baixa(canvas, nome) { const a = document.createElement("a"); a.href = canvas.toDataURL("image/png"); a.download = nome; a.click(); }
+function baixaSVG(svg, nome) {                          // (issue #145)
+  if (!svg) return;
+  const a = document.createElement("a"), url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })); a.href = url; a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
 
 // ---------------------------------------------------------------- Ao vivo (SSE)
 let fonteEventos = null, redesenhoPendente = false, repeticao = false, timerEscondida = null;

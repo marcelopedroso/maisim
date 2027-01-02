@@ -378,7 +378,7 @@ catch (e) { document.documentElement.dataset.tema = "claro"; }
       <button id="bt-exportar" class="so-aberto" title="baixa um arquivo com os painéis, as seções e as cores dos sinais (para outro MaiSim ou um colega)" data-tr-title="scope.h.t_exportar" data-tr="scope.h.exportar">Exportar visões</button>
       <button id="bt-importar" class="so-aberto" title="troca os painéis, as seções e as cores pelos de um arquivo exportado (do MaiSim ou do PEW)" data-tr-title="scope.h.t_importar" data-tr="scope.h.importar">Importar visões…</button>
       <input type="file" id="arq-visoes" accept=".json,application/json" hidden>
-      <button id="bt-salvar" class="so-aberto" title="salva todos os painéis numa imagem PNG" data-tr-title="scope.h.t_salvar" data-tr="scope.h.salvar">Salvar figura</button>
+      <button id="bt-salvar" class="so-aberto" title="salva todos os painéis numa imagem PNG (em SVG: no ⋯ de um painel)" data-tr-title="scope.h.t_salvar" data-tr="scope.h.salvar">Salvar figura</button>
       <button id="bt-apagar" class="so-aberto" title="escolher gravações (scope_*.npz) para apagar do disco" data-tr-title="scope.h.t_apagar" data-tr="scope.h.apagar">Apagar gravações…</button>
     </div>
     <button id="bt-ajuda" class="so-aberto" data-tr-title="scope.h.t_ajuda" title="Zoom em cada painel: escolha X (tempo), Y (vertical) ou área e arraste no gráfico; o enquadrar (os quatro cantos) ou duplo clique volta a ver tudo naquele painel.
@@ -414,6 +414,7 @@ A em cores; B em preto tracejado.">?</button>
     <button id="ap-fechar" data-tr="scope.cancelar">Cancelar</button><button id="ap-ok" class="perigo">Apagar marcadas</button>   <!-- o ap-ok: o scope.js escreve --></div>
 </div></div>
 <script src="static/uPlot.iife.min.js"></script>
+<script src="static/svg.js"></script>
 <script src="static/scope.js"></script>
 <!-- menu lateral do MaiSim, servido pela página do MaiSim; aberta direto na 7102, a página segue sem ele -->
 <script src="static/maisim-dica.js"></script>   <!-- as dicas do MaiSim (app/public: a mesma em todas as páginas) -->
