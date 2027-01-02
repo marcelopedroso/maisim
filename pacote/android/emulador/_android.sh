@@ -3,14 +3,18 @@
 # aparece aqui na 7300. Precisa de um runner com KVM, do Android SDK (ANDROID_HOME) e do python3.
 mkdir -p "$SAI"; SAI="$(cd "$SAI" && pwd)"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH" ANDROID_SERIAL=emulator-5554
+# (o avdmanager e o emulator não procuram o aparelho na mesma pasta quando há um XDG_CONFIG_HOME: os dois usam esta)
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+ADB="$(command -v adb)"; adb() { timeout -k 5 "${ADB_T:-180}" "$ADB" "$@"; }      # (sem o aparelho, o adb espera para sempre)
 EMU=; SRV=; trap 'kill $EMU $SRV 2> /dev/null' EXIT
 falhou() {
-  echo "::error::Android $API: $*"; foto falhou
+  echo "::error::Android $API: $*"; ADB_T=20; foto falhou
   adb logcat -d 2> /dev/null | tail -3000 > "$SAI/logcat.txt"; grep -E "app.maisim|AndroidRuntime|avc: |SIGSYS" "$SAI/logcat.txt" | tail -40
   registros; echo "--- o servidor"; cat "$SAI/servidor.txt"; exit 1
 }
 foto() { adb exec-out screencap -p > "$SAI/$1.png" 2> /dev/null; }
-dentro() { adb exec-out run-as app.maisim sh -c "$1"; }                  # um comando com o usuário do app (o APK de teste é de debug)
+# um comando com o usuário do app (o APK de teste é de debug), sem aspas simples dentro: o adb junta tudo numa linha só
+dentro() { adb exec-out "run-as app.maisim sh -c '$1'" < /dev/null; }
 registros() {
   dentro 'cat files/logs/maisim.log' > "$SAI/maisim.log" 2> /dev/null; tail -25 "$SAI/maisim.log"
   dentro 'tail -n 60 files/ubuntu/root/.cache/maisim/logs/*.log' > "$SAI/maisim-dentro.log" 2> /dev/null; tail -40 "$SAI/maisim-dentro.log"
@@ -18,6 +22,7 @@ registros() {
 espera() { local n=$((SECONDS + $1)); shift; while [ $SECONDS -lt $n ]; do "$@" && return 0; sleep 0.5; done; return 1; }
 no_ar() { [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://127.0.0.1:7300/movel.html)" = 200 ]; }
 ligou() { [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; }
+ligou_ou_morreu() { ligou || ! kill -0 "$EMU" 2> /dev/null; }
 abre_app() { adb shell am start -n app.maisim/.MainActivity > /dev/null; }
 mata_app() { adb shell am force-stop app.maisim; sleep 2; }
 tela_diz() { adb exec-out uiautomator dump /dev/tty 2> /dev/null | grep -qE "$1"; }        # o texto na tela do preparo
@@ -30,10 +35,10 @@ liga_android() {   # liga_android [tamanho da área de dados, em MB]
     [ -d "$ANDROID_HOME/system-images/android-$API/google_apis/x86_64" ] && [ -x "$ANDROID_HOME/emulator/emulator" ] && break; sleep 20
   done
   echo no | avdmanager create avd -n prova -k "$img" -d pixel_6 --force > /dev/null || exit 1
-  c=$(find "$HOME/.android" "$HOME/.config/.android" -path '*prova.avd/config.ini' 2> /dev/null | head -1)
+  c="$ANDROID_AVD_HOME/prova.avd/config.ini"; [ -f "$c" ] || { echo "::error::o Android emulado não foi criado"; exit 1; }
   printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=%sM\n' "${1:-6144}" >> "$c"
   emulator -avd prova -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$SAI/emulador.txt" 2>&1 &
-  EMU=$!; espera 300 ligou || { tail -20 "$SAI/emulador.txt"; falhou "o Android não ligou"; }
+  EMU=$!; espera 300 ligou_ou_morreu; ligou || { tail -20 "$SAI/emulador.txt"; falhou "o Android não ligou"; }
   adb shell 'svc wifi disable; svc data disable'                         # sem internet: só o servidor daqui, pelo cabo
   adb reverse tcp:8899 tcp:8899 > /dev/null; adb forward tcp:7300 tcp:7300 > /dev/null
 }

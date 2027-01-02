@@ -44,7 +44,7 @@ echo "OK    o app morto em segundo plano: abrir de novo liga"
 dentro 'echo circuito > files/MaiSim/meu.ipes'; mata_app
 dentro "rm -rf $BASE/.maisim-ok $BASE/root/maisim-app $BASE/root/.cache"
 # sem espaço: enche o disco até sobrarem uns 400 MB; a tela diz, e com espaço de novo o Tentar de novo resolve
-livre=$(adb shell df /data | awk 'END { print int($4 / 1024) }'); adb shell "dd if=/dev/zero of=/data/local/tmp/cheio bs=1048576 count=$((livre - 400))" > /dev/null 2>&1
+livre=$(adb shell df /data | awk 'END { print int($4 / 1024) }'); ADB_T=400 adb shell "dd if=/dev/zero of=/data/local/tmp/cheio bs=1048576 count=$((livre - 400))" > /dev/null 2>&1
 abre_app; espera 40 tela_diz 'GB (to set up|para montar)' || falhou "sem espaço: a tela não disse"
 foto sustos-sem-espaco; adb shell rm /data/local/tmp/cheio
 # e, com o espaço de volta, o pacote chega estragado uma vez: o app percebe pelo SHA-256 e avisa; de novo, vem certo
