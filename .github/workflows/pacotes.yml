@@ -586,7 +586,7 @@ jobs:
       fail-fast: false
       matrix:
         # Android 10 (the oldest the app accepts; its emulator has an old browser, so there the app warns and the screen is not
-        # checked), 12 and 15 (the one it is made for). prova: first launch, the screen, the examples, second launch. sustos:
+        # checked), 12 (as a simple phone: 2 GB of memory, a small screen) and 15 (the one it is made for). prova: first launch, the screen, the examples, second launch. sustos:
         # killed halfway, no space, a bad file
         include:
           - {api: 29, test: prova}
