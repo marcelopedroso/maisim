@@ -20,7 +20,8 @@ registros() {
   dentro 'tail -n 60 files/ubuntu/root/.cache/maisim/logs/*.log' > "$SAI/maisim-dentro.log" 2> /dev/null; tail -40 "$SAI/maisim-dentro.log"
 }
 espera() { local n=$((SECONDS + $1)); shift; while [ $SECONDS -lt $n ]; do "$@" && return 0; sleep 0.5; done; return 1; }
-no_ar() { [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://127.0.0.1:7300/movel.html)" = 200 ]; }
+# (o simulador, pela página, como o app espera: a página sozinha liga uns segundos antes)
+no_ar() { [ "$(curl -s -o /dev/null -m 8 -w '%{http_code}' http://127.0.0.1:7300/maisim/simu/modelos)" = 200 ]; }
 ligou() { [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; }
 ligou_ou_morreu() { ligou || ! kill -0 "$EMU" 2> /dev/null; }
 abre_app() { adb shell am start -n app.maisim/.MainActivity > /dev/null; }
@@ -43,9 +44,9 @@ liga_android() {   # liga_android [tamanho da área de dados, em MB]
   echo no | avdmanager create avd -n prova -k "$img" -d pixel_6 --force > /dev/null || exit 1
   c="$ANDROID_AVD_HOME/prova.avd/config.ini"; [ -f "$c" ] || { echo "::error::o Android emulado não foi criado"; exit 1; }
   printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=%sM\n' "${1:-6144}" >> "$c"
-  emulator -avd prova -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$SAI/emulador.txt" 2>&1 &
+  emulator -avd prova -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -dns-server 8.8.8.8,1.1.1.1 > "$SAI/emulador.txt" 2>&1 &
   EMU=$!; espera 300 ligou_ou_morreu; ligou || { tail -20 "$SAI/emulador.txt"; falhou "o Android não ligou"; }
-  adb shell 'svc wifi disable; svc data disable'                         # sem internet: só o servidor daqui, pelo cabo
+  [ -n "${COM_REDE:-}" ] || adb shell 'svc wifi disable; svc data disable'      # sem internet: só o servidor daqui, pelo cabo
   NAVEGADOR=$(adb shell dumpsys webviewupdate | sed -nE 's/.*Current WebView package.*, ([0-9]+)\..*/\1/p' | head -1); NAVEGADOR=${NAVEGADOR:-0}
   echo "Android $API: o navegador dele é o $NAVEGADOR"
   adb reverse tcp:8899 tcp:8899 > /dev/null; adb forward tcp:7300 tcp:7300 > /dev/null
