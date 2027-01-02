@@ -486,6 +486,13 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_B64" ] && [ "$IMP" != "$(cat chave.sha256)" ]; then
             echo "the APK is not signed with the registered key (chave.sha256)"; exit 1
           fi
+      - name: the APK, for a test on a real phone (test only; it installs over the published one and keeps the circuits)
+        if: ${{ inputs.test_only }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-app
+          path: pacote/dist/MaiSim-Android-*.apk
+          retention-days: 7
       - name: provenance attestation (signed by GitHub; proves this file was built here, from this commit)
         id: atestado   # também no test_only: confere o passo antes de uma versão (o atestado diz o commit da branch)
         continue-on-error: true   # o registro público do Sigstore (Rekor) às vezes responde 502: mais duas tentativas abaixo
