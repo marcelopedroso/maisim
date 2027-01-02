@@ -19,6 +19,7 @@ foto() { adb exec-out screencap -p > "$SAI/$1.png" 2> /dev/null; }
 dentro() { adb exec-out "run-as app.maisim sh -c '$1'" < /dev/null; }
 registros() {
   dentro 'cat files/logs/maisim.log' > "$SAI/maisim.log" 2> /dev/null; tail -25 "$SAI/maisim.log"
+  dentro 'ls -l files files/logs; cat files/logs/maisim-antes.log' > "$SAI/maisim-antes.log" 2> /dev/null
   dentro 'tail -n 60 files/ubuntu/root/.cache/maisim/logs/*.log' > "$SAI/maisim-dentro.log" 2> /dev/null; tail -40 "$SAI/maisim-dentro.log"
 }
 espera() { local n=$((SECONDS + $1)); shift; while [ $SECONDS -lt $n ]; do "$@" && return 0; sleep 0.5; done; return 1; }

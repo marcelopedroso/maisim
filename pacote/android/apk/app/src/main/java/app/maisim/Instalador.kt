@@ -44,11 +44,15 @@ class Caminhos(ctx: Context) {
 // pelo apt e o MaiSim), e uma queda no meio recomeçava o arquivo do zero
 class Instalador(private val ctx: Context, private val c: Caminhos) {
     private val repo = "marcelopedroso/maisim"
+    private val novo = File(c.ubuntu, "root/.maisim-app.novo")      // o MaiSim enquanto é extraído
 
     fun garante() {
         listOf(c.dados, c.tmp, c.falsos, c.logs).forEach { it.mkdirs() }
         listOf("ubuntu.tar.gz", "maisim.tar.gz").forEach { File(c.base, it).delete() }   // os pedaços de um download de app antigo
         if (!File(c.app, "AppRun").exists()) restaura()        // antes do espaço: pôr a de antes no lugar não baixa nada (Codex, #441)
+        // o app fechado no meio de instalar: o que ficou pela metade não conta como espaço ocupado, e o arquivo já usado não sobra
+        if (!File(c.app, "AppRun").exists()) novo.deleteRecursively()
+        else c.base.listFiles()?.filter { it.name.endsWith(PARTE) || it.name.endsWith(".tar.gz") }?.forEach { it.delete() }
         confereCelular()
         if (!basePronta()) instalaBase()
         ajustaBase()
@@ -81,7 +85,7 @@ class Instalador(private val ctx: Context, private val c: Caminhos) {
     private fun confereCelular() {
         val gb = 1L shl 30
         // (o que já foi baixado antes de uma queda não conta de novo)
-        val parte = c.base.listFiles()?.filter { it.name.endsWith(PARTE) }?.sumOf { it.length() } ?: 0L
+        val parte = c.base.listFiles()?.filter { it.name.endsWith(PARTE) || it.name.endsWith(".tar.gz") }?.sumOf { it.length() } ?: 0L
         espaco((if (!basePronta()) ESPACO_BASE else 0L) + (if (!File(c.app, "AppRun").exists()) ESPACO_MAISIM - parte else 0L))
         val mem = android.app.ActivityManager.MemoryInfo()
         (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mem)
@@ -127,9 +131,14 @@ class Instalador(private val ctx: Context, private val c: Caminhos) {
 
     private fun testaProot() {
         Estado.etapa(ctx.getString(R.string.testando))
-        val p = Proot.processo(c, listOf("/bin/true")).redirectErrorStream(true).start()
-        val saida = p.inputStream.bufferedReader().readText()
-        if (p.waitFor() != 0) throw Falha(ctx.getString(R.string.erro_proot, saida.trim().take(400)))
+        var saida = ""
+        repeat(3) {                                            // (128 + o sinal: o Android o fechou no meio, e não um erro do proot)
+            val p = Proot.processo(c, listOf("/bin/true")).redirectErrorStream(true).start()
+            saida = p.inputStream.bufferedReader().readText()
+            val cod = p.waitFor(); if (cod == 0) return
+            if (cod < 128) throw Falha(ctx.getString(R.string.erro_proot, saida.trim().take(400)))
+        }
+        throw Falha(ctx.getString(R.string.erro_proot, saida.trim().take(400)))
     }
 
     private fun instalaMaisim() {
@@ -148,21 +157,22 @@ class Instalador(private val ctx: Context, private val c: Caminhos) {
         }
         if (url == null) throw Falha(ctx.getString(R.string.erro_sem_pacote))
         val tgz = File(c.base, url.substringAfterLast('/'))           // (com a versão no nome: um pedaço de outra versão não serve)
-        c.base.listFiles()?.filter { it.name.endsWith(PARTE) && it.name != tgz.name + PARTE }?.forEach { it.delete() }
+        c.base.listFiles()?.filter { (it.name.endsWith(PARTE) || it.name.endsWith(".tar.gz")) && it.name != tgz.name && it.name != tgz.name + PARTE }?.forEach { it.delete() }
         Estado.etapa(ctx.getString(R.string.baixando_maisim, versao))
         val esperado = texto("$url.sha256").trim().substringBefore(' ')
-        baixa(url, tgz)
-        Estado.etapa(ctx.getString(R.string.conferindo))
-        if (sha256(tgz) != esperado) { tgz.delete(); throw Falha(ctx.getString(R.string.erro_conferencia)) }
+        // (já inteiro: o app foi fechado enquanto conferia ou instalava. Não baixa de novo)
+        if (!tgz.exists() || sha256(tgz) != esperado) {
+            baixa(url, tgz)
+            Estado.etapa(ctx.getString(R.string.conferindo))
+            if (sha256(tgz) != esperado) { tgz.delete(); throw Falha(ctx.getString(R.string.erro_conferencia)) }
+        }
         Estado.etapa(ctx.getString(R.string.extraindo_maisim))
-        val novo = File(c.ubuntu, "root/.maisim-app.novo")
         novo.deleteRecursively(); novo.mkdirs()
         FileInputStream(tgz).use { extrai(it, tgz.length(), novo) }
-        tgz.delete()
         val dentro = novo.listFiles()?.singleOrNull { it.isDirectory } ?: throw Falha(ctx.getString(R.string.erro_sem_pacote))
         c.app.deleteRecursively()
         if (!dentro.renameTo(c.app)) throw Falha(ctx.getString(R.string.erro_instalar, dentro.name))
-        novo.deleteRecursively()
+        novo.deleteRecursively(); tgz.delete()
     }
 
     // ---- baixar, conferir, extrair ----

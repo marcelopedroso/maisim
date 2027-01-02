@@ -26,18 +26,24 @@ espera 60 grep -qE " (ini|caiu|desistiu|inteiro|parcial) $veio " "$SAI/servidor.
 echo "OK    morto no meio do download: continuou do byte $veio de $TAM"
 
 espera 300 tem $BASE/root/.maisim-app.novo || falhou "a instalação não começou"
+inteiros=$(grep -c " inteiro " "$SAI/servidor.txt")
 mata_app; tem $BASE/root/maisim-app/AppRun && echo "(já estava instalado quando o app morreu)"
 abre_app; espera 600 no_ar || falhou "morto ao instalar: não ligou depois"
-echo "OK    morto no meio de instalar: abrir de novo liga o MaiSim"
+[ "$(grep -c " inteiro " "$SAI/servidor.txt")" = "$inteiros" ] || falhou "morto ao instalar: baixou tudo de novo"
+dentro 'ls files' | grep -qE "tar.gz|[.]parte" && falhou "o arquivo baixado ficou ocupando espaço depois de instalado"
+echo "OK    morto no meio de instalar: abrir de novo liga o MaiSim, sem baixar outra vez"
 
 # o Android fecha o MaiSim com o app em segundo plano (memória, bateria): ele volta sozinho, sem ninguém tocar em nada
 # (com o root do Android emulado: o run-as não pode mandar um SIGKILL. O [.] é para o pkill não achar a si mesmo)
 sistema() { adb shell "su 0 sh -c '$1'" < /dev/null; }
 funciona() { MAISIM_FUMACA_S=6 python3 "$R/pacote/fumaca_api.py" 7300 "$R" > "$SAI/fumaca.txt" 2>&1; }
 adb shell input keyevent HOME; sistema 'pkill -9 -f libproot[.]so'
-espera 30 caiu || falhou "matar o MaiSim não o tirou do ar"; espera 180 no_ar || falhou "fechado pelo Android: não voltou sozinho"
+espera 30 caiu || falhou "matar o MaiSim não o tirou do ar"
+# e de novo, antes de ele terminar de ligar (um celular com pouca memória)
+sleep 5; no_ar && falhou "voltou antes do esperado: o segundo fechamento não testa nada"; sistema 'pkill -9 -f libproot[.]so'
+espera 180 no_ar || falhou "fechado pelo Android: não voltou sozinho"
 funciona || { tail -5 "$SAI/fumaca.txt"; falhou "fechado pelo Android: voltou, mas não roda"; }
-echo "OK    fechado pelo Android em segundo plano: voltou sozinho, e os exemplos rodam"
+echo "OK    fechado pelo Android em segundo plano, no ar e de novo enquanto ligava: voltou sozinho, e os exemplos rodam"
 # só o motor fechado (o Java, o processo que mais ocupa memória): volta sozinho, com o circuito que estava aberto
 pecas() { curl -s -m 90 http://127.0.0.1:7300/maisim/simu/editor/estado | python3 -c 'import json, sys
 e = json.load(sys.stdin); print(e.get("aberto") or e.get("arquivo") or "", *sorted(x["nome"] for x in e["folhas"]["0"]["elementos"]))' 2> /dev/null; }

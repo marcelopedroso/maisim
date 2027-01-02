@@ -98,10 +98,11 @@ class MaiSimService : Service() {
                 val ligou = Estado.pronto; val desde = System.currentTimeMillis()
                 val cod = p.waitFor(); log.close()
                 if (parando) return
-                // estava no ar e caiu sem ninguém pedir: o Android fecha processos de um app em segundo plano (memória, bateria).
-                // Liga de novo sozinho; caindo três vezes seguidas sem ficar um minuto no ar, mostra o erro
+                // caiu sem ninguém pedir, no ar ou ainda ligando: o Android fecha processos de um app em segundo plano (memória,
+                // bateria). Liga de novo sozinho; caindo três vezes seguidas sem ficar um minuto no ar, mostra o erro. Ainda
+                // ligando, só se foi morto (128 + o sinal): o lançador que desistiu por um erro dele não se resolve repetindo
                 seguidas = if (System.currentTimeMillis() - desde > 60_000) 1 else seguidas + 1
-                if (!ligou || seguidas > 3) { Estado.erro = getString(R.string.erro_parou, cod); return }
+                if ((!ligou && cod < 128) || seguidas > 3) { Estado.erro = getString(R.string.erro_parou, cod); return }
                 Estado.pronto = false; Estado.anota(getString(R.string.caiu, cod))
             }
         } catch (e: Exception) {
