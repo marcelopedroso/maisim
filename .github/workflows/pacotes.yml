@@ -628,7 +628,7 @@ jobs:
           NODE_PATH: ${{ github.workspace }}/.github/ci/node/node_modules
         run: |
           t() { bash "pacote/android/emulador/$TEST.sh" "$API" "$RUNNER_TEMP/app-debug.apk" "$RUNNER_TEMP/MaiSim-teste-x86_64.tar.gz" fotos; }
-          # 75: o emulador do Google caiu ("Segmentation fault", visto em 02/01), e não o app: mais uma tentativa, do começo
+          # 75: o emulador do Google caiu ou travou (o Android inteiro, visto em 02/01), e não o app: mais uma tentativa, do começo
           t || { c=$?; [ $c = 75 ] || exit $c; rm -rf fotos ~/.android/avd/prova.*; t; }
       - name: screenshots and logs
         if: always()

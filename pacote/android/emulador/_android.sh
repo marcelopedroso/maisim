@@ -7,9 +7,18 @@ export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 ADB="$(command -v adb)"; adb() { timeout -k 5 "${ADB_T:-180}" "$ADB" "$@"; }      # (sem o aparelho, o adb espera para sempre)
 EMU=; SRV=; NAVEGADOR=0; trap 'kill $EMU $SRV 2> /dev/null' EXIT
+# o próprio emulador às vezes cai ("Segmentation fault") ou trava: o Android inteiro deixa de responder, e não só o app. Enquanto
+# ele cai, o processo ainda existe por alguns segundos: por isso a pergunta ao Android, e não só ao processo
+emulador_vivo() {
+  local n; [ -n "$EMU" ] || return 0
+  for n in 1 2 3 4 5 6; do
+    kill -0 "$EMU" 2> /dev/null || return 1
+    [ "$(ADB_T=8 adb shell echo vivo 2> /dev/null | tr -d '\r')" = vivo ] && return 0; sleep 3
+  done; return 1
+}
 falhou() {
-  # o próprio emulador às vezes cai ("Segmentation fault"): não é o app. Sai com 75, e o pacotes.yml repete uma vez
-  [ -z "$EMU" ] || kill -0 "$EMU" 2> /dev/null || { echo "::warning::Android $API: o emulador caiu (não é o app), em: $*"; tail -5 "$SAI/emulador.txt"; exit 75; }
+  # sai com 75, e o pacotes.yml repete
+  emulador_vivo || { echo "::warning::Android $API: o emulador caiu ou travou (o Android inteiro, e não o app), em: $*"; tail -5 "$SAI/emulador.txt"; kill -9 "$EMU" 2> /dev/null; exit 75; }
   echo "::error::Android $API: $*"; ADB_T=20; foto falhou
   adb logcat -d 2> /dev/null | tail -3000 > "$SAI/logcat.txt"; grep -E "app.maisim|AndroidRuntime|avc: |SIGSYS" "$SAI/logcat.txt" | tail -40
   registros; echo "--- o servidor"; cat "$SAI/servidor.txt"; exit 1
@@ -51,7 +60,9 @@ liga_android() {   # liga_android [tamanho da área de dados, em MB]
   # o Android 13 faz as vezes de um celular simples: 2 GB de memória e uma tela pequena (360 × 640)
   local mem=4096; [ "$API" = 33 ] && mem=2048
   printf 'hw.ramSize=%s\nhw.cpu.ncore=4\ndisk.dataPartition.size=%sM\n' $mem "${1:-6144}" >> "$c"
-  emulator -avd prova -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -dns-server 8.8.8.8,1.1.1.1 > "$SAI/emulador.txt" 2>&1 &
+  # (o desenho pelo swangle: com o swiftshader_indirect, o emulador 37 caía no Android 15 ao abrir uma segunda WebView, em 4 de 4
+  # cópias; com o swangle, nenhuma em 4, com o Figuras aberto e fechado 12 vezes em cada)
+  emulator -avd prova -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle_indirect -dns-server 8.8.8.8,1.1.1.1 > "$SAI/emulador.txt" 2>&1 &
   EMU=$!; espera 300 ligou_ou_morreu; ligou || { tail -20 "$SAI/emulador.txt"; falhou "o Android não ligou"; }
   [ -n "${COM_REDE:-}" ] || adb shell 'svc wifi disable; svc data disable'      # sem internet: só o servidor daqui, pelo cabo
   NAVEGADOR=$(adb shell dumpsys webviewupdate | sed -nE 's/.*Current WebView package.*, ([0-9]+)\..*/\1/p' | head -1); NAVEGADOR=${NAVEGADOR:-0}
