@@ -25,7 +25,7 @@ mata_app; veio=$(tamanho "$PEDACO"); abre_app
 espera 60 grep -qE " (ini|caiu|desistiu|inteiro|parcial) $veio " "$SAI/servidor.txt" || falhou "morto no download em $veio: não continuou dali"
 echo "OK    morto no meio do download: continuou do byte $veio de $TAM"
 
-espera 300 tem $BASE/root/.maisim-app.novo/maisim-app/AppRun || espera 5 tem $BASE/root/maisim-app/AppRun || falhou "a instalação não começou"
+espera 300 tem $BASE/root/.maisim-app.novo || falhou "a instalação não começou"
 mata_app; tem $BASE/root/maisim-app/AppRun && echo "(já estava instalado quando o app morreu)"
 abre_app; espera 600 no_ar || falhou "morto ao instalar: não ligou depois"
 echo "OK    morto no meio de instalar: abrir de novo liga o MaiSim"
@@ -54,7 +54,7 @@ foto sustos-sem-espaco; adb shell rm /data/local/tmp/cheio
 # e, com o espaço de volta, o pacote chega estragado uma vez: o app percebe pelo SHA-256 e avisa; de novo, vem certo
 servidor estragado
 toca 'text="(Try again|Tentar de novo)"' || falhou "sem o botão Tentar de novo"
-espera 200 tela_diz 'SHA-256' || falhou "um pacote estragado passou"
+espera 200 tela_diz 'arrived damaged|chegou estragado' || falhou "um pacote estragado passou"
 foto sustos-estragado; servidor; toca 'text="(Try again|Tentar de novo)"' || falhou "sem o botão Tentar de novo"
 espera 600 no_ar || falhou "depois do pacote estragado, não ligou"
 [ "$(dentro 'cat files/MaiSim/meu.ipes' | tr -d '\r\n')" = circuito ] || falhou "o circuito de quem usa sumiu"

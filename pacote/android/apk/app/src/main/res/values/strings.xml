@@ -26,7 +26,7 @@
     <string name="erro_proot">This phone could not start the Linux base (proot): %1$s</string>
     <string name="erro_rede">The internet did not come back (%1$s). What was already downloaded is kept: tap Try again to go on.</string>
     <string name="erro_parou">MaiSim stopped (code %1$d). See the lines above.</string>
-    <string name="erro_conferencia">The download did not check out (SHA-256). Try again.</string>
+    <string name="erro_conferencia">The download arrived damaged. Tap Try again to download it again.</string>
     <string name="erro_sem_pacote">MaiSim\'s ARM package was not found.</string>
     <string name="mb_de">%1$d of %2$d MB</string>
     <string name="conferindo">Checking the download…</string>

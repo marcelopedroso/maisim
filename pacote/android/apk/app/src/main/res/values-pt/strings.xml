@@ -26,7 +26,7 @@
     <string name="erro_proot">Este celular não conseguiu ligar a base Linux (proot): %1$s</string>
     <string name="erro_rede">A internet não voltou (%1$s). O que já foi baixado ficou guardado: toque em Tentar de novo para continuar.</string>
     <string name="erro_parou">O MaiSim parou (código %1$d). Veja as linhas acima.</string>
-    <string name="erro_conferencia">O download não conferiu (SHA-256). Tente de novo.</string>
+    <string name="erro_conferencia">O arquivo baixado chegou estragado. Toque em Tentar de novo para baixar outra vez.</string>
     <string name="erro_sem_pacote">Não achei o pacote ARM do MaiSim.</string>
     <string name="mb_de">%1$d de %2$d MB</string>
     <string name="conferindo">Conferindo o download…</string>
