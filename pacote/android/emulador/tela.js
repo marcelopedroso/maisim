@@ -18,7 +18,8 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   pg.on("pageerror", (e) => erros.push(e.message));
   const foto = async (n) => { await pg.waitForTimeout(1200); fs.writeFileSync(path.join(SAI, `tela-${n}.png`), await cel.screenshot()); };
   const sh = async (c) => (await cel.shell(c)).toString().trim(), onde = () => pg.evaluate(() => document.querySelector('.aba[aria-selected="true"]').dataset.tab);
-  const volta = async () => { await sh("input keyevent 4"); await pg.waitForTimeout(700); };   // o Voltar do sistema
+  // o Voltar do sistema, e o que tem de acontecer depois dele (espera: num celular lento, leva um pouco)
+  const volta = async (cond) => { await sh("input keyevent 4"); for (const fim = Date.now() + 15000; Date.now() < fim; await pg.waitForTimeout(200)) if (await cond()) return true; return false; };
   // um texto da tela do próprio Android (o seletor de arquivos), pelo uiautomator
   const acha = async (re) => { const x = (await sh("uiautomator dump /sdcard/u.xml > /dev/null; cat /sdcard/u.xml")).split("<node").find((no) => re.test(no)); return x && (x.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]/) || []).slice(1).map(Number); };
   const toca = async (re, s = 12) => { for (const fim = Date.now() + s * 1000; Date.now() < fim;) { const r = await acha(re); if (r && r.length) { await sh(`input tap ${(r[0] + r[2]) >> 1} ${(r[1] + r[3]) >> 1}`); return true; } } return false; };
@@ -44,16 +45,15 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const subiu = await pg.waitForFunction((a) => innerHeight < a - 100, alto, { timeout: 15000 }).then(() => true, () => false);
     await pg.waitForTimeout(800); const visto = await campo.boundingBox(), h1 = await pg.evaluate(() => innerHeight); await foto("3b-teclado");
     ok(subiu && visto && visto.y >= 0 && visto.y + visto.height <= h1, `o teclado sobe e o campo fica à vista (tela de ${alto} para ${h1}; campo em ${visto && Math.round(visto.y)})`);
-    await volta(); await pg.waitForFunction((a) => innerHeight > a - 50, alto, { timeout: 15000 });
-    await volta();
-    ok(!await simu().evaluate(() => document.body.classList.contains("mv-props")) && await onde() === "circuito", "o Voltar fecha o teclado e, de novo, o painel da peça");
+    const fechou = await volta(() => pg.evaluate((a) => innerHeight > a - 50, alto)), ainda = await simu().evaluate(() => document.body.classList.contains("mv-props"));
+    ok(fechou && ainda && await volta(() => simu().evaluate(() => !document.body.classList.contains("mv-props"))) && await onde() === "circuito", "o Voltar fecha o teclado e, de novo, o painel da peça");
     const r0 = Date.now(); await pg.locator("#rodar").click();
     await pg.waitForFunction(() => /rodada pronta|run ready|ready/i.test(document.getElementById("sub").textContent), null, { timeout: 180000 });
     ok(true, `rodou em ${((Date.now() - r0) / 1000).toFixed(1)} s: "${await pg.locator("#sub").textContent()}"`);
     await pg.locator('.aba[data-tab="scope"]').click();
     await pg.frameLocator("#f-scope").locator(".u-over").first().waitFor({ state: "attached" });
     ok(true, `o Scope mostra ${await pg.frameLocator("#f-scope").locator(".u-over").count()} gráfico(s)`); await foto("4-scope");
-    await volta(); ok(await onde() === "circuito", `o Voltar, no Scope, vai ao Circuito (${await onde()})`);
+    ok(await volta(async () => await onde() === "circuito"), `o Voltar, no Scope, vai ao Circuito (${await onde()})`);
     await pg.locator('.aba[data-tab="controle"]').click(); await simu().waitForFunction(() => /vm-controle/.test(document.body.className)); await foto("5-controle");
     await pg.locator('.aba[data-tab="ia"]').click(); await simu().waitForFunction(() => /vm-ia/.test(document.body.className)); await foto("6-ia");
     await pg.locator('.aba[data-tab="inicio"]').click(); await pg.locator("#l-exemplos .linha").first().waitFor(); ok(true, "Controle, IA e de volta ao Início");
@@ -68,10 +68,10 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await C.locator(".cartao .b-opc").first().click(); let nova = pg.context().waitForEvent("page"); await C.locator(".menu-opc .o-figuras").click();
     const fig = await nova; fig.on("pageerror", (e) => erros.push("figuras: " + e.message)); await fig.locator('[data-formato="pdf"]').waitFor(); await pg.waitForTimeout(2500); await foto("9-figuras");
     await fig.locator('[data-formato="pdf"]').click(); const pdf = await baixado(/figura_maisim.*\.pdf$/); ok(pdf, `a figura em PDF: nos Downloads (${pdf || "nada"})`);
-    await volta(); ok(await onde() === "scope" && await pg.evaluate(() => window.mesmaTela) === 1 && fig.isClosed(), "o Voltar fecha o Figuras, e o Scope está como estava");
+    ok(await volta(() => fig.isClosed()) && await onde() === "scope" && await pg.evaluate(() => window.mesmaTela) === 1, "o Voltar fecha o Figuras, e o Scope está como estava");
     // o guia do controle, por cima; e um endereço de fora, no navegador do celular
-    await pg.locator('.aba[data-tab="controle"]').click(); nova = pg.context().waitForEvent("page"); await S.locator("#ctl-guia").click(); await nova; await pg.waitForTimeout(1500); await foto("10-guia");
-    await volta(); ok(await onde() === "controle" && await pg.evaluate(() => window.mesmaTela) === 1, "o guia do controle abre por cima, e o Voltar retorna ao Controle");
+    await pg.locator('.aba[data-tab="controle"]').click(); nova = pg.context().waitForEvent("page"); await S.locator("#ctl-guia").click(); const guia = await nova; await pg.waitForTimeout(1500); await foto("10-guia");
+    ok(await volta(() => guia.isClosed()) && await onde() === "controle" && await pg.evaluate(() => window.mesmaTela) === 1, "o guia do controle abre por cima, e o Voltar retorna ao Controle");
     await sh("logcat -c"); await pg.evaluate(() => { const a = document.createElement("a"); a.id = "de-fora"; a.href = "https://maisim.org/"; a.target = "_blank"; a.textContent = "x"; a.style.cssText = "position:fixed;left:0;top:0;width:90px;height:90px;z-index:999;background:#fff"; document.body.append(a); });
     await pg.locator("#de-fora").click(); await pg.waitForTimeout(3000);
     const fora = await sh("logcat -d -s ActivityTaskManager | grep -m1 'android.intent.action.VIEW.*maisim.org'"); await sh("am start -n app.maisim/.MainActivity"); await pg.waitForTimeout(2000);
@@ -88,7 +88,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     const barra = await pg.evaluate(() => { const r = document.querySelector(".aba").getBoundingClientRect(); return r.bottom <= innerHeight + 1 && r.height > 20; });
     ok(barra && await S.locator("#svg g.el").first().isVisible(), "deitado: o circuito e a barra de baixo cabem"); await foto("8-deitado");
     await sh("settings put system user_rotation 0"); await pg.waitForFunction(() => innerWidth < innerHeight, null, { timeout: 20000 });
-    await volta(); ok(await onde() === "inicio", "o Voltar, no Circuito, vai ao Início");
+    ok(await volta(async () => await onde() === "inicio"), `o Voltar, no Circuito, vai ao Início (${await onde()})`);
     // todas as abas, duas voltas rápidas (quem toca depressa)
     for (let k = 0; k < 2; k++) for (const a of ["circuito", "scope", "controle", "ia", "inicio"]) { await pg.locator(`.aba[data-tab="${a}"]`).click(); await pg.waitForTimeout(250); }
     await foto("7-inicio");
