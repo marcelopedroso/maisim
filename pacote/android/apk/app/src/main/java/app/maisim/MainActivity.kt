@@ -215,8 +215,13 @@ class MainActivity : Activity() {
     private fun novoArquivo(nome: String): Uri {
         val limpo = nome.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
         val tipo = MimeTypeMap.getSingleton().getMimeTypeFromExtension(limpo.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
-        val cv = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, limpo); put(MediaStore.Downloads.MIME_TYPE, tipo) }
+        val cv = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, limpo); put(MediaStore.Downloads.MIME_TYPE, tipo); put(MediaStore.Downloads.IS_PENDING, 1) }
         return contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw Exception("MediaStore")
+    }
+
+    // gravado inteiro: só agora ele aparece nos Downloads (antes, outro app veria um arquivo pela metade)
+    private fun conclui(u: Uri, nome: String) {
+        contentResolver.update(u, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null); avisa(getString(R.string.salvo, nome))
     }
 
     // o Exportar (.msd): o próprio app baixa, com os cookies da página, e grava nos Downloads, com o nome que o MaiSim deu (o
@@ -229,7 +234,7 @@ class MainActivity : Activity() {
                 val con = URL(url).openConnection() as HttpURLConnection
                 CookieManager.getInstance().getCookie(url)?.let { con.setRequestProperty("Cookie", it) }
                 con.inputStream.use { ent -> uri = novoArquivo(nome); contentResolver.openOutputStream(uri!!)!!.use { ent.copyTo(it) } }
-                avisa(getString(R.string.salvo, nome))
+                conclui(uri!!, nome)
             } catch (e: Exception) { uri?.let { contentResolver.delete(it, null, null) }; avisa(getString(R.string.erro_salvar, e.message)) }
         }.start()
     }
@@ -245,7 +250,7 @@ class MainActivity : Activity() {
                 if (parte == null) throw Exception(nome)                        // a página não conseguiu ler o que montou
                 if (aqui == null) aqui = novoArquivo(nome).let { it to contentResolver.openOutputStream(it)!! }.also { abertos[id] = it }
                 aqui.second.write(Base64.decode(parte, Base64.DEFAULT))
-                if (fim) { aqui.second.close(); abertos.remove(id); avisa(getString(R.string.salvo, nome)) }
+                if (fim) { aqui.second.close(); abertos.remove(id); conclui(aqui.first, nome) }
                 return true
             } catch (e: Exception) {                                             // (sem espaço, por exemplo: não deixa um arquivo pela metade)
                 abertos.remove(id); aqui?.let { runCatching { it.second.close() }; contentResolver.delete(it.first, null, null) }

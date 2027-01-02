@@ -211,7 +211,7 @@
     $("t-inicio").hidden = t !== "inicio"; $("t-simu").hidden = !["circuito", "controle", "ia"].includes(t); $("t-scope").hidden = t !== "scope";
     $("paleta").hidden = t !== "circuito" || est.painel || est.janela;
     if (["circuito", "controle", "ia"].includes(t)) pedeSimu({ cmd: "vista", vista: t });
-    if (t === "scope") mostraScope();
+    if (t === "scope") { $("aviso").classList.remove("on"); mostraScope(); }   // (o "Rodada pronta · Ver scope" cobria o próprio scope)
     if (t === "inicio") { carregaModelos(); carregaVersao(); carregaAberto(); }
     topo();
   }

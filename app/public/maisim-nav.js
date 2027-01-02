@@ -13,6 +13,7 @@
   // online: a plataforma mostra o MaiSim num quadro), o MaiSim é a página de cima e tem o menu. Os textos (abaixo) valem sempre:
   // a página inicial escreve o rodapé com eles (nav.tipo_*) mesmo sem o trilho
   const dentroDoMaiSim = !(function () { try { return window.parent === window || window.parent.location.origin !== location.origin; } catch (e) { return true; } })();
+  const noCelular = /[?&]movel=1(&|$)/.test(typeof location === "undefined" ? "" : location.search);   // o Figuras aberto pelo MaiSim do celular: sem o trilho do PC
   const L = 56;
   // os textos do trilho, em português e inglês (o idioma: o botão PT/EN aqui no pé, ao lado do tema; maisim-i18n.js)
   // (o motor lido na hora: a reserva da página pode passar o lugar ao de verdade depois; sem nenhum — a página do Gecko —,
@@ -145,7 +146,7 @@
     "fora.recarregar": { pt: "Recarregar", en: "Reload" },
   };
   if (I()) I().add(TXT);
-  if (window.maisimNav || dentroDoMaiSim) return;
+  if (window.maisimNav || dentroDoMaiSim || noCelular) return;
   const tr = (k, p) => { if (I()) return I().tr(k, p);
     let v = TXT[k] ? TXT[k].pt : k; if (typeof v === "object") v = p && p.n === 1 ? v.one : v.other;
     return p ? v.replace(/\{(\w+)\}/g, (m, x) => (x in p ? String(p[x]) : m)) : v; };

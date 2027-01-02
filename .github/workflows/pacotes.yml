@@ -626,7 +626,10 @@ jobs:
           API: ${{ matrix.api }}
           TEST: ${{ matrix.test }}
           NODE_PATH: ${{ github.workspace }}/.github/ci/node/node_modules
-        run: bash "pacote/android/emulador/$TEST.sh" "$API" "$RUNNER_TEMP/app-debug.apk" "$RUNNER_TEMP/MaiSim-teste-x86_64.tar.gz" fotos
+        run: |
+          t() { bash "pacote/android/emulador/$TEST.sh" "$API" "$RUNNER_TEMP/app-debug.apk" "$RUNNER_TEMP/MaiSim-teste-x86_64.tar.gz" fotos; }
+          # 75: o emulador do Google caiu ("Segmentation fault", visto em 02/01), e não o app: mais uma tentativa, do começo
+          t || { c=$?; [ $c = 75 ] || exit $c; rm -rf fotos ~/.android/avd/prova.*; t; }
       - name: screenshots and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

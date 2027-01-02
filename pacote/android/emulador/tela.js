@@ -25,7 +25,9 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
   // um texto da tela do próprio Android (o seletor de arquivos), pelo uiautomator
   const acha = async (re) => { const x = (await sh("uiautomator dump /sdcard/u.xml > /dev/null; cat /sdcard/u.xml")).split("<node").find((no) => re.test(no)); return x && (x.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]/) || []).slice(1).map(Number); };
   const toca = async (re, s = 12) => { for (const fim = Date.now() + s * 1000; Date.now() < fim;) { const r = await acha(re); if (r && r.length) { await sh(`input tap ${(r[0] + r[2]) >> 1} ${(r[1] + r[3]) >> 1}`); return true; } } return false; };
-  const baixado = async (re) => { let l = ""; for (let k = 0; k < 40; k++) { l = (await sh("ls -s /sdcard/Download/")).split("\n").find((x) => re.test(x) && !/^ *0 /.test(x)) || ""; if (l) return l.trim(); await pg.waitForTimeout(500); } return ""; };
+  const baixado = async (re) => { let l = ""; for (let k = 0; k < 40; k++) { l = (await sh("su 0 ls -s /data/media/0/Download/")).split("\n").find((x) => re.test(x) && !/^ *0 /.test(x)) || ""; if (l) return l.trim(); await pg.waitForTimeout(500); } return ""; };
+  // a janela que o MaiSim abriu por cima (pelo endereço: o Android cria antes uma provisória, que some)
+  const janela = async (re) => { for (const fim = Date.now() + 30000; Date.now() < fim; await pg.waitForTimeout(300)) { const j = pg.context().pages().find((x) => re.test(x.url()) && !x.isClosed()); if (j) return j; } throw new Error(`a janela ${re} não abriu: ${pg.context().pages().map((x) => x.url())}`); };
   const t0 = Date.now(), seg = () => ((Date.now() - t0) / 1000).toFixed(1) + " s";
   try {
     console.log("     " + await pg.evaluate(() => `${innerWidth} × ${innerHeight}, ${navigator.userAgent.match(/Chrome\/[\d.]+/)}`));
@@ -61,18 +63,19 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     await pg.locator('.aba[data-tab="inicio"]').click(); await pg.locator("#l-exemplos .linha").first().waitFor(); ok(true, "Controle, IA e de volta ao Início");
     // exportar o .msd: o app baixa e grava nos Downloads do celular
     await pg.locator('.aba[data-tab="circuito"]').click(); await pg.locator("#mais").click(); await pg.locator("#gaveta button", { hasText: /Export/ }).click();
-    const msd = await baixado(/exemplo_buck\.msd$/); ok(msd, `exportar o circuito: nos Downloads (${msd || await sh("ls /sdcard/Download/") || "nada"})`);
+    const msd = await baixado(/exemplo_buck\.msd$/); ok(msd, `exportar o circuito: nos Downloads (${msd || await sh("su 0 ls /data/media/0/Download/") || "nada"})`);
     // o que a página monta na hora: a imagem de um painel do Scope (data:) e uma figura (blob:), esta numa janela por cima
     await pg.locator('.aba[data-tab="scope"]').click(); const C = pg.frameLocator("#f-scope");
     await C.locator(".cartao .b-opc").first().click(); await C.locator(".menu-opc .o-png").click();
     const png = await baixado(/\.png$/); ok(png, `a imagem do Scope: nos Downloads (${png || "nada"})`);
     await pg.evaluate(() => { window.mesmaTela = 1; });
-    await C.locator(".cartao .b-opc").first().click(); let nova = pg.context().waitForEvent("page"); await C.locator(".menu-opc .o-figuras").click();
-    const fig = await nova; fig.on("pageerror", (e) => erros.push("figuras: " + e.message)); await fig.locator('[data-formato="pdf"]').waitFor(); await pg.waitForTimeout(2500); await foto("9-figuras");
+    await C.locator(".cartao .b-opc").first().click(); await C.locator(".menu-opc .o-figuras").click();
+    const fig = await janela(/\/figuras\//); fig.on("pageerror", (e) => erros.push("figuras: " + e.message)); await fig.locator("#previa-caixa .folha:visible").waitFor();
+    ok(await fig.evaluate(() => document.documentElement.scrollWidth <= innerWidth && !document.querySelector(".maisim-nav, #maisim-nav")), "o Figuras abre com a figura, na largura da tela"); await foto("9-figuras");
     await fig.locator('[data-formato="pdf"]').click(); const pdf = await baixado(/figura_maisim.*\.pdf$/); ok(pdf, `a figura em PDF: nos Downloads (${pdf || "nada"})`);
     ok(await volta(() => fig.isClosed()) && await onde() === "scope" && await pg.evaluate(() => window.mesmaTela) === 1, "o Voltar fecha o Figuras, e o Scope está como estava");
     // o guia do controle, por cima; e um endereço de fora, no navegador do celular
-    await pg.locator('.aba[data-tab="controle"]').click(); nova = pg.context().waitForEvent("page"); await S.locator("#ctl-guia").click(); const guia = await nova; await pg.waitForTimeout(1500); await foto("10-guia");
+    await pg.locator('.aba[data-tab="controle"]').click(); await S.locator("#ctl-guia").click(); const guia = await janela(/guia\.html/); await pg.waitForTimeout(1500); await foto("10-guia");
     ok(await volta(() => guia.isClosed()) && await onde() === "controle" && await pg.evaluate(() => window.mesmaTela) === 1, "o guia do controle abre por cima, e o Voltar retorna ao Controle");
     await sh("logcat -c"); await pg.evaluate(() => { const a = document.createElement("a"); a.id = "de-fora"; a.href = "https://maisim.org/"; a.target = "_blank"; a.textContent = "x"; a.style.cssText = "position:fixed;left:0;top:0;width:90px;height:90px;z-index:999;background:#fff"; document.body.append(a); });
     await pg.locator("#de-fora").click(); await pg.waitForTimeout(3000);

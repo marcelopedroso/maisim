@@ -1986,7 +1986,7 @@ function abreNoFiguras(p, m) {
     paineis: ordem.map((q) => ({ sinais: q.sinais.filter((c) => A.dados && c in A.dados), ylabel: null, ymin: null, ymax: null })).filter((q) => q.sinais.length),
     t0: f ? f[0] / 1e3 : null, t1: f ? f[1] / 1e3 : null };
   try { localStorage.setItem("maisim-figuras-do-scope", JSON.stringify(de)); } catch (e) { /* sem armazenamento: abre só com a gravação */ }
-  window.open(`/maisim/figuras/?a=${encodeURIComponent(A.arq)}`, "maisim-figuras");
+  window.open(`/maisim/figuras/?a=${encodeURIComponent(A.arq)}${document.body.classList.contains("movel") ? "&movel=1" : ""}`, "maisim-figuras");
   if (m) m.remove();
 }
 function menuOpc(p) {

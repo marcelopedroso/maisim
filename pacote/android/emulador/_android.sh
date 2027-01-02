@@ -8,6 +8,8 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 ADB="$(command -v adb)"; adb() { timeout -k 5 "${ADB_T:-180}" "$ADB" "$@"; }      # (sem o aparelho, o adb espera para sempre)
 EMU=; SRV=; NAVEGADOR=0; trap 'kill $EMU $SRV 2> /dev/null' EXIT
 falhou() {
+  # o próprio emulador às vezes cai ("Segmentation fault"): não é o app. Sai com 75, e o pacotes.yml repete uma vez
+  [ -z "$EMU" ] || kill -0 "$EMU" 2> /dev/null || { echo "::warning::Android $API: o emulador caiu (não é o app), em: $*"; tail -5 "$SAI/emulador.txt"; exit 75; }
   echo "::error::Android $API: $*"; ADB_T=20; foto falhou
   adb logcat -d 2> /dev/null | tail -3000 > "$SAI/logcat.txt"; grep -E "app.maisim|AndroidRuntime|avc: |SIGSYS" "$SAI/logcat.txt" | tail -40
   registros; echo "--- o servidor"; cat "$SAI/servidor.txt"; exit 1
