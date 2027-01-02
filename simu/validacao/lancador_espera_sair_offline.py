@@ -401,5 +401,21 @@ ok(velho is False and not parou, f"um pedido de parar de antes da partida não v
 _, parou = no_meio(False, True)
 ok(parou, "um pedido de parar no meio da partida vale assim que ele sobe (antes, se perdia)")
 
+# a partida paciente (02/01/2027, num celular simples): o prazo × MAISIM_PACIENCIA, e sem esperar por um processo que já saiu
+class Um:
+    subiu = {}
+    subindo = lancador.Lancador.subindo
+os.environ["MAISIM_PACIENCIA"] = "4"
+um = Um(); um.subiu = {"gecko": subprocess.Popen([sys.executable, "-c", "pass"])}; um.subiu["gecko"].wait()
+t0 = time.monotonic(); r = um.subindo(lambda: False, ("gecko",), 5); d = time.monotonic() - t0
+ok(r is False and d < 2, f"um processo que saiu ao subir: não espera o prazo inteiro ({d:.1f} s)")
+um.subiu = {"gecko": subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])}
+t0 = time.monotonic(); r = um.subindo(lambda: time.monotonic() - t0 > 2, ("gecko",), 1); d = time.monotonic() - t0
+ok(r is True and 2 <= d < 4, f"com MAISIM_PACIENCIA=4, o que leva 2 s com o prazo de 1 s sobe ({d:.1f} s)")
+os.environ.pop("MAISIM_PACIENCIA")
+t0 = time.monotonic(); r = um.subindo(lambda: time.monotonic() - t0 > 3, ("gecko",), 1)
+ok(r is False, "sem ela, o prazo é o de sempre")
+um.subiu["gecko"].kill(); um.subiu["gecko"].wait()
+
 print(f"\nlancador_espera_sair_offline: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

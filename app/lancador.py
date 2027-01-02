@@ -249,6 +249,15 @@ def espera(cond, segundos):
     return False
 
 
+def paciencia():
+    """Quantas vezes o prazo normal a partida espera (MAISIM_PACIENCIA; o app do Android pede 4: num celular simples, o Python e
+    o Java levam muito mais que num computador, e o lançador desistia com eles ainda subindo)."""
+    try:
+        return max(1.0, float(os.environ.get("MAISIM_PACIENCIA") or 1))
+    except ValueError:
+        return 1.0
+
+
 def no_log(arq, texto):
     try:
         return texto in Path(arq).read_text(errors="replace")
@@ -346,13 +355,19 @@ class Lancador:
         except OSError:
             pass
 
+    def subindo(self, cond, nomes, segundos):
+        """Espera cond() até segundos × paciencia(); para antes se um desses processos saiu (não vai subir mais)."""
+        saiu = lambda: any(self.subiu[n].poll() is not None for n in nomes if n in self.subiu)   # noqa: E731
+        espera(lambda: cond() or saiu(), segundos * paciencia())
+        return bool(cond())
+
     def servidores(self):
         for nome, k, arq in (("pagina", "PAGINA", "app/pagina.py"), ("scope", "SCOPE", "scope/servidor.py"), ("simu", "SIMU", "simu/servidor.py")):
             if no_ar(self.porta(k)):
                 fala(f"{nome} já estava no ar (porta {self.porta(k)})", f"{nome} was already running (port {self.porta(k)})")
                 continue
             self.sobe(nome, [sys.executable, str(RAIZ / arq), "--porta", str(self.porta(k))], f"{nome}.log")
-        ok = espera(lambda: all(no_ar(self.porta(k)) for k in ("PAGINA", "SCOPE", "SIMU")), 30)
+        ok = self.subindo(lambda: all(no_ar(self.porta(k)) for k in ("PAGINA", "SCOPE", "SIMU")), ("pagina", "scope", "simu"), 30)
         if not ok:
             fala(f"a página, o scope ou o simulador não subiu (veja {self.logs})", f"the page, scope or simulator did not start (see {self.logs})")
         return ok
@@ -435,7 +450,7 @@ class Lancador:
         self.sobe("gecko", [self.java, *opcoes_java(self.cfg, "MAISIM_JAVA_GECKO"), *UTF8_JAVA, f"-Duser.home={c / 'home'}", "-Dpolyglot.js.nashorn-compat=true", *extra, "-jar", str(self.jar), str(modelo), "-p", str(pg)],
                   "gecko.log", env)
         fala("subindo o Gecko (até ~1 min)…", "starting Gecko (up to ~1 min)…")
-        if not espera(lambda: no_log(log, "GeckoCIRCUITS is ready"), 120):
+        if not self.subindo(lambda: no_log(log, "GeckoCIRCUITS is ready"), ("gecko",), 120):
             fala(f"o Gecko não ficou pronto (veja {log})", f"Gecko did not get ready (see {log})")
             return False
         if not self.motor():
@@ -483,7 +498,7 @@ class Lancador:
         mlog.write_text("")
         self.sobe("motor", [self.java, *opcoes_java(self.cfg, "MAISIM_JAVA_MOTOR"), *UTF8_JAVA, "-cp", os.pathsep.join([str(self.jar), str(m / "bin")]), "maisim.MaiSimMotor",
                             "--gecko-port", str(pg), "--porta", str(pm)], "motor.log")
-        if not espera(lambda: no_log(mlog, "ouvindo"), 30):     # "ouvindo": o que o motor escreve ao subir
+        if not self.subindo(lambda: no_log(mlog, "ouvindo"), ("motor",), 30):     # "ouvindo": o que o motor escreve ao subir
             fala(f"o motor do editor não subiu (veja {mlog})", f"the editor engine did not start (see {mlog})")
             return False
         return True

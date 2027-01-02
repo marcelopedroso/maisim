@@ -20,7 +20,7 @@ const ok = (c, txt) => { console.log((c ? "OK   " : "FALHA") + " " + txt); if (!
     console.log("     " + await pg.evaluate(() => `${innerWidth} × ${innerHeight}, ${navigator.userAgent.match(/Chrome\/[\d.]+/)}`));
     await pg.locator("#l-exemplos .linha").first().waitFor();
     const n = await pg.locator("#l-exemplos .linha").count(); ok(n >= 40, `Início: ${n} exemplos (${seg()})`); await foto("1-inicio");
-    await pg.locator("#l-exemplos .linha", { hasText: /^\s*exemplo_buck\b(?!_)/ }).first().click();
+    await pg.locator("#l-exemplos .linha", { has: pg.getByText("exemplo_buck", { exact: true }) }).click();
     await pg.waitForFunction(() => /\d+ elementos|\d+ elements/.test(document.getElementById("sub").textContent));
     const S = pg.frameLocator("#f-simu"), simu = () => pg.frames().find((f) => /\/maisim\/simu\/\?movel=1/.test(f.url()));
     await S.locator("#svg g.el").first().waitFor();

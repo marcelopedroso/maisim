@@ -20,8 +20,8 @@ registros() {
   dentro 'tail -n 60 files/ubuntu/root/.cache/maisim/logs/*.log' > "$SAI/maisim-dentro.log" 2> /dev/null; tail -40 "$SAI/maisim-dentro.log"
 }
 espera() { local n=$((SECONDS + $1)); shift; while [ $SECONDS -lt $n ]; do "$@" && return 0; sleep 0.5; done; return 1; }
-# (o simulador, pela página, como o app espera: a página sozinha liga uns segundos antes)
-no_ar() { [ "$(curl -s -o /dev/null -m 8 -w '%{http_code}' http://127.0.0.1:7300/maisim/simu/modelos)" = 200 ]; }
+# (o motor do editor e o simulador, como o app espera: a página sozinha liga uns segundos antes)
+no_ar() { curl -fs -m 3 http://127.0.0.1:7300/maisim/pronto | grep -q true && curl -fs -o /dev/null -m 8 http://127.0.0.1:7300/maisim/simu/modelos; }
 ligou() { [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; }
 ligou_ou_morreu() { ligou || ! kill -0 "$EMU" 2> /dev/null; }
 abre_app() { adb shell am start -n app.maisim/.MainActivity > /dev/null; }

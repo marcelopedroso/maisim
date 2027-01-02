@@ -107,12 +107,14 @@ class MaiSimService : Service() {
     }
 
     // a página e o simulador: a página liga uns segundos antes, e a tela mostrada cedo demais vinha sem os exemplos
-    private fun responde(): Boolean = responde("/movel.html", 1500) && responde("/maisim/simu/modelos", 8000)
+    // (o /maisim/pronto: o motor do editor, que sobe por último; tocar num exemplo antes dele dava erro)
+    private fun responde(): Boolean = le("/maisim/pronto", 3000)?.contains("true") == true && le("/maisim/simu/modelos", 8000) != null
 
-    private fun responde(caminho: String, prazo: Int): Boolean = try {
+    private fun le(caminho: String, prazo: Int): String? = try {
         (URL("http://127.0.0.1:$PORTA$caminho").openConnection() as HttpURLConnection).run {
-            connectTimeout = 1500; readTimeout = prazo; val ok = responseCode == 200; disconnect(); ok }
-    } catch (_: Exception) { false }
+            connectTimeout = 1500; readTimeout = prazo
+            try { if (responseCode == 200) inputStream.bufferedReader().readText() else null } finally { disconnect() } }
+    } catch (_: Exception) { null }
 
     // religar (o botão da tela ou da notificação): desliga o MaiSim como o Parar e liga de novo, sem sair do app (o motor
     // caído, preso sem responder). Ainda preparando a primeira vez: nada a religar, a preparação segue

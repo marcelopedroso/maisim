@@ -23,7 +23,7 @@ object Proot {
             "--bind=${c.dados.path}:/root/MaiSim",
             "/usr/bin/env", "-i", "HOME=/root", "LANG=C.UTF-8", "TMPDIR=/tmp", "TERM=dumb",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "MAISIM_NAVEGADOR=nenhum", "MAISIM_PORTA=$PORTA",
+            "MAISIM_NAVEGADOR=nenhum", "MAISIM_PORTA=$PORTA", "MAISIM_PACIENCIA=4",
         )
         args += programa
         val pb = ProcessBuilder(args)
