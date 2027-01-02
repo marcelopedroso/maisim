@@ -840,6 +840,7 @@ class Loop:
             end = float(self(0.5 / self.Ts)[0].real)
             if end < 0:
                 gains.append((0.5 / self.Ts, -1 / end))
+        gains = [g for g in gains if g[1] < 1e9]              # a zero at z = -1 leaves only rounding there (1e-20): no limit
         up, down = [g for g in gains if g[1] > 1], [g[1] for g in gains if g[1] <= 1]
         worst = min(cross, key=lambda c: abs(c[1])) if cross else (math.nan, math.inf)   # the one that passes closest to -1
         first = min(up, key=lambda g: g[1]) if up else (math.nan, math.inf)

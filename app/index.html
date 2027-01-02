@@ -462,7 +462,7 @@
                     } catch (e) { const p = f.querySelector(".erro"); p.hidden = false; p.textContent = tr("inicio.msd_erro", { erro: e.message }); bt.disabled = false; bt.textContent = tr("inicio.msd_importar_bt"); }
                 };
             };
-            if (pastas.meus) document.getElementById("pasta-circ").textContent = tr("inicio.circ_pasta", { pasta: pastas.meus });
+            if (pastas.meus) document.getElementById("pasta-circ").textContent = tr(pastas.online ? "inicio.circ_online" : "inicio.circ_pasta", { pasta: pastas.meus });
             desenha(); sec.hidden = false;
         })();
         (async () => {

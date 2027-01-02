@@ -10015,7 +10015,7 @@ class Manipulador(LeCorpoAteOFim, BaseHTTPRequestHandler):
                 shutil.copyfileobj(tmp, self.wfile, 1 << 20)
             return
         if rota == "/modelos/pastas":                  # onde ficam os circuitos (a tela inicial e o Abrir mostram)
-            return self._resposta(200, {"meus": str(SALVOS), "biblioteca": str(LIB), "extras": [[n, str(d)] for n, d in pastas_extras()]})
+            return self._resposta(200, {"meus": str(SALVOS), "biblioteca": str(LIB), "extras": [[n, str(d)] for n, d in pastas_extras()], "online": online()})
         if rota == "/scope/padrao":                    # o layout padrão do scope de um circuito (?modelo= o meta.modelo da rodada)
             q = parse_qs(u.query)
             return self._resposta(200, scope_padrao_le(q.get("modelo", [""])[0], q.get("rodada", [""])[0]))
