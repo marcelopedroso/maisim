@@ -655,7 +655,7 @@ def pid_do_gecko():
     pid = int(json.loads((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text())["processos"]["gecko"])
     linha = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
     if "-jar" not in linha or linha[-3:-1] != ["-p", porta]:
-        raise ValueError(f"o processo {pid} do lancador.json não é o Gecko")
+        raise ValueError(pid)                          # o número já é de outro processo
     return pid
 
 
