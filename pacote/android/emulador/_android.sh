@@ -6,7 +6,7 @@ export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
 # (o avdmanager e o emulator não procuram o aparelho na mesma pasta quando há um XDG_CONFIG_HOME: os dois usam esta)
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 ADB="$(command -v adb)"; adb() { timeout -k 5 "${ADB_T:-180}" "$ADB" "$@"; }      # (sem o aparelho, o adb espera para sempre)
-EMU=; SRV=; trap 'kill $EMU $SRV 2> /dev/null' EXIT
+EMU=; SRV=; NAVEGADOR=0; trap 'kill $EMU $SRV 2> /dev/null' EXIT
 falhou() {
   echo "::error::Android $API: $*"; ADB_T=20; foto falhou
   adb logcat -d 2> /dev/null | tail -3000 > "$SAI/logcat.txt"; grep -E "app.maisim|AndroidRuntime|avc: |SIGSYS" "$SAI/logcat.txt" | tail -40
@@ -26,6 +26,12 @@ ligou_ou_morreu() { ligou || ! kill -0 "$EMU" 2> /dev/null; }
 abre_app() { adb shell am start -n app.maisim/.MainActivity > /dev/null; }
 mata_app() { adb shell am force-stop app.maisim; sleep 2; }
 tela_diz() { adb exec-out uiautomator dump /dev/tty 2> /dev/null | grep -qE "$1"; }        # o texto na tela do preparo
+# toca no texto da tela (o botão do preparo ou de um aviso)
+toca() { local p; p=$(adb exec-out uiautomator dump /dev/tty 2> /dev/null | tr '>' '\n' | grep -iE "$1" | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | head -1); [ -n "$p" ] && adb shell input tap $(echo "$p" | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }'); }
+# o navegador do Android emulado é o da imagem do Google (o do 10 é o 74) e não se atualiza: abaixo do 88 o app avisa a cada vez que
+# abre, e a tela do MaiSim não dá para conferir
+velho() { [ "$NAVEGADOR" -lt 88 ]; }
+sem_aviso() { ! velho || espera 40 toca 'text="(Go on anyway|Continuar assim)"' || falhou "o navegador $NAVEGADOR é velho e o app não avisou"; }
 servidor() { [ -n "$SRV" ] && kill "$SRV" 2> /dev/null; python3 "$R/pacote/android/emulador/servidor.py" 8899 "$PAC" "$SAI/servidor.txt" "$@" & SRV=$!; sleep 1; }
 
 liga_android() {   # liga_android [tamanho da área de dados, em MB]
@@ -40,5 +46,7 @@ liga_android() {   # liga_android [tamanho da área de dados, em MB]
   emulator -avd prova -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$SAI/emulador.txt" 2>&1 &
   EMU=$!; espera 300 ligou_ou_morreu; ligou || { tail -20 "$SAI/emulador.txt"; falhou "o Android não ligou"; }
   adb shell 'svc wifi disable; svc data disable'                         # sem internet: só o servidor daqui, pelo cabo
+  NAVEGADOR=$(adb shell dumpsys webviewupdate | sed -nE 's/.*Current WebView package.*, ([0-9]+)\..*/\1/p' | head -1); NAVEGADOR=${NAVEGADOR:-0}
+  echo "Android $API: o navegador dele é o $NAVEGADOR"
   adb reverse tcp:8899 tcp:8899 > /dev/null; adb forward tcp:7300 tcp:7300 > /dev/null
 }

@@ -36,4 +36,8 @@
     <string name="notif_preparando">Getting ready for the first launch. Tap to see it.</string>
     <string name="ligando_de_novo">Android closed MaiSim. Starting it again…</string>
     <string name="caiu">MaiSim closed (code %1$d); starting it again</string>
+    <string name="navegador_tit">Update the phone’s browser</string>
+    <string name="navegador_txt">MaiSim’s screen uses Android System WebView, and the one on this phone is old (version %1$d; it needs %2$d or newer). Without the update, the circuit may not open.</string>
+    <string name="navegador_atualizar">Update</string>
+    <string name="navegador_assim">Go on anyway</string>
 </resources>

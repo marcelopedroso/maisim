@@ -33,6 +33,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
+private const val NAVEGADOR_MIN = 88      // o Chrome mais antigo que entende as telas do MaiSim (o :is() do CSS; o ?? e o replaceChildren são de antes)
+
 // a tela do app: enquanto prepara (a primeira vez) e liga, o progresso; pronto, o MaiSim do celular (/movel.html) numa
 // WebView. Os links de fora (o site, o login da IA) abrem no navegador; o Exportar vai para os Downloads; o Importar abre o
 // seletor de arquivos do Android
@@ -85,10 +87,29 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         liga()
+        avisaNavegador()
         h.post(object : Runnable { override fun run() { mostra(); h.postDelayed(this, 300) } })
     }
 
     private fun liga() { startForegroundService(Intent(this, MaiSimService::class.java)) }
+
+    // a tela do MaiSim roda no navegador de dentro do Android (o Android System WebView), que se atualiza pela Play Store; num
+    // celular com um muito antigo, o circuito não abriria e ninguém saberia por quê
+    private fun avisaNavegador() {
+        val p = WebView.getCurrentWebViewPackage() ?: return
+        val v = p.versionName?.substringBefore('.')?.toIntOrNull() ?: return
+        if (v >= NAVEGADOR_MIN) return
+        android.app.AlertDialog.Builder(this).setTitle(R.string.navegador_tit).setMessage(getString(R.string.navegador_txt, v, NAVEGADOR_MIN))
+            .setPositiveButton(R.string.navegador_atualizar) { _, _ ->
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${p.packageName}"))) }
+                catch (_: android.content.ActivityNotFoundException) {          // um celular sem a Play Store
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${p.packageName}"))) }
+                    catch (_: android.content.ActivityNotFoundException) { }
+                }
+            }.setNegativeButton(R.string.navegador_assim, null).show()
+    }
+
+    private fun TextView.poe(t: String) { if (text.toString() != t) text = t }      // (só mexe na tela quando muda)
 
     private fun mostra() {
         val erro = Estado.erro
@@ -98,12 +119,12 @@ class MainActivity : Activity() {
         preparo.visibility = View.VISIBLE
         nota.visibility = if (Estado.primeira) View.VISIBLE else View.INVISIBLE      // (o recado da primeira vez, só nela)
         val mb = if (Estado.total > 0) "\n" + getString(R.string.mb_de, Estado.bytes shr 20, Estado.total shr 20) else ""
-        etapa.text = erro ?: (Estado.etapa + mb + (Estado.aviso?.let { "\n$it" } ?: ""))
+        etapa.poe(erro ?: (Estado.etapa + mb + (Estado.aviso?.let { "\n$it" } ?: "")))
         preparo.keepScreenOn = erro == null                         // enquanto prepara, a tela não apaga (o Android corta a rede de quem dorme)
         etapa.setTextColor(Color.parseColor(if (erro != null) "#c0303a" else "#1b1d2a"))
         barra.isIndeterminate = Estado.progresso < 0 && erro == null
         if (Estado.progresso >= 0) barra.progress = Estado.progresso
-        linhas.text = Estado.ultimas()
+        linhas.poe(Estado.ultimas())
         tentar.visibility = if (erro != null && !Estado.rodando) View.VISIBLE else View.GONE
         religar.visibility = if (erro != null && Estado.rodando) View.VISIBLE else View.GONE      // ligado, mas sem responder
         enviar.visibility = if (erro != null) View.VISIBLE else View.GONE

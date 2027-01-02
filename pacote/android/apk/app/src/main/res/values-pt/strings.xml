@@ -36,4 +36,8 @@
     <string name="notif_preparando">Preparando a primeira abertura. Toque para ver.</string>
     <string name="ligando_de_novo">O Android fechou o MaiSim. Ligando de novo…</string>
     <string name="caiu">o MaiSim fechou (código %1$d); ligando de novo</string>
+    <string name="navegador_tit">Atualize o navegador do celular</string>
+    <string name="navegador_txt">A tela do MaiSim usa o Android System WebView, e o deste celular é antigo (versão %1$d; precisa da %2$d ou mais nova). Sem atualizar, o circuito pode não abrir.</string>
+    <string name="navegador_atualizar">Atualizar</string>
+    <string name="navegador_assim">Continuar assim</string>
 </resources>

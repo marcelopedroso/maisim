@@ -45,10 +45,10 @@ dentro 'echo circuito > files/MaiSim/meu.ipes'; mata_app
 dentro "rm -rf $BASE/.maisim-ok $BASE/root/maisim-app $BASE/root/.cache"
 # sem espaço: enche o disco até sobrarem uns 400 MB; a tela diz, e com espaço de novo o Tentar de novo resolve
 livre=$(adb shell df /data | awk 'END { print int($4 / 1024) }'); ADB_T=400 adb shell "dd if=/dev/zero of=/data/local/tmp/cheio bs=1048576 count=$((livre - 400))" > /dev/null 2>&1
-abre_app; espera 40 tela_diz 'GB (to set up|para montar)' || falhou "sem espaço: a tela não disse"
+abre_app; sem_aviso; espera 40 tela_diz 'GB (to set up|para montar)' || falhou "sem espaço: a tela não disse"
 foto sustos-sem-espaco; adb shell rm /data/local/tmp/cheio
 # e, com o espaço de volta, o pacote chega estragado uma vez: o app percebe pelo SHA-256 e avisa; de novo, vem certo
-servidor estragado; toca() { local p; p=$(adb exec-out uiautomator dump /dev/tty 2> /dev/null | tr '>' '\n' | grep -iE "$1" | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | head -1); [ -n "$p" ] && adb shell input tap $(echo "$p" | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }'); }
+servidor estragado
 toca 'text="(Try again|Tentar de novo)"' || falhou "sem o botão Tentar de novo"
 espera 200 tela_diz 'SHA-256' || falhou "um pacote estragado passou"
 foto sustos-estragado; servidor; toca 'text="(Try again|Tentar de novo)"' || falhou "sem o botão Tentar de novo"
