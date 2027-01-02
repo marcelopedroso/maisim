@@ -641,18 +641,38 @@ gecko = {"vez": 0, "falhas": 0, "sem_ss": False}      # vez: quantos Geckos novo
 pedido_leitura = threading.local()                    # .sim: o pedido desta thread só lê (GET, a conferência da partida)
 
 
+def pid_do_gecko():
+    """O pid do Gecko: o processo que escuta na porta dele (ss) ou, onde não há ss (a base Linux do app do Android, que também não
+    deixa um app ver as portas), o que o lançador subiu (lancador.json), se ainda é ele pela linha de comando."""
+    porta = os.environ["MAISIM_PORTA_GECKO"]
+    try:
+        r = subprocess.run(["ss", "-ltnpH", f"sport = :{porta}"], capture_output=True, text=True, timeout=5)
+        m = re.search(r"pid=(\d+)", r.stdout)
+        if m:
+            return int(m.group(1))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    pid = int(json.loads((Path(os.environ["MAISIM_CACHE"]) / "lancador.json").read_text())["processos"]["gecko"])
+    linha = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+    if "-jar" not in linha or linha[-3:-1] != ["-p", porta]:
+        raise ValueError(f"o processo {pid} do lancador.json não é o Gecko")
+    return pid
+
+
 def processo_gecko():
     """O processo que escuta na porta do Gecko: ("boot pid partida", há quantos segundos subiu), ou None. A partida (de
-    /proc) distingue um Gecko novo que pegou o mesmo pid; o boot, um reboot. A idade é do relógio do boot (/proc/uptime), que
-    não pula quando o WSL acerta o relógio da parede (o btime pula)."""
+    /proc) distingue um Gecko novo que pegou o mesmo pid; o boot, um reboot. A idade é do relógio do boot (o do /proc/uptime, que
+    o Android não deixa ler), que não pula quando o WSL acerta o relógio da parede (o btime pula)."""
     if os.name == "nt":
         return processo_gecko_windows()
     try:
-        r = subprocess.run(["ss", "-ltnpH", f"sport = :{os.environ['MAISIM_PORTA_GECKO']}"], capture_output=True, text=True, timeout=5)
-        pid = re.search(r"pid=(\d+)", r.stdout).group(1)
+        pid = pid_do_gecko()
         partida = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])   # o 22º campo: tiques desde o boot
-        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        idade = float(Path("/proc/uptime").read_text().split()[0]) - partida / os.sysconf("SC_CLK_TCK")
+        try:
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        except OSError:                                  # (um Android que não deixa: o pid e a partida já distinguem)
+            boot = "-"
+        idade = time.clock_gettime(time.CLOCK_BOOTTIME) - partida / os.sysconf("SC_CLK_TCK")
         return f"{boot} {pid} {partida}", idade
     except (OSError, KeyError, AttributeError, ValueError, IndexError, subprocess.SubprocessError) as e:
         if not gecko["sem_ss"]:

@@ -38,6 +38,17 @@ adb shell input keyevent HOME; sistema 'pkill -9 -f libproot[.]so'
 espera 30 caiu || falhou "matar o MaiSim não o tirou do ar"; espera 180 no_ar || falhou "fechado pelo Android: não voltou sozinho"
 funciona || { tail -5 "$SAI/fumaca.txt"; falhou "fechado pelo Android: voltou, mas não roda"; }
 echo "OK    fechado pelo Android em segundo plano: voltou sozinho, e os exemplos rodam"
+# só o motor fechado (o Java, o processo que mais ocupa memória): volta sozinho, com o circuito que estava aberto
+pecas() { curl -s -m 90 http://127.0.0.1:7300/maisim/simu/editor/estado | python3 -c 'import json, sys
+e = json.load(sys.stdin); print(e.get("aberto") or e.get("arquivo") or "", *sorted(x["nome"] for x in e["folhas"]["0"]["elementos"]))' 2> /dev/null; }
+curl -s -m 90 -o /dev/null -H 'Content-Type: application/json' -H 'X-MaiSim: 1' -d '{"arq": "exemplos/exemplo_buck.ipes", "modo": "descartar"}' http://127.0.0.1:7300/maisim/simu/editor/abrir
+antes=$(pecas); [ -n "$antes" ] || falhou "não leu o circuito aberto"
+motor() { sistema 'pgrep -f Dmaisim[.]dialogos' | tr -d '\r' | sort | tail -1; }; velho_motor=$(motor)
+sistema 'pkill -9 -f Dmaisim[.]dialogos'
+outro_motor() { local m; m=$(motor); [ -n "$m" ] && [ "$m" != "$velho_motor" ] && [ "$(pecas)" = "$antes" ]; }
+espera 180 outro_motor || falhou "só o motor fechado: antes [$antes], depois [$(pecas)]"
+funciona || { tail -5 "$SAI/fumaca.txt"; falhou "só o motor fechado: voltou, mas não roda"; }
+echo "OK    só o motor fechado: voltou com o mesmo circuito aberto, e os exemplos rodam"
 # o Parar da notificação não deixa nada para trás, nem quando vem no meio da partida; e o Religar liga de novo
 pede() { sistema "am startservice -n app.maisim/.MaiSimService -a $1" > /dev/null; }
 nada_no_ar() { [ -z "$(sistema 'pgrep -f "libproot[.]so|/root/maisim[-]app"')" ]; }
