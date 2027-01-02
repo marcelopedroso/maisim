@@ -33,4 +33,7 @@
     <string name="esperando_rede">No internet. It goes on from where it stopped when it is back…</string>
     <string name="erro_servidor">The server did not deliver MaiSim (%1$s). Try again in a while.</string>
     <string name="erro_encheu">The phone ran out of space during the setup. Free some space and tap Try again.</string>
+    <string name="notif_preparando">Getting ready for the first launch. Tap to see it.</string>
+    <string name="ligando_de_novo">Android closed MaiSim. Starting it again…</string>
+    <string name="caiu">MaiSim closed (code %1$d); starting it again</string>
 </resources>

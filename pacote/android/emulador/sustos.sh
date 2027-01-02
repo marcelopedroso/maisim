@@ -9,6 +9,7 @@ R="$(cd "$(dirname "$0")/../../.." && pwd)"; API=$1; APK=$2; PAC=$3; SAI=$4
 TAM=$(stat -c %s "$PAC"); BASE=files/ubuntu; PEDACO="files/$(basename "$PAC").parte"
 tem() { [ "$(dentro "[ -e $1 ] && echo sim")" = sim ]; }
 tamanho() { dentro "stat -c %s $1 2> /dev/null" | tr -d '\r'; }
+caiu() { ! no_ar; }
 liga_android; servidor devagar
 adb install -r -g "$APK" > /dev/null || falhou "o APK não instalou"
 
@@ -28,6 +29,16 @@ espera 300 tem $BASE/root/.maisim-app.novo/maisim-app/AppRun || espera 5 tem $BA
 mata_app; tem $BASE/root/maisim-app/AppRun && echo "(já estava instalado quando o app morreu)"
 abre_app; espera 600 no_ar || falhou "morto ao instalar: não ligou depois"
 echo "OK    morto no meio de instalar: abrir de novo liga o MaiSim"
+
+# o Android fecha o MaiSim com o app em segundo plano (memória, bateria): ele volta sozinho, sem ninguém tocar em nada
+adb shell input keyevent HOME; dentro 'pkill -9 -f libproot.so; pkill -9 -f maisim-app' > /dev/null
+espera 20 caiu || falhou "matar o MaiSim não o tirou do ar"; espera 180 no_ar || falhou "fechado pelo Android: não voltou sozinho"
+echo "OK    fechado pelo Android em segundo plano: voltou sozinho"
+# e o app inteiro morto em segundo plano: o Android pode religar o serviço; o app não pode cair ("parou de funcionar")
+adb logcat -c; adb shell input keyevent HOME; dentro 'kill -9 $(pidof app.maisim)' > /dev/null; sleep 25
+adb logcat -d | grep -A12 "FATAL EXCEPTION" | grep -A12 "app.maisim" && falhou "o app caiu ao ser religado pelo Android"
+mata_app; abre_app; espera 180 no_ar || falhou "depois de morto em segundo plano, não ligou"
+echo "OK    o app morto em segundo plano: abrir de novo liga"
 
 # um circuito de quem usa, e uma base perdida (o pior caso): o circuito fica
 dentro 'echo circuito > files/MaiSim/meu.ipes'; mata_app

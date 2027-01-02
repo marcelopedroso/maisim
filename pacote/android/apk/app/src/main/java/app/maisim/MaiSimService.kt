@@ -17,6 +17,7 @@ import java.net.URL
 object Estado {
     @Volatile var etapa = ""; @Volatile var progresso = -1; @Volatile var bytes = 0L; @Volatile var total = 0L
     @Volatile var pronto = false; @Volatile var erro: String? = null; @Volatile var rodando = false
+    @Volatile var primeira = false                             // ainda montando (a primeira abertura)
     @Volatile var aviso: String? = null                        // a internet caiu: esperando para continuar (não é um erro)
     private val linhas = ArrayDeque<String>()
     fun etapa(t: String) { etapa = t; progresso = -1; bytes = 0; total = 0; aviso = null }
@@ -36,20 +37,24 @@ class MaiSimService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "parar") { para(); return START_NOT_STICKY }
-        if (intent?.action == "religar") { primeiroPlano(); religa(); return START_STICKY }
-        primeiroPlano()
+        // (o Android 12+ às vezes não deixa um serviço que ele mesmo religou voltar ao primeiro plano com o app fechado: sem
+        // isto o app caía; quem abrir o app de novo liga o MaiSim)
+        try { primeiroPlano() } catch (_: IllegalStateException) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "religar") { religa(); return START_STICKY }
         if (!Estado.rodando) { parando = false; Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() }
         return START_STICKY
     }
 
     private fun primeiroPlano() {
+        val preparando = !File(Caminhos(this).app, "AppRun").exists()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("maisim", getString(R.string.notif_canal), NotificationManager.IMPORTANCE_LOW))
         val abrir = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val parar = PendingIntent.getService(this, 1, Intent(this, MaiSimService::class.java).setAction("parar"), PendingIntent.FLAG_IMMUTABLE)
         val religar = PendingIntent.getService(this, 2, Intent(this, MaiSimService::class.java).setAction("religar"), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "maisim").setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(getString(R.string.notif_canal)).setContentText(getString(R.string.notif_texto))
+            .setContentTitle(getString(if (preparando) R.string.preparando else R.string.notif_canal))
+            .setContentText(getString(if (preparando) R.string.notif_preparando else R.string.notif_texto))
             .setContentIntent(abrir).setOngoing(true)
             .addAction(Notification.Action.Builder(null, getString(R.string.religar), religar).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.parar), parar).build()).build()
@@ -59,26 +64,35 @@ class MaiSimService : Service() {
     }
 
     private fun roda() {
-        val c = Caminhos(this)
+        val c = Caminhos(this); var seguidas = 0
         try {
-            val primeira = !File(c.app, "AppRun").exists()
-            Instalador(this, c).garante()
-            if (parando) return                                        // o Parar durante a preparação: não liga o MaiSim
-            Estado.etapa(getString(if (primeira) R.string.ligando_1a else R.string.ligando))
-            val p = synchronized(this) {                                // (o Parar pode chegar agora: confere de novo junto com o start)
+            while (true) {
+                val primeira = !File(c.app, "AppRun").exists(); Estado.primeira = primeira
+                Instalador(this, c).garante()
+                if (parando) return                                    // o Parar durante a preparação: não liga o MaiSim
+                if (primeira) primeiroPlano()                          // (a notificação: de preparando para ligado)
+                Estado.etapa(getString(if (primeira) R.string.ligando_1a else if (seguidas > 0) R.string.ligando_de_novo else R.string.ligando))
+                val p = synchronized(this) {                            // (o Parar pode chegar agora: confere de novo junto com o start)
+                    if (parando) return
+                    Proot.processo(c, listOf("/root/maisim-app/AppRun")).redirectErrorStream(true).start().also { proc = it }
+                }
+                val log = File(c.logs, "maisim.log").printWriter()
+                Thread { p.inputStream.bufferedReader().forEachLine { Estado.anota(it); log.println(it); log.flush() } }.start()
+                val prazo = System.currentTimeMillis() + PRAZO_MIN * 60_000L
+                while (p.isAlive && !Estado.pronto) {                  // pronto quando a tela do celular responde
+                    if (responde()) { Estado.erro = null; Estado.pronto = true } else Thread.sleep(1000)
+                    // demorou demais (preso instalando, sem memória): o aviso, com o Religar e os registros; segue esperando
+                    if (!Estado.pronto && Estado.erro == null && System.currentTimeMillis() > prazo) Estado.erro = getString(R.string.erro_demorou, PRAZO_MIN)
+                }
+                val ligou = Estado.pronto; val desde = System.currentTimeMillis()
+                val cod = p.waitFor(); log.close()
                 if (parando) return
-                Proot.processo(c, listOf("/root/maisim-app/AppRun")).redirectErrorStream(true).start().also { proc = it }
+                // estava no ar e caiu sem ninguém pedir: o Android fecha processos de um app em segundo plano (memória, bateria).
+                // Liga de novo sozinho; caindo três vezes seguidas sem ficar um minuto no ar, mostra o erro
+                seguidas = if (System.currentTimeMillis() - desde > 60_000) 1 else seguidas + 1
+                if (!ligou || seguidas > 3) { Estado.erro = getString(R.string.erro_parou, cod); return }
+                Estado.pronto = false; Estado.anota(getString(R.string.caiu, cod))
             }
-            val log = File(c.logs, "maisim.log").printWriter()
-            Thread { p.inputStream.bufferedReader().forEachLine { Estado.anota(it); log.println(it); log.flush() } }.start()
-            val prazo = System.currentTimeMillis() + PRAZO_MIN * 60_000L
-            while (p.isAlive && !Estado.pronto) {                      // pronto quando a tela do celular responde
-                if (responde()) { Estado.erro = null; Estado.pronto = true } else Thread.sleep(1000)
-                // demorou demais (preso instalando, sem memória): o aviso, com o Religar e os registros; segue esperando
-                if (!Estado.pronto && Estado.erro == null && System.currentTimeMillis() > prazo) Estado.erro = getString(R.string.erro_demorou, PRAZO_MIN)
-            }
-            val cod = p.waitFor(); log.close()
-            if (!parando) Estado.erro = getString(R.string.erro_parou, cod)
         } catch (e: Exception) {
             Estado.erro = e.message ?: e.javaClass.simpleName
         } finally {

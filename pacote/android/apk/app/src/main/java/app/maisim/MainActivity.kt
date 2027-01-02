@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var preparo: LinearLayout
     private lateinit var etapa: TextView
+    private lateinit var nota: TextView
     private lateinit var barra: ProgressBar
     private lateinit var linhas: TextView
     private lateinit var tentar: Button
@@ -67,7 +68,7 @@ class MainActivity : Activity() {
         preparo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(64, 64, 64, 64) }
         val logo = ImageView(this).apply { setImageResource(R.drawable.logo) }
         val tit = TextView(this).apply { text = getString(R.string.preparando); textSize = 22f; setTextColor(Color.parseColor("#1b1d2a")); setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, 32, 0, 8) }
-        val nota = TextView(this).apply { text = getString(R.string.primeira_vez); textSize = 14f; setTextColor(Color.parseColor("#585d72")); gravity = Gravity.CENTER }
+        nota = TextView(this).apply { text = getString(R.string.primeira_vez); textSize = 14f; setTextColor(Color.parseColor("#585d72")); gravity = Gravity.CENTER }
         etapa = TextView(this).apply { textSize = 15f; setTextColor(Color.parseColor("#1b1d2a")); gravity = Gravity.CENTER; setPadding(0, 48, 0, 16) }
         barra = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         linhas = TextView(this).apply { textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#585d72")); setPadding(0, 32, 0, 0) }
@@ -95,6 +96,7 @@ class MainActivity : Activity() {
         if (Estado.pronto) { web.visibility = View.VISIBLE; preparo.visibility = View.GONE; return }
         if (!Estado.pronto && carregou) { carregou = false; web.visibility = View.GONE }   // parou ou religando: a tela do preparo
         preparo.visibility = View.VISIBLE
+        nota.visibility = if (Estado.primeira) View.VISIBLE else View.INVISIBLE      // (o recado da primeira vez, só nela)
         val mb = if (Estado.total > 0) "\n" + getString(R.string.mb_de, Estado.bytes shr 20, Estado.total shr 20) else ""
         etapa.text = erro ?: (Estado.etapa + mb + (Estado.aviso?.let { "\n$it" } ?: ""))
         preparo.keepScreenOn = erro == null                         // enquanto prepara, a tela não apaga (o Android corta a rede de quem dorme)

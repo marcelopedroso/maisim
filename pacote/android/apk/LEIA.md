@@ -17,7 +17,8 @@ montou assim segue com o Ubuntu dele; quem parou no meio recomeça com a base do
 
 O Atualizar não deixa o celular sem MaiSim: a pasta do programa de antes (`root/.maisim-app.antigo`) fica até a nova subir
 com o Gecko e o motor; se a nova não subir em duas partidas, o AppRun dela volta sozinho para a de antes (e a janela da
-atualização avisa); se o Android matar tudo no meio da troca, o app põe a de antes no lugar, sem baixar de novo. Na tela de
+atualização avisa); se o Android matar tudo no meio da troca, o app põe a de antes no lugar, sem baixar de novo. Se o Android
+fechar o MaiSim com o app em segundo plano (memória, bateria), ele liga de novo sozinho. Na tela de
 erro (e na notificação) há o **Religar o MaiSim** e o **Enviar os registros** (o fim do registro do app e dos do MaiSim,
 pelo compartilhar do Android); sem responder em 20 minutos, o app avisa.
 
@@ -39,4 +40,8 @@ Os testes, no mesmo workflow (os três impedem a publicação se falharem):
   (o buck, o PDF, o controle em C, os exemplos), no docker e no proot com as opções do app.
 - `pacote/android/emulador/prova.sh`, job android-emulator: abre o app num Android 10 e num Android 15 (o emulador do Google,
   com um APK de teste x86_64), sem internet, com um servidor que derruba o download duas vezes; confere que ele continuou de
-  onde parou, roda o teste de fumaça no MaiSim do app e abre o app de novo. As fotos da tela ficam nos artefatos da rodada.
+  onde parou, usa a tela do app com o dedo (`tela.js`), roda o teste de fumaça no MaiSim do app e abre o app de novo. As fotos
+  da tela ficam nos artefatos da rodada.
+- `pacote/android/emulador/sustos.sh`, no mesmo job: o app morto no meio de montar a base, de baixar e de instalar; o MaiSim
+  fechado pelo Android em segundo plano; sem espaço; e um pacote estragado. Abrir de novo (ou o Tentar de novo) tem de resolver,
+  com os circuitos no lugar.
