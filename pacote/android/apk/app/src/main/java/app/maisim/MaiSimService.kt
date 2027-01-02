@@ -78,7 +78,7 @@ class MaiSimService : Service() {
                 }
                 File(c.logs, "maisim.log").let { if (it.exists()) it.renameTo(File(c.logs, "maisim-antes.log")) }   // (por que caiu: fica nos registros)
                 val log = File(c.logs, "maisim.log").printWriter()
-                Thread { p.inputStream.bufferedReader().forEachLine { Estado.anota(it); log.println(it); log.flush() } }.start()
+                Thread { p.inputStream.bufferedReader().forEachLine { if (!it.startsWith("proot warning: can't sanitize")) Estado.anota(it); log.println(it); log.flush() } }.start()
                 val prazo = System.currentTimeMillis() + PRAZO_MIN * 60_000L
                 while (p.isAlive && !Estado.pronto) {                  // pronto quando a tela do celular responde
                     if (responde()) { Estado.erro = null; Estado.pronto = true } else Thread.sleep(1000)

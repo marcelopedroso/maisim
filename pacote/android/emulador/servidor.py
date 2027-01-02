@@ -39,7 +39,12 @@ class P(http.server.BaseHTTPRequestHandler):
             anota("404", self.path, 0)
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
             return
-        r = self.headers.get("Range"); ini = int(r.split("=")[1].rstrip("-")) if r else 0
+        r = self.headers.get("Range"); ini, _, ate = r.split("=")[1].partition("-") if r else ("0", "", ""); ini = int(ini)
+        if ate:                                                          # o app só quer saber se o arquivo existe (um byte)
+            anota("sonda", ini, ate)
+            self.send_response(206); self.send_header("Content-Length", "1"); self.send_header("Content-Range", f"bytes 0-0/{TAM}"); self.end_headers()
+            self.wfile.write(open(ARQ, "rb").read(1))
+            return
         self.send_response(206 if r else 200); self.send_header("Content-Length", str(TAM - ini))
         if r:
             self.send_header("Content-Range", f"bytes {ini}-{TAM - 1}/{TAM}")

@@ -166,14 +166,14 @@ class Instalador(private val ctx: Context, private val c: Caminhos) {
     }
 
     // ---- baixar, conferir, extrair ----
-    private fun abre(url: String, desde: Long = 0): HttpURLConnection {
+    private fun abre(url: String, desde: Long = 0, sonda: Boolean = false): HttpURLConnection {
         var u = URL(url)
         repeat(6) {                                            // os redirecionamentos (o GitHub manda para outro servidor)
             val con = u.openConnection() as HttpURLConnection
             con.instanceFollowRedirects = false; con.connectTimeout = 20000; con.readTimeout = 30000
             con.setRequestProperty("User-Agent", "MaiSim-Android")
             con.setRequestProperty("Accept-Encoding", "identity")     // (o arquivo como ele é: o tamanho e o pedaço valem)
-            if (desde > 0) con.setRequestProperty("Range", "bytes=$desde-")
+            if (sonda) con.setRequestProperty("Range", "bytes=0-0") else if (desde > 0) con.setRequestProperty("Range", "bytes=$desde-")
             val cod = con.responseCode
             if (cod in 301..303 || cod == 307 || cod == 308) { u = URL(u, con.getHeaderField("Location")); con.disconnect(); return@repeat }
             if (cod == 200 || cod == 206 || cod == 416) return con
@@ -202,7 +202,8 @@ class Instalador(private val ctx: Context, private val c: Caminhos) {
 
     private fun semEspaco(e: Throwable?): Boolean = e != null && ((e as? ErrnoException)?.errno == OsConstants.ENOSPC || semEspaco(e.cause))
 
-    private fun existe(url: String): Boolean = try { insiste({ 0L }) { abre(url).disconnect() }; true } catch (_: SemArquivo) { false }
+    // (pede um byte só: sem isso o servidor começa a mandar o arquivo inteiro)
+    private fun existe(url: String): Boolean = try { insiste({ 0L }) { abre(url, sonda = true).disconnect() }; true } catch (_: SemArquivo) { false }
 
     private fun texto(url: String): String = insiste({ 0L }) { abre(url).inputStream.use { it.readBytes().decodeToString() } }.also { Estado.aviso = null }
 
