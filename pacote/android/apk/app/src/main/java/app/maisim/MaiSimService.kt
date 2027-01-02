@@ -12,6 +12,7 @@ import android.os.PowerManager
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 // o estado que a tela mostra (a etapa, o progresso, as últimas linhas do MaiSim, pronto ou erro): o serviço escreve, a tela lê
 object Estado {
@@ -32,6 +33,7 @@ class MaiSimService : Service() {
     private var proc: Process? = null
     private var trava: PowerManager.WakeLock? = null
     @Volatile private var parando = false
+    private var querLigar = false                                     // aberto de novo enquanto o Parar ainda desligava
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,7 +43,8 @@ class MaiSimService : Service() {
         // isto o app caía; quem abrir o app de novo liga o MaiSim)
         try { primeiroPlano() } catch (_: IllegalStateException) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action == "religar") { religa(); return START_STICKY }
-        if (!Estado.rodando) { parando = false; Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() }
+        if (parando) { querLigar = true; return START_STICKY }
+        if (!Estado.rodando) { Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() }
         return START_STICKY
     }
 
@@ -67,11 +70,13 @@ class MaiSimService : Service() {
         val c = Caminhos(this); var seguidas = 0
         try {
             while (true) {
+                proc = null                                            // (até ele subir de novo, está preparando)
                 val primeira = !File(c.app, "AppRun").exists(); Estado.primeira = primeira
                 Instalador(this, c).garante()
                 if (parando) return                                    // o Parar durante a preparação: não liga o MaiSim
                 if (primeira) runCatching { primeiroPlano() }          // (a notificação: de preparando para ligado)
                 Estado.etapa(getString(if (primeira) R.string.ligando_1a else if (seguidas > 0) R.string.ligando_de_novo else R.string.ligando))
+                encerraSobras()
                 val p = synchronized(this) {                            // (o Parar pode chegar agora: confere de novo junto com o start)
                     if (parando) return
                     Proot.processo(c, listOf("/root/maisim-app/AppRun")).redirectErrorStream(true).start().also { proc = it }
@@ -112,11 +117,10 @@ class MaiSimService : Service() {
     // religar (o botão da tela ou da notificação): desliga o MaiSim como o Parar e liga de novo, sem sair do app (o motor
     // caído, preso sem responder). Ainda preparando a primeira vez: nada a religar, a preparação segue
     private fun religa() {
-        if (Estado.rodando && proc == null) return
+        if (parando || (Estado.rodando && proc == null)) return
         Thread {
             val ligado = synchronized(this) { parando = true; proc != null }
-            if (ligado) try { Proot.processo(Caminhos(this), listOf("/root/maisim-app/AppRun", "--parar")).start().waitFor() } catch (_: Exception) { }
-            proc?.destroy()
+            desliga(ligado)
             while (Estado.rodando) Thread.sleep(200)                   // o roda() de antes terminou
             synchronized(this) { parando = false; proc = null }
             Estado.erro = null; Estado.pronto = false; Estado.rodando = true
@@ -124,14 +128,47 @@ class MaiSimService : Service() {
         }.start()
     }
 
-    // parar: o lançador do MaiSim desliga os servidores (com a porta do app); depois o proot e o serviço
+    // o lançador do MaiSim desliga os servidores (com a porta do app; até 30 s: ele pode ainda estar ligando); depois, o que sobrou
+    private fun desliga(ligado: Boolean) {
+        if (ligado) try {
+            val p = Proot.processo(Caminhos(this), listOf("/root/maisim-app/AppRun", "--parar")).start()
+            if (!p.waitFor(30, TimeUnit.SECONDS)) p.destroy()
+        } catch (_: Exception) { }
+        proc?.destroy(); encerraSobras()
+    }
+
+    // o Android fecha os processos de um app um a um: morto só o proot, os do MaiSim ficavam vivos sem ele, sem funcionar mas
+    // com as portas ocupadas, e o MaiSim novo não subia. Aqui só se veem os processos deste app: encerra todos, menos o próprio
+    private fun encerraSobras() {
+        val eu = android.os.Process.myPid(); val uid = android.os.Process.myUid()
+        repeat(20) {
+            val sobras = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.filter { p ->
+                p != eu && try { android.system.Os.stat("/proc/$p").st_uid == uid && !File("/proc/$p/stat").readText().substringAfterLast(')').startsWith(" Z") } catch (_: Exception) { false }
+            }
+            if (sobras.isEmpty()) return
+            sobras.forEach { android.os.Process.killProcess(it) }; Thread.sleep(100)
+        }
+    }
+
+    // parar: o MaiSim e o serviço. Quem abre o app no meio disso espera desligar, e ele liga de novo (o fim é na linha principal,
+    // a mesma do onStartCommand: um pedido não se perde entre uma coisa e outra)
     private fun para() {
-        val ligado = synchronized(this) { parando = true; proc != null }   // ainda preparando: não há MaiSim para desligar
+        if (parando) return
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val preparando = synchronized(this) { parando = true; Estado.rodando && proc == null }
+        // desligado, o app fecha inteiro (a tela dele ficava aberta, parada em "ligando"), a não ser que alguém o abra nesse instante
+        fun fim() {
+            trava?.let { if (it.isHeld) it.release() }; trava = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+            h.postDelayed({ if (preparando || !Estado.rodando) android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
+        }
+        if (preparando) { fim(); return }              // não há MaiSim para desligar; o que já foi baixado fica para a próxima vez
         Thread {
-            if (ligado) try { Proot.processo(Caminhos(this), listOf("/root/maisim-app/AppRun", "--parar")).start().waitFor() } catch (_: Exception) { }
-            proc?.destroy()
-            trava?.let { if (it.isHeld) it.release() }; trava = null
-            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+            desliga(proc != null)
+            while (Estado.rodando) Thread.sleep(100)                   // o roda() terminou
+            h.post {
+                parando = false; proc = null
+                if (querLigar) { querLigar = false; Estado.rodando = true; Estado.erro = null; Estado.pronto = false; Thread { roda() }.start() } else fim()
+            }
         }.start()
     }
 

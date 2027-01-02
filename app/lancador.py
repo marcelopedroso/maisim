@@ -994,6 +994,10 @@ def main():
         espera_forcado(est)                              # um --parar --forcar nesse meio tempo: ele saiu, e os filhos ainda não
         anterior = do_registro(est) or anterior          # o que ele deixou no ar (o Gecko de um circuito sem salvar)
     lc.adota(anterior)
+    # um pedido de parar de antes não vale; o que chegar depois do registro (ainda subindo) vale assim que ele estiver no ar. Apagado
+    # só no fim da partida, o --parar de quem desistiu no meio se perdia, e o MaiSim ficava no ar
+    pedido = lc.estado.with_name("lancador.parar")
+    apaga_pedido(pedido)
     lc.grava()
     parar = {"ja": False}
 
@@ -1022,8 +1026,6 @@ def main():
     lc.grava()
     fala(f"no ar em http://localhost:{lc.porta('PAGINA')}/ — Ctrl+C (ou --parar) derruba o que subiu",
          f"running at http://localhost:{lc.porta('PAGINA')}/ — Ctrl+C (or --parar) stops what it started")
-    pedido = lc.estado.with_name("lancador.parar")
-    apaga_pedido(pedido)
     n = 0
     while True:                                          # o --parar (de outro terminal, ou o atalho "Desligar o MaiSim") pede aqui
         time.sleep(1)
