@@ -12,8 +12,8 @@
 # check included) and the Windows jobs open an issue.
 # The Android app carries its Linux base (pacote/android/base): the "arm" job builds it, runs MaiSim in it with no network and
 # hands it to the "android" job, which builds the APK. The "android-emulator" jobs open an x86_64 build of the same app on an
-# emulated Android 10 and 15 (pacote/android/emulador/prova.sh): first launch with the download dropped twice, the examples,
-# and a second launch.
+# emulated Android 10 and 15 (pacote/android/emulador): first launch with the download dropped twice, the screen, the examples
+# and a second launch (prova.sh); the app killed halfway, no free space and a damaged download (sustos.sh).
 # "test only" also builds a test MSIX (the Microsoft Store format) from the same program folder and runs it on a real Windows
 # (the "msix" job, pacote/windows/fumaca_msix.py). It is never attached to a Release nor sent to the Store.
 # The provenance attestation goes to Sigstore's public log (Rekor), which sometimes fails with a 502: each job tries it
@@ -578,7 +578,7 @@ jobs:
           if-no-files-found: error
 
   android-emulator:
-    name: the app on an emulated Android (API ${{ matrix.api }})
+    name: the app on an emulated Android (API ${{ matrix.api }}, ${{ matrix.test }})
     needs: [build, android-test-app]
     runs-on: ubuntu-24.04   # has KVM
     timeout-minutes: 45
@@ -586,6 +586,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 35]       # Android 10 (the oldest the app accepts) and Android 15 (the one it is made for)
+        test: [prova, sustos]   # prova: first launch, the screen, the examples, second launch. sustos: killed halfway, no space, a bad file
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -606,16 +607,17 @@ jobs:
         run: npm ci --prefix .github/ci/node --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-      - name: first launch (the download dropped twice), the screen, the examples, second launch
+      - name: the test (pacote/android/emulador)
         env:
           API: ${{ matrix.api }}
+          TEST: ${{ matrix.test }}
           NODE_PATH: ${{ github.workspace }}/.github/ci/node/node_modules
-        run: bash pacote/android/emulador/prova.sh "$API" "$RUNNER_TEMP/app-debug.apk" "$RUNNER_TEMP/MaiSim-teste-x86_64.tar.gz" fotos
+        run: bash "pacote/android/emulador/$TEST.sh" "$API" "$RUNNER_TEMP/app-debug.apk" "$RUNNER_TEMP/MaiSim-teste-x86_64.tar.gz" fotos
       - name: screenshots and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-${{ matrix.api }}
+          name: android-emulator-${{ matrix.test }}-${{ matrix.api }}
           path: fotos
           retention-days: 14
           if-no-files-found: ignore
